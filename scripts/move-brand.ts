@@ -33,10 +33,11 @@
  * organisation it leaves. A brand with no organisation keeps its Work under org_<tenantId>, and it
  * moves from there the same way. An empty org_<tenantId> taken up again (--to new) has its
  * leftover Work erased first, whole business tasks too, once what another brand left there has gone
- * to where that brand is. While some of that can't go, it is left as it is and the brand gets another
- * id. The dry run says how many tasks would move, and when the organisation it joins would hold more
- * than Work reads at once (5,000). When taking its Work along stops part way, the scheduled run
- * takes the rest (PLANS_ENABLED), or run the same command again with --apply.
+ * to where that brand is. While some of that can't go, and for the first 5 minutes after a brand left
+ * it, it is left as it is and the brand gets another id. The dry run says how many tasks would move,
+ * and when the organisation it joins would hold more than Work reads at once (5,000). When taking its
+ * Work along stops part way, the scheduled run takes the rest (PLANS_ENABLED), or run the same command
+ * again with --apply.
  *
  * Export the deployment's own GRANTED_ONLY_FEATURES and FEATURE_MONTHLY_LIMITS first: the dry run
  * reads them from this shell, and prints what it read.
@@ -178,8 +179,12 @@ async function main() {
     say(`Would move it to a new organisation of its own, ${targetId}, on ${planById(plan)!.name}.`);
     const changes = showChanges(plan);
     if (from) say(`${from.id} is kept, with ${count(from.brandIds.filter((id) => id !== tenantId).length, "brand")}.`);
+    // Its own Work is under that id when it is in no organisation, and goes along with it below.
+    const others = back.stays.filter((id) => id !== tenantId || workFrom !== emptyId);
     if (emptyId && !reusedId) {
-      say(`${emptyId} is left as it is: it still has some of the Work of ${back.stays.join(", ")}, which has nowhere to go or can't be read by this version of the code.`);
+      say(`${emptyId} is left as it is: ${others.length ? `it still has some of the Work of ${others.join(", ")}, which has nowhere to go or can't be read by this version of the code.` : "it is where this brand's Work is kept, and taking it up would erase that."}`);
+    } else if (!emptyId && !isFree && (await tenantLib.organisationIsEmpty(ownId))) {
+      say(`${ownId} is empty, and can't be taken up just now: a brand left it in the last 5 minutes, or it goes with one that is being deleted.`);
     }
     await leaving(reusedId || isFree ? ownId : null, true);
     const carried = reusedId ? (await tenantLib.listOrganisationConnections(reusedId)).filter((c) => c.status === "connected").length : 0;
@@ -243,7 +248,8 @@ async function main() {
   if (res === "moved" && (!from || from.id !== target.id)) await afterMove(target.id);
 }
 
-main().catch((err) => {
+/** Over once it has done all it was asked to (scripts/move-brand.test.ts runs it on databases in memory). */
+export const done = main().catch((err) => {
   console.error(`[${TOOL}] failed:`, err instanceof Error ? err.message : err);
   process.exit(1);
 });

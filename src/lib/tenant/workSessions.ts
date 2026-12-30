@@ -732,7 +732,7 @@ async function moveSession(
  * After a brand moved organisation (repointBrandWork, in the brand's own region): the sessions made
  * with a key in the brand, and their notes, move with it. A moving session keeps its links only to
  * the tasks that moved with the brand (`arrived`); links to tasks that stayed behind go. Before each
- * page moves, `dropped` gets the open sessions' workstreams on the tasks that stayed, so the old
+ * few move, `dropped` gets the open ones' workstreams on the tasks that stayed, so the old
  * organisation's Log ends them: once moved, no one there can reach the session to close it. Each
  * session then moves in its own transaction, from a fresh read (moveSession), so a link made in the
  * old organisation while the rows were written is kept, or ended too. Transcript parts stay where
@@ -751,16 +751,14 @@ export async function repointBrandSessions(
   const its = (kept: CollectionLike) => kept.where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brandId);
   const sessions = await allPages(() => its(store.collection(WORK_SESSIONS)), Number.MAX_SAFE_INTEGER);
   let moved = 0;
-  for (let i = 0; i < sessions.length; i += PAGE) {
-    const page = sessions.slice(i, i + PAGE);
-    const leaving = page.flatMap((d) => streamsLeaving(d.id, d.data, arrived));
+  for (let i = 0; i < sessions.length; i += MOVES_AT_ONCE) {
+    goOn();
+    const some = sessions.slice(i, i + MOVES_AT_ONCE);
+    const leaving = some.flatMap((d) => streamsLeaving(d.id, d.data, arrived));
     await dropped(leaving);
     const o = { brandId, from: fromOrganisationId, to: toOrganisationId, arrived, ended: new Set(leaving.map(streamKey)), dropped };
-    for (let j = 0; j < page.length; j += MOVES_AT_ONCE) {
-      goOn();
-      const done = await Promise.all(page.slice(j, j + MOVES_AT_ONCE).map((d) => moveSession(store, d.id, o)));
-      moved += done.filter(Boolean).length;
-    }
+    const done = await Promise.all(some.map((d) => moveSession(store, d.id, o)));
+    moved += done.filter(Boolean).length;
   }
   const itsNotes = its(store.collection(WORK_SESSION_NOTES));
   const notes = await allPages(() => itsNotes.select?.("brandId") ?? itsNotes, Number.MAX_SAFE_INTEGER);

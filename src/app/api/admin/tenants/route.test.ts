@@ -38,6 +38,7 @@ const req = (b: unknown = body) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  tenant.reusableOrganisationId.mockResolvedValue(null);
   vi.stubEnv("PLANS_ENABLED", "");
   vi.stubEnv("PLANS_NEW_ORGANISATION_PLAN", "");
   session.getAdminContext.mockResolvedValue(admin);
@@ -97,6 +98,17 @@ describe("POST /api/admin/tenants", () => {
     expect(tenant.addTenantMember).toHaveBeenCalledWith("usr_creator", "ten_acme", "admin");
     expect(tenant.ensureBrandOrganisation).toHaveBeenCalledWith("ten_acme", { plan: "self_hosted", createdBy: "usr_creator", ownerIds: ["usr_creator"] });
     expect(tenant.attachBrandToOrganisation).not.toHaveBeenCalled();
+  });
+
+  it("never clears the first organisation of a brand of theirs that is in another by now", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    tenant.createTenant.mockRejectedValueOnce(new TenantIsolationError("tenant ten_acme already exists"));
+    tenant.getTenantById.mockResolvedValueOnce({ id: "ten_acme", ownerId: "usr_creator", organisationId: "org_ten_group" });
+    tenant.reusableOrganisationId.mockResolvedValue("org_ten_acme");
+    expect((await POST(req())).status).toBe(201);
+    expect(tenant.addTenantMember).toHaveBeenCalledWith("usr_creator", "ten_acme", "admin");
+    expect(orgConnections.clearOrganisationIdForReuse).not.toHaveBeenCalled();
+    expect(tenant.ensureBrandOrganisation).not.toHaveBeenCalled();
   });
 
   it("409s when the name belongs to someone else's brand, with no organisation", async () => {

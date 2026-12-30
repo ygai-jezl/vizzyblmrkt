@@ -83,6 +83,7 @@ export async function POST(req: Request) {
   }
 
   const now = new Date().toISOString();
+  let hasOrganisation = false;
   try {
     await createTenant({
       id,
@@ -115,23 +116,25 @@ export async function POST(req: Request) {
           { status: 409 },
         );
       }
+      // In one already: its first, which it may have left, isn't cleared for it.
+      hasOrganisation = Boolean(existing.organisationId);
     } else {
       throw err;
     }
   }
 
   await addTenantMember(ctx.userId, id, "admin"); // idempotent
-  if (isPlansEnabled()) await startOrganisation(id, ctx.userId);
+  if (isPlansEnabled() && !hasOrganisation) await startOrganisation(id, ctx.userId);
   await setActiveTenantCookie(id); // land the user in the brand they just made
   return NextResponse.json({ ok: true, id }, { status: 201 });
 }
 
 /**
- * Give the new brand its own organisation. Safe on a retry: a brand that has an
- * organisation already is left where it is ("exists"), so it is never moved or
- * counted twice. A failure is logged with a code only and the brand is still
- * made: a brand with no organisation reads as open (no plan), and
- * scripts/backfill-organisations.ts gives it one.
+ * Give the new brand its own organisation. Safe on a retry: a brand that gets one
+ * meanwhile is left where it is ("exists"), so it is never moved or counted twice.
+ * A failure is logged with a code only and the brand is still made: a brand with
+ * no organisation reads as open (no plan), and scripts/backfill-organisations.ts
+ * gives it one.
  */
 async function startOrganisation(tenantId: string, userId: string): Promise<void> {
   try {

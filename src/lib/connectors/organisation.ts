@@ -280,13 +280,14 @@ export function workStoresOf(deps: OrganisationActionDeps): WorkStores {
  * to where that brand is, and while some of it can't, nothing is erased (giveWorkBack, WorkStaysError).
  * The weekly retro's home (learning loops step 6) is cleared too when it names that id, so the retro never
  * writes into the new owners' Work. Whatever any switch says. A region that can't be read or erased
- * throws. `still` throws when the id isn't the caller's any more. Returns how many connections were
+ * throws. `still` throws when the id isn't the caller's any more. `enough` says when to stop taking Work
+ * to where it belongs (WorkMoveCutShortError, with nothing erased). Returns how many connections were
  * disconnected. The deletion of a brand calls it for an organisation nobody can join; anyone else goes
  * through clearOrganisationIdForReuse.
  */
-export async function clearOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}, still?: StillMine): Promise<number> {
+export async function clearOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}, still?: StillMine, enough?: () => boolean): Promise<number> {
   const n = await disconnectEveryConnection(organisationId, by, deps);
-  await giveWorkBack(organisationId, by, workStoresOf(deps));
+  await giveWorkBack(organisationId, by, workStoresOf(deps), enough);
   await eraseOrganisationWork(organisationId, by, workStoresOf(deps), still);
   await still?.();
   await clearRetroHome("brand_moved", (deps.now ?? new Date()).toISOString(), workStoresOf(deps).controlDb, { organisationId });
@@ -298,9 +299,10 @@ export async function clearOrganisation(organisationId: string, by: string, deps
  * a new brand), clear it, one taker at a time: a second would erase what the first had just brought
  * there. Answers how many connections were disconnected and the hold to take the id up with
  * (moveBrandToNewOrganisation, ensureBrandOrganisation), or null when somebody else is clearing it just
- * now, or is in it by now. It throws when the id can't be cleared, so it is not taken up.
+ * now, or is in it by now. It throws when the id can't be cleared, so it is not taken up, or not before
+ * `enough` says to stop.
  */
-export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<{ hold: string; disconnected: number } | null> {
+export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}, enough?: () => boolean): Promise<{ hold: string; disconnected: number } | null> {
   const db = deps.controlDb ?? deps.db;
   const hold = await holdOrganisationId(organisationId, db);
   if (!hold) return null;
@@ -308,7 +310,7 @@ export async function clearOrganisationIdForReuse(organisationId: string, by: st
     if (!(await hasOrganisationHold(organisationId, hold, db))) throw new Error(`somebody else has taken ${organisationId} meanwhile`);
   };
   try {
-    return { hold, disconnected: await clearOrganisation(organisationId, by, deps, still) };
+    return { hold, disconnected: await clearOrganisation(organisationId, by, deps, still, enough) };
   } catch (err) {
     await dropOrganisationHold(organisationId, hold, db).catch(() => {});
     throw err;

@@ -256,12 +256,10 @@ describe("moves never leave a sign in behind", () => {
   it("asks once more before it clears the retro's home", async () => {
     const home = { organisationId: ORG, brandId: US_BRAND.tenantId, setBy: "usr_priya", setAt: "2026-11-01T09:00:00.000Z" };
     await setRetroHome(home, w.us);
-    let asked = 0;
-    await clearOrganisation("org_ten_nothing_there", "script:ops", deps(), async () => void (asked += 1));
-    const last = asked;
-    asked = 0;
+    await allocateWorkRefs(ORG, 1, w.us);
+    // Taken by somebody else once the last of its Work has gone: the count of its tasks' numbers.
     const lost = async () => {
-      if ((asked += 1) === last) throw new Error("somebody else has it");
+      if (!w.us.raw("work_refs", ORG)) throw new Error("somebody else has it");
     };
     await expect(clearOrganisation(ORG, "script:ops", deps(), lost)).rejects.toThrow("somebody else has it");
     expect((await readRetroLane(w.us)).home).toMatchObject({ organisationId: ORG });

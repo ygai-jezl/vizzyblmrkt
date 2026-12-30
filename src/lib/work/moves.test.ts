@@ -53,7 +53,7 @@ describe("the scheduled run that finishes brand moves", () => {
   });
 
   it("starts no brand without time for it, and stops within one when its time is up", async () => {
-    expect(await run(MOVED + 10 * MIN, { leftMs: WORK_MOVES.MIN_LEFT_MS - 1 })).toEqual({ brands: 0, tasks: 0, left: 0 });
+    expect(await run(MOVED + 10 * MIN, { leftMs: 2_999 })).toEqual({ brands: 0, tasks: 0, left: 0 });
     // A second goes by each time the clock is read: the first brand is begun and isn't finished.
     let now = MOVED + 10 * MIN;
     const slow = await run(now, { leftMs: WORK_MOVES.MIN_LEFT_MS + 3_500, clock: () => (now += 1_000) });

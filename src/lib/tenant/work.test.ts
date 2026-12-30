@@ -44,9 +44,12 @@ import { allocateWorkRefs, claimImportRefs, deleteWorkRefs, IMPORT_HOLD_MS, peek
 import { proposeAgentAction } from "./agentActions";
 import { readsFirst } from "./testing/readsFirst";
 import { flakyFirestore } from "./testing/flakyFirestore";
+import { countDocReads } from "./testing/countReads";
 import type { TenantContext } from "./types";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, taskId, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
+import { agentId, aSession } from "@/lib/work/testing/sessions";
+import type { WorkSession } from "@/lib/work/sessions/types";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WORK_LIMITS, WorkLogRowSchema, type WorkCheckRow } from "@/lib/work/types";
 import { retroEntry } from "@/lib/loops/retro/testing/entry";
 
@@ -567,6 +570,17 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     expect(control.raw(WORK_REFS, ORG)).toBeDefined();
   });
 
+  const KINDS = [WORK_TASKS, WORK_LOG, "work_plans", "work_session_notes", "work_sessions", "work_ship_paths"];
+  it.each(KINDS.map((kind, i) => [kind, i] as const))("leaves %s, and what comes after it, once the id is somebody else's by then", async (_kind, i) => {
+    const id = `ws_${"x".repeat(20)}`;
+    for (const kind of KINDS) us.seed(kind, id, { organisationId: ORG });
+    // It asks twice for each kind before: for the page that has something, and for the next, which has nothing.
+    let asked = 0;
+    const lost = () => ((asked += 1) > 2 * i ? Promise.reject(new Error("somebody else has it")) : Promise.resolve());
+    await expect(eraseOrganisationWork(ORG, NINA, stores, lost)).rejects.toThrow("work_erase_failed:us,eu,asia");
+    expect(KINDS.filter((kind) => us.raw(kind, id))).toEqual(KINDS.slice(i));
+  });
+
   it("has nothing to erase in a region this copy never made a database in", async () => {
     await createWorkTask(aTask(), aWrite(), stores);
     await allocateWorkRefs(ORG, 1, control);
@@ -778,6 +792,69 @@ describe("a brand moving to another organisation", () => {
     expect([left(WORK_LOG), left("work_plans")]).toEqual([0, 0]);
   });
 
+  describe("when its time is up", () => {
+    // An earlier run took its one task along, and stopped before anything else had moved.
+    const MINE = taskId();
+    const THEIRS = taskId();
+    const its = (collection: string, n: number, over: (i: number) => Record<string, unknown> = () => ({})) => {
+      for (let i = 0; i < n; i++) us.seed(collection, `x${i}`, { organisationId: ORG, brandId: LUMEN_US, ...over(i) });
+    };
+    /** A session in the organisation it leaves, on one task. */
+    const linkedTo = (id: string, key: string, over: Partial<WorkSession>): WorkSession => {
+      const s = aSession({ keyId: `wk_${key.padEnd(20, "a")}`, organisationId: ORG, taskIds: [id], streams: [{ taskId: id, brandId: null, region: "us", workstream: "#1 A task" }], linkedAny: true, ...over });
+      return { ...s, linked: { how: "branch", at: T0, by: { kind: "coding_agent", id: s.keyId } } };
+    };
+    const left = (collection: string) => us.dump(collection).filter((r) => r.organisationId === ORG).length;
+    const run = (enough?: () => boolean) => repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1), enough);
+    beforeEach(() => us.seed(WORK_TASKS, MINE, { organisationId: OTHER_ORG, brandId: LUMEN_US }));
+
+    it.each<[string, () => void, () => number]>([
+      [
+        "the sessions that stay and are linked to its tasks",
+        () => {
+          for (let i = 1; i <= 9; i++) {
+            const s = linkedTo(MINE, "samdesk", { agentSessionId: agentId(i), brandId: LUMEN_EU, region: "eu" });
+            eu.seed("work_sessions", s.id, { ...s });
+          }
+        },
+        () => eu.dump("work_sessions").filter((s) => (s.taskIds as string[]).length).length,
+      ],
+      ["the Log's rows about its tasks", () => its(WORK_LOG, 301, () => ({ taskId: MINE })), () => left(WORK_LOG)],
+      ["the Log's rows about no task", () => its(WORK_LOG, 301, () => ({ taskId: null })), () => left(WORK_LOG)],
+      ["its own sessions", () => its("work_sessions", 11), () => left("work_sessions")],
+      ["their notes", () => its("work_session_notes", 301), () => left("work_session_notes")],
+    ])("it stops among %s, and the next run does the rest", async (_what, make, still) => {
+      make();
+      await expect(run(() => still() <= 1)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(still()).toBe(1);
+      await run();
+      expect(still()).toBe(0);
+    });
+
+    it("it looks for nothing more: not for what is about its tasks, nor for the tasks the next rows are about", async () => {
+      await expect(run(() => true)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(us.collectionCalls("work_plans")).toBe(0);
+      its(WORK_LOG, 301, (i) => ({ taskId: `gone${i}` }));
+      const read = countDocReads(us);
+      await expect(run(() => left(WORK_LOG) <= 1)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(read.reads.filter((collection) => collection === WORK_TASKS)).toHaveLength(300);
+    });
+
+    it("a session of its own ends nothing on a task that stays before it goes itself", async () => {
+      us.seed(WORK_TASKS, THEIRS, { organisationId: ORG, brandId: null });
+      const s = linkedTo(THEIRS, "ninalaptop", { brandId: LUMEN_US });
+      us.seed("work_sessions", s.id, { ...s });
+      its(WORK_LOG, 1, () => ({ taskId: null }));
+      const ended = () => rowsOf(us).filter((r) => r.kind === "entry" && r.state === "done");
+      // The Log has gone, and its sessions are next.
+      await expect(run(() => left(WORK_LOG) === 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect([ended().length, us.raw("work_sessions", s.id)?.organisationId]).toEqual([0, ORG]);
+      await run();
+      expect(ended()).toEqual([expect.objectContaining({ organisationId: ORG, taskId: THEIRS, sessionId: s.id })]);
+      expect(us.raw("work_sessions", s.id)).toMatchObject({ organisationId: OTHER_ORG, taskIds: [], streams: [] });
+    });
+  });
+
   it("waits for the tasks that are on their way when one of them is refused, and starts no more", async () => {
     const ids: string[] = [];
     for (let ref = 1; ref <= 10; ref++) ids.push((await createWorkTask(aTask({ ref }), aWrite(), stores)).task.id);
@@ -859,6 +936,20 @@ describe("a brand moving to another organisation", () => {
       expect([where(WORK_LOG, "r1", "r2", "r3", "r4", "r5", "r6", "r7"), where("work_plans", "p1", "p2")]).toEqual([[THIRD, THIRD, ORG, ORG, ORG, ORG, OTHER_ORG], [THIRD, THIRD]]);
       expect(us.raw(WORK_LOG, "r1")).not.toHaveProperty("shown");
       expect(await sendAfterTasks(ORG, stores)).toBe(0);
+    });
+
+    it("stops when its time is up, among the plans as among the rows, and the next go sends the rest", async () => {
+      const plans = Array.from({ length: 20 }, (_, i) => `p${i}`);
+      for (const id of plans) at(us, "work_plans", id, ORG, { taskId: "t_moved" });
+      at(us, WORK_LOG, "r1", ORG, { brandId: null, taskId: "t_moved" });
+      const sent = () => plans.filter((id) => us.raw("work_plans", id)?.organisationId === THIRD).length;
+      await expect(sendAfterTasks(ORG, stores, () => sent() > 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(sent()).toBeGreaterThan(0);
+      expect(sent()).toBeLessThan(plans.length);
+      await expect(sendAfterTasks(ORG, stores, () => sent() === plans.length)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect([sent(), us.raw(WORK_LOG, "r1")?.organisationId]).toEqual([plans.length, ORG]);
+      expect(await sendAfterTasks(ORG, stores)).toBe(1);
+      expect(us.raw(WORK_LOG, "r1")?.organisationId).toBe(THIRD);
     });
 
     it("isn't taken for sent when a row of it goes meanwhile: that says so, and the next go sends the rest", async () => {

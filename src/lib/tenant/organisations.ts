@@ -264,8 +264,8 @@ export type EnsureOrganisationResult = {
  * - a brand that already has an organisation is left where it is (exists), so a retry never
  *   moves a brand;
  * - an org_<tenantId> that already lists the brand is only relinked (exists);
- * - an empty org_<tenantId>, left behind by a move, is reused on `plan`, unless somebody else is
- *   clearing it just now, or took over from the caller while it did (conflict);
+ * - an empty org_<tenantId>, left behind by a move, is reused on `plan` by the caller who has just
+ *   cleared it, and by nobody else (conflict without that `hold`, or once somebody else has one);
  * - an org_<tenantId> that lists other brands, or that another brand's record names, is left alone
  *   (conflict). move-brand --to new gives the brand another.
  */
@@ -305,7 +305,7 @@ export async function ensureBrandOrganisation(
         logChange(tx, db, { organisationId: orgId, kind: "brand.joined", tenantId, actor, at: now });
         return { status: "exists", organisationId: orgId };
       }
-      if (brandIds.length > 0 || named || isHeldFrom(orgSnap, opts.hold)) return { status: "conflict", organisationId: orgId };
+      if (brandIds.length > 0 || named || !opts.hold || isHeldFrom(orgSnap, opts.hold)) return { status: "conflict", organisationId: orgId };
       // Empty, left behind by a move: reuse it.
       const reusedOwners = opts.ownerIds ? ownerIds : (current?.ownerIds ?? []);
       const reused: Organisation = {
@@ -422,7 +422,8 @@ export async function attachBrandToOrganisation(
       }
       logChange(tx, db, { organisationId: fromId!, kind: "brand.left", tenantId, to: organisationId, actor: opts.actor, at: now });
     }
-    tx.update(targetRef, { brandIds: [...others, tenantId], updatedAt: now });
+    // Whoever was clearing it for longer than a hold lasts finds that it isn't theirs any more.
+    tx.update(targetRef, { brandIds: [...others, tenantId], clearing: FieldValue.delete(), updatedAt: now });
     tx.update(brandRef, { organisationId, orgPlan: target.plan, ...noteWorkLeft(brandSnap, fromId ?? organisationIdFor(tenantId), organisationId, now), updatedAt: now });
     logChange(tx, db, { organisationId, kind: "brand.joined", tenantId, ...(fromId && fromId !== organisationId ? { from: fromId } : {}), actor: opts.actor, at: now });
     return "moved";
@@ -443,6 +444,20 @@ function noteWorkLeft(brandSnap: DocSnapLike, left: string, joined: string, now:
   if (left === joined) return {};
   const others = (workLeftOf(brandSnap)?.from ?? []).filter((x) => x.organisationId !== left && x.organisationId !== joined);
   return { workLeft: { from: [...others, { organisationId: left, at: now }], nextAt: lookAgain(now) } };
+}
+
+/**
+ * Note on a brand's record an organisation it isn't in that still has some of its Work, as a move would
+ * have: one from before moves were noted, or that was looked through too soon, has no note there. Nothing
+ * for a brand in no organisation, which has nowhere to take it yet.
+ */
+export async function noteWorkIn(tenantId: string, organisationId: string, db: FirestoreLike = defaultDb()): Promise<void> {
+  const ref = db.collection(TENANTS).doc(tenantId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const home = organisationIdOf(snap);
+    if (home && home !== organisationId) tx.update(ref, noteWorkLeft(snap, organisationId, home, new Date().toISOString()));
+  });
 }
 
 /**
@@ -491,11 +506,14 @@ function randomSuffix(): string {
   return [...randomBytes(6)].map((b) => alphabet[b % alphabet.length]).join("");
 }
 
+/** Whether a brand has just left an empty organisation: a move of it to there may still be writing, and what comes in while it is cleared would be erased. */
+const wasJustLeft = (snap: DocSnapLike): boolean => Date.now() - Date.parse(String(snap.data()?.updatedAt)) < WORK_LOOK_AFTER_MS;
+
 /**
  * The organisation id a brand's organisation of its own would take up again: its org_<tenantId>,
  * when that exists and nobody is in it (a move left it empty). Null when there is none to take up, when
- * it is going with a brand that is being deleted, and when any brand's record still names it, this one's
- * own too: what is kept under it is that brand's.
+ * it is going with a brand that is being deleted, in the first five minutes after a brand left it, and
+ * when any brand's record still names it, this one's own too: what is kept under it is that brand's.
  * Before anything takes one up (Move out, move-brand --to new, the backfill, a new brand), the
  * caller clears it (clearOrganisationIdForReuse in src/lib/connectors/organisation.ts), so a later
  * claimant of the id never inherits a sign in (Connectors 3 pick 21), and passes the id as
@@ -505,7 +523,7 @@ export async function reusableOrganisationId(tenantId: string, db: FirestoreLike
   const id = organisationIdFor(tenantId);
   const snap = await db.collection(ORGANISATIONS).doc(id).get();
   const isEmpty = snap.exists && !idsOf(snap.data()?.brandIds).length && !snap.data()?.closingFor;
-  return isEmpty && !(await isNamedByABrand(id, db)) ? id : null;
+  return isEmpty && !wasJustLeft(snap) && !(await isNamedByABrand(id, db)) ? id : null;
 }
 
 /**

@@ -383,6 +383,7 @@ export {
   listWorkTasks,
   listWorkChecks,
   countWorkTasks,
+  hasWholeBusinessTasks,
   listWorkLog,
   listTaskLog,
   listTaskDecisions,

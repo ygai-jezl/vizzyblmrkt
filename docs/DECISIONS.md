@@ -5500,13 +5500,19 @@ accepted those departures on 26 Nov):
     id up again erased it. Now the move's own transaction notes on the brand's record which
     organisation it left (`workLeft`), and a job on the lifecycle tick (`src/lib/work/moves.ts`)
     looks through each once, 5 minutes on, after a move that went well too, since a page that was
-    open may have written there. The owner is told when some is still on its way. A task's plans and
-    its rows of the Log go where the task is, moved with it a few at a time, so a run that stops
-    leaves none behind that no later run would look for. Before an id is taken up again, what is
-    there for a brand that is somewhere else goes to that brand first. While some of it can't, or
-    another brand's record names the id, the id is left as it is and the brand gets a new one. One
-    taker at a time clears an id: the organisation says who and until when (`clearing`, 10 minutes),
-    because a second would erase what the first had just brought there.
+    open may have written there. The owner is told when some is still on its way. The tasks go first,
+    and then their plans and their rows of the Log, a few hundred tasks at a time. These are looked
+    for by the task they are about, wherever they are kept, so a run that stops leaves none behind
+    that a later run wouldn't find. Until a brand's Work has gone, only an owner of the organisation
+    it left sees it there: everybody else sees their own brand's. Before an id is taken up again,
+    what is there for a brand that is somewhere else goes to that brand first. It is noted on that
+    brand's record like a move's, so the job takes the rest where this stops part way. An id is left
+    as it is while some of that can't go, while another brand's record names it, and for the first 5
+    minutes after a brand left it, when a move may still be writing there. Move out and move-brand
+    then give the brand a new id. A new brand, and one the backfill comes to, stays without an
+    organisation, and move-brand gives it one. One taker at a time clears an id: the organisation
+    says who and until when (`clearing`, 10 minutes), because a second would erase what the first had
+    just brought there.
 13. **Registry lines.** Ontology types `work_task` and `work_log` (home organisation, personal
     team, search none), the rule lines `work_check_due` (none), `work_ready` and
     `work_measure_kind` (gaps, revisit 2027-05-01), `vizzy_chat` moved from none to a gap, and the

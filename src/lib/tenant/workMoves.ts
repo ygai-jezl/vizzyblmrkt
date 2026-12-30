@@ -1,7 +1,8 @@
+import { ZodError } from "zod";
 import { getTenantById } from "./registry";
-import { putOffWorkLeft, settleWorkLeft } from "./organisations";
+import { noteWorkIn, putOffWorkLeft, settleWorkLeft } from "./organisations";
 import { brandWorkHome, countBrandWork, countUnreadBrandWork, repointBrandWork, sendAfterTasks, whoseWorkIn, WorkMoveCutShortError, type WorkStores } from "./work";
-import type { Region, WorkLeft } from "@/lib/types/tenant";
+import type { Region, Tenant, WorkLeft } from "@/lib/types/tenant";
 
 /**
  * What a move leaves behind (ADR-0020, amendment). A brand's Work goes along when it moves to another
@@ -15,8 +16,8 @@ import type { Region, WorkLeft } from "@/lib/types/tenant";
  *   what it finds. It looks after a move that went well too: a page that was open in the brand may have put
  *   something in the organisation it had just left;
  * - before an organisation's id is taken up again, what is there for a brand that is somewhere else goes to
- *   where that brand is (giveWorkBack), however long ago it was left. An id with some that can't go isn't
- *   taken up.
+ *   where that brand is (giveWorkBack), however long ago it was left, and is noted on that brand first. An id
+ *   with some that can't go isn't taken up.
  */
 
 /** How long a brand waits when looking through what it left didn't work. */
@@ -87,12 +88,30 @@ export class WorkStaysError extends Error {
   }
 }
 
-/** Of these brands, the ones there are, but for any that is being deleted, and where each keeps its Work: null when it has nowhere. */
-async function whereTheyAre(ids: Iterable<string>, stores: WorkStores): Promise<Array<{ tenantId: string; region: Region; to: string | null }>> {
-  const out: Array<{ tenantId: string; region: Region; to: string | null }> = [];
-  for (const id of ids) {
-    const brand = await getTenantById(id, stores.controlDb);
-    if (brand && !brand.deletingAt) out.push({ tenantId: id, region: brand.region, to: await brandWorkHome(brand, stores.controlDb) });
+/** A brand's record, null when there is none, and "damaged" when it doesn't read. A read error throws. */
+async function brandOrDamaged(id: string, stores: WorkStores): Promise<Tenant | "damaged" | null> {
+  try {
+    return await getTenantById(id, stores.controlDb);
+  } catch (err) {
+    if (err instanceof ZodError) return "damaged";
+    throw err;
+  }
+}
+
+/** A brand with Work under an organisation's id, and where that goes: null when it is this id's, when it has nowhere, and when its record is damaged, so nobody can say. */
+interface KeptFor {
+  tenantId: string;
+  goesTo: { region: Region; organisationId: string } | null;
+}
+
+/** Whose of these brands the Work under an organisation's id is: the ones there are, but for any that is being deleted. */
+async function keptFor(ids: Iterable<string>, organisationId: string, stores: WorkStores): Promise<KeptFor[]> {
+  const out: KeptFor[] = [];
+  for (const tenantId of ids) {
+    const brand = await brandOrDamaged(tenantId, stores);
+    if (brand === null || (brand !== "damaged" && brand.deletingAt)) continue;
+    const home = brand === "damaged" ? null : await brandWorkHome(brand, stores.controlDb);
+    out.push({ tenantId, goesTo: brand !== "damaged" && home && home !== organisationId ? { region: brand.region, organisationId: home } : null });
   }
   return out;
 }
@@ -103,26 +122,30 @@ async function whereTheyAre(ids: Iterable<string>, stores: WorkStores): Promise<
  * Then it looks again: while anything there is still somebody's it throws (WorkStaysError), and nothing is
  * erased. That is so for a task this version can't read, and for a brand in no organisation, this id's own
  * brand too. What a brand that was deleted left there is nobody's, and one that is being deleted takes its
- * own. A read error throws, so nothing is erased on a guess.
+ * own. A read error throws, so nothing is erased on a guess, and so does `enough` (WorkMoveCutShortError):
+ * what has gone by then stays gone. The brands' own records say so before any of it goes, so the scheduled
+ * run takes the rest.
  */
-export async function giveWorkBack(organisationId: string, by: string, stores: WorkStores = {}): Promise<void> {
+export async function giveWorkBack(organisationId: string, by: string, stores: WorkStores = {}, enough?: () => boolean): Promise<void> {
   const kept = await whoseWorkIn(organisationId, stores);
   if (!kept.brands.size && !kept.organisations.size) return;
-  await sendAfterTasks(organisationId, stores);
-  for (const { to, ...brand } of await whereTheyAre(kept.brands.keys(), stores)) if (to && to !== organisationId) await repointBrandWork(brand, organisationId, to, by, stores);
+  const go = (await keptFor(kept.brands.keys(), organisationId, stores)).flatMap(({ tenantId, goesTo }) => (goesTo ? [{ tenantId, ...goesTo }] : []));
+  for (const { tenantId } of go) await noteWorkIn(tenantId, organisationId, stores.controlDb);
+  await sendAfterTasks(organisationId, stores, enough);
+  for (const { tenantId, region, organisationId: home } of go) await repointBrandWork({ tenantId, region }, organisationId, home, by, stores, new Date(), enough);
   const left = await whoseWorkIn(organisationId, stores);
-  const theirs = [...(await whereTheyAre(left.brands.keys(), stores)).map((x) => x.tenantId), ...left.organisations.keys()];
+  const theirs = [...(await keptFor(left.brands.keys(), organisationId, stores)).map((x) => x.tenantId), ...left.organisations.keys()];
   if (theirs.length) throw new WorkStaysError(organisationId, theirs);
 }
 
 /** What giveWorkBack would do (move-brand's dry run): how many tasks would go to where their brands are, and the brands with some that can't. */
 export async function countWorkToGiveBack(organisationId: string, stores: WorkStores = {}): Promise<{ tasks: number; stays: string[] }> {
   const out = { tasks: 0, stays: [] as string[] };
-  for (const { to, ...brand } of await whereTheyAre((await whoseWorkIn(organisationId, stores)).brands.keys(), stores)) {
-    const [tasks, unread] = [await countBrandWork(brand, organisationId, stores), await countUnreadBrandWork(brand, organisationId, stores)];
-    const goes = to !== null && to !== organisationId;
-    if (goes) out.tasks += tasks - unread;
-    if (!goes || unread) out.stays.push(brand.tenantId);
+  for (const { tenantId, goesTo } of await keptFor((await whoseWorkIn(organisationId, stores)).brands.keys(), organisationId, stores)) {
+    const brand = goesTo && { tenantId, region: goesTo.region };
+    const unread = brand ? await countUnreadBrandWork(brand, organisationId, stores) : 0;
+    if (brand) out.tasks += (await countBrandWork(brand, organisationId, stores)) - unread;
+    if (!brand || unread) out.stays.push(tenantId);
   }
   return out;
 }

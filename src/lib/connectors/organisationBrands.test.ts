@@ -91,6 +91,22 @@ describe("the Brands section", () => {
     ]);
   });
 
+  it("says which would leave tasks for their whole business where nobody can open them", async () => {
+    const leaves = async (d = deps()) => Object.fromEntries((await organisationBrandsScreen(owner, d)).candidates.map((c) => [c.id, c.leavesTasks]));
+    await createWorkTask(aTask({ organisationId: "org_ten_cafe", brandId: null, addedFrom: "ten_cafe", region: "eu", ref: 1 }), aWrite(), { regionDb: w.regionDb, controlDb: w.us });
+    // Work is off: there is nothing to say about it.
+    expect(await leaves()).toEqual({ ten_cafe: false, ten_wholesale: false });
+    vi.stubEnv("WORK_ENABLED", "true");
+    expect(await leaves()).toEqual({ ten_cafe: true, ten_wholesale: false });
+    // Where others stay in it, they still have the tasks.
+    seedOrg("org_ten_cafe", "Fernhill Cafe", "free", ["ten_cafe", "ten_kiosk"]);
+    expect(await leaves()).toEqual({ ten_cafe: false, ten_wholesale: false });
+    // A region that doesn't answer: seen where it is, and not known where it isn't.
+    seedOrg("org_ten_cafe", "Fernhill Cafe", "free", ["ten_cafe"]);
+    const broken = { ...deps(), regionDb: (r: Region) => (r === "asia" ? failingFirestore(w.asia, { collections: ["work_tasks"] }) : w.regionDb(r)) };
+    expect(await leaves(broken)).toEqual({ ten_cafe: true, ten_wholesale: null });
+  });
+
   it("names nothing of another organisation's brands that Priya doesn't own", async () => {
     const s = await organisationBrandsScreen(owner, deps());
     expect(JSON.stringify(s)).not.toContain("Otto");
@@ -240,15 +256,40 @@ describe("Bring in", () => {
       expect(whereIs(one)).toBe(ORG);
     });
 
-    it("loses none of it when the brand is moved out again before that", async () => {
-      const one = await cafeTask(1);
-      await attachBrandToOrganisation("ten_cafe", ORG, { actor: "usr_priya" }, w.us);
-      const again = await organisationOwnerOf(owner.ctx, owner.person, { controlDb: w.us });
-      if (!again.ok) throw new Error(again.why);
-      // Its first organisation is taken up again, which clears what was left there.
-      expect(await moveBrandOut(again.owner, "ten_cafe", deps())).toMatchObject({ ok: true, value: { organisationId: "org_ten_cafe" } });
-      expect(whereIs(one)).toBe("org_ten_cafe");
-      expect(w.eu.dump("work_log").filter((r) => r.taskId === one).every((r) => r.organisationId === "org_ten_cafe")).toBe(true);
+    it("says so too of a task this version can't read, which stays where it is", async () => {
+      vi.stubEnv("WORK_ENABLED", "true");
+      const [one, newer] = [await cafeTask(1), await cafeTask(2)];
+      w.eu.raw("work_tasks", newer)!.status = "from a newer version";
+      expect(await bringBrandIn(owner, "ten_cafe", deps())).toMatchObject({ ok: true, value: { message: `Fernhill Cafe joined Fernhill Group.${LATER}` } });
+      expect([one, newer].map(whereIs)).toEqual([ORG, "org_ten_cafe"]);
+    });
+
+    describe("and the brand is moved out again before that", () => {
+      const history = (id: string) => [...new Set(w.eu.dump("work_log").filter((r) => r.taskId === id).map((r) => r.organisationId))];
+      const joinedWithoutItsWork = async () => {
+        const one = await cafeTask(1);
+        await attachBrandToOrganisation("ten_cafe", ORG, { actor: "usr_priya" }, w.us);
+        const again = await organisationOwnerOf(owner.ctx, owner.person, { controlDb: w.us });
+        if (!again.ok) throw new Error(again.why);
+        return { one, again: again.owner };
+      };
+
+      it("loses none of it right after: its first organisation is left alone, as a move to there may still be writing, and its Work follows to a new one", async () => {
+        const { one, again } = await joinedWithoutItsWork();
+        const r = await moveBrandOut(again, "ten_cafe", deps());
+        const its = r.ok && r.value.organisationId;
+        expect(its).toMatch(/^org_ten_cafe_[a-z0-9]{6}$/);
+        expect(whereIs(one)).toBe("org_ten_cafe");
+        expect(await scheduledRun(6)).toMatchObject({ brands: 1, tasks: 1, left: 0 });
+        expect([whereIs(one), history(one)]).toEqual([its, [its]]);
+      });
+
+      it("loses none of it 5 minutes on, when its first organisation is taken up again and what is there goes to the brand first", async () => {
+        const { one, again } = await joinedWithoutItsWork();
+        w.us.raw("organisations", "org_ten_cafe")!.updatedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+        expect(await moveBrandOut(again, "ten_cafe", deps())).toMatchObject({ ok: true, value: { organisationId: "org_ten_cafe" } });
+        expect([whereIs(one), history(one)]).toEqual(["org_ten_cafe", ["org_ten_cafe"]]);
+      });
     });
   });
 
@@ -362,6 +403,29 @@ describe("Move out", () => {
       expect(w.us.raw("organisations", FIRST)).not.toHaveProperty("clearing");
     });
 
+    it("gives the brand a new one when the record of a brand that left something there is damaged, and leaves that where it is", async () => {
+      const task = await leftThere({ brandId: "ten_otto" });
+      delete w.us.raw("tenants", "ten_otto")!.tenantName;
+      const r = await moveBrandOut(owner, US_BRAND.tenantId, deps());
+      expect(r.ok && r.value.organisationId).toMatch(/^org_ten_fernhill-us_[a-z0-9]{6}$/);
+      expect(w.us.raw("work_tasks", task)).toMatchObject({ organisationId: FIRST, brandId: "ten_otto" });
+    });
+
+    it("gives the brand a new one when taking the Work there to where it belongs takes too long, and erases none of it", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 10; i++) ids.push(await leftThere({}));
+      const stillThere = () => ids.filter((id) => w.us.raw("work_tasks", id)?.organisationId === FIRST).length;
+      // Tasks go 8 at a time. The first 8 take 20 seconds, and nothing else takes any time.
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, "now").mockImplementation(() => real() + (stillThere() < 10 ? 20_000 : 0));
+      const r = await moveBrandOut(owner, US_BRAND.tenantId, deps());
+      expect(r.ok && r.value.organisationId).toMatch(/^org_ten_fernhill-us_[a-z0-9]{6}$/);
+      expect(stillThere()).toBe(2);
+      expect(ids.filter((id) => w.us.raw("work_tasks", id)?.organisationId === (r.ok && r.value.organisationId))).toHaveLength(8);
+      expect(w.us.raw("organisations", FIRST)).toMatchObject({ brandIds: [], ownerIds: ["usr_old"] });
+      expect(w.us.raw("organisations", FIRST)).not.toHaveProperty("clearing");
+    });
+
     it("refuses while somebody else is at it, with nothing moved", async () => {
       const task = await leftThere({});
       await holdOrganisationId(FIRST, w.us);
@@ -370,9 +434,12 @@ describe("Move out", () => {
       expect(w.us.raw("work_tasks", task)).toMatchObject({ organisationId: FIRST });
     });
 
-    it("lets go of it when the brand turns out to have moved meanwhile", async () => {
+    it.each([
+      ["to have moved", { organisationId: "org_ten_otto" }],
+      ["to have begun its deletion", { deletingAt: T0 }],
+    ])("lets go of it when the brand turns out %s meanwhile", async (_what, now) => {
       const meanwhile = (r: Region) => {
-        w.us.raw("tenants", US_BRAND.tenantId)!.organisationId = "org_ten_otto";
+        Object.assign(w.us.raw("tenants", US_BRAND.tenantId)!, now);
         return w.regionDb(r);
       };
       expect(await moveBrandOut(owner, US_BRAND.tenantId, { ...deps(), regionDb: meanwhile })).toMatchObject({ ok: false, status: 409, error: "changed" });

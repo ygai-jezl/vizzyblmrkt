@@ -4,9 +4,10 @@ import { aSession } from "@/lib/work/testing/sessions";
 import type { Region } from "@/lib/types/tenant";
 import { attachBrandToOrganisation, moveBrandToNewOrganisation, ORGANISATIONS } from "./organisations";
 import { getTenantById } from "./registry";
+import { failingDocReads } from "./testing/failingFirestore";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { flakyFirestore } from "./testing/flakyFirestore";
-import { createWorkTask, WORK_LOG, WORK_PLANS, WORK_TASKS, type WorkStores } from "./work";
+import { createWorkTask, WORK_LOG, WORK_PLANS, WORK_TASKS, WorkMoveCutShortError, type WorkStores } from "./work";
 import { WORK_SESSIONS } from "./workSessions";
 import { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS, WorkStaysError } from "./workMoves";
 
@@ -172,6 +173,12 @@ describe("bringWorkAlong", () => {
 });
 
 describe("giveWorkBack", () => {
+  const refused = async () => {
+    const err = await giveWorkBack(HOME, "usr_maya", stores).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WorkStaysError);
+    return err as WorkStaysError;
+  };
+
   it("takes what is there for a brand that is somewhere else to that brand, and leaves what is nobody's to be erased", async () => {
     brand("ten_going", { organisationId: THIRD, status: "suspended", stoppedAt: T1, deletingAt: T1 });
     const [tea, gone, going, whole] = [await taskIn(HOME, 1), await taskIn(HOME, 2, "ten_gone"), await taskIn(HOME, 3, "ten_going"), await taskIn(HOME, 4, null)];
@@ -196,11 +203,64 @@ describe("giveWorkBack", () => {
     expect([whereIs(one), ...aboutIs(one)]).toEqual([THIRD, THIRD]);
   });
 
-  const refused = async () => {
-    const err = await giveWorkBack(HOME, "usr_maya", stores).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(WorkStaysError);
-    return err as WorkStaysError;
-  };
+  it("sends what is about a whole business task there too, with nothing of any brand's own in the way", async () => {
+    // Harbour Tea's task went to Harbour Group, where somebody gave it to the whole business.
+    const one = await taskIn(HOME, 1);
+    onlyTheTask(one, GROUP, { brandId: null });
+    for (const row of rowsOf(one)) row.brandId = null;
+    eu.seed(WORK_PLANS, "wp_1", { organisationId: HOME, taskId: one });
+    expect(aboutIs(one)).toEqual([HOME]);
+    await giveWorkBack(HOME, "usr_maya", stores);
+    expect(aboutIs(one)).toEqual([GROUP]);
+  });
+
+  it("throws while something about another organisation's whole business task came in after that", async () => {
+    const one = await taskIn(HOME, 1);
+    onlyTheTask(one, GROUP, { brandId: null });
+    const [row] = rowsOf(one);
+    // A page that was open writes one more line there, just as the lines there before it are taken along.
+    eu.onBeforeCommit = async () => void eu.seed(WORK_LOG, "wl_late", { ...row, id: "wl_late", brandId: null });
+    expect((await refused()).whose).toEqual([GROUP]);
+    expect(eu.raw(WORK_LOG, "wl_late")).toMatchObject({ organisationId: HOME });
+  });
+
+  it("stops when it is told to, throwing before anything can be erased, and carries on from there the next time", async () => {
+    const ids: string[] = [];
+    for (let ref = 1; ref <= 10; ref++) ids.push(await taskIn(HOME, ref));
+    const moved = () => ids.map(whereIs).filter((o) => o === GROUP).length;
+    await expect(giveWorkBack(HOME, "usr_maya", stores, () => moved() > 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect(moved()).toBe(8);
+    await giveWorkBack(HOME, "usr_maya", stores, () => false);
+    expect(moved()).toBe(10);
+    // It stops there too while it takes along what is about a task that has gone already.
+    const row = { ...rowsOf(ids[0]!)[0], id: "wl_stray", organisationId: HOME };
+    eu.seed(WORK_LOG, "wl_stray", row);
+    await expect(giveWorkBack(HOME, "usr_maya", stores, () => true)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect(eu.raw(WORK_LOG, "wl_stray")).toMatchObject({ organisationId: HOME });
+  });
+
+  it("is finished by the scheduled run where it stops part way, for a brand that left before moves were noted too", async () => {
+    delete us.raw("tenants", TEA)!.workLeft;
+    const ids: string[] = [];
+    for (let ref = 1; ref <= 10; ref++) ids.push(await taskIn(HOME, ref));
+    const moved = () => ids.map(whereIs).filter((o) => o === GROUP).length;
+    // Its first tasks have gone, and what is about them hasn't yet.
+    await expect(giveWorkBack(HOME, "usr_maya", stores, () => moved() > 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect([moved(), aboutIs(ids[0]!).includes(HOME)]).toEqual([8, true]);
+    expect((await note())!.from.map((x) => x.organisationId)).toEqual([HOME]);
+    expect(await bringWorkAlong(TEA, "system", stores, { now: NOW })).toEqual({ tasks: 2, left: [], why: null });
+    expect(ids.flatMap((id) => [whereIs(id), ...aboutIs(id)])).toEqual(Array(20).fill(GROUP));
+    expect(us.raw("tenants", TEA)).not.toHaveProperty("workLeft");
+  });
+
+  it("notes nothing on a brand with nothing there, nor on one in no organisation, which has nowhere to take it", async () => {
+    const own = await taskIn(HOME, 1, "ten_alone");
+    brand("ten_alone");
+    brand("ten_third", { organisationId: THIRD });
+    await giveWorkBack(HOME, "usr_maya", stores);
+    expect(whereIs(own)).toBe("org_ten_alone");
+    for (const id of ["ten_alone", "ten_third"]) expect(us.raw("tenants", id)).not.toHaveProperty("workLeft");
+  });
 
   it("throws while a task this version can't read is there, which no move can take", async () => {
     const one = await taskIn(HOME, 1);
@@ -220,6 +280,17 @@ describe("giveWorkBack", () => {
     brand("ten_homeless", { organisationId: "org_ten_homeless" });
     await giveWorkBack(HOME, "usr_maya", stores);
     expect(whereIs(theirs)).toBe("org_ten_homeless");
+  });
+
+  it("counts a brand whose record is damaged as one with nowhere to take its Work, and never erases that", async () => {
+    const theirs = await taskIn(HOME, 1, "ten_damaged");
+    us.seed("tenants", "ten_damaged", { organisationId: GROUP, tenantName: 7 });
+    expect(await countWorkToGiveBack(HOME, stores)).toEqual({ tasks: 0, stays: ["ten_damaged"] });
+    expect((await refused()).whose).toEqual(["ten_damaged"]);
+    expect(whereIs(theirs)).toBe(HOME);
+    // A record that can't be read now is another thing: nobody knows, so it is tried again.
+    const down = { ...stores, controlDb: failingDocReads(us, "tenants", ["ten_damaged"]) };
+    for (const asked of [giveWorkBack(HOME, "usr_maya", down), countWorkToGiveBack(HOME, down)]) await expect(asked).rejects.not.toBeInstanceOf(WorkStaysError);
   });
 
   it("throws for what is this id's own brand's, when it lost its organisation and left its Work there", async () => {

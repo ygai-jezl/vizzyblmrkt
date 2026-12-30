@@ -523,6 +523,33 @@ describe("with its organisation", () => {
     expect(await getWorkSession(OTHER_ORG, s.id, "us", stores)).toMatchObject({ taskIds: [mine.id] });
   });
 
+  it.each([
+    ["in another organisation", { organisationId: "org_ten_third" }],
+    ["another brand's", { brandId: "ten_other" }],
+  ])("a brand move leaves a session that is %s by the time it gets to it", async (_what, now) => {
+    const s = await started();
+    us.onBeforeCommit = () => us.collection(WORK_SESSIONS).doc(s.id).update(now) as Promise<void>;
+    expect(await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, new Set())).toEqual({ sessions: 0, notes: 0 });
+    expect(us.raw(WORK_SESSIONS, s.id)).toMatchObject({ organisationId: ORG, ...now });
+  });
+
+  it("a brand move leaves what the brand has in an organisation it isn't leaving", async () => {
+    const elsewhere = aSession({ keyId: NINA_KEY, organisationId: "org_ten_third", brandId: LUMEN_US });
+    us.seed(WORK_SESSIONS, elsewhere.id, { ...elsewhere });
+    us.seed(WORK_SESSION_NOTES, "n1", { ...aNote(elsewhere, { n: 1 }) });
+    expect(await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, new Set())).toEqual({ sessions: 0, notes: 0 });
+    expect([us.raw(WORK_SESSIONS, elsewhere.id), us.raw(WORK_SESSION_NOTES, "n1")].map((x) => x?.organisationId)).toEqual(["org_ten_third", "org_ten_third"]);
+  });
+
+  it("a brand move unlinks a closed session that stays too, and ends nothing of it a second time", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const sam = linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), mine);
+    await save({ ...sam, state: "closed", closed: { by: { kind: "person", id: "uid_sam" }, at: T_SESSION, why: "person" } });
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
+    expect(eu.raw(WORK_SESSIONS, sam.id)).toMatchObject({ state: "closed", taskIds: [], streams: [] });
+    expect(us.dump(WORK_LOG).filter((x) => x.kind === "entry")).toEqual([]);
+  });
+
   it("a brand move unlinks a session that stays from a task that moved, and its workstream ends before the task's rows move", async () => {
     const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
     const sam = await save(linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), mine));

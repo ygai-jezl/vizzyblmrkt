@@ -94,7 +94,7 @@ export default function OrganisationBrandsHelp({ sharing = isConnectorsSharingEn
       <P>
         Moving a brand never removes anyone from its team, or anything it made. Its tasks in Work go with it. Tasks for the
         whole business stay with the organisation it leaves. When that leaves it with no brands, nobody can open those tasks
-        any more, and they are deleted if the brand is moved out again later. To keep one, add it as a new task before you
+        any more, and they may be deleted when the brand is moved out again. To keep one, add it as a new task before you
         bring the brand in.
       </P>
 

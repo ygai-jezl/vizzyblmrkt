@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
   attachBrandToOrganisation,
+  countBrandWork,
   dropOrganisationHold,
   getOrganisation,
   getTenantById,
   getTenantsForUser,
+  hasWholeBusinessTasks,
   isBrandAdminByRow,
   listOrganisationConnections,
   mayMoveBrand,
@@ -86,6 +88,11 @@ export interface BringInCandidate {
   parts: string[] | null;
   /** The connections the organisation it leaves holds, disconnected when this leaves it with no brands. */
   emptiedConnections: number;
+  /**
+   * Whether this leaves tasks for its whole business where nobody can open them: they stay with the
+   * organisation it leaves, with no brands. False where Work is off; null when they couldn't be read now.
+   */
+  leavesTasks: boolean | null;
 }
 
 export interface OrganisationBrandsScreen {
@@ -197,6 +204,7 @@ async function bringInCandidates(owner: OrganisationOwner, deps: OrganisationBra
         narrower: narrowerOf(t, owner.organisation.plan),
         parts: partsFor(held, t.id),
         emptiedConnections: alone ? (held?.length ?? 0) : 0,
+        leavesTasks: alone && isWorkEnabled() ? await hasWholeBusinessTasks(from.id, workStoresOf(deps)) : false,
       };
     } catch (err) {
       warn(`a brand to bring in didn't load`, err);
@@ -264,13 +272,16 @@ export function moveRefused<T>(check: { why: BrandMoveRefusal; brand?: Tenant },
 const WORK_MOVE_TRIES = 3;
 const WORK_MOVE_MS = 20_000;
 
+/** How long Move out spends, before it moves the brand, on taking Work of others from an organisation id the brand would take up again. */
+const GIVE_BACK_MS = 15_000;
+
 /**
  * After a brand left an organisation: take its Work tasks to the one it joined (first, before
  * anything that could clear the one it left), end its parts from the one it left, and disconnect
  * that one's connections when it is left with no brands. Taking the Work along is tried again
  * when it fails partway, since each run carries on from what is left (repointBrandWork), but not once
  * its time is up. What is left after that goes along with the scheduled run (`comingLater`), as the
- * move's note says.
+ * move's note says, and so does a task this version of the code can't read.
  */
 async function afterLeaving(
   brand: Tenant,
@@ -287,7 +298,9 @@ async function afterLeaving(
   const stopAt = Date.now() + WORK_MOVE_MS;
   for (let attempt = 1; attempt <= WORK_MOVE_TRIES; attempt++) {
     try {
-      await repointBrandWork({ tenantId: brand.id, region: brand.region }, fromOrganisationId, toOrganisationId, by, workStoresOf(deps), undefined, () => Date.now() > stopAt);
+      const its = { tenantId: brand.id, region: brand.region };
+      await repointBrandWork(its, fromOrganisationId, toOrganisationId, by, workStoresOf(deps), undefined, () => Date.now() > stopAt);
+      comingLater = (await countBrandWork(its, fromOrganisationId, workStoresOf(deps))) > 0;
       break;
     } catch (err) {
       if (attempt < WORK_MOVE_TRIES && !(err instanceof WorkMoveCutShortError)) continue;
@@ -362,10 +375,10 @@ export const MoveOutParamSchema = z.string().min(1).max(128);
  * as its only owner (never the old owners of an id taken up again): they own this organisation and
  * have a real admin row for the brand (mayMoveBrand). An empty org_<tenantId> it would take up is
  * cleared first, one move at a time, and the move refuses to take up any other (pick 21). While some
- * of the Work kept under that id is somebody's and can't be taken to them, it isn't taken up either:
- * the brand gets a new one. Then the brand's parts from this organisation end. Its connections stay where they are
- * kept and keep serving the brands left, in any region, even when they were connected from this
- * brand (pick 2).
+ * of the Work kept under that id is somebody's and can't be taken to them, or not in the time a press
+ * has, it isn't taken up either: the brand gets a new one. Then the brand's parts from this organisation
+ * end. Its connections stay where they are kept and keep serving the brands left, in any region, even
+ * when they were connected from this brand (pick 2).
  */
 export async function moveBrandOut(owner: OrganisationOwner, tenantId: string, deps: OrganisationBrandsDeps = {}): Promise<ServiceResult<MoveDone>> {
   const control = controlOf(deps);
@@ -380,13 +393,14 @@ export async function moveBrandOut(owner: OrganisationOwner, tenantId: string, d
   let hold: string | undefined;
   try {
     const empty = await reusableOrganisationId(tenantId, control);
-    const cleared = empty ? await clearOrganisationIdForReuse(empty, by, deps) : null;
+    const stopAt = Date.now() + GIVE_BACK_MS;
+    const cleared = empty ? await clearOrganisationIdForReuse(empty, by, deps, () => Date.now() > stopAt) : null;
     if (empty && !cleared) return refuse(409, "moving", BRANDS_COPY.moving);
     if (cleared) [takeUp, hold] = [empty, cleared.hold];
   } catch (err) {
     // Never take an id up while it may still carry a sign in, or somebody's Work.
     warn(`clearing an organisation id for ${tenantId} failed`, err);
-    if (!(err instanceof WorkStaysError)) return refuse(503, "busy", BRANDS_COPY.busy);
+    if (!(err instanceof WorkStaysError || err instanceof WorkMoveCutShortError)) return refuse(503, "busy", BRANDS_COPY.busy);
   }
   let res: Awaited<ReturnType<typeof moveBrandToNewOrganisation>> = null;
   try {

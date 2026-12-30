@@ -189,15 +189,15 @@ async function main() {
     const existing = await tenantLib.getOrganisation(orgId);
     // As ensureBrandOrganisation decides, on the raw record: an empty org_<id> is reused even when it
     // doesn't parse (so its connections are cleared first), one that lists the brand relinks on its own
-    // plan, and one that is another brand's, by its list or by that brand's own record, is a conflict.
+    // plan, and any other is a conflict: another brand's, by its list or by that brand's own record, or
+    // one a brand has only just left.
     const reusable = await tenantLib.reusableOrganisationId(brand.id);
+    const isFree = !(await tenantLib.organisationMembership(orgId)).exists && !(await tenantLib.isNamedByABrand(orgId));
     const row: Row = reusable
       ? { id: brand.id, action: "reuse", orgId, plan }
       : existing?.brandIds.includes(brand.id)
         ? { id: brand.id, action: "relink", orgId, plan: existing.plan }
-        : await tenantLib.organisationIsEmpty(orgId)
-          ? { id: brand.id, action: "create", orgId, plan }
-          : { id: brand.id, action: "conflict", orgId, plan };
+        : { id: brand.id, action: isFree ? "create" : "conflict", orgId, plan };
     rows.push(row);
     if (row.action === "conflict") continue;
     const changes = accessChanges(brand, row.plan);
@@ -211,8 +211,8 @@ async function main() {
   say(`Narrower: ${count(previews.filter((c) => c.narrower).length, "brand")}. Wider: ${count(previews.filter((c) => c.wider).length, "brand")}.`);
   const conflicts = rows.filter((r) => r.action === "conflict");
   if (conflicts.length) {
-    say(`Conflicts stay open (no organisation): their org_<id> is another brand's. Give each its own with scripts/move-brand.ts --tenant <tenantId> --to new --plan <plan>.`);
-    for (const r of conflicts) console.log(`  ${r.id}: ${r.orgId} is another brand's`);
+    say(`Conflicts stay open (no organisation): their org_<id> is another brand's, or was one's until a few minutes ago. Give each its own with scripts/move-brand.ts --tenant <tenantId> --to new --plan <plan>.`);
+    for (const r of conflicts) console.log(`  ${r.id}: ${r.orgId}`);
   }
   const blocked = guardChanges(previews, ALLOW);
   if (!APPLY) {
@@ -241,13 +241,14 @@ async function main() {
     }
   }
   say(`done: ${results.created!.length} given an organisation, ${results.exists!.length} had one, ${results.conflict!.length} conflicts, ${results.missing_brand!.length} missing, ${results.failed!.length} failed.`);
-  for (const id of results.conflict!) console.log(`  conflict: ${id} (${tenantLib.organisationIdFor(id)} is another brand's)`);
+  for (const id of results.conflict!) console.log(`  conflict: ${id} (${tenantLib.organisationIdFor(id)} is another brand's, or was one's until a few minutes ago)`);
   for (const id of results.missing_brand!) console.log(`  missing: ${id}`);
   say("Run --check next.");
   if (results.failed!.length) process.exit(1);
 }
 
-main().catch((err) => {
+/** Over once it has done all it was asked to (scripts/move-brand.test.ts runs it on databases in memory). */
+export const done = main().catch((err) => {
   console.error(`[${TOOL}] failed:`, err instanceof Error ? err.message : err);
   process.exit(1);
 });

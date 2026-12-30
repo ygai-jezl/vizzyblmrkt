@@ -53,7 +53,7 @@ const everythingIn = (organisationId: string, tasks: number) => ({ work_tasks: {
 
 function world(cafe: { region: Region; organisationId: string }) {
   dbs = { us: new FakeFirestore(), eu: new FakeFirestore(), asia: new FakeFirestore() };
-  const at = new Date(T).toISOString();
+  const at = new Date(T - 60 * MIN).toISOString();
   const organisation = (id: string, brandIds: string[]) => dbs.us.seed("organisations", id, { name: id, plan: "ultra", planSince: at, brandIds, ownerIds: ["usr_priya"], createdBy: "usr_priya", createdAt: at, updatedAt: at });
   organisation(HOME, cafe.organisationId === HOME ? [CAFE] : []);
   organisation(GROUP, cafe.organisationId === GROUP ? ["ten_fernhill", CAFE] : ["ten_fernhill"]);

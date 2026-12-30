@@ -1604,7 +1604,8 @@ export function leavingWords(from: string, parts: readonly string[] | null, opts
 export function bringInTextWords(c: BringInCandidate, org: string, plan: string): string {
   const head = `${c.name} joins ${org} and takes its plan, ${plan}.`;
   const leaving = leavingWords(c.organisation.name, c.parts, { emptied: c.organisation.alone ? { connections: c.emptiedConnections, alone: true } : undefined });
-  return c.parts && c.parts.length ? `${head} The plan turns nothing off.${leaving}` : `${head} Nothing it uses today is turned off.${leaving}`;
+  const tasks = c.leavesTasks === false ? "" : ` ${c.leavesTasks ? "Its tasks" : "Any tasks it has"} for the whole business stay behind, where nobody can open them any more. To keep one, add it as a new task first.`;
+  return c.parts && c.parts.length ? `${head} The plan turns nothing off.${leaving}${tasks}` : `${head} Nothing it uses today is turned off.${leaving}${tasks}`;
 }
 
 /** The Move out confirm: "YouGrow gets an organisation of its own on Ultra, the same plan, with you as its only owner. …" */

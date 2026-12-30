@@ -738,6 +738,20 @@ describe("each job's code loads only when its switch is on", () => {
     expect([...loaded]).toEqual([]);
   });
 
+  it("keeps brand moves inside the tick's own time, however late in it they start", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    const post = await freshRoute();
+    // The clock is read as the tick begins, and 95 seconds have gone by the next time.
+    const began = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValueOnce(began).mockReturnValue(began + 95_000);
+    try {
+      expect((await post(machine())).status).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(workMoves.finishWorkMoves).toHaveBeenLastCalledWith({ deadlineMs: began + 105_000 });
+  });
+
   it("loads only the connected data lane with only CONNECTORS_ENABLED on", async () => {
     vi.stubEnv("CONNECTORS_ENABLED", "true");
     const post = await freshRoute();

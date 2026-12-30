@@ -998,6 +998,16 @@ export async function countWorkTasks(organisationId: string, stores: WorkStores 
   return { count: r.rows.reduce((a, b) => a + b, 0), unanswered: r.unanswered };
 }
 
+/** Whether the organisation has tasks for its whole business, open or done, in any region. Null: not seen, and a region didn't answer. */
+export async function hasWholeBusinessTasks(organisationId: string, stores: WorkStores = {}): Promise<boolean | null> {
+  const found = await acrossRegions(async (region) => {
+    const snap = await regionStore(region, stores).collection(WORK_TASKS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", null).limit(1).get();
+    return { rows: snap.docs.map((d) => d.id), unreadable: 0 };
+  });
+  if (found.rows.length > 0) return true;
+  return found.unanswered.length > 0 ? null : false;
+}
+
 /**
  * The fields listWorkLog reads from a row: every field a log row has but the weekly retro's entry
  * body (`retro`, learning loops step 6), which a year of the Log's reads would otherwise load once
@@ -1674,14 +1684,14 @@ async function bringAfterTasks(store: FirestoreLike, taskIds: readonly string[],
   const out: AboutTasks = { rows: 0, plans: 0 };
   const lots: string[][] = [];
   for (let i = 0; i < taskIds.length; i += TASKS_A_QUERY) lots.push(taskIds.slice(i, i + TASKS_A_QUERY));
-  const strayed = async (kept: string, some: readonly string[][]) => {
-    const found = await Promise.all(some.map((ids) => everyRow(store.collection(kept).where("taskId", "in", ids), ORG_FIELD)));
+  const strayed = async (kept: CollectionLike, some: readonly string[][]) => {
+    const found = await Promise.all(some.map((ids) => everyRow(kept.where("taskId", "in", ids), ORG_FIELD)));
     return found.flat().flatMap((d) => (d.data[ORG_FIELD] === organisationId ? [] : [d.id]));
   };
   for (let i = 0; i < lots.length; i += AT_ONCE) {
     carryOn(enough);
     const some = lots.slice(i, i + AT_ONCE);
-    const [plans, rows] = await Promise.all([strayed(WORK_PLANS, some), strayed(WORK_LOG, some)]);
+    const [plans, rows] = await Promise.all([strayed(store.collection(WORK_PLANS), some), strayed(store.collection(WORK_LOG), some)]);
     await movePlans(store, plans, organisationId, enough);
     await moveRows(store, rows, organisationId, enough);
     out.plans += plans.length;
@@ -1791,7 +1801,6 @@ export async function repointBrandWork(
       about.plans += sent.plans;
     }
   }
-  carryOn(enough);
   // The coding sessions made with a key in the brand, and their notes, keeping links only to the
   // tasks that moved. Their open workstreams on tasks that stayed end in the organisation they leave.
   const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores), () => carryOn(enough));
@@ -1848,8 +1857,8 @@ export async function whoseWorkIn(organisationId: string, stores: WorkStores = {
   return out;
 }
 
-/** Take the Log rows and plans kept under an organisation to where the tasks they are about are now, in every region. Says how many. */
-export async function sendAfterTasks(organisationId: string, stores: WorkStores = {}): Promise<number> {
+/** Take the Log rows and plans kept under an organisation to where the tasks they are about are now, in every region, until `enough`. Says how many. */
+export async function sendAfterTasks(organisationId: string, stores: WorkStores = {}, enough?: Enough): Promise<number> {
   let sent = 0;
   for (const region of provisionedRegions()) {
     const store = regionStore(region, stores);
@@ -1864,8 +1873,8 @@ export async function sendAfterTasks(organisationId: string, stores: WorkStores 
       }
     }
     for (const [there, strayed] of to) {
-      await movePlans(store, strayed.plans, there);
-      await moveRows(store, strayed.rows, there);
+      await movePlans(store, strayed.plans, there, enough);
+      await moveRows(store, strayed.rows, there, enough);
     }
   }
   return sent;

@@ -113,14 +113,14 @@ export async function createTenant(
  * patch — a tenant can never be re-homed to another region. So are the
  * organisation link and the plan copy (`organisationId`, `orgPlan`): only
  * src/lib/tenant/organisations.ts writes them, in the organisation's
- * transaction. And whether the brand is stopped or being deleted (`status`,
- * `stoppedAt`, `deletingAt`): only setBrandStopped below and ./brandDeletion.ts
- * write those. Stamps `updatedAt`. Used by admin settings, e.g. the per-tenant
- * MailChimp / email-provider config.
+ * transaction. And whether the brand is or was stopped, or is being deleted
+ * (`status`, `stoppedAt`, `stops`, `deletingAt`): only setBrandStopped below and
+ * ./brandDeletion.ts write those. Stamps `updatedAt`. Used by admin settings,
+ * e.g. the per-tenant MailChimp / email-provider config.
  */
 export async function updateTenantConfig(
   id: string,
-  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt" | "deletingAt">>,
+  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt" | "stops" | "deletingAt">>,
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<void> {
   const {
@@ -131,6 +131,7 @@ export async function updateTenantConfig(
     orgPlan: _p,
     status: _s,
     stoppedAt: _a,
+    stops: _t,
     deletingAt: _d,
     ...rest
   } = patch as Record<string, unknown>;
@@ -140,11 +141,15 @@ export async function updateTenantConfig(
     .update({ ...rest, updatedAt: new Date().toISOString() });
 }
 
+/** A figure looks back about 100 days (src/lib/metrics/productTotals.ts), so an older stop is dropped. */
+const STOPS_KEPT_DAYS = 180;
+
 /**
  * Stop a brand or start it again on its record, with one row on its organisation's change log in the
  * same transaction: asked twice, it changes nothing and logs nothing. A brand with no organisation
  * logs under the id it would start in. One marked `suspended` by hand has no `stoppedAt`: stopping
- * it writes one. One whose deletion has begun is never started again ("deleting"): part of it may be
+ * it writes one, and started again without, nobody knows since when, so it counts from its first
+ * day. One whose deletion has begun is never started again ("deleting"): part of it may be
  * gone. This is only the record. src/lib/brands/stop.ts is what people use: it refuses the main brand
  * and signs people out.
  */
@@ -162,7 +167,12 @@ export async function setBrandStopped(
     const isStopped = isStoppedBrand(brand);
     if (change.stopped ? isStopped && typeof brand.stoppedAt === "string" : !isStopped) return "already";
     const at = new Date().toISOString();
-    tx.update(ref, change.stopped ? { status: "suspended", stoppedAt: at, updatedAt: at } : { status: "active", stoppedAt: FieldValue.delete(), updatedAt: at });
+    if (change.stopped) tx.update(ref, { status: "suspended", stoppedAt: at, updatedAt: at });
+    else {
+      const oldest = new Date(Date.parse(at) - STOPS_KEPT_DAYS * DAY_MS).toISOString();
+      const stops = (TenantSchema.shape.stops.parse(brand.stops) ?? []).filter((s) => s.to > oldest);
+      tx.update(ref, { status: "active", stoppedAt: FieldValue.delete(), stops: [...stops, { from: brand.stoppedAt ?? brand.createdAt, to: at }], updatedAt: at });
+    }
     logChange(tx, db, { organisationId: organisationIdOf(snap) ?? organisationIdFor(id), kind: change.stopped ? "brand.stopped" : "brand.started", tenantId: id, actor: change.actor, at });
     return "changed";
   });

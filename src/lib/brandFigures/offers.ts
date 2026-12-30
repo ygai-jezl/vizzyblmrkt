@@ -225,6 +225,8 @@ export function whyNot(a: NoTotal): string | null {
       return `YouGrow can't see that it was arriving ${a.kind === "first_week" ? `from ${ARRIVED_FROM} people ` : ""}before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "stopped":
       return `YouGrow can't see that it was still arriving after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+    case "brand_stopped":
+      return `This brand was stopped for a time in or just after ${when}, and what ${a.productName} sent then wasn't kept. ${a.kind === "first_week" ? "A share of those months would be wrong" : "A count of that month would be too low"}, so YouGrow offers none.`;
     case "few_left":
       // How often is left out beside how many people did it, which says the rest.
       if (a.kind === "often") return null;
@@ -253,6 +255,7 @@ function notesOf({ answers, more }: Pick<Counted, "answers" | "more">, product: 
   const late = answers.find((a) => !a.ok && a.gap === "sign_ups_late");
   const since = answers.find((a) => !a.ok && a.gap === "heard_since");
   return [
+    ...new Set(answers.flatMap((a) => (!a.ok && a.gap === "brand_stopped" ? (whyNot(a) ?? []) : []))),
     ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
     ...(since?.period
       ? [`YouGrow heard of nobody in ${product} before ${periodWords({ from: since.period.from, to: endOfMonth(since.period.from) })}, so it can't tell how many people signed up before it was connected. It offers what people do in their first week once it has been connected for two whole months.`]
@@ -327,7 +330,8 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       continue;
     }
     const why = asked.has(askKey({ ...a, connectionId: product.id })) ? null : whyNot(a);
-    if (!why) continue;
+    // A stop of the brand is why for all of them, so a note says it once.
+    if (!why || a.gap === "brand_stopped") continue;
     // One line an event: too few people is why each of its figures waits.
     if (a.event && a.kind !== "first_week") {
       if (shortEvents.has(a.event)) continue;

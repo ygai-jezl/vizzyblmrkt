@@ -787,6 +787,10 @@ export const WorkLeftSchema = z.object({
 });
 export type WorkLeft = z.infer<typeof WorkLeftSchema>;
 
+/** A time a brand was stopped, from when to when it was started again (ISO). */
+export const BrandStopSchema = z.object({ from: z.string().max(40), to: z.string().max(40) });
+export type BrandStop = z.infer<typeof BrandStopSchema>;
+
 export const TenantSchema = z.object({
   id: z.string(),
   tenantName: z.string(),
@@ -806,6 +810,12 @@ export const TenantSchema = z.object({
    * setBrandStopped (src/lib/tenant/control.ts) alone; deleting a brand waits a day from it.
    */
   stoppedAt: z.string().max(40).optional().catch(undefined),
+  /**
+   * When it was stopped and started again lately, the newest last. What its app sent then was refused,
+   * so no figure is offered of a month with one in it (src/lib/metrics/productTotals.ts). Written by
+   * setBrandStopped alone.
+   */
+  stops: z.array(BrandStopSchema).optional().catch(undefined),
   /**
    * When its deletion began (ISO), if one did. From then on it can only be deleted, never started
    * again: part of it may be gone. Written by beginBrandDeletion (src/lib/tenant/brandDeletion.ts).

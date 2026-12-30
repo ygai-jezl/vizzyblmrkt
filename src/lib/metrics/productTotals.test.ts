@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACME_APP, FIGURES_NOW, acmeApp, monthOf, seedEvents, seedUsers, type SeededEvent, type SeededUser } from "@/lib/brandFigures/testing/product";
+import { ACME_APP, FIGURES_NOW, acmeApp, madeUpBrand, monthOf, seedEvents, seedUsers, type SeededEvent, type SeededUser } from "@/lib/brandFigures/testing/product";
 import type { TenantContext } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ProductConnection } from "@/lib/types/productConnection";
@@ -16,6 +16,8 @@ const around = (event: string) => seedEvents(db, ["2026-10-05T10:00:00.000Z", "2
 
 /** What is kept beside the product, as this says it. */
 const kept = (over: Record<string, unknown>) => db.seed("connection_diagnostics", ACME_APP, { tenantId: "ten_acme", observedEvents: {}, observedTraits: {}, recentRejections: [], updatedAt: "x", ...over });
+/** The brand's own record, with when it was stopped and started again. */
+const stopped = (...stops: [from: string, to: string][]) => db.seed("tenants", "ten_acme", madeUpBrand("Acme", { stops: stops.map(([from, to]) => ({ from, to })) }));
 const SINCE_JUNE = Object.fromEntries(["e:booking_made", "s:add_clinic"].map((key) => [key, { accounts: 10, day: "2026-06-12" }]));
 
 beforeEach(() => {
@@ -207,6 +209,34 @@ describe("who did it, and how often", () => {
     for (const kind of ["who", "often"] as const) expect(await read({ kind, event: "report_shared" })).toMatchObject({ ok: true, value: 25 });
   });
 
+  it("gives no figure of a month the brand was stopped in, or stopped as its last events arrived", async () => {
+    around("report_shared");
+    seedEvents(db, monthOf("report_shared", "2026-11", 15, { clinics: false }));
+    const both = async () => [await read({ kind: "who", event: "report_shared" }), await read({ kind: "often", event: "report_shared" })];
+    const inIt: [string, string][] = [
+      ["2026-11-10T08:00:00.000Z", "2026-11-12T08:00:00.000Z"],
+      // From before it, until after it, and all through it.
+      ["2026-10-20T08:00:00.000Z", "2026-11-01T00:00:00.000Z"],
+      ["2026-11-30T23:00:00.000Z", "2026-12-04T08:00:00.000Z"],
+      ["2026-09-01T08:00:00.000Z", "2026-12-20T08:00:00.000Z"],
+      // Its last events have two more days to arrive.
+      ["2026-12-02T23:00:00.000Z", "2026-12-04T08:00:00.000Z"],
+    ];
+    for (const stop of inIt) {
+      stopped(stop);
+      // How many it did see is never said: that count is too low.
+      for (const r of await both()) expect(r, stop.join(" to ")).toMatchObject({ ok: false, gap: "brand_stopped", seen: null, period: NOV });
+    }
+    const outside: [string, string][] = [
+      ["2026-10-20T08:00:00.000Z", "2026-10-31T23:59:59.999Z"],
+      ["2026-12-03T00:00:00.001Z", "2026-12-04T08:00:00.000Z"],
+    ];
+    stopped(...outside);
+    for (const r of await both()) expect(r).toMatchObject({ ok: true, value: 15 });
+    stopped(...outside, inIt[0]!);
+    for (const r of await both()) expect(r).toMatchObject({ ok: false, gap: "brand_stopped" });
+  });
+
   it("leaves out people the product marks as excluded, in what they did and at the floor", async () => {
     around("report_shared");
     // Enough to be looked up in more than one read.
@@ -241,6 +271,17 @@ describe("the first week", () => {
     expect(await read({ kind: "first_week", event: "booking_made" })).toMatchObject({
       ok: true, value: 38, unit: "percent", part: 24, base: 64, people: 24, period: { from: "2026-10-01", to: "2026-11-30" },
     });
+  });
+
+  it("offers no share of months the brand was stopped in, or stopped in the 9 days after them", async () => {
+    seedUsers(db, [...others, ...cohort(64, 24)]);
+    const share = () => read({ kind: "first_week", event: "booking_made" });
+    for (const stop of [["2026-10-05T08:00:00.000Z", "2026-10-06T08:00:00.000Z"], ["2026-12-09T23:00:00.000Z", "2026-12-12T08:00:00.000Z"]] as [string, string][]) {
+      stopped(stop);
+      expect(await share(), stop.join(" to ")).toMatchObject({ ok: false, gap: "brand_stopped", seen: null, period: { from: "2026-10-01", to: "2026-11-30" } });
+    }
+    stopped(["2026-09-20T08:00:00.000Z", "2026-09-30T23:59:59.999Z"], ["2026-12-10T00:00:00.001Z", "2026-12-12T08:00:00.000Z"]);
+    expect(await share()).toMatchObject({ ok: true, value: 38 });
   });
 
   it("holds both sides of the share to the floor, so nobody can be worked out from its two counts", async () => {

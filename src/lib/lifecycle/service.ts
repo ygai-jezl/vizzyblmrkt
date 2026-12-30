@@ -27,6 +27,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { zodReason } from "@/lib/connect/protocol";
 import { isAssetTranslationsEnabled } from "@/lib/i18n/flags";
+import { publishLifecycleVersion } from "@/lib/tenant/lifecyclePublish";
 import { markTranslationsQueued } from "@/lib/tenant/translations";
 import { NO_CATALOG, validateLifecycleDraft, type GraphIssue } from "./graph";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
@@ -486,27 +487,10 @@ export async function publishLifecycleJourney(
   const liveTracking = isLifecycleSendTrackingEnabled() && !waitlist;
   const style = draft.data.settings.emailStyle ?? null;
   const translations = isAssetTranslationsEnabled();
-  let version: LifecycleVersion;
-  try {
-    version = await repo.lifecycleVersions.create(versionDocId(journey.id, number), {
-      journeyId: journey.id,
-      version: number,
-      graph: draft.data.graph,
-      pools: draft.data.pools,
-      settings: withJourneyEmailStyle(draft.data.settings, style),
-      publishedAt: now,
-      publishedBy: ctx.userId ?? ctx.email ?? null,
-      // A draft a restore filled says which version it came from (Settings › History).
-      ...(journey.draftRestoredFrom ? { restoredFrom: journey.draftRestoredFrom.version } : {}),
-    });
-  } catch (err) {
-    // Two publishes raced for the same version number.
-    if (err instanceof TenantIsolationError) return fail(409, "publish_conflict");
-    throw err;
-  }
+  // Everyone on its launch's list goes in after this: a first pass now, and the tick carries on with a big one.
+  const backfill = { status: "running" as const, cursor: null, enrolled: 0, updatedAt: now };
   const patch = {
     publishedVersion: number,
-    status: journey.status === "draft" ? ("active" as const) : journey.status,
     liveSince: journey.liveSince ?? now,
     updatedAt: now,
     // The journey it continues from, as published: how the runner finds what follows a journey.
@@ -520,25 +504,43 @@ export async function publishLifecycleJourney(
     // Its emails in other languages (ASSET_TRANSLATIONS_ENABLED): the translations lane checks them
     // against the brand's languages on its next run. Publishing itself translates nothing.
     ...(translations ? { translationsDue: true, translationsDueAt: now } : {}),
+    ...(backfillCampaign ? { backfill } : {}),
   };
-  await repo.lifecycleJourneys.update(journey.id, patch);
+  const published = await publishLifecycleVersion(
+    ctx,
+    {
+      journey,
+      id: versionDocId(journey.id, number),
+      version: {
+        journeyId: journey.id,
+        version: number,
+        graph: draft.data.graph,
+        pools: draft.data.pools,
+        settings: withJourneyEmailStyle(draft.data.settings, style),
+        publishedAt: now,
+        publishedBy: ctx.userId ?? ctx.email ?? null,
+        // A draft a restore filled says which version it came from (Settings › History).
+        ...(journey.draftRestoredFrom ? { restoredFrom: journey.draftRestoredFrom.version } : {}),
+      },
+      patch,
+    },
+    deps.db,
+  );
+  // Somebody else published it at the same moment.
+  if (!published) return fail(409, "publish_conflict");
   if (translations) {
     await markTranslationsQueued(ctx.tenantId, now, deps.db).catch((err) =>
       console.warn(`[lifecycle] translations mark ${ctx.tenantId}/${journey.id}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
     );
   }
-  const published = { ...journey, ...patch };
   if (backfillCampaign) {
-    const backfill = { status: "running" as const, cursor: null, enrolled: 0, updatedAt: now };
-    await repo.lifecycleJourneys.update(journey.id, { backfill });
-    // A first pass now; the tick carries on with a big list.
     await backfillWaitlistJourney(
       ctx,
-      { journey: { ...published, backfill }, version, campaign: backfillCampaign },
+      { ...published, campaign: backfillCampaign },
       { db: deps.db, deadlineAt: Date.now() + 15_000 },
     ).catch((err) => console.warn(`[lifecycle] backfill ${ctx.tenantId}/${journey.id}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`));
   }
-  return ok({ journey: published, version });
+  return ok(published);
 }
 
 /**

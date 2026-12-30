@@ -240,7 +240,12 @@ export interface RefreshRecord {
   proposal: { count: number; kinds: Partial<Record<ProposalKind, number>>; at: string } | null;
   decision: { outcome: "applied" | "nothing" | "dismissed" | "stopped" | "failed"; accepted: number; real: boolean; at: string; byUid: string | null } | null;
   cost: { searches: number; tokens: number; cents: number } | null;
-  /** Search Console 28 days before and after the decision, beside the brand's articles left alone. */
+  /**
+   * When the live page changed, as the daily look saw it: the last day it still showed the old copy
+   * and the first day it showed the new. Missing until a look has read the page since the change.
+   */
+  page?: { oldOn: string | null; newOn: string | null };
+  /** Search Console's 28 days before and after the live page changed, beside the brand's articles left alone. */
   outcome: {
     searchConsole: boolean;
     before: PageWindow | null;

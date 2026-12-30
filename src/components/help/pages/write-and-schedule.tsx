@@ -1014,7 +1014,8 @@ export default function WriteAndScheduleHelp({
                 ["Refresh reviews aren't included in this brand's plan.", "Ask whoever runs your copy of YouGrow to include them, or press Checked, nothing to change once you've looked yourself."],
                 ["This brand has used its refresh reviews for this month.", "Reviews start again next month. Meanwhile you can edit the article yourself."],
                 [NOTHING_FITS_SAID, "The article, or what a change was based on, isn't as the review read it. A new review looks at it as it is now."],
-                ["Your page doesn't show the update yet. Republish it with the new copy and date.", "Copy the article again and paste it into your site, with its date line."],
+                ["Your page doesn't show the update yet. Republish it with the new copy and date. Its results count from then.", "Copy the article again and paste it into your site, with its date line. The 28 days after a refresh start once your page shows it."],
+                ["Your page shows the new copy with its old date. Republish it with the new date.", "Copy the article's date line again and paste it into your site, and update the page's own date if your site keeps one."],
                 ["No earlier versions yet. YouGrow keeps one each time Apply, Regenerate or Restore replaces the copy.", "Nothing to do. A version is kept the next time the copy is replaced."],
               ] as Array<[string, string]>)
             : []),

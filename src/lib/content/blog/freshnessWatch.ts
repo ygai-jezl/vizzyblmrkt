@@ -27,7 +27,10 @@ import { articleFreshness, assignClock, inNewArticleGrace, nextEvents } from "./
 import { nextDates, utcDay } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
+import { changeShows } from "./live";
 import { outlineArticle } from "./outline";
+import { notePageSeen } from "./refreshRecords";
+import { readVersions } from "./versions";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
 import { lookAtPress, type NewerSourcesDeps } from "./newerSources";
 import { newerSourceNow, newerSourceReason, settledNewerSource, withNewer } from "./newerSourceReason";
@@ -65,12 +68,20 @@ export const FRESHNESS_WATCH = {
   PAGE_BEHIND_PER_DAY: 10,
 } as const;
 
-/** Said when a refreshed article's live page doesn't show its new Updated date yet. */
-export const PAGE_BEHIND_SAID = "Your page doesn't show the update yet. Republish it with the new copy and date.";
+/** Said when a refreshed article's live page doesn't show the update yet: its results wait for it (refreshOutcome.ts). */
+export const PAGE_BEHIND_SAID = "Your page doesn't show the update yet. Republish it with the new copy and date. Its results count from then.";
+/** Said when the page shows the new copy, still under its old date. */
+export const PAGE_DATE_BEHIND_SAID = "Your page shows the new copy with its old date. Republish it with the new date.";
 
 export { articlePageKey, bareHost, freshnessWatchId } from "./freshnessPages";
 
 export type LinkState = "ok" | "dead" | "unknown";
+
+interface PageSeen {
+  published: string | null;
+  modified: string | null;
+  text?: string;
+}
 
 export interface FreshnessDeps {
   db?: FirestoreLike;
@@ -84,8 +95,8 @@ export interface FreshnessDeps {
   /** Open questions on each of the given subjects. */
   openQuestions?: (ctx: TenantContext, subjectIds: string[]) => Promise<Map<string, number>>;
   checkLink?: (url: string) => Promise<LinkState>;
-  /** The dates a live page gives itself (null when it can't be read). */
-  pageDates?: (url: string) => Promise<{ published: string | null; modified: string | null } | null>;
+  /** The dates a live page gives itself, and its text (null when it can't be read). */
+  pageDates?: (url: string) => Promise<PageSeen | null>;
   /**
    * Keep up with them for this brand (REFRESH_THEIR_POINTS_ENABLED and its article_refresh and
    * competitor_articles grants; runFreshness works it out). Off or missing: the look is as before.
@@ -106,10 +117,20 @@ export interface FreshnessDeps {
   press?: NewerSourcesDeps["press"];
 }
 
-async function defaultPageDates(url: string): Promise<{ published: string | null; modified: string | null } | null> {
+async function defaultPageDates(url: string): Promise<PageSeen | null> {
   const page = await fetchSourcePage(url);
   if (!page || page.refused) return null;
-  return page.dates ?? { published: null, modified: null };
+  return { ...(page.dates ?? { published: null, modified: null }), text: page.text };
+}
+
+/**
+ * Whether a refreshed article's page shows its change by its words, for a page whose dates don't
+ * say so: against the copy kept just before the refresh. Null when that can't be told.
+ */
+async function wordsShow(ctx: TenantContext, a: LiveArticle, changedAt: string, text: string | undefined, db?: FirestoreLike): Promise<boolean | null> {
+  if (!text) return null;
+  const before = (await readVersions(ctx, a.plan.id, { db }))?.versions.find((v) => v.at <= changedAt);
+  return before ? changeShows(before.body, a.hub.body, text) : null;
 }
 
 async function defaultLosing(ctx: TenantContext, db?: FirestoreLike): Promise<Map<string, string>> {
@@ -211,7 +232,6 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const prior = await repo.getById(freshnessWatchId(ctx.tenantId));
   const today = now.toISOString().slice(0, 10);
   let linksToday = prior?.linksDay === today ? prior.linksToday : 0;
-  let pageBehindReads = 0;
   // An erase that takes Search Console's figures out while this look runs moves the record's count
   // on (freshnessErase.ts). This look read those figures before it, so from then on it writes none.
   // A read that fails can't tell, so that article gets none either.
@@ -229,6 +249,17 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   };
 
   const articles = await liveArticles(ctx, db);
+  // Refreshed articles whose page doesn't show it yet, the ones read longest ago first, so every one gets its turn.
+  const readAt = (a: LiveArticle) => a.hub.blog?.dates?.page?.readAt ?? "";
+  const toReadAgain = new Set(
+    isBlogRefreshEnabled()
+      ? articles
+          .filter((a) => a.url && a.hub.blog?.dates?.updated?.source === "change")
+          .sort((x, y) => readAt(x).localeCompare(readAt(y)))
+          .slice(0, FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY)
+          .map((a) => a.plan.id)
+      : [],
+  );
   const subjects = [...new Set(articles.map((a) => a.plan.blog?.subjectId).filter((s): s is string => Boolean(s)))];
 
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): once at the start of a look, what competitors
@@ -403,15 +434,24 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     if (newer) signals.push(newer);
 
     let dates = a.hub.blog!.dates!;
-    // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day.
-    if (isBlogRefreshEnabled() && dates.updated?.source === "change" && a.url && pageBehindReads < FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY) {
-      pageBehindReads += 1;
+    // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day. What
+    // it shows today is kept for the refresh's result, by its date or, when that doesn't say, its words.
+    if (toReadAgain.has(a.plan.id) && dates.updated && a.url) {
       const read = await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null);
       if (read) {
         const next = nextDates(dates, { page: read, now });
-        if (next.updated?.source === "change") onPage.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
-        await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, { setDates: (current) => (current ? nextDates(current, { page: read, now }) : current) }).catch(() => null);
-        dates = next;
+        const dated = next.updated?.source !== "change";
+        const shows = dated || (await wordsShow(ctx, a, dates.updated.at, read.text, db));
+        // A page with no date of its own whose words can't be told says nothing either way.
+        const seen = shows ? ("new" as const) : shows === false || read.modified ? ("old" as const) : null;
+        // Kept before its dates, which stop it being read again: one that couldn't be is tried tomorrow.
+        const kept = !seen || (await notePageSeen(ctx, a.plan.id, { at: now, shows: seen }, { db }));
+        if (!shows) onPage.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
+        else if (!dated && read.modified) onPage.push({ kind: "page_behind", detail: PAGE_DATE_BEHIND_SAID, hard: false });
+        if (kept) {
+          await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, { setDates: (current) => (current ? nextDates(current, { page: read, now }) : current) }).catch(() => null);
+          dates = next;
+        }
       }
     }
     const state = articleFreshness(

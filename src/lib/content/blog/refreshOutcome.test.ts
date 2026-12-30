@@ -26,6 +26,8 @@ const record = (over: Partial<RefreshRecord> & { reviewId: string }): RefreshRec
   proposal: { count: 4, kinds: { newer_figure: 1 }, at: "2026-11-25T09:10:00.000Z" },
   decision: { outcome: "applied", accepted: 2, real: true, at: "2026-11-25T10:00:00.000Z", byUid: "u1" },
   cost: { searches: 10, tokens: 40_000, cents: costCents({ searches: 10, tokens: 40_000 }) },
+  // Its live page showed the change the day it was applied.
+  page: { oldOn: null, newOn: "2026-11-25" },
   outcome: null,
   ...over,
 });
@@ -124,6 +126,56 @@ describe("what came of a refresh", () => {
     const out = (db.raw("refresh_records", "rr_rv_due") as unknown as RefreshRecord).outcome!;
     expect(out.control).toEqual({ before: 560, after: 560, pages: 1 });
     expect(out.lift).toBe(0.5);
+  });
+
+  describe("counts from when the live page changed", () => {
+    const dayDocs = async (_c: TenantContext, _k: DataConnection, from: string, to: string, each: (d: MetricSnapshot) => void) => days(from, to, each);
+    const deps = (db: FakeFirestore, now = NOW) => ({ db, now: () => now, connections: async () => [conn], dayDocs });
+    const applied = (at: string) => ({ outcome: "applied" as const, accepted: 2, real: true, at, byUid: "u1" });
+    const outcomeOf = (db: FakeFirestore, id: string) => (db.raw("refresh_records", id) as unknown as RefreshRecord).outcome;
+
+    it("not from when it was applied: a page updated two weeks later is measured from that day", async () => {
+      const db = new FakeFirestore();
+      db.seed("refresh_records", "rr_rv_late", rec({ reviewId: "rv_late", decision: applied("2026-11-11T10:00:00.000Z"), page: { oldOn: "2026-11-23", newOn: "2026-11-25" } }));
+      // 28 days on from Apply its page has shown the change for under three weeks.
+      expect(await measureOutcomes(ctx, deps(db, new Date("2026-12-12T12:00:00.000Z")))).toBe(0);
+      expect(outcomeOf(db, "rr_rv_late")).toBeNull();
+      expect(await measureOutcomes(ctx, deps(db))).toBe(1);
+      // 26 October to 22 November before, 26 November to 23 December after, nothing from the three days between.
+      expect(outcomeOf(db, "rr_rv_late")).toMatchObject({ before: { clicks: 280, impressions: 2800 }, after: { clicks: 420, impressions: 2800 } });
+    });
+
+    it("gives a page that never showed the change no result, however long it takes", async () => {
+      const db = new FakeFirestore();
+      db.seed("refresh_records", "rr_rv_never", rec({ reviewId: "rv_never", page: { oldOn: "2026-12-29", newOn: null } }));
+      db.seed("refresh_records", "rr_rv_unread", rec({ reviewId: "rv_unread", planId: "plan_2", page: undefined }));
+      expect(await measureOutcomes(ctx, deps(db))).toBe(0);
+      expect(await measureOutcomes(ctx, deps(db, new Date("2027-04-01T12:00:00.000Z")))).toBe(0);
+      expect(outcomeOf(db, "rr_rv_never")).toBeNull();
+      expect(outcomeOf(db, "rr_rv_unread")).toBeNull();
+    });
+
+    it("takes the page's own date when a live check saw the change before a look did", async () => {
+      const db = new FakeFirestore();
+      db.seed("refresh_records", "rr_rv_checked", rec({ reviewId: "rv_checked", decision: applied("2026-11-20T10:00:00.000Z"), page: undefined }));
+      const pages = (updatedOn: string | null) => ({ tenantId: "ten_A", pages: [{ key: "acme.example/blog/visibility", planId: "plan_1", workspaceId: "ws1", since: "2026-06-01", updatedOn }] });
+      // An update from before the refresh isn't the refresh.
+      db.seed("freshness_watch", "fw_ten_A", pages("2026-09-02"));
+      expect(await measureOutcomes(ctx, deps(db))).toBe(0);
+      db.seed("freshness_watch", "fw_ten_A", pages("2026-11-25"));
+      expect(await measureOutcomes(ctx, deps(db))).toBe(1);
+      expect(outcomeOf(db, "rr_rv_checked")).toMatchObject({ before: { clicks: 280 }, after: { clicks: 420 } });
+    });
+
+    it("gives none to a refresh another one replaced before its page showed it", async () => {
+      const db = new FakeFirestore();
+      db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [{ key: "acme.example/blog/visibility", planId: "plan_1", workspaceId: "ws1", since: "2026-06-01", updatedOn: "2026-11-25" }] });
+      db.seed("refresh_records", "rr_rv_first", rec({ reviewId: "rv_first", decision: applied("2026-11-18T10:00:00.000Z"), page: { oldOn: "2026-11-24", newOn: null } }));
+      db.seed("refresh_records", "rr_rv_second", rec({ reviewId: "rv_second", decision: applied("2026-11-24T10:00:00.000Z") }));
+      expect(await measureOutcomes(ctx, deps(db))).toBe(1);
+      expect(outcomeOf(db, "rr_rv_first")).toBeNull();
+      expect(outcomeOf(db, "rr_rv_second")).toMatchObject({ after: { clicks: 420 } });
+    });
   });
 
   it("tries again the next day when the connections can't be read, and gets a real result", async () => {

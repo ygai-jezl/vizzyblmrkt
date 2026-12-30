@@ -78,6 +78,34 @@ export async function recordDecision(
     .catch(() => null);
 }
 
+/** A refresh that changed the article's words, so its live page should change too. */
+export const changedCopy = (r: RefreshRecord): r is RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> } => r.decision?.outcome === "applied" && r.decision.real;
+
+/**
+ * What a look at the live page showed on `day`: the newest refresh's copy, or still the old one.
+ * The first day it showed the new copy is written once; the last day it showed the old moves on
+ * until then. True when it is kept, or there is nothing to keep; false to look again tomorrow, as
+ * when another refresh was applied since the look began, which this page says nothing about.
+ */
+export async function notePageSeen(ctx: TenantContext, planId: string, seen: { at: Date; shows: "old" | "new" }, deps: RecordDeps = {}): Promise<boolean> {
+  const repo = repoOf(ctx, deps);
+  try {
+    const [newest] = (await repo.find({ where: [["planId", "==", planId]], limit: 200 })).filter(changedCopy).sort((a, b) => b.decision.at.localeCompare(a.decision.at));
+    if (newest && newest.decision.at > seen.at.toISOString()) return false;
+    if (!newest || newest.page?.newOn) return true;
+    const day = seen.at.toISOString().slice(0, 10);
+    await repo.claim(newest.id, (cur) => {
+      if (cur.page?.newOn) return null;
+      const oldOn = cur.page?.oldOn ?? null;
+      return { page: seen.shows === "new" ? { oldOn, newOn: day } : { oldOn: day, newOn: null } };
+    });
+    return true;
+  } catch (err) {
+    console.warn(`[refresh] ${ctx.tenantId}/${planId} what its page shows wasn't kept:`, err instanceof Error ? err.message.slice(0, 160) : "error");
+    return false;
+  }
+}
+
 /** Reviews started this month, against the article_refresh cap. */
 export async function reviewsThisMonth(ctx: TenantContext, deps: RecordDeps = {}): Promise<number> {
   const month = (deps.now ?? (() => new Date()))().toISOString().slice(0, 7);

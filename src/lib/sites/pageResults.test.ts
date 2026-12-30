@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
 import { pageKeyOf } from "@/lib/analytics/viewIngest";
 import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
+import { __resetPageOriginCache } from "./cors";
 import { __resetSeenPages, connectPage, recordSeen } from "./launchPages";
 import { pageDaysOf, pageResults, signupFacts } from "./pageResults";
 
@@ -15,6 +17,7 @@ const NOW = Date.parse("2026-12-12T10:00:00Z");
 const DAY = 86_400_000;
 const PAGE = "https://fernhill.example/plants/";
 const EMBED_PAGE = "https://fernhill.example/";
+const OWN = ["https://fernhill.example", "https://journal.fernhill.example"];
 
 let n = 0;
 function signup(db: FakeFirestore, over: Record<string, unknown>, tenantId = "ten_fernhill") {
@@ -22,11 +25,17 @@ function signup(db: FakeFirestore, over: Record<string, unknown>, tenantId = "te
   db.seed("signups", `su${n}`, { tenantId, campaignId: "spring", status: "verified_active", isSpam: false, createdAt: new Date(NOW - DAY).toISOString(), ...over });
 }
 
+/** The brand's own record, with the addresses it proved. */
+const brand = (allowedOrigins: string[]) => ({ tenantName: "Fernhill", rootDomain: "fernhill.example", allowedOrigins, ownerId: "u1", region: "us", status: "active", createdAt: "2026-11-01T00:00:00.000Z", updatedAt: "2026-11-01T00:00:00.000Z" });
+
 async function visits(db: FirestoreLike, count: number, page: string, source: string, at = NOW, ctx = CTX) {
   for (let i = 0; i < count; i += 1) await countWidgetView(ctx, "spring", { db, nowMs: at, shard: i % 3, page, source });
 }
 
-beforeEach(() => __resetSeenPages());
+beforeEach(() => {
+  __resetSeenPages();
+  __resetPageOriginCache();
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe("pageResults", () => {
@@ -76,17 +85,35 @@ describe("pageResults", () => {
   it("files the embed's sign-ups with its visits on a site with more pages than the list holds, never under the hosted page", async () => {
     const fake = new FakeFirestore();
     fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    // Two verified sites of the brand's, and no page of the second on the list any more.
+    fake.seed("tenants", "ten_fernhill", brand(OWN));
     const db = fake as unknown as FirestoreLike;
     await recordSeen(CTX, "spring", PAGE, { db, nowMs: NOW });
     await visits(db, 2, "hosted", "search");
     await visits(db, 4, "other", "direct");
-    for (const article of ["ferns", "moss"]) signup(fake, { referrerUrl: `https://fernhill.example/journal/${article}` });
+    for (const page of ["https://fernhill.example/shop", "https://journal.fernhill.example/ferns"]) signup(fake, { referrerUrl: page });
     signup(fake, { referrerUrl: EMBED_PAGE });
     expect((await pageResults(CTX, "spring", 7, { db, nowMs: NOW })).pages).toEqual([
-      // The one the browser says came from the site, and nothing more: they read a page there and went on to the hosted one.
+      // The one with the site and nothing more: they read a page there and went on to the hosted one.
       { kind: "hosted", url: null, pageVisits: 2, pageSignups: 1, pageSignupRate: 0.5 },
       { kind: "other", url: null, pageVisits: 4, pageSignups: 2, pageSignupRate: 0.5 },
     ]);
+  });
+
+  it("never takes a page of YouGrow's for one of the brand's, though the brand is served there", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://app.yougrow.test");
+    const fake = new FakeFirestore();
+    fake.seed("tenants", "ten_fernhill", brand([...OWN, "https://app.yougrow.test"]));
+    signup(fake, { referrerUrl: "https://app.yougrow.test/waitlist/autumn" });
+    expect((await pageResults(CTX, "spring", 7, { db: fake as unknown as FirestoreLike, nowMs: NOW })).pages).toEqual([{ kind: "hosted", url: null, pageVisits: 0, pageSignups: 1, pageSignupRate: null }]);
+  });
+
+  it("still counts everybody when the brand's record can't be read, without saying which page of its own they were on", async () => {
+    const fake = new FakeFirestore();
+    fake.seed("tenants", "ten_fernhill", brand(OWN));
+    signup(fake, { referrerUrl: "https://fernhill.example/shop" });
+    const db = failingFirestore(fake, { collections: ["tenants"] }) as unknown as FirestoreLike;
+    expect((await pageResults(CTX, "spring", 7, { db, nowMs: NOW })).totals.pageSignups).toBe(1);
   });
 
   it("shows a connected page with no visits yet, and an idea with nothing as no rate", async () => {
@@ -144,24 +171,25 @@ describe("the hosted row's name", () => {
 describe("signupFacts", () => {
   const listed = new Map([[pageKeyOf(EMBED_PAGE), EMBED_PAGE]]);
   it("leaves out spam, removed sign-ups and sign-ups from the brand's own form", () => {
-    expect(signupFacts({ status: "verified_active", isSpam: true }, listed, null)).toBeNull();
-    expect(signupFacts({ status: "deleted" }, listed, null)).toBeNull();
-    expect(signupFacts({ status: "offboarded" }, listed, null)).toBeNull();
-    expect(signupFacts({ status: "verified_active", joinedVia: "site" }, listed, null)).toBeNull();
+    expect(signupFacts({ status: "verified_active", isSpam: true }, listed, OWN, null)).toBeNull();
+    expect(signupFacts({ status: "deleted" }, listed, OWN, null)).toBeNull();
+    expect(signupFacts({ status: "offboarded" }, listed, OWN, null)).toBeNull();
+    expect(signupFacts({ status: "verified_active", joinedVia: "site" }, listed, OWN, null)).toBeNull();
   });
 
   it("files a sign-up under its page, an embed's under the listed page around it, and the rest under the hosted page", () => {
-    expect(signupFacts({ status: "unverified", pageUrl: `${PAGE}?x=1`, referrerUrl: "https://t.co/x" }, listed, null)).toEqual({ page: pageKeyOf(PAGE), source: "social" });
-    expect(signupFacts({ status: "unverified", referrerUrl: EMBED_PAGE, utm: { source: "newsletter" } }, listed, null)).toEqual({ page: pageKeyOf(EMBED_PAGE), source: "email" });
-    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/" }, listed, null)).toEqual({ page: "hosted", source: "other" });
-    expect(signupFacts({ status: "unverified", referrerUrl: "https://app.example/admin" }, listed, "app.example")).toEqual({ page: "hosted", source: "direct" });
+    expect(signupFacts({ status: "unverified", pageUrl: `${PAGE}?x=1`, referrerUrl: "https://t.co/x" }, listed, OWN, null)).toEqual({ page: pageKeyOf(PAGE), source: "social" });
+    expect(signupFacts({ status: "unverified", referrerUrl: EMBED_PAGE, utm: { source: "newsletter" } }, listed, OWN, null)).toEqual({ page: pageKeyOf(EMBED_PAGE), source: "email" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/" }, listed, OWN, null)).toEqual({ page: "hosted", source: "other" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://app.example/admin" }, listed, OWN, "app.example")).toEqual({ page: "hosted", source: "direct" });
   });
 
-  it("files one from another page of a site on the list under other, by its tags alone", () => {
-    expect(signupFacts({ status: "unverified", referrerUrl: "https://fernhill.example/journal/ferns" }, listed, null)).toEqual({ page: "other", source: "direct" });
-    expect(signupFacts({ status: "unverified", referrerUrl: "https://fernhill.example/journal/ferns", utm: { source: "linkedin" } }, listed, null)).toEqual({ page: "other", source: "social" });
-    // Another site's page, however much of its address the browser says, sent them to the hosted page.
-    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/a/post" }, listed, null)).toEqual({ page: "hosted", source: "other" });
+  it("files one from another page of the brand's own under other, by its tags alone", () => {
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://journal.fernhill.example/ferns" }, listed, OWN, null)).toEqual({ page: "other", source: "direct" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://fernhill.example/journal/ferns", utm: { source: "linkedin" } }, listed, OWN, null)).toEqual({ page: "other", source: "social" });
+    // Another site's page, as X's links and older sign-ups say one, sent them to the hosted page.
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://t.co/AbC123" }, listed, OWN, null)).toEqual({ page: "hosted", source: "social" });
+    expect(signupFacts({ status: "unverified", referrerUrl: "https://elsewhere.example/a/post" }, listed, OWN, null)).toEqual({ page: "hosted", source: "other" });
   });
 });
 

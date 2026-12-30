@@ -237,6 +237,32 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, with n
   });
 });
 
+describe("POST /api/waitlist/[campaignId]/signup: where somebody came from", () => {
+  const keptOf = async (referrerUrl: string) => {
+    m.createSignup.mockClear();
+    expect((await post({ email: "maya@example.com", referrerUrl })).status).toBe(201);
+    return (m.createSignup.mock.calls[0]![2] as { referrerUrl?: string }).referrerUrl;
+  };
+
+  it("keeps a page's path only on one of the brand's verified domains, and never its query", async () => {
+    m.tenant = { ...TENANT, allowedOrigins: ["https://fernlane.example", "https://waitlist.example.com"] };
+    expect(await keptOf("https://fernlane.example/suppers/may?email=sam@example.com#top")).toBe("https://fernlane.example/suppers/may");
+    // Somebody's details in the path of a site nobody verified, and of another address of the same site.
+    expect(await keptOf("https://elsewhere.example/members/sam@example.com/invite?token=1")).toBe("https://elsewhere.example/");
+    expect(await keptOf("https://www.fernlane.example/members/sam")).toBe("https://www.fernlane.example/");
+    // YouGrow's own page is no page of the brand's.
+    expect(await keptOf("https://waitlist.example.com/waitlist/camp_1/fr?ref=K7M2P9QXA")).toBe("https://waitlist.example.com/");
+    expect(await keptOf("https://www.google.com/")).toBe("https://www.google.com/");
+    expect(await keptOf("android-app://com.google.android.gm/")).toBe("android-app://com.google.android.gm/");
+    expect(await keptOf("somewhere")).toBeUndefined();
+  });
+
+  it("keeps the site alone when the brand can't be read", async () => {
+    m.tenant = null;
+    expect(await keptOf("https://fernlane.example/suppers/may")).toBe("https://fernlane.example/");
+  });
+});
+
 describe("POST /api/waitlist/[campaignId]/signup: the consent record", () => {
   it("records a grant for a new sign-up on an idea that needs no confirming, and none for one that confirms later or is back", async () => {
     m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });

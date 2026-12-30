@@ -3,7 +3,11 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { CameFrom } from "@/lib/types/contentPlan";
+import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { Tenant } from "@/lib/types/tenant";
+import { RESULT_PARTS, RESULT_PART_KEYS } from "@/lib/types/articleResult";
+import { resultsForVizzy } from "./articleResults";
 import { newerSourcesOnFor } from "./newerSources";
 import { readFreshnessWatch } from "./freshnessPages";
 import { refreshHref } from "./freshnessHref";
@@ -35,6 +39,11 @@ export const THEIR_POINTS_NOTE =
 export const NEWER_SOURCE_NOTE =
   " A strong reason can also be a newer source: a publication the brand watches reported a figure from a source newer than any the article cites, and YouGrow found it on the original page (or it is the publication's own research). The reason quotes that page: suggest updating the figure and citing the original, never the publication that reported it.";
 
+/** What the note adds once articles have results (RULE_RESULTS_KEPT_ENABLED). */
+export const RESULTS_NOTE =
+  " articleResults has what Google showed for an article's page after it went live or was refreshed, newest first. A day that wasn't collected is missing from its numbers, not zero. " +
+  "They say what happened, not why: other things change in those weeks too, so never say a refresh or where an idea came from caused a number.";
+
 /** The note, with what each reason worked out when read adds while it is on: newer sources' only for a brand with both its grants. */
 export async function dueNote(ctx: TenantContext, deps: { loadTenant?: (id: string) => Promise<Tenant | null> } = {}): Promise<string> {
   const press = await newerSourcesOnFor(ctx, deps.loadTenant).catch(() => false);
@@ -56,6 +65,7 @@ export async function agentArticlesDue(ctx: TenantContext, deps: { db?: Firestor
   if (!watch) {
     return { status: 200, body: { lookedAt: null, articles: [], note: `${NOTE} The watch hasn't looked at this brand's live articles yet.`, meanings: {} } };
   }
+  const articleResults = await resultsFor(ctx, watch.pages, deps);
   const body = {
     lookedAt: watch.updatedAt,
     articlesDue: watch.counts.due,
@@ -73,10 +83,36 @@ export async function agentArticlesDue(ctx: TenantContext, deps: { db?: Firestor
       reasons: d.reasons.map((r) => r.detail),
       link: refreshHref(d),
     })),
-    note: await dueNote(ctx, deps),
+    note: (await dueNote(ctx, deps)) + (articleResults.length ? RESULTS_NOTE : ""),
+    ...(articleResults.length ? { articleResults } : {}),
     ...(isBlogRefreshEnabled() ? { whichClockWorks: await whichClockWorks(ctx, deps) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
+}
+
+const CAME_FROM_SAYS: Record<CameFrom, string> = {
+  next_up: "one of Next up's picks",
+  suggestion: "a suggestion from the brand's collected numbers",
+  autopilot: "the autopilot",
+  person: "a person's own idea",
+};
+
+/** What the newest articles got from Google, part by part. None when it can't be read: the list still answers. */
+async function resultsFor(ctx: TenantContext, pages: FreshnessWatchDoc["pages"], deps: { db?: FirestoreLike }) {
+  const rows = await resultsForVizzy(ctx, pages, deps).catch(() => []);
+  return rows.map((r) => ({
+    articleId: r.planId,
+    page: r.page,
+    began: r.began === "live" ? "went live" : "its page showed a refresh",
+    beganOn: r.startDay,
+    ideaCameFrom: r.cameFrom ? CAME_FROM_SAYS[r.cameFrom] : "not known",
+    ...(r.changedOn ? { pageChangedAgainOn: r.changedOn } : {}),
+    parts: RESULT_PART_KEYS.flatMap((k) => {
+      const p = r[k];
+      if (!p) return [];
+      return [{ days: `${RESULT_PARTS[k][0]} to ${RESULT_PARTS[k][1]}`, searchClicks: p.clicks, searchImpressions: p.impressions, searchPosition: p.position, daysCollected: p.days, daysPageCut: p.daysCut }];
+    }),
+  }));
 }
 
 const pct = (x: number) => `${x >= 0 ? "+" : ""}${Math.round(x * 100)}%`;

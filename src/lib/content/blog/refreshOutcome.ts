@@ -140,7 +140,7 @@ const addDays = (day: string, days: number) => dayOf(Date.parse(`${day}T00:00:00
  * whose own date said so first (a live check, or a refresh from before the look kept this), that
  * date. Null until it shows the change, and for good when another refresh came first. Pure.
  */
-function pageChange(r: RefreshRecord, all: readonly RefreshRecord[], pages: readonly FreshnessPage[]): { oldOn: string; newOn: string } | null {
+export function pageChange(r: RefreshRecord, all: readonly RefreshRecord[], pages: readonly FreshnessPage[]): { oldOn: string; newOn: string } | null {
   const applied = dayOf(Date.parse(r.decision!.at));
   // Its page was the old copy on the day it was applied, at least until then.
   const oldOn = r.page?.oldOn && r.page.oldOn > applied ? r.page.oldOn : applied;

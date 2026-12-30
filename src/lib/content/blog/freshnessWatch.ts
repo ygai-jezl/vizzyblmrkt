@@ -1,4 +1,5 @@
 import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import type { embedForSearch } from "@/lib/agents/embeddings";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
@@ -622,6 +623,13 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
       if (isBlogRefreshEnabled() && !doc.lookStartedAt) {
         const { measureOutcomes } = await import("./refreshOutcome");
         await measureOutcomes(ctx, { db: deps.db, now: deps.now }).catch(() => 0);
+      }
+      // What each article got from Google, added up before its daily rows go (RULE_RESULTS_KEPT_ENABLED).
+      if (isRuleResultsKeptEnabled() && !doc.lookStartedAt) {
+        const { addArticleResults } = await import("./articleResults");
+        await addArticleResults(ctx, { db: deps.db, now: deps.now, deadlineMs: opts.deadlineMs - FRESHNESS_WATCH.MIN_LEFT_MS }).catch((err) =>
+          console.warn(`[article results] ${t.id} waits for tomorrow:`, err instanceof Error ? err.message.slice(0, 160) : "error"),
+        );
       }
       result.articles += doc.counts.fresh + doc.counts.soon + doc.counts.due;
       result.due += doc.counts.due;

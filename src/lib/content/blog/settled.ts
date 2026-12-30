@@ -19,7 +19,7 @@ import { OLD_SOURCE_YEARS, oldFigures } from "./freshness";
 export const SETTLED_CLICKS_DAYS = 28;
 const DAY_MS = 86_400_000;
 /** How many of each an article keeps settled, newest first to stay: as many as an article could have several times over. */
-const MAX_KEPT = 40;
+const MAX_KEPT = 200;
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 12);
 

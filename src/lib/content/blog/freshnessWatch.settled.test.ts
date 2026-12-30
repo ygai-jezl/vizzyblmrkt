@@ -154,6 +154,29 @@ describe("Checked settles what a reason stood on", () => {
     expect(await kinds()).toEqual([]);
   });
 
+  it("an erase while a look is running still forgets it: the look doesn't write its own copy back", async () => {
+    losing.set(KEY, "Search Console: 120 clicks, down from 260.");
+    await look(0);
+    await check(0);
+    await look(1, {
+      openQuestions: async () => {
+        await clearSearchConsoleReasons(A, { db, now: day(1) });
+        return new Map();
+      },
+    });
+    expect((await hub()).blog!.freshness!.settled).toMatchObject({ losingAt: null });
+    expect((await hub()).blog!.freshness!.settled!.figures).toHaveLength(1);
+  });
+
+  it("an article full of old figures is settled whole", async () => {
+    await write(["# How long does sourdough take?", "", ...Array.from({ length: 90 }, (_, i) => `In 2023, ${i + 5}% of bakers in town ${i} gave up.`)].join("\n\n"));
+    await look(0);
+    expect(await kinds()).toContain("old_figure");
+    await check(0);
+    await look(1);
+    expect(await kinds()).toEqual([]);
+  });
+
   it("a record this build can't read as settled is left as it was: nothing settled, and the plan still opens", () => {
     const f = { clockDays: 20, arm: "test", assignedAt: "x", state: "fresh", dueAt: "x", sweptAt: "x", settled: { figures: "none" } };
     expect(BlogArticleFreshnessSchema.parse(f).settled).toBeUndefined();

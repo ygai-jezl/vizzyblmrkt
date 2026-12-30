@@ -250,17 +250,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   };
 
   const articles = await liveArticles(ctx, db);
-  // Refreshed articles whose page doesn't show it yet, the ones read longest ago first, so every one gets its turn.
-  const readAt = (a: LiveArticle) => a.hub.blog?.dates?.page?.readAt ?? "";
-  const toReadAgain = new Set(
-    isBlogRefreshEnabled()
-      ? articles
-          .filter((a) => a.url && a.hub.blog?.dates?.updated?.source === "change")
-          .sort((x, y) => readAt(x).localeCompare(readAt(y)))
-          .slice(0, FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY)
-          .map((a) => a.plan.id)
-      : [],
-  );
+  // Refreshed articles whose page doesn't show it yet, the next few each day, so every one gets its
+  // turn, however many can't be read.
+  const behind = isBlogRefreshEnabled() ? articles.filter((a) => a.url && a.hub.blog?.dates?.updated?.source === "change").map((a) => a.plan.id).sort() : [];
+  const turn = behind.length ? (Math.floor(now.getTime() / DAY_MS) * FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY) % behind.length : 0;
+  const toReadAgain = new Set([...behind.slice(turn), ...behind.slice(0, turn)].slice(0, FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY));
   const subjects = [...new Set(articles.map((a) => a.plan.blog?.subjectId).filter((s): s is string => Boolean(s)))];
 
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): once at the start of a look, what competitors
@@ -437,9 +431,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     let dates = a.hub.blog!.dates!;
     // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day. What
     // it shows today is kept for the refresh's result, by its date or, when that doesn't say, its words.
-    if (toReadAgain.has(a.plan.id) && dates.updated && a.url) {
-      const read = await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null);
-      if (read) {
+    if (behind.includes(a.plan.id) && dates.updated && a.url) {
+      const read = toReadAgain.has(a.plan.id) ? await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null) : null;
+      // Not read today: what its page showed the last time still stands.
+      if (!read) onPage.push(...(stored?.reasons ?? []).filter((r) => r.kind === "page_behind"));
+      else {
         const next = nextDates(dates, { page: read, now });
         const dated = next.updated?.source !== "change";
         const shows = dated || (await wordsShow(ctx, a, dates.updated.at, read.text, db));
@@ -478,7 +474,6 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       events: becameDue ? nextEvents(stored?.events ?? [], { at: now.toISOString(), kind: "due", clockDays: clock.clockDays }) : (stored?.events ?? []),
       ...(theirPoints ? { theirPoints } : {}),
       ...(newerSource ? { newerSource } : {}),
-      ...(stored?.settled ? { settled: stored.settled } : {}),
     };
     // What is written, and what the brand's counts and due list say: this pass's state, unless the
     // article was checked, reviewed or refreshed meanwhile.
@@ -493,6 +488,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           // A check restarts the clock, so the next look counts open questions afresh.
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
+          // Never this pass's copy: an erase of Search Console's numbers takes settled days out and leaves no other trace here.
+          ...(current?.settled ? { settled: current.settled } : {}),
         };
         // A check, a review or an applied refresh meanwhile (a new event, or a check) settled what this pass read,
         // and let go of what keeping up with them and newer sources raised. Its record wins: the state is worked
@@ -518,17 +515,15 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           now,
         );
         written = again ?? state;
-        const { theirPoints: _drop, newerSource: _dropNewer, settled: _dropSettled, ...rest } = out;
+        const { theirPoints: _drop, newerSource: _dropNewer, ...rest } = out;
         void _drop;
         void _dropNewer;
-        void _dropSettled;
         return {
           ...rest,
           ...(again ? { state: again.state, reasons: storedReasons(again.reasons), dueAt: again.dueAt } : {}),
           events: current.events,
           ...(theirsNow ? { theirPoints: theirsNow } : {}),
           ...(newerNow ? { newerSource: newerNow } : {}),
-          ...(current.settled ? { settled: current.settled } : {}),
         };
       },
     }).catch((err: unknown) => console.warn(`[freshness] ${ctx.tenantId}/${a.plan.id}: ${err instanceof Error ? err.message.slice(0, 160) : "error"}`));

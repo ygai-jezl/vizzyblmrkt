@@ -60,6 +60,24 @@ export function accountCovers(account: string, host: string): boolean {
   return h === a || (account.trim().toLowerCase().startsWith("sc-domain:") && h.endsWith(`.${a}`));
 }
 
+/**
+ * Whether a property reads this page, by its key: its host, and for a URL-prefix property with a
+ * path ("https://example.com/shop/") only the pages under it.
+ */
+export function accountReads(account: string, key: string): boolean {
+  const slash = key.indexOf("/");
+  if (slash < 0 || !accountCovers(account, key.slice(0, slash))) return false;
+  if (!/^https?:\/\//i.test(account.trim())) return true;
+  try {
+    return key.slice(slash).startsWith(new URL(account.trim()).pathname);
+  } catch {
+    return true;
+  }
+}
+
+/** A page's key with no slash at its end: a site may answer at either, and Search Console names the one it sends people to. */
+export const samePage = (key: string): string => key.replace(/\/+$/, "");
+
 /** The brand's freshness watch record, or null while freshness is off or the watch hasn't looked yet. */
 export async function readFreshnessWatch(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<FreshnessWatchDoc | null> {
   if (!isBlogFreshnessEnabled()) return null;

@@ -7,7 +7,7 @@ import type { PageWindow, RefreshRecord } from "@/lib/types/articleRefresh";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
-import { accountCovers, articlePageKey, freshnessWatchId, signalPageKey } from "./freshnessPages";
+import { accountReads, articlePageKey, freshnessWatchId, samePage, signalPageKey } from "./freshnessPages";
 import { changedCopy, listRecords, recordId, resultOf } from "./refreshRecords";
 
 /**
@@ -60,32 +60,35 @@ const noSearchConsole = (at: string): NonNullable<RefreshRecord["outcome"]> => (
  * Measure the brand's refreshes whose 28 days after are now final. Returns how many it measured.
  *
  * What can't be read today is tried again tomorrow, and nothing is stored: the connections or the
- * brand's articles didn't answer, no connection reads the page just now, or its last days aren't
- * collected yet. A refresh is said to have no Search Console only once the days before it are gone,
- * so one bad day never costs it its result. One whose live page never showed the change has none.
+ * brand's articles didn't answer, no connection reads the page just now, or some of its days aren't
+ * collected yet, as when a new site has only just been connected. A refresh is said to have no
+ * Search Console only once the days before it are gone, so one bad day never costs it its result.
+ * One whose live page never showed the change has none.
  *
  * A result stored the old way (resultOf) is measured again, once, while its days are still kept.
+ * The day each refresh's page showed it is kept first (keepPageChanges), due or not.
  */
 export async function measureOutcomes(ctx: TenantContext, deps: OutcomeDeps = {}): Promise<number> {
   const now = (deps.now ?? (() => new Date()))();
   const at = now.toISOString();
   // No page can have shown a change for 28 days before the change itself is that old.
   const ready = now.getTime() - (OUTCOME.WINDOW_DAYS + OUTCOME.LAG_DAYS) * DAY_MS;
-  const records = await listRecords(ctx, deps).catch(() => [] as RefreshRecord[]);
-  const due = records
-    .filter(changedCopy)
-    .filter((r) => !resultOf(r) && Date.parse(r.decision.at) <= ready)
-    // The oldest first: its days are the next to go.
-    .sort((a, b) => a.decision.at.localeCompare(b.decision.at));
-  if (!due.length) return 0;
+  let records = await listRecords(ctx, deps).catch(() => [] as RefreshRecord[]);
+  const isDue = (r: RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> }) => !resultOf(r) && Date.parse(r.decision.at) <= ready;
+  if (!records.filter(changedCopy).some((r) => !r.page?.newOn || isDue(r))) return 0;
   const watch = () => forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(ctx.tenantId));
   let conns: DataConnection[];
   let pages: FreshnessPage[];
   let clears: number;
+  let due: Array<RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> }>;
   try {
     const doc = await watch();
     pages = doc?.pages ?? [];
     clears = doc?.searchConsoleClears ?? 0;
+    records = await keepPageChanges(ctx, records, pages, deps);
+    // The oldest first: its days are the next to go.
+    due = records.filter(changedCopy).filter(isDue).sort((a, b) => a.decision.at.localeCompare(b.decision.at));
+    if (!due.length) return 0;
     conns = deps.connections ? await deps.connections(ctx) : [...(await planningConnections(ctx, { db: deps.db })).values()];
   } catch (err) {
     console.warn(`[refresh] results for ${ctx.tenantId} wait for tomorrow:`, err instanceof Error ? err.message.slice(0, 160) : "error");
@@ -150,6 +153,22 @@ export function pageChange(r: RefreshRecord, all: readonly RefreshRecord[], page
   return updatedOn && updatedOn >= oldOn ? { oldOn, newOn: updatedOn } : null;
 }
 
+/**
+ * Keep the day a refresh's page showed its change, for one whose page's own date said so (a live
+ * check, or a refresh from before the look kept it). Until it is kept that day is the page's
+ * newest date, so a later edit would move it, and a later refresh would leave this one with none.
+ */
+async function keepPageChanges(ctx: TenantContext, records: RefreshRecord[], pages: readonly FreshnessPage[], deps: OutcomeDeps): Promise<RefreshRecord[]> {
+  const repo = forTenant(ctx, deps.db).refreshRecords;
+  const out: RefreshRecord[] = [];
+  for (const r of records) {
+    const change = changedCopy(r) && !r.page?.newOn ? pageChange(r, records, pages) : null;
+    const page = change && { oldOn: r.page?.oldOn ?? null, newOn: change.newOn };
+    out.push((page && (await repo.claim(recordId(r.reviewId), (cur) => (cur.page?.newOn ? null : { page })).catch(() => null))) || r);
+  }
+  return out;
+}
+
 /** What to read for a refresh's result, "wait" to try again tomorrow, or "none": nothing reads its page, and the days before it are gone. Pure. */
 function planOf(r: RefreshRecord, conns: readonly DataConnection[], all: readonly RefreshRecord[], pages: readonly FreshnessPage[], now: Date): Reading | "wait" | "none" {
   const change = pageChange(r, all, pages);
@@ -160,11 +179,13 @@ function planOf(r: RefreshRecord, conns: readonly DataConnection[], all: readonl
   if (from < dayOf(now.getTime() - OUTCOME.KEPT_DAYS * DAY_MS)) return "none";
   const key = r.observation.liveUrl ? articlePageKey(r.observation.liveUrl) : null;
   if (!key) return "none";
-  const host = new URL(r.observation.liveUrl!).hostname;
-  const conn = conns.find((c) => c.account && accountCovers(c.account, host));
+  const conn = conns.find((c) => c.account && accountReads(c.account, key));
   const collect = conn?.collect;
   if (!conn || !collect || collect.gen === undefined || collect.gen === null) return "wait";
-  if (collect.lastDay && collect.lastDay < to) return "wait";
+  // Every day has to be in, the first as well as the last: a site connected again, or a new one,
+  // starts with none and fills in from the newest.
+  if (!collect.lastDay || collect.lastDay < to) return "wait";
+  if (!collect.filled && (!collect.backfilledTo || collect.backfilledTo > from)) return "wait";
   return { conn, gen: collect.gen, key, from, ...change, to };
 }
 
@@ -184,11 +205,12 @@ async function measureOne(
   const refreshed = new Set(
     all
       .filter((x) => changedCopy(x) && x.observation.liveUrl && (inside(dayOf(Date.parse(x.decision.at))) || inside(x.page?.newOn)))
-      .map((x) => articlePageKey(x.observation.liveUrl!)),
+      .map((x) => samePage(articlePageKey(x.observation.liveUrl!) ?? "")),
   );
-  refreshed.add(key);
+  const mine = samePage(key);
+  refreshed.add(mine);
   const leftAlone = (p: FreshnessPage) => Boolean(p.since && p.since < from) && !inside(p.updatedOn);
-  const control = new Set(pages.filter((p) => leftAlone(p) && !refreshed.has(p.key)).map((p) => p.key));
+  const control = new Set(pages.filter((p) => leftAlone(p) && !refreshed.has(samePage(p.key))).map((p) => samePage(p.key)));
 
   const before = empty();
   const after = empty();
@@ -198,9 +220,9 @@ async function measureOne(
     if (!doc.day || (doc.day >= oldOn && doc.day <= newOn)) return;
     const late = doc.day > newOn;
     for (const row of doc.rows) {
-      const k = signalPageKey(row.host, conn.account, row.key);
+      const k = samePage(signalPageKey(row.host, conn.account, row.key));
       const clicks = Number(row.m.searchClicks ?? 0);
-      if (k === key) {
+      if (k === mine) {
         const s = late ? after : before;
         const imp = Number(row.m.searchImpressions ?? 0);
         s.clicks += clicks;

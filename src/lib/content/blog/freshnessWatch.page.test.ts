@@ -21,7 +21,7 @@ const textOf = (copy: string) => `Home Shop About ${copy.replace("# ", "")} Copy
 
 type Page = { published: string | null; modified: string | null; text?: string } | null;
 
-function article(db: FakeFirestore, id = "plan_1", readAt?: string) {
+function article(db: FakeFirestore, id = "plan_1") {
   const url = `https://bakery.example/blog/${id}`;
   const hub = sampleHub({
     body: NEW_COPY,
@@ -29,7 +29,7 @@ function article(db: FakeFirestore, id = "plan_1", readAt?: string) {
     blog: {
       ...BlogArticleMetaSchema.parse({}),
       live: { url, at: "2026-10-01T08:00:00.000Z", by: "check", titleMatched: true },
-      dates: { published: { at: "2026-10-01", source: "page" }, updated: { at: APPLIED, source: "change" }, ...(readAt ? { page: { published: "2026-10-01", modified: null, readAt } } : {}) },
+      dates: { published: { at: "2026-10-01", source: "page" }, updated: { at: APPLIED, source: "change" } },
     },
   });
   db.seed("workspaces/ws1/content_plans", id, samplePlan({ id, strategy: { objective: "brand_visibility", hubUrl: url } }, hub));
@@ -133,20 +133,35 @@ describe("when a refreshed article's live page changes", () => {
     expect(seenOf(db)).toEqual({ oldOn: null, newOn: "2026-12-04" });
   });
 
-  it("gives every refreshed article its turn when there are more than a look reads", async () => {
+  it("gives every refreshed article its turn when there are more than a look reads, though most can't be read", async () => {
     const db = world();
-    for (let i = 2; i <= FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY + 2; i += 1) article(db, `plan_${i}`, "2026-11-20T06:00:00.000Z");
+    const all = Array.from({ length: FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY * 2 + 3 }, (_, i) => `plan_${i + 1}`);
+    for (const id of all.slice(1)) article(db, id);
     const read: string[] = [];
-    const note = (url: string) => {
+    const down = (url: string) => {
       read.push(url.split("/").pop()!);
-      return { published: "2026-10-01", modified: null };
+      return null;
     };
-    await look(db, "2026-11-21", note);
-    expect(read).toHaveLength(FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY);
-    expect(read).toContain("plan_1");
-    const first = new Set(read.splice(0));
-    await look(db, "2026-11-22", note);
+    const days: string[][] = [];
+    for (const day of ["2026-11-21", "2026-11-22", "2026-11-23"]) {
+      await look(db, day, down);
+      days.push(read.splice(0));
+    }
+    for (const d of days) expect(d).toHaveLength(FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY);
+    expect(new Set(days.flat())).toEqual(new Set(all));
+  });
+
+  it("goes on saying a page is behind on the days it isn't read, and when it can't be", async () => {
+    const db = world();
     const all = Array.from({ length: FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY + 2 }, (_, i) => `plan_${i + 1}`);
-    for (const id of all.filter((x) => !first.has(x))) expect(read).toContain(id);
+    for (const id of all.slice(1)) article(db, id);
+    const old = { published: "2026-10-01", modified: "2026-10-05", text: textOf(OLD_COPY) };
+    const said = (doc: Awaited<ReturnType<typeof look>>) => doc.due.filter((d) => d.reasons.some((r) => r.kind === "page_behind")).map((d) => d.planId);
+    await look(db, "2026-11-21", old);
+    expect(new Set(said(await look(db, "2026-11-22", old)))).toEqual(new Set(all));
+    for (const day of ["2026-11-23", "2026-11-24"]) expect(new Set(said(await look(db, day, null)))).toEqual(new Set(all));
+    // Once it shows the update there is nothing more to say.
+    for (const day of ["2026-11-25", "2026-11-26"]) await look(db, day, { published: "2026-10-01", modified: "2026-11-25" });
+    expect(said(await look(db, "2026-11-27", null))).toEqual([]);
   });
 });

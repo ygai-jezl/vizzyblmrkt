@@ -883,9 +883,9 @@ export type FreshnessNewerSource = z.infer<typeof FreshnessNewerSourceSchema>;
  * without it strips it and reads the rest of the record as it always did.
  */
 export const FreshnessSettledSchema = z.object({
-  figures: z.array(z.string().max(16)).max(60).default([]),
-  links: z.array(z.string().max(16)).max(60).default([]),
-  sources: z.array(z.string().max(16)).max(60).default([]),
+  figures: z.array(z.string().max(16)).max(300).default([]),
+  links: z.array(z.string().max(16)).max(300).default([]),
+  sources: z.array(z.string().max(16)).max(300).default([]),
   noPageDate: z.boolean().default(false),
   losingAt: z.string().max(40).nullable().default(null),
   reachAt: z.string().max(40).nullable().default(null),

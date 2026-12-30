@@ -25,7 +25,7 @@ export const START_WORDS = {
   otherAccount: "Use another account",
 
   /** Somebody signed in as another account, or out, in another tab while they typed. */
-  otherNow: "You're signed in with a different account now. If this brand is for that one, press Make my brand again.",
+  otherNow: "You're signed in with a different account now. If this brand is for that one, press Make my brand again. If it has a brand here already, that one opens instead.",
   signedOut: "You were signed out, so your brand isn't made yet. Sign in again to go on.",
 
   nameMissing: "Enter your brand's name.",

@@ -77,6 +77,12 @@ describe("the help on sign-up links", { timeout: 30_000 }, () => {
     expect(md).toContain("answers to your emails go to this YouGrow's address, not to you");
   });
 
+  it("on: neither says every copy can verify a founder's domain, which needs Mandrill", async () => {
+    const { helpPageMarkdown } = await load(true);
+    expect(helpPageMarkdown("start-your-brand", ORIGIN)).toContain("Not every YouGrow can verify a domain.");
+    expect(helpPageMarkdown("signup-links", ORIGIN)).toContain("They can do that only on a copy that sends with Mandrill.");
+  });
+
   it("say what the screens say, in house style", async () => {
     const { helpPageMarkdown } = await load(true);
     const [links, start] = SLUGS.map((slug) => helpPageMarkdown(slug, ORIGIN)!) as [string, string];

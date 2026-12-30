@@ -83,7 +83,7 @@ export default function SignupLinksHelp() {
         <li>No way into any other brand here, and no Add Brand.</li>
         <li>
           Emails that say <strong>via</strong> and this copy&apos;s name after theirs, until they verify a domain of their own.
-          Answers to them come to your copy&apos;s address until they set a <strong>Reply-to address</strong>, and their forms
+          They can do that only on a copy that sends with Mandrill. Answers to them come to your copy&apos;s address until they set a <strong>Reply-to address</strong>, and their forms
           and emails link your copy&apos;s privacy policy until they add their own. Settings › Sending takes the two together. An
           idea&apos;s own <strong>Settings</strong> tab takes a <strong>Reply-to</strong> without a policy.
         </li>

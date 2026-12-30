@@ -97,7 +97,8 @@ export default function StartYourBrandHelp() {
         At first your brand&apos;s emails go from this YouGrow&apos;s own address. So nobody wonders who wrote to them, the name in
         their inbox is yours and then its own, such as <strong>Tidewell Bike Repairs via YouGrow</strong>. Once you have{" "}
         <Open href="/help/email-sending#domain">verified your sending domain</Open> and picked an address on it, they come from
-        that address and your name stands alone.
+        that address and your name stands alone. Not every YouGrow can verify a domain. If yours says that it needs an email
+        provider, ask whoever runs it.
       </P>
       <P>
         Until then, answers to your emails go to this YouGrow&apos;s address, not to you, and the privacy policy your forms and
@@ -145,7 +146,7 @@ export default function StartYourBrandHelp() {
           [AUTH_MESSAGES.codeHelpOpen, <>Look in your spam folder, then press <strong>{AUTH_LABELS.resendCode}</strong>. Typed the wrong address? Press <strong>{AUTH_LABELS.startAgain}</strong>.</>],
           [START_WORDS.websiteWrong, "Type the address on its own, such as example.com. You can add it later too."],
           [START_WORDS.websiteShared, "YouGrow takes the whole site you type for yours: its icon, its words and its colours. So it has to be one of your own."],
-          [START_WORDS.otherNow, <>Somebody signed in as another account in this browser while the page was open. The line under the button says which. To use the one you had, press <strong>{START_WORDS.otherAccount}</strong>.</>],
+          [START_WORDS.otherNow, <>Somebody signed in as another account in this browser while the page was open. The line under the button says which. To use the one you had, press <strong>{START_WORDS.otherAccount}</strong>. One account makes one brand, so for an account that has a brand nothing is made.</>],
           [START_WORDS.signedOut, "You signed out in another tab. Nothing was made and no place was used: sign in and name your brand again."],
           [START_WORDS.linkUnreadable, "Nothing is wrong with your link. Wait a minute, then try again."],
           [START_WORDS.notMade, "Nothing was made and no place was used. Wait a minute, then press the button again."],

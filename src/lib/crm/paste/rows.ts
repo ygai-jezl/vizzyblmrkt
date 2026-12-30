@@ -1,6 +1,7 @@
 import { canonicalDomain } from "@/lib/crm/identifiers";
 import { getDomain } from "tldts";
 import { isPublicEmailProvider, normalizeHost, registrableDomain } from "@/lib/domains/registrableDomain";
+import { SUBDOMAIN_SITES } from "@/lib/domains/subdomainSites";
 import { NAME_MAX, parseNewPerson } from "@/lib/audience/newPerson";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import type { FieldValue, RecordField } from "@/lib/types/recordField";
@@ -53,11 +54,11 @@ export const NOT_A_FIRM_SITE = [
 export const NOT_A_FIRM_HOST = ["signal.nfx.com", "connect.visible.vc"] as const;
 
 /**
- * Hosts many firms share, by registrable domain: link shorteners, site builders, blogs, forms and
- * documents. A firm's page on one is never its own domain, so keying a company on it would make
- * every firm there one company. Refused only as a firm's web address: a link field may still hold
- * one (a deck on a document host). Site builders on the public suffix list's private part
- * (x.wixsite.com, x.webflow.io, x.github.io and the like) are refused by that list too.
+ * Hosts many firms share, by registrable domain: link shorteners, forms and documents. A firm's page
+ * on one is never its own domain, so keying a company on it would make every firm there one company.
+ * Refused only as a firm's web address: a link field may still hold one (a deck on a document host).
+ * Site builders and blogs, where each firm has a sub-domain, are in SUBDOMAIN_SITES, and those on the
+ * public suffix list's private part (x.github.io and the like) are refused by that list.
  */
 export const SHARED_HOST = [
   "google.com",
@@ -69,25 +70,16 @@ export const SHARED_HOST = [
   "calendly.com",
   "airtable.com",
   "typeform.com",
-  "wixsite.com",
   "wix.com",
-  "squarespace.com",
-  "webflow.io",
-  "substack.com",
-  "wordpress.com",
-  "carrd.co",
-  "weebly.com",
-  "godaddysites.com",
-  "business.site",
   "dropbox.com",
   "canva.com",
 ] as const;
 
 const NOT_A_FIRM = new Set<string>(NOT_A_FIRM_SITE);
 const NOT_A_FIRM_HOSTS = new Set<string>(NOT_A_FIRM_HOST);
-const SHARED = new Set<string>(SHARED_HOST);
+const SHARED = new Set<string>([...SHARED_HOST, ...SUBDOMAIN_SITES]);
 
-/** Whether a host is on a host many firms share (SHARED_HOST, or a private public suffix such as wixsite.com). */
+/** Whether a host is on one many firms share: SHARED_HOST, SUBDOMAIN_SITES, or a private public suffix such as github.io. */
 export function isSharedHost(host: string): boolean {
   const h = normalizeHost(host);
   const reg = registrableDomain(h);

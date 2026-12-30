@@ -268,10 +268,10 @@ export function carriedAiSites(record: Pick<PressSignals, "suggestions"> | null)
   return out;
 }
 
-/** The sites of the competitors the brand watches: that one field of the list, never written. */
+/** The sites of the competitors the brand watches, by their websites (see competitorNames.ts): read only, never written. */
 async function competitorSites(ctx: TenantContext, deps: SuggestDeps): Promise<string[]> {
   const rows = await forTenant(ctx, deps.db).competitors.findFields(["site", "website"], { limit: COMPETITOR_SITES });
-  return rows.map((r) => siteOf(r.site || r.website || ""));
+  return rows.map((r) => siteOf(r.website || r.site || ""));
 }
 
 /**

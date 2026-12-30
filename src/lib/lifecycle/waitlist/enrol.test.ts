@@ -128,6 +128,20 @@ describe("backfilling a new launch's waitlist", () => {
     expect(journey.backfill).toMatchObject({ status: "done", enrolled: 4 });
     expect(await backfillWaitlistJourney(system, { journey, version: w.version, campaign: w.campaign }, { db: w.db })).toEqual({ enrolled: 0, done: true });
   });
+
+  it("takes in only whoever joined after `since`, on every pass", async () => {
+    const w = await world();
+    const after = (hours: number) => ({ createdAt: new Date(T0 + hours * 3600_000).toISOString() });
+    for (const [name, hours] of [["ada", 1], ["ben", -1], ["cat", 2], ["dee", 0]] as const) seedSignup(w.db, name, after(hours));
+    const repo = forTenant(system, w.db);
+    await repo.lifecycleJourneys.update(w.journey.id, { backfill: { status: "running", cursor: null, enrolled: 0, updatedAt: "", since: after(0).createdAt } });
+    const pass = (deadlineAt: number, now: () => number) => backfillWaitlistJourney(system, { journey: w.journey, version: w.version, campaign: w.campaign }, { db: w.db, now, deadlineAt });
+    let now = T0;
+    expect(await pass(T0 + 1500, () => (now += 1000))).toEqual({ enrolled: 1, done: false });
+    expect(await pass(T0 + 60_000, () => T0)).toEqual({ enrolled: 1, done: true });
+    expect((await repo.waitlistEnrolments.find({})).map((e) => e.signupId).sort()).toEqual(["ada", "cat"]);
+    expect((await repo.lifecycleJourneys.getById(w.journey.id))!.backfill).toMatchObject({ status: "done", enrolled: 2, since: after(0).createdAt });
+  });
 });
 
 describe("the lifecycle tick", () => {

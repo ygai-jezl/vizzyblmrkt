@@ -25,6 +25,7 @@ import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
 import { countWaitingForLaunch, setJourneyState } from "@/lib/journey/service";
 import { setLaunchArchived } from "@/lib/tenant/launchArchive";
 import type { Journey } from "@/lib/types/journey";
+import { setJourneyStatus } from "../adminApi";
 import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus, updateLifecycleDelivery } from "../service";
 import { convertLegacyJourney } from "./convert";
 import { countDoubleSends, engineStatus, reconcileWaitlistDrains, switchEngine } from "./engineSwitch";
@@ -85,7 +86,7 @@ function world(opts: { original?: "active" | "paused" | "draft" | "none" } = {})
     });
   }
   const join = async (id: string) => {
-    const s = seedSignup(db, id);
+    const s = seedSignup(db, id, { createdAt: new Date().toISOString() });
     return enrolSignupInWaitlistJourney(system, CAMPAIGN_ID, s, db);
   };
   const lifecycleSends: EmailMessage[] = [];
@@ -174,10 +175,11 @@ describe("switching a launch to the lifecycle engine", () => {
     expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.doubleSends).toBe(0);
   });
 
-  it("switching after a rehearsal keeps the journey's own email style, and makes it live", async () => {
+  it.each(["still on", "ended"])("switching after a rehearsal keeps the journey's own email style, and its emails go to whoever joins: the rehearsal is %s", async (rehearsal) => {
     const NAVY = { headerColor: "#0b1f3a", accentColor: "#ff6b35" };
     const w = world();
     await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 });
+    if (rehearsal === "ended") await switchEngine(ctx, CAMPAIGN_ID, "end_rehearsal", { db: w.db, nowMs: T0 });
     const id = waitlistJourneyId(CAMPAIGN_ID);
     const doc = structuredClone(w.db.raw("lifecycle_journeys", id)) as { draft: { settings: Record<string, unknown> } };
     doc.draft.settings.emailStyle = NAVY;
@@ -189,6 +191,10 @@ describe("switching a launch to the lifecycle engine", () => {
     expect(after.publishedVersion).toBe(2);
     expect(after.draft.settings.emailStyle).toStrictEqual(NAVY);
     expect(after.emailStyle).toStrictEqual(NAVY);
+    expect(after).toMatchObject({ status: "active", deliveryMode: "live" });
+    await w.join("lin");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["lin@example.test Welcome"]);
   });
 
   it("ends a rehearsal without touching anyone", async () => {
@@ -303,6 +309,17 @@ describe.each<[string, (db: FakeFirestore) => Promise<unknown>]>([
     await onItsOwnPage(w.db, "active");
     await w.tick();
     expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
+  });
+
+  it("switched back, the newer journey in shadow since: turning the launch's emails on leaves it paused", async () => {
+    const w = await switchedBack();
+    await pauseBoth(w.db);
+    expect((await updateLifecycleDelivery(ctx, waitlistJourneyId(CAMPAIGN_ID), { deliveryMode: "shadow", shadowInbox: ctx.email }, { db: w.db, nowMs: T0 + 2 * H })).ok).toBe(true);
+    await turnOn(w.db);
+    expect(await statuses(w.db)).toEqual(["active", "paused"]);
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome"]);
   });
 
   it("switched back: once both are on again, the newer journey is its own page's to pause", async () => {
@@ -478,16 +495,17 @@ describe("switching back never turns emails on", () => {
     return w;
   };
 
-  it.each([
-    ["never published on the new engine either", false, false],
-    ["published there", true, false],
-    ["published there, then paused", true, true],
-  ])("a draft nobody has published stays one, and nobody gets its words: %s", async (_when, published, paused) => {
+  it.each<[string, boolean, Array<"pause" | "activate">]>([
+    ["never published on the new engine either", false, []],
+    ["published there", true, []],
+    ["published there, then paused", true, ["pause"]],
+    ["published there, then paused and turned on again", true, ["pause", "activate"]],
+  ])("a draft nobody has published stays one, and nobody gets its words: %s", async (_when, published, presses) => {
     const w = published ? await movedAsADraft() : world({ original: "draft" });
     if (!published) await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
     // The scheduled run comes by. Nobody is on the original, and there is nothing to retire.
     await w.tick();
-    if (paused) await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    for (const press of presses) expect(await setJourneyState(ctx, CAMPAIGN_ID, press, w.db)).toMatchObject({ ok: true });
     expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.comesBackAs).toBe("draft");
     expect(await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + 2 * H })).toMatchObject({ ok: true });
     const original = await originalOf(w.db);
@@ -541,6 +559,28 @@ describe("switching back never turns emails on", () => {
     expect(await now(none)).toEqual([null, null]);
   });
 
+  it("the page knows where the original's editor is closed, since nobody can publish a draft there then", async () => {
+    const w = world({ original: "draft" });
+    const isClosed = async () => (await engineStatus(ctx, CAMPAIGN_ID, w.db))!.originalClosed;
+    expect(await isClosed()).toBe(false);
+    for (const mode of ["read_only", "retired"]) {
+      vi.stubEnv("WAITLIST_LEGACY_EDITOR", mode);
+      expect(await isClosed()).toBe(true);
+    }
+  });
+
+  it("the page says an unfinished draft can move, as the switch lets it, and emails that are live with one left empty can't", async () => {
+    for (const [original, canMove] of [["draft", true], ["active", false], ["paused", false]] as const) {
+      const w = world({ original });
+      const [trigger, welcome, ...rest] = GRAPH.nodes;
+      const nodes = [trigger, { ...welcome, data: { subject: "Welcome", body: "" } }, ...rest];
+      Object.assign(w.db.raw("journeys", `journey_${CAMPAIGN_ID}`)!, { graph: { ...GRAPH, nodes } });
+      const { conversion, converted } = (await engineStatus(ctx, CAMPAIGN_ID, w.db))!.preview;
+      expect([original, conversion!.ok, Boolean(converted)]).toEqual([original, canMove, canMove]);
+      expect((await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 })).ok).toBe(canMove);
+    }
+  });
+
   it("a pause that failed half way: they are off on the original, and the page says so", async () => {
     const w = world();
     await w.join("ada");
@@ -586,9 +626,27 @@ it("a moved launch whose emails are paused, then switched back: turning them on 
   ]);
 });
 
+it("a moved launch that is archived can't be turned on, and whoever is part way gets the rest once it is restored", async () => {
+  const w = world();
+  await w.join("ada");
+  await w.worker();
+  await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+  const sink = { put: async () => undefined };
+  await setLaunchArchived(ctx, CAMPAIGN_ID, "archive", {}, w.db, sink);
+  vi.setSystemTime(T0 + 30 * H);
+  expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: false, error: "launch_archived" });
+  await w.worker();
+  expect(w.original()).toEqual(["ada@example.test Welcome"]);
+  await setLaunchArchived(ctx, CAMPAIGN_ID, "restore", {}, w.db, sink);
+  expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: true });
+  await w.worker();
+  expect(w.original()).toEqual(["ada@example.test Welcome", "ada@example.test Second"]);
+});
+
 describe("once a launch has switched back, the people still on the new engine", () => {
   const stillThere = async (db: FakeFirestore) => (await engineStatus(ctx, CAMPAIGN_ID, db))!.stillThere;
-  const onItsOwnPage = (db: FakeFirestore, status: "active" | "paused") => setLifecycleJourneyStatus(ctx, waitlistJourneyId(CAMPAIGN_ID), status, { db });
+  /** What pressing Pause or Resume on the newer journey's own page does. */
+  const onItsOwnPage = async (db: FakeFirestore, status: "active" | "paused") => expect((await setJourneyStatus(ctx, waitlistJourneyId(CAMPAIGN_ID), { status }, db)).status).toBe(200);
 
   it.each([
     ["which has no original journey", "none" as const],
@@ -609,17 +667,35 @@ describe("once a launch has switched back, the people still on the new engine", 
     // While the launch is there, they are its own.
     expect(await stillThere(w.db)).toBeNull();
     await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
-    expect(await stillThere(w.db)).toEqual({ people: 1, paused: false });
+    expect(await stillThere(w.db)).toEqual({ people: 1, waiting: null });
+    vi.stubEnv("WAITLIST_ENGINE_ENABLED", "false");
+    expect(await stillThere(w.db)).toEqual({ people: 1, waiting: "engine_off" });
+    vi.stubEnv("WAITLIST_ENGINE_ENABLED", "true");
 
     await onItsOwnPage(w.db, "paused");
     vi.setSystemTime(T0 + 30 * H);
     await w.tick();
     expect(w.lifecycle()).toHaveLength(1);
-    expect(await stillThere(w.db)).toEqual({ people: 1, paused: true });
+    expect(await stillThere(w.db)).toEqual({ people: 1, waiting: "paused" });
     await onItsOwnPage(w.db, "active");
     await w.tick();
     expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
     expect(await stillThere(w.db)).toBeNull();
+    expect((await forTenant(system, w.db).journeys.getById(`journey_${CAMPAIGN_ID}`))?.status).toBe(original === "none" ? undefined : original);
+  });
+
+  it.each(["test", "shadow"] as const)("wait, or go on for the operator only, where their journey is in %s", async (deliveryMode) => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await w.join("grace");
+    await w.tick();
+    const delivery = { deliveryMode, shadowInbox: ctx.email, testRecipients: { userIds: [], emails: ["me@example.test"] } };
+    expect((await updateLifecycleDelivery(ctx, waitlistJourneyId(CAMPAIGN_ID), delivery, { db: w.db, nowMs: T0 })).ok).toBe(true);
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+    expect(await stillThere(w.db)).toEqual({ people: 1, waiting: deliveryMode });
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome", ...(deliveryMode === "shadow" ? [`${ctx.email} Second`] : [])]);
   });
 
   it("keep their emails: the launch isn't rehearsed there until they are through", async () => {
@@ -636,25 +712,236 @@ describe("once a launch has switched back, the people still on the new engine", 
   });
 });
 
-it("moving a draft again keeps what was written in the new editor, unless the original has been changed since", async () => {
-  const w = world({ original: "draft" });
+describe("switching a launch there again", () => {
   const id = waitlistJourneyId(CAMPAIGN_ID);
-  const subject = async () => (await forTenant(system, w.db).lifecycleJourneys.getById(id))!.draft.pools[0]!.items[0]!.subject;
-  const move = async (action: "switch" | "rollback", nowMs: number) => expect((await switchEngine(ctx, CAMPAIGN_ID, action, { db: w.db, nowMs })).ok).toBe(true);
-  await move("switch", T0);
-  expect(await subject()).toBe("Welcome");
-  const draft = structuredClone((await forTenant(system, w.db).lifecycleJourneys.getById(id))!.draft);
-  draft.pools[0]!.items[0]!.subject = "Written in the new editor";
-  expect((await saveLifecycleDraft(ctx, id, draft, { db: w.db, nowMs: T0 + H, authoredBy: "human" })).ok).toBe(true);
+  type World = ReturnType<typeof world>;
+  const repo = (w: World) => forTenant(system, w.db);
+  const campaignOf = async (w: World) => (await repo(w).campaigns.getById(CAMPAIGN_ID))!;
+  const press = (w: World, action: "switch" | "rollback" | "rehearse" | "end_rehearsal", hours: number, existingSignups?: "include" | "skip") => {
+    vi.setSystemTime(T0 + hours * H);
+    return switchEngine(ctx, CAMPAIGN_ID, action, { db: w.db, nowMs: T0 + hours * H, existingSignups });
+  };
+  /** Write the welcome email's subject in the new editor, and publish it there or leave it a draft. */
+  const reword = async (w: World, subject: string, then: "publish" | "leave") => {
+    const draft = structuredClone((await repo(w).lifecycleJourneys.getById(id))!.draft);
+    draft.pools[0]!.items[0]!.subject = subject;
+    expect((await saveLifecycleDraft(ctx, id, draft, { db: w.db, authoredBy: "human" })).ok).toBe(true);
+    if (then === "publish") expect((await publishLifecycleJourney(ctx, id, { db: w.db, existingSignups: "skip" })).ok).toBe(true);
+  };
+  /** Save the original journey again, with its steps moved about and, with a subject, its welcome email reworded. */
+  const saveOriginal = async (w: World, subject = "Welcome") => {
+    const nodes = GRAPH.nodes.map((n, i) => ({ ...n, position: { x: 40 * i, y: 90 }, data: n.id === "welcome" ? { ...n.data, subject } : n.data }));
+    await repo(w).journeys.update(`journey_${CAMPAIGN_ID}`, { graph: { ...GRAPH, nodes } as never, updatedAt: new Date().toISOString() });
+  };
+  const offAndOn = async (w: World) => {
+    await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db);
+  };
+  /** Its second email goes first, and nothing else is changed. */
+  const swapEmails = async (w: World) => {
+    const goes = (source: string, target: string) => ({ id: `${source}_${target}`, source, target, sourceHandle: null });
+    const edges = [goes("trigger", "second"), goes("second", "wait"), goes("wait", "welcome")];
+    await repo(w).journeys.update(`journey_${CAMPAIGN_ID}`, { graph: { ...GRAPH, edges } as never, updatedAt: new Date().toISOString() });
+  };
+  /** One that came back before the launch kept what its original said then. */
+  const fromBefore = async (w: World) => void delete w.db.raw("campaigns", CAMPAIGN_ID)!.waitlistOriginalPrint;
 
-  await move("rollback", T0 + 2 * H);
-  await move("switch", T0 + 3 * H);
-  expect(await subject()).toBe("Written in the new editor");
+  it.each<[string, (w: World) => Promise<unknown>, string]>([
+    ["as it was", async () => undefined, "Written there"],
+    ["paused and turned on again", offAndOn, "Written there"],
+    ["saved again with nothing reworded", saveOriginal, "Written there"],
+    ["reworded since", (w) => saveOriginal(w, "Later words"), "Later words"],
+    ["joined up another way since", swapEmails, "Second"],
+    ["as it was, on a launch that came back in an earlier version", fromBefore, "Written there"],
+    ["reworded since, on a launch that came back in an earlier version", async (w) => (await fromBefore(w), await saveOriginal(w, "Later words")), "Later words"],
+  ])("new signups get what was published there, unless the original's words are later: the original %s", async (_how, meanwhile, subject) => {
+    const w = world();
+    await press(w, "switch", 0);
+    await reword(w, "Written there", "publish");
+    await reconcileWaitlistDrains(system, { db: w.db, nowMs: T0 });
+    await press(w, "rollback", 1);
+    vi.setSystemTime(T0 + 2 * H);
+    await meanwhile(w);
+    expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.brings).toBe(subject === "Written there" ? "its_own" : "originals_again");
+    // The rehearsal has the emails the switch will bring.
+    expect(await press(w, "rehearse", 3)).toMatchObject({ ok: true });
+    await w.join("ada");
+    await w.tick();
+    expect(await press(w, "switch", 4)).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
+    expect(await repo(w).lifecycleJourneys.getById(id)).toMatchObject({ status: "active", deliveryMode: "live" });
+    await w.join("lin");
+    await w.tick();
+    expect(w.lifecycle()).toEqual([`${ctx.email} ${subject}`, `lin@example.test ${subject}`]);
+  });
 
-  await move("rollback", T0 + 4 * H);
-  await forTenant(system, w.db).journeys.update(`journey_${CAMPAIGN_ID}`, { updatedAt: new Date(T0 + 5 * H).toISOString() });
-  await move("switch", T0 + 6 * H);
-  expect(await subject()).toBe("Welcome");
+  it.each([false, true])("words changed on the original during a rehearsal are later too (came back in an earlier version: %s)", async (isEarlier) => {
+    const w = world();
+    await press(w, "switch", 0);
+    await reword(w, "Written there", "publish");
+    await press(w, "rollback", 1);
+    if (isEarlier) await fromBefore(w);
+    expect(await press(w, "rehearse", 2)).toMatchObject({ ok: true });
+    vi.setSystemTime(T0 + 3 * H);
+    await saveOriginal(w, "Later words");
+    await press(w, "end_rehearsal", 4);
+    expect(await press(w, "switch", 5)).toMatchObject({ ok: true });
+    await w.join("lin");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["lin@example.test Later words"]);
+  });
+
+  it("what was written there and not published stays a draft, and emails paused there go on for whoever joins", async () => {
+    const w = world();
+    await press(w, "switch", 0);
+    await reword(w, "Written there", "publish");
+    await reword(w, "Not ready yet", "leave");
+    await reconcileWaitlistDrains(system, { db: w.db, nowMs: T0 });
+    await press(w, "rollback", 1);
+    await setLifecycleJourneyStatus(ctx, id, "paused", { db: w.db });
+    expect(await press(w, "switch", 2)).toMatchObject({ ok: true });
+    await w.join("lin");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["lin@example.test Written there"]);
+    const there = (await repo(w).lifecycleJourneys.getById(id))!;
+    expect([there.status, there.publishedVersion, there.draft.pools[0]!.items[0]!.subject]).toEqual(["active", 2, "Not ready yet"]);
+  });
+
+  it("a draft there that nobody has published goes on as it was, and never takes over from emails that go out", async () => {
+    const w = world({ original: "draft" });
+    const subject = async () => (await repo(w).lifecycleJourneys.getById(id))!.draft.pools[0]!.items[0]!.subject;
+    await press(w, "switch", 0);
+    await reword(w, "Written there", "leave");
+    await press(w, "rollback", 1);
+    await saveOriginal(w);
+    expect(await press(w, "switch", 2)).toMatchObject({ ok: true });
+    expect(await subject()).toBe("Written there");
+
+    // Published on the original instead: its people go on getting what they get.
+    await press(w, "rollback", 3);
+    expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: true });
+    expect((await engineStatus(ctx, CAMPAIGN_ID, w.db))!.brings).toBe("originals_again");
+    expect(await press(w, "switch", 4)).toMatchObject({ ok: true });
+    await w.join("lin");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["lin@example.test Welcome"]);
+  });
+
+  it("says which emails it brings, and whether the ones there are published and go out", async () => {
+    const said = async (w: World) => {
+      const s = (await engineStatus(ctx, CAMPAIGN_ID, w.db))!;
+      return [s.brings, s.newer?.published ?? null, s.newer?.waiting ?? null];
+    };
+    const w = world({ original: "draft" });
+    expect(await said(w)).toEqual(["originals", null, null]);
+    await press(w, "switch", 0);
+    expect(await said(w)).toEqual([null, false, "paused"]);
+    await reword(w, "Written there", "publish");
+    expect(await said(w)).toEqual([null, true, null]);
+    await press(w, "rollback", 1);
+    expect(await said(w)).toEqual(["its_own", true, null]);
+    await setLifecycleJourneyStatus(ctx, id, "paused", { db: w.db });
+    expect(await said(w)).toEqual(["its_own", true, "paused"]);
+    await saveOriginal(w, "Later words");
+    expect(await said(w)).toEqual(["originals_again", true, "paused"]);
+  });
+
+  /** A launch whose original nobody has published, live there and then back. Old was on the list before, and left out on purpose. */
+  const cameBack = async (original: "draft" | "none") => {
+    const w = world({ original });
+    seedSignup(w.db, "old", { createdAt: new Date(T0 - H).toISOString() });
+    await press(w, "switch", 0);
+    if (original === "none") {
+      const { draft } = convertLegacyJourney({ graph: GRAPH } as unknown as Journey);
+      expect((await saveLifecycleDraft(ctx, id, draft!, { db: w.db, authoredBy: "human" })).ok).toBe(true);
+    }
+    await reword(w, "Written there", "publish");
+    vi.setSystemTime(T0 + H);
+    await w.join("grace");
+    await w.tick();
+    await press(w, "rollback", 2);
+    vi.setSystemTime(T0 + 3 * H);
+    expect(await w.join("lin")).toBe("skipped");
+    return w;
+  };
+
+  it.each(["draft", "none"] as const)("asks about whoever joined while nobody emailed them, and does nothing until answered: the original is %s", async (original) => {
+    const w = await cameBack(original);
+    const everything = () => JSON.stringify([...w.db.cols].flatMap(([name, docs]) => (docs.size ? [[name, [...docs]]] : [])));
+    const before = everything();
+    expect(await press(w, "switch", 4)).toMatchObject({ ok: false, status: 409, error: "confirm_existing_signups", detail: { existing: 1 } });
+    expect(everything()).toBe(before);
+
+    expect(await press(w, "switch", 5, "include")).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
+    await w.join("max");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test", "lin@example.test", "max@example.test"].map((who) => `${who} Written there`));
+    expect(w.original()).toEqual([]);
+  });
+
+  it("\"Only people who join from now\" sends them nothing", async () => {
+    const w = await cameBack("draft");
+    expect(await press(w, "switch", 4, "skip")).toMatchObject({ ok: true });
+    await w.join("max");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Written there", "max@example.test Written there"]);
+  });
+
+  it("while the emails there are paused, they wait with everybody else until they are on", async () => {
+    const w = await cameBack("draft");
+    await setLifecycleJourneyStatus(ctx, id, "paused", { db: w.db });
+    expect(await press(w, "switch", 4, "include")).toMatchObject({ ok: true });
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Written there"]);
+    await setLifecycleJourneyStatus(ctx, id, "active", { db: w.db });
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Written there", "lin@example.test Written there"]);
+  });
+
+  it("where it fails half way it can be pressed again, and nobody gets the same email twice", async () => {
+    for (let failing = 1; ; failing += 1) {
+      const w = await cameBack("draft");
+      let writes = 0;
+      w.db.writeFails = () => (writes += 1) === failing;
+      const went = await press(w, "switch", 4, "include").catch(() => null);
+      w.db.writeFails = undefined;
+      if (went && writes < failing) return expect(failing).toBeGreaterThan(4);
+      if (!went) expect((await campaignOf(w)).waitlistEngine).toBe("legacy");
+      if (!went) expect(await press(w, "switch", 5, "include")).toMatchObject({ ok: true });
+      await w.tick();
+      await w.tick();
+      expect(w.lifecycle()).toEqual(["grace@example.test Written there", "lin@example.test Written there"]);
+    }
+  });
+
+  it("a first list still going in there goes on for everyone on it", async () => {
+    const w = await cameBack("draft");
+    await repo(w).lifecycleJourneys.update(id, { backfill: { status: "running", cursor: "zz", enrolled: 7, updatedAt: "" } });
+    expect(await press(w, "switch", 4, "include")).toMatchObject({ ok: true });
+    await w.tick();
+    expect(w.lifecycle().sort()).toEqual(["grace", "lin", "old"].map((who) => `${who}@example.test Written there`));
+  });
+
+  it("asks about nobody who has emails, wants none, or joined too long ago, nor while the emails there reach nobody real", async () => {
+    const w = await cameBack("draft");
+    const lin = w.db.raw("signups", "lin")!;
+    const asked = async (days = 0) => {
+      const r = await press(w, "switch", 4 + days * 24);
+      if (r.ok) await press(w, "rollback", 4 + days * 24);
+      return !r.ok && r.error === "confirm_existing_signups";
+    };
+    expect(await asked()).toBe(true);
+    for (const change of [{ journeyEngine: "legacy" }, { unsubscribedAt: new Date().toISOString() }, { email: "" }, { status: "unverified" }]) {
+      const was = { ...lin };
+      Object.assign(lin, change);
+      expect([change, await asked()]).toEqual([change, false]);
+      Object.assign(lin, { journeyEngine: null, unsubscribedAt: null }, was);
+    }
+    expect([await asked(89), await asked(90)]).toEqual([true, false]);
+    for (const deliveryMode of ["test", "shadow"] as const) {
+      expect((await updateLifecycleDelivery(ctx, id, { deliveryMode, shadowInbox: ctx.email }, { db: w.db })).ok).toBe(true);
+      expect(await asked()).toBe(false);
+    }
+  });
 });
 
 describe("a moved launch paused before its brand was stopped", () => {
@@ -682,9 +969,15 @@ describe("the order guard on a welcome email's first publish", () => {
     await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
     return { w, id: waitlistJourneyId(CAMPAIGN_ID) };
   };
+  /** A run of an earlier version retired the draft it moved from, as it did with every original nobody was on. */
+  const retiredByEarlier = (w: ReturnType<typeof world>) => {
+    const at = new Date(T0 + 60_000).toISOString();
+    Object.assign(w.db.raw("journeys", `journey_${CAMPAIGN_ID}`)!, { status: "paused", retiredAt: at, updatedAt: at });
+  };
 
-  it("asks first when people are already on the list, and publishes nothing until answered", async () => {
+  it.each([false, true])("asks first when people are already on the list, and publishes nothing until answered (moved in an earlier version: %s)", async (isEarlier) => {
     const { w, id } = await moved();
+    if (isEarlier) retiredByEarlier(w);
     const asked = await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + H, existingSignups: "ask" });
     expect(asked).toMatchObject({ ok: false, status: 409, error: "confirm_existing_signups", detail: { existing: 2 } });
     expect((await forTenant(system, w.db).lifecycleJourneys.getById(id))!.publishedVersion).toBeNull();
@@ -700,10 +993,31 @@ describe("the order guard on a welcome email's first publish", () => {
     expect(await w.join("lin")).not.toBe("skipped");
   });
 
-  it("\"Send to them too\" enrols everyone already verified", async () => {
+  it.each([false, true])("\"Send to them too\" enrols everyone already verified (moved in an earlier version: %s)", async (isEarlier) => {
     const { w, id } = await moved();
+    if (isEarlier) retiredByEarlier(w);
     expect((await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + H, existingSignups: "include" })).ok).toBe(true);
     expect((await forTenant(system, w.db).waitlistEnrolments.find({})).map((e) => e.signupId).sort()).toEqual(["ada", "grace"]);
+  });
+
+  it("wherever it fails, the list is either asked about again or goes in", async () => {
+    for (let failing = 1; ; failing += 1) {
+      const { w, id } = await moved();
+      let writes = 0;
+      w.db.writeFails = () => (writes += 1) === failing;
+      const went = await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + H, existingSignups: "include" }).catch(() => null);
+      w.db.writeFails = undefined;
+      if (went && writes < failing) return expect(failing).toBeGreaterThan(2);
+      if (!went) {
+        expect(await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + 2 * H, existingSignups: "ask" })).toMatchObject({ ok: false, detail: { existing: 2 } });
+        expect(await publishLifecycleJourney(ctx, id, { db: w.db, nowMs: T0 + 2 * H, existingSignups: "include" })).toMatchObject({ ok: true, value: { version: { version: 1 } } });
+      }
+      // The run finishes the list, and sends to it: over two, for whoever the first of them put in.
+      vi.setSystemTime(T0 + 3 * H);
+      await w.tick();
+      await w.tick();
+      expect(w.lifecycle().sort()).toEqual(["ada@example.test Welcome", "grace@example.test Welcome"]);
+    }
   });
 
   it("doesn't ask when nobody is on the list yet", async () => {

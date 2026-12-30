@@ -466,7 +466,8 @@ export async function publishLifecycleJourney(
   if (audience?.kind === "waitlist" && journey.publishedVersion === null && deps.backfill !== false && deps.existingSignups !== "skip") {
     const campaign = await repo.campaigns.getById(audience.campaignId);
     const original = await repo.journeys.getById(`journey_${audience.campaignId}`);
-    const neverRan = !original || original.status === "draft";
+    // One that is retired moved as a draft in an earlier version: one that had run was published here as it moved.
+    const neverRan = !original || original.status === "draft" || Boolean(original.retiredAt);
     if (campaign?.waitlistEngine === "lifecycle" && neverRan) backfillCampaign = campaign;
   }
   if (backfillCampaign && deps.existingSignups === "ask") {

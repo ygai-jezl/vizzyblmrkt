@@ -337,6 +337,9 @@ export const CampaignSchema = z.object({
     .array(z.object({ engine: z.enum(["legacy", "rehearsal", "lifecycle"]), at: z.string(), by: z.string().nullable() }))
     .max(50)
     .optional(),
+  // What its original journey said when it last came back to the original engine, as a fingerprint (null: it had
+  // none). Moved again, its journey on the lifecycle engine goes on as it was unless this has changed.
+  waitlistOriginalPrint: z.string().nullable().optional(),
 });
 
 export type Campaign = z.infer<typeof CampaignSchema>;

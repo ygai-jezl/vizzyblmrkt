@@ -49,7 +49,8 @@ export async function previewEngineMove(
       ]),
     ),
   ]);
-  const converted = journey ? convertLegacyJourney(journey) : null;
+  // As the switch does it: a draft moves unfinished, and is checked when it is published there.
+  const converted = journey ? convertLegacyJourney(journey, { lenient: journey.status === "draft" }) : null;
   return {
     launch: { id: campaign.id, name: campaign.waitlistName, archived: Boolean(campaign.archivedAt) },
     original: {

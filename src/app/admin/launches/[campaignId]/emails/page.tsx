@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Mail, Megaphone, Newspaper, Route, Send } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
+import { stillThereShort } from "@/components/admin/engineWords";
 import { LaunchSenderWarning } from "@/components/admin/LaunchSenderWarning";
 import { forTenant } from "@/lib/tenant";
 import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
@@ -142,7 +143,7 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
               ? `Automated · ${emails.journey.emails} email${emails.journey.emails === 1 ? "" : "s"} for everyone who joins`
               : "Automated emails for everyone who joins. Not set up yet.") +
             (finishing ? ` · ${finishing.toLocaleString("en-GB")} ${finishing === 1 ? "person" : "people"} finishing on the original engine` : "") +
-            (stillThere ? ` · ${stillThere.people.toLocaleString("en-GB")} ${stillThere.people === 1 ? "person" : "people"} ${stillThere.paused ? "waiting" : "finishing"} on the new engine` : "")
+            (stillThere ? ` · ${stillThereShort(stillThere)}` : "")
           }
           action={
             <Link href={emails.journey.href} className={BUTTON}>

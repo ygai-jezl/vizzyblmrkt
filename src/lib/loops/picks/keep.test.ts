@@ -5,7 +5,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
-import { countFollowUpPick, keepPick, pickHash, readKept, readPicks, sayNo } from "./keep";
+import { countFollowUpPick, forgetPicks, keepPick, pickHash, readKept, readPicks, sayNo } from "./keep";
 
 // Keeping what people pick (PICKS_KEPT_ENABLED). Made-up brands Hearth and Lumen.
 const hearth: TenantContext = { tenantId: "ten_hearth", region: "eu", source: "idtoken", userId: "usr_h", role: "admin", email: "admin@example.com" };
@@ -77,11 +77,11 @@ describe("keeping what people pick", () => {
     expect(again!.at(-1)!.piece).toBe(task(5));
   });
 
-  it("keeps the newest 50 of a suggestion from collected numbers, as a cut off needs the spread", async () => {
+  it("keeps the newest 60 of a suggestion from collected numbers, as a cut off needs the spread", async () => {
     const db = new FakeFirestore();
-    for (let i = 1; i <= 52; i++) await keepPick(hearth, "data_signals", "rising_search", { picked: "dismissed", numbers: { searchImpressions: i }, before: null }, { db, now: day(1) });
+    for (let i = 1; i <= 62; i++) await keepPick(hearth, "data_signals", "rising_search", { picked: "dismissed", numbers: { searchImpressions: i }, before: null }, { db, now: day(1) });
     const [kept] = await readPicks(hearth, "data_signals", ["rising_search"], db);
-    expect(kept!.map((p) => p.numbers.searchImpressions)).toEqual(Array.from({ length: 50 }, (_, i) => i + 3));
+    expect(kept!.map((p) => p.numbers.searchImpressions)).toEqual(Array.from({ length: 60 }, (_, i) => i + 3));
   });
 
   it("keeps a default only in place of a choice for the same thing, and one a person made either way", async () => {
@@ -154,8 +154,8 @@ describe("saying no to what the choices suggest", () => {
     expect(db.raw(LOOP_DAYS, id)).toEqual({ tenantId: "ten_hearth", ttlAt: picksTtlAt(day(2)), d: { picks: [choice(1), choice(2)], saidNo: "2026-12-09" } });
     await pick(3);
     expect(await readKept(hearth, "image_style_pick", ["linkedin", "x"], db)).toEqual([
-      { picks: [choice(1), choice(2), choice(3)], saidNo: "2026-12-09" },
-      { picks: [], saidNo: null },
+      { picks: [choice(1), choice(2), choice(3)], saidNo: "2026-12-09", answers: 3, sinceNo: 3 },
+      { picks: [], saidNo: null, answers: 0, sinceNo: 0 },
     ]);
   });
 
@@ -176,7 +176,62 @@ describe("saying no to what the choices suggest", () => {
   it("reads a day that isn't one as no answer", async () => {
     const db = new FakeFirestore();
     db.seed(LOOP_DAYS, "lp:ten_hearth:lifecycle_lines:0123456789ab", { tenantId: "ten_hearth", d: { picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: "soon" } });
-    expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null }]);
+    expect(await readKept(hearth, "lifecycle_lines", ["0123456789ab"], db)).toEqual([{ picks: [{ picked: "kept", on: "2026-12-01" }], saidNo: null, answers: 1, sinceNo: 1 }]);
+  });
+});
+
+describe("how many answers a rule has had (RULE_RESULTS_KEPT_ENABLED)", () => {
+  const ID = "lp:ten_hearth:data_signals:rising_search";
+  const answer = (db: FakeFirestore, n: number) => keepPick(hearth, "data_signals", "rising_search", { picked: "dismissed", numbers: { searchImpressions: n }, before: null }, { db, now: day(1) });
+  const counts = async (db: FakeFirestore) => {
+    const [k] = await readKept(hearth, "data_signals", ["rising_search"], db);
+    return [k!.answers, k!.sinceNo];
+  };
+  beforeEach(() => vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true"));
+
+  it("goes on past what is kept, and counts what came after the last no", async () => {
+    const db = new FakeFirestore();
+    for (let i = 1; i <= 65; i++) await answer(db, i);
+    expect(await counts(db)).toEqual([65, 65]);
+    await sayNo(hearth, "data_signals", "rising_search", { db, now: day(2) });
+    expect(await counts(db)).toEqual([65, 0]);
+    await answer(db, 66);
+    expect(await counts(db)).toEqual([66, 1]);
+    expect(db.raw(LOOP_DAYS, ID)).toMatchObject({ d: { n: 66, nAtNo: 65, saidNo: "2026-12-02" } });
+  });
+
+  it("counts two answers at once, both of them", async () => {
+    const db = new FakeFirestore();
+    await Promise.all([1, 2, 3].map((n) => answer(db, n)));
+    expect(await counts(db)).toEqual([3, 3]);
+  });
+
+  it("starts an older record from the answers it kept, and an answer changed on one thing counts once", async () => {
+    const db = new FakeFirestore();
+    const pick = (n: number, picked: string) => keepPick(hearth, "image_style_pick", "x", { offered: "line_art", picked, piece: task(n) } as never, { db, now: day(n) });
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "");
+    await pick(1, "soft_3d");
+    await pick(2, "soft_3d");
+    expect(db.raw(LOOP_DAYS, "lp:ten_hearth:image_style_pick:x")).not.toHaveProperty("d.n");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    await pick(3, "soft_3d");
+    await pick(3, "line_art");
+    await pick(1, "line_art");
+    expect(db.raw(LOOP_DAYS, "lp:ten_hearth:image_style_pick:x")).toHaveProperty("d.n", 3);
+  });
+
+  it("goes with the answers when what they came from is erased", async () => {
+    const db = new FakeFirestore();
+    await answer(db, 1);
+    await forgetPicks(hearth, "data_signals", ["rising_search"], db);
+    expect(db.raw(LOOP_DAYS, ID)).toBeUndefined();
+    expect(await counts(db)).toEqual([0, 0]);
+  });
+
+  it("reads a count that isn't one from what is kept", async () => {
+    const db = new FakeFirestore();
+    db.seed(LOOP_DAYS, ID, { tenantId: "ten_hearth", d: { picks: [{ picked: "dismissed", numbers: {}, before: null, on: "2026-12-01" }], n: -4, nAtNo: "x" } });
+    expect(await counts(db)).toEqual([1, 1]);
   });
 });
 

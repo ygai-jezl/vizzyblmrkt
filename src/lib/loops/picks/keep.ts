@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { forTenant } from "@/lib/tenant";
 import { addToLoopDay, loopDayId, pickCountsTtlAt, picksTtlAt, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx, ttlMs } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, PickDay, type FollowUpPick, type PickEntry, type PickPlace, type PickSituation } from "@/lib/types/loopPicks";
 import { OPTION_ID } from "@/lib/types/recordField";
 import { LOOP_RULES } from "../registry";
-import { isPicksKeptEnabled } from "./flags";
+import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "./flags";
 
 /**
  * Keeping what people pick beside what was suggested (PICKS_KEPT_ENABLED, Work task 54), in the
@@ -16,6 +17,8 @@ import { isPicksKeptEnabled } from "./flags";
  *   learner needs only those. A thing chosen for twice keeps one choice, its last.
  * - Beside the choices, the day a person said no to a suggestion counted from them, so it stays away
  *   a while. It goes when they do.
+ * - And how many answers a situation has had in all (RULE_RESULTS_KEPT_ENABLED), with how many it had
+ *   at that last no, as only its newest choices are kept: an offer waits for so many more of them.
  * - Every choice is held to its place's strict shape first, so one with a word in it is dropped,
  *   never trimmed to fit.
  * - A choice is kept after the person's own action is saved, and never fails it: anything that goes
@@ -58,6 +61,14 @@ function saidNoOf(d: unknown): string | null {
   return p.success ? p.data : null;
 }
 
+const Count = z.number().int().min(0);
+const countOf = (d: unknown, k: "n" | "nAtNo"): number | null => {
+  const p = Count.safeParse((d as Record<string, unknown> | null | undefined)?.[k]);
+  return p.success ? p.data : null;
+};
+/** What a document written back keeps of its counts and its no: only what it has. */
+const besides = (b: { saidNo: string | null; n: number | null; nAtNo: number | null }) => Object.fromEntries(Object.entries(b).filter(([, v]) => v !== null));
+
 /** The thing a choice was made for, or null in a place that names none. */
 function pieceOf<P extends PickPlace>(e: PickEntry<P>): string | null {
   return "piece" in e ? e.piece : null;
@@ -91,10 +102,12 @@ export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P
       async (txn) => {
         const [doc] = await readLoopDaysTx(txn, ctx, [id], deps.db);
         const kept = picksOf(place, doc?.d);
-        const saidNo = saidNoOf(doc?.d);
         const before = kept.find((e) => pieceOf(e) === pieceOf(mine));
         if (how.onlyReplaces && (!before || before.picked === mine.picked)) return false;
-        setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine), ...(saidNo ? { saidNo } : {}) }, { ttlAt: picksTtlAt(now) }, deps.db);
+        // A choice changed for the same thing is still one answer. Ones from before the count start it.
+        const had = countOf(doc?.d, "n") ?? (isRuleResultsKeptEnabled() ? kept.length : null);
+        const n = had === null ? null : had + (before && pieceOf(mine) !== null ? 0 : 1);
+        setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine), ...besides({ saidNo: saidNoOf(doc?.d), n, nAtNo: countOf(doc?.d, "nAtNo") }) }, { ttlAt: picksTtlAt(now) }, deps.db);
         return true;
       },
       deps.db,
@@ -114,17 +127,26 @@ export async function readPicks<P extends PickPlace>(ctx: TenantContext, place: 
 export interface Kept<P extends PickPlace> {
   picks: PickEntry<P>[];
   saidNo: string | null;
+  /** Every answer it has had, and how many of them came after that last no (all of them when nobody said no). */
+  answers: number;
+  sinceNo: number;
+}
+
+function keptOf<P extends PickPlace>(place: P, d: unknown): Kept<P> {
+  const picks = picksOf(place, d);
+  const answers = countOf(d, "n") ?? picks.length;
+  return { picks, saidNo: saidNoOf(d), answers, sinceNo: Math.max(0, answers - (countOf(d, "nAtNo") ?? 0)) };
 }
 
 /** The same read, with the day a person said no beside each situation's choices. */
 export async function readKept<P extends PickPlace>(ctx: TenantContext, place: P, situations: readonly PickSituation<P>[], db?: FirestoreLike): Promise<Kept<P>[]> {
   const docs = await readLoopDays(ctx, situations.map((s) => loopDayId.picks(ctx.tenantId, place, s as string)), db);
-  return docs.map((doc) => ({ picks: picksOf(place, doc?.d), saidNo: saidNoOf(doc?.d) }));
+  return docs.map((doc) => keptOf(place, doc?.d));
 }
 
 /**
  * Keep that a person said no to what these choices suggest, so it stays away LOOP_RULES.quietDays
- * (staysAway in ./rule.ts). Only the day, beside the choices and gone when they go: with none left
+ * (staysAway in ./rule.ts). Only the day, and how many answers there were, beside the choices and gone when they go: with none left
  * there is nothing to hold back. Throws when it can't be saved, as a person pressed a button for it.
  */
 export async function sayNo<P extends PickPlace>(ctx: TenantContext, place: P, situation: PickSituation<P>, deps: PickDeps = {}): Promise<void> {
@@ -137,7 +159,9 @@ export async function sayNo<P extends PickPlace>(ctx: TenantContext, place: P, s
       if (!doc) return;
       // The day they go stays the one their last choice set: saying no is not a choice.
       const goes = ttlMs(doc.ttlAt);
-      setLoopDayTx(txn, ctx, id, { picks: picksOf(place, doc.d), saidNo: now.toISOString().slice(0, 10) }, { ttlAt: goes === null ? picksTtlAt(now) : new Date(goes) }, deps.db);
+      const picks = picksOf(place, doc.d);
+      const n = countOf(doc.d, "n") ?? (isRuleResultsKeptEnabled() ? picks.length : null);
+      setLoopDayTx(txn, ctx, id, { picks, ...besides({ saidNo: now.toISOString().slice(0, 10), n, nAtNo: n }) }, { ttlAt: goes === null ? picksTtlAt(now) : new Date(goes) }, deps.db);
     },
     deps.db,
   );

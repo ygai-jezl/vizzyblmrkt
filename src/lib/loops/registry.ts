@@ -678,8 +678,8 @@ export const LOOP_RULES = {
   unusedAfterDays: 14,
   /** A situation keeps its newest 20 choices, enough for four sittings of 5, so a team that picks in batches still shows it on 3 days; only the newest 5 say what it picks, so a change of mind shows as fast. */
   picksKept: 20,
-  /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
-  signalPicksKept: 50,
+  /** A rule over collected numbers keeps its newest 60 answers, because moving a cut off needs answers on both sides of it: 50 to read, and 10 more so those 50 are still there when a person answers what they suggested. */
+  signalPicksKept: 60,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
   /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and it was picked on 3 different days, so one odd pick never moves it, and one busy afternoon alone never starts it. */

@@ -50,7 +50,7 @@ export const BRAND_SKILL_JOB_LABEL: Record<BrandSkillJob, string> = {
 };
 
 /** The jobs whose writers follow a brand's skills (BRAND_SKILLS_WRITERS_ENABLED), and what each writer is called. */
-export const BRAND_SKILL_WRITERS: Partial<Record<BrandSkillJob, string>> = { articles: "article", posts: "post", newsletters: "newsletter", emails: "email" };
+export const BRAND_SKILL_WRITERS: Partial<Record<BrandSkillJob, string>> = { articles: "article", posts: "post", newsletters: "newsletter", emails: "email", investors: "investor intro" };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const unixLines = (s: string) => s.replace(/\r\n?/g, "\n").trim();
@@ -200,8 +200,23 @@ export const PieceSkillsSchema = z.object({
   from: z.string().max(64).default(""),
   /** Skills someone said weren't for this piece. They stay off it, whatever its brief becomes. */
   not: z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).default([]),
+  /** The skills of a draft that failed a check, when plain words that followed none stand in its place. */
+  stopped: z.array(z.object({ skillId: SkillId, name: z.string().max(200) })).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).optional(),
 });
 export type PieceSkills = z.infer<typeof PieceSkillsSchema>;
+
+/** Skills a screen was told aren't for what it drafts, sent with the next draft it asks for. */
+export const NotSkillsSchema = z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).optional();
+
+/** What a drafted journey's emails followed (BRAND_SKILLS_WRITERS_ENABLED), for the line in its editor and for Vizzy to say. */
+export interface JourneySkills extends Pick<PieceSkills, "leftOut" | "files" | "unread"> {
+  /** Each skill once, with the emails it was used in, by their ids in the journey. */
+  used: Array<PieceSkills["used"][number] & { emails: string[] }>;
+  /** How many emails the journey has. */
+  of: number;
+  /** Emails the skills couldn't be checked for, when they could for others. `unread` is every one. */
+  unreadIn: number;
+}
 
 /** A piece's skills with one more that isn't for it. The oldest goes when the list is full. */
 export function withNotForPiece(skills: PieceSkills | null | undefined, skillId: string): PieceSkills {

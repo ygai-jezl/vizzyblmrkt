@@ -52,6 +52,7 @@ export const INPUT_KINDS = {
   know: "a knowledge source, as a hash of its address",
   proof: "a proof asset, as a hash of its words",
   fig: "one of the brand's own approved figures, by id",
+  skill: "one of the brand's skills, by id and the version followed",
 } as const;
 export type InputKind = keyof typeof INPUT_KINDS;
 
@@ -423,7 +424,8 @@ function parseRef(ref: string): { kind: InputKind; id: string; ver: string | nul
 /**
  * Whether each ref is the same now, by reading it again by id: a brand fact, a note (changed when
  * its last change differs), a Learned list entry, an image style's look in use (changed when the
- * style uses another version) and the business profile's rev. Gone when it isn't there any more:
+ * style uses another version), the business profile's rev, and a skill (changed when another version
+ * is on, or none). Gone when it isn't there any more:
  * a removed brand fact's words go for good. Every other kind is unknown: it has no id to read again.
  */
 async function statusesOf(ctx: TenantContext, refs: readonly string[], deps: InputsDeps): Promise<Map<string, InputStatus>> {
@@ -446,6 +448,9 @@ async function statusesOf(ctx: TenantContext, refs: readonly string[], deps: Inp
       } else if (p?.kind === "fig") {
         const figure = await repo.brandFigures.getById(p.id);
         status = !figure ? "gone" : figure.status === "approved" ? "same" : "changed";
+      } else if (p?.kind === "skill") {
+        const skill = await repo.brandSkills.getById(p.id);
+        status = !skill ? "gone" : String(skill.on?.version) === p.ver ? "same" : "changed";
       } else if (p?.kind === "lv") {
         const v = pointers?.scopes[p.id]?.v;
         status = v === undefined ? "gone" : String(v) === p.ver ? "same" : "changed";

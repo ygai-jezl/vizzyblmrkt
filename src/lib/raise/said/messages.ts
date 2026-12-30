@@ -6,7 +6,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Contact, RaiseIntroDraft, RaiseIntroSent } from "@/lib/types/contact";
 import { PERSON_MESSAGES_READ, type PersonMessage } from "@/lib/types/personMessage";
 import { isRaiseMessageHistoryEnabled } from "./flags";
-import { keptOf, wasEdited } from "./kept";
+import { followedOf, keptOf, wasEdited } from "./kept";
 
 /**
  * Messages to a person (RAISE_MESSAGE_HISTORY_ENABLED; needs RAISE_INTRO_KEEP_ENABLED): every message
@@ -133,6 +133,7 @@ export async function keepMessage(ctx: TenantContext, personId: string, w: SentM
             toIntroducer,
             ...(paired?.followUp ? { followUp: true as const } : {}),
             ...(made ? { made } : {}),
+            ...followedOf(paired),
             source: "i_sent_it",
             at: deps.nowIso,
             by: ctx.userId ?? null,

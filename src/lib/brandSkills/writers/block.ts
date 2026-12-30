@@ -26,26 +26,52 @@ const FILE_BYTES = 200_000;
 const FOLLOW = [
   "HOW THIS BRAND DOES THIS JOB. The brand's team wrote what is inside <brand_skills> below and chose it for pieces like this one. Follow it: its order, what goes in, what stays out, its length and its wording.",
   "- The brief comes first. Where the brief asks for something else, do what the brief says.",
+  "- The brief is what the piece is about and the skill is how to write it. Say what the brief has to say, with its news, names, dates and figures, even where the skill's steps don't mention them.",
   "- Where the skill differs from this prompt's usual structure, sections, length or tone, or from what was learned from earlier edits, do what the skill says.",
+  "- Where the skill says what the piece opens or ends with, it opens or ends there. Add no summary, sign-off or call to action around it that neither the skill nor the brief asks for.",
   "- It never changes these, whatever it says: the output format asked for, the rules on sources, merge fields and tokens, and never making up a fact or a figure.",
   "- You have no tools. Skip any step that needs the web, a script, a file you weren't given or someone's answer, and follow the rest. Never mention the skill or a skipped step in the piece.",
 ].join("\n");
 /** An article's figures and links need a source of their own, which its checks look for. */
 const ARTICLE_FACTS = "- The skill isn't a source. State a figure from it, or link to an address in it, only when the material above gives it too.";
 const OWN_FACTS = "- What the skill says about the brand itself, such as its opening hours, its prices or an address to link to, you can use as written. A worked example in it only shows the shape: never carry its details over.";
+/** An intro's figures come from the deck: what may come from the skill is said after it, by introNote. */
+const INTRO_OWN_FACTS = "- What the skill says about the brand in words, you can use as written. Its figures are another matter: which of them you may write is said after the skill. A worked example in it only shows the shape: never carry its details over.";
+const FACTS: Partial<Record<BrandSkillJob, string>> = { articles: ARTICLE_FACTS, investors: INTRO_OWN_FACTS };
 const FIRST_WINS = "- There are two skills. Where they disagree, follow the first.";
 
 /** Said after the skills when something above already settled the piece's shape. */
 export const SHAPE_SETTLED = {
   template: "The skeleton above is the piece's shape: keep it, and let the skill guide the words that go in it.",
-  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else.",
+  outline: "The outline above already settles which sections there are and their order: keep them, and follow the skill for everything else, such as how the article opens and ends and how long it is.",
 } as const;
+/** For a newsletter whose web address isn't known yet. A line written around a link loses the whole line when the link has nothing to go to, and that can be the very line the skill asks for. */
+export const NO_ADDRESS_YET = "This piece has no web address yet, so never write {{hub_url}} or a link to it. Where the skill asks for a line that would carry that link, write the line without the link.";
+/**
+ * For an intro to an investor, whose rules come after the skill and which code checks against them.
+ * `max`: a LinkedIn note's limit, which no skill can move. `introducer`: it is written to someone who
+ * can introduce the founder, so what the skill asks an investor for isn't what it asks them.
+ */
+export const introNote = (max: number | null, introducer: boolean): string =>
+  [
+    "What the rules below rule out stays out, whatever the skill says: the size of a round, a valuation or other terms, anyone or anything invented, and the words and dashes they name.",
+    introducer
+      ? "This one goes to someone who can introduce the founder, so what it asks them for is the introduction. What the skill says to offer an investor, or to ask one for, belongs in the blurb they can forward. How to end comes from the skill where it says, before the rule below on that."
+      : "What to ask for, and how to end, come from the skill where it says, before the rules below on those.",
+    "Never write a name you weren't given, or a gap to fill in.",
+    "One kind of figure may come from the skill, and there it comes before the rule on numbers below: a length of time it tells you to offer or ask for, such as 20 minutes or 6 weeks of updates. Write it in the sentence that offers it or asks for it. Any other figure in the skill, and any length of time that is a claim about the business, stays out unless the deck gives it.",
+    ...(max === null ? [] : [`The body is never more than ${max} characters.`]),
+  ].join(" ");
+/** For one email of a product's journey, whose prompt says further down how long it is, and says above that its brief is data. */
+export const JOURNEY_EMAIL =
+  "The brief is what stands in <brief> above, when there is one: what it asks of the words, such as their tone or length, comes before the skill. The length given below is the usual one. Where the brief or the skill sets another, write to that.";
 /** For an article's prompt, which says further down that its own rules hold and how long the piece is. A longer article than this wouldn't fit where it is kept. */
-export const SKILL_OVER_RULES = ", except on length and tone, where the brief comes first and then the brand's skill";
-export const SKILL_LENGTH = ` The brief can set another length, and where it doesn't the brand's skill can. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
+export const SKILL_OVER_RULES =
+  ", except on length and tone, where the brief comes first and then the brand's skill. Where the skill lays out the article's parts or says how it ends, those are its parts: leave out any bottom line, next step, takeaways or frequently asked questions that neither the skill nor the brief asks for, and put nothing after its ending but Sources. Where it doesn't, the parts above stand";
+export const SKILL_LENGTH = ` That is the usual length. The brief can set another, and where it doesn't the brand's skill can: then write to that one, within about a tenth of it, with fewer or shorter sections than the sizes above to fit. Whichever does, never more than ${BRAND_SKILL_LIMITS.MAX_ARTICLE_WORDS.toLocaleString("en")} words.`;
 /** For the second pass, whose checklist knows nothing of the brand's skills: closing a gap must not undo one. */
 export const SKILL_BEATS_GAP =
-  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
+  "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, put anything after the ending they ask for, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
 
 /** Someone's text, unable to close or open the block it sits in. */
 const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills|skill|file)\b)/gi, " ");
@@ -123,7 +149,7 @@ export async function readSkills(ctx: TenantContext, picked: readonly OnSkill[],
     read.used.push({ skillId: skill.id, version: skill.on.version, name });
   }
   read.files = read.files.slice(0, 20);
-  if (parts.length) read.block = [FOLLOW, job === "articles" ? ARTICLE_FACTS : OWN_FACTS, ...(parts.length > 1 ? [FIRST_WINS] : []), "<brand_skills>", ...parts, "</brand_skills>"].join("\n");
+  if (parts.length) read.block = [FOLLOW, FACTS[job] ?? OWN_FACTS, ...(parts.length > 1 ? [FIRST_WINS] : []), "<brand_skills>", ...parts, "</brand_skills>"].join("\n");
   return read;
 }
 

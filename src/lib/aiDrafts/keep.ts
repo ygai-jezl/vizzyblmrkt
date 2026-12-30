@@ -4,6 +4,7 @@ import { countDraftOutcome, countSignal, countsFor, isLoopKind } from "@/lib/loo
 import type { Made } from "@/lib/types/loopStamp";
 import type { OriginalBy } from "@/lib/types/aiOriginal";
 import { DRAFT_PAIRS_KEPT, type AngleAsk, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger, type PartChange, type SourceMark } from "@/lib/types/aiDraft";
+import type { JourneySkills } from "@/lib/types/brandSkill";
 import { isAiDraftsKeptEnabled } from "./flags";
 import { draftMeasures } from "./measure";
 
@@ -85,7 +86,13 @@ export interface KeepArgs {
   chapterId?: string;
   /** What an angle was suggested for (Work task 54). */
   angle?: AngleAsk;
+  /** The brand's skills a journey's emails followed, from followedByEmail (Work task 86). */
+  skills?: AiDraftVersion["skills"];
 }
+
+/** A journey's skills as its kept draft holds them: `keyOf` gives an email the start of its parts' keys. None, and the draft says nothing of skills. */
+export const followedByEmail = (skills: JourneySkills | null | undefined, keyOf = (email: string) => `email:${email}`): AiDraftVersion["skills"] =>
+  skills?.used.length ? skills.used.map((s) => ({ skillId: s.skillId, version: s.version, emails: s.emails.map(keyOf) })) : undefined;
 
 const IDS = ["journeyId", "campaignId", "workspaceId", "planId", "nodeId", "chapterId"] as const;
 
@@ -99,7 +106,7 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
     const parts = read(args.parts);
     if (!parts.length) return false;
     const at = nowIso(deps);
-    const original: AiDraftVersion = { parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
+    const original: AiDraftVersion = { parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made, ...(args.skills ? { skills: args.skills } : {}) };
     if (bytes(original) > RECORD_BYTES / 4) {
       // The record's older version is no longer what the team sees, so it must not pair with the
       // next final: the record goes, and this draft stays unanswered.

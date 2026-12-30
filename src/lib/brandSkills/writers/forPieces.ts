@@ -1,6 +1,6 @@
 import type { AiUsage } from "@/lib/agents/gemini";
 import type { TenantContext } from "@/lib/tenant/types";
-import { PieceSkillsSchema, type BrandSkillJob, type PieceSkills } from "@/lib/types/brandSkill";
+import { PieceSkillsSchema, type BrandSkillJob, type JourneySkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { allIn } from "@/lib/content/blog/outlineEvidence";
 import type { BlogOutline, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { isBrandSkillsWritersEnabled } from "../flags";
@@ -9,7 +9,7 @@ import { mayUseSkills, skillsOn } from "../read";
 import { keepWriterUses } from "../uses";
 import type { SkillsDeps } from "../store";
 import { readSkills, type SkillsRead } from "./block";
-import { pickSkills, type PickDeps, type SkillAsk } from "./pick";
+import { pickSkills, type PickDeps, type SkillAsk, type SkillPick } from "./pick";
 import { aboutNode, isArticle, jobOfNode } from "./piece";
 
 /**
@@ -46,10 +46,18 @@ export async function skillsForPieces(ctx: TenantContext, asks: readonly SkillAs
 
 async function readForPieces(ctx: TenantContext, asks: readonly SkillAsk[], until: number, deps: PickDeps): Promise<Map<string, SkillsForPiece>> {
   const picked = await pickSkills(ctx, asks, until - READ_MS, deps);
+  // A journey's emails often share a skill: the same ones, for the same job, are read once.
+  const reads = new Map<string, Promise<SkillsRead>>();
+  const readOnce = (skills: SkillPick["skills"], job: BrandSkillJob) => {
+    const key = [job, ...skills.map((s) => s.id)].join(" ");
+    const read = reads.get(key) ?? readSkills(ctx, skills, job, until - LAST_MS, deps);
+    reads.set(key, read);
+    return read;
+  };
   const read = asks.map(async (ask): Promise<[string, SkillsForPiece]> => {
     const pick = picked.get(ask.id);
     if (!pick) return [ask.id, { ...NONE, unread: true }];
-    return [ask.id, pick.skills.length ? { ...(await readSkills(ctx, pick.skills, ask.job, until - LAST_MS, deps)), from: pick.from, unread: false } : { ...NONE, from: pick.from }];
+    return [ask.id, pick.skills.length ? { ...(await readOnce(pick.skills, ask.job)), from: pick.from, unread: false } : { ...NONE, from: pick.from }];
   });
   return new Map(await Promise.all(read));
 }
@@ -101,6 +109,51 @@ export async function outlineSkillsChanged(ctx: TenantContext, outline: Pick<Blo
 export async function keptSkills(ctx: TenantContext, skills: SkillsForPiece, draft: { job: BrandSkillJob; ms: number; tokens: number }, deps: SkillsDeps = {}): Promise<PieceSkills> {
   const { used, leftOut, files, unread, from } = skills;
   return PieceSkillsSchema.parse({ used: await keepWriterUses(ctx, used, draft, deps), leftOut, files, unread, from });
+}
+
+/** The same for a draft no workflow holds, such as a one-off email: null when there is nothing to say about skills. */
+export async function keptForDraft(ctx: TenantContext, skills: SkillsForPiece | null, draft: { job: BrandSkillJob; ms: number; tokens: number }, deps: SkillsDeps = {}): Promise<PieceSkills | null> {
+  if (!skills?.used.length && !skills?.unread) return null;
+  return keptSkills(ctx, skills, draft, deps);
+}
+
+/** One of a journey's emails as its writer left it, by its id in the journey. */
+export interface WrittenEmail {
+  key: string;
+  skills: SkillsForPiece;
+  tokens: number;
+}
+
+/**
+ * The same for a journey, whose emails each follow their own skills: one use for each skill, however
+ * many emails it shaped, with the tokens of those emails. `of` is how many emails the journey has.
+ */
+export async function keptForJourney(ctx: TenantContext, emails: readonly WrittenEmail[], of: number, ms: number, deps: SkillsDeps = {}): Promise<JourneySkills | null> {
+  const unread = emails.filter((e) => e.skills.unread).length;
+  const bySkill = new Map<string, { skillId: string; version: number; name: string; emails: WrittenEmail[] }>();
+  for (const email of emails) {
+    for (const s of email.skills.used) {
+      const row = bySkill.get(s.skillId) ?? { ...s, emails: [] };
+      row.emails.push(email);
+      bySkill.set(s.skillId, row);
+    }
+  }
+  if (!bySkill.size && !unread) return null;
+  const used = await Promise.all(
+    [...bySkill.values()].map(async ({ emails: its, ...skill }) => {
+      const [kept] = await keepWriterUses(ctx, [skill], { job: "emails", ms, tokens: its.reduce((n, e) => n + e.tokens, 0) }, deps);
+      return { ...kept!, emails: its.map((e) => e.key) };
+    }),
+  );
+  const files = emails.flatMap((e) => e.skills.files);
+  return {
+    used,
+    of,
+    leftOut: emails.find((e) => e.skills.leftOut && !bySkill.has(e.skills.leftOut.skillId))?.skills.leftOut ?? null,
+    files: files.filter((f, i) => files.findIndex((o) => o.skillId === f.skillId && o.path === f.path) === i),
+    unread: unread > 0 && unread === emails.length,
+    unreadIn: unread < emails.length ? unread : 0,
+  };
 }
 
 /** The writer's usage, adding up the tokens its calls used for the kept use. */

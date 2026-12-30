@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONSENT_HOW, CONSENT_NOTE_MAX, CONSENT_STATES } from "@/lib/ontology/consent";
+import { PieceSkillsSchema } from "./brandSkill";
 import { MadeSchema } from "./loopStamp";
 import { FieldValuesSchema } from "./recordField";
 import { UtmSchema } from "./signup";
@@ -211,8 +212,13 @@ export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
   followUp: z.literal(true).optional().catch(undefined),
   /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
   made: MadeSchema.optional().catch(undefined),
+  /** The brand's skills Vizzy's draft followed (BRAND_SKILLS_WRITERS_ENABLED), for the line under it. */
+  skills: PieceSkillsSchema.optional().catch(undefined),
 });
 export type RaiseIntroDraft = z.infer<typeof RaiseIntroDraftSchema>;
+
+/** Which of the brand's skills the words offered followed, for comparing what was changed with one and without. */
+export const FollowedSkillsSchema = z.array(z.object({ skillId: z.string().max(64), version: z.number().int().min(1) })).max(2).optional().catch(undefined);
 
 /** An intro the admin sent themselves and recorded with I sent it. */
 export const RaiseIntroSentSchema = RaiseIntroWordsKeptSchema.extend({
@@ -221,6 +227,7 @@ export const RaiseIntroSentSchema = RaiseIntroWordsKeptSchema.extend({
   /** The deck I sent it recorded with it, if any. */
   docId: z.string().nullable(),
   n: z.number().int().min(1).nullable(),
+  skills: FollowedSkillsSchema,
 });
 export type RaiseIntroSent = z.infer<typeof RaiseIntroSentSchema>;
 

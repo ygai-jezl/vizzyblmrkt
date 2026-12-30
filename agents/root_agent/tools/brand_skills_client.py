@@ -71,11 +71,12 @@ def _get(state: "dict | None", path: str, query: "dict | None" = None, timeout: 
     return status, body if isinstance(body, dict) else {}
 
 
-def fetch_skill_names(state: "dict | None") -> "Optional[Tuple[List[Any], Any]]":
-    """The skills that are on (name and "use when") with the rev they make, or None when they couldn't be read."""
+def fetch_skill_names(state: "dict | None") -> "Optional[Tuple[List[Any], Any, Any]]":
+    """The skills that are on (name, "use when" and jobs), the rev they make and the jobs whose writers
+    read skills themselves (none from an app that doesn't say), or None when they couldn't be read."""
     status, body = _get(state, PATH, timeout=LIST_TIMEOUT_SECONDS)
     skills = body.get("skills")
-    return (skills, body.get("rev")) if status == 200 and isinstance(skills, list) else None
+    return (skills, body.get("rev"), body.get("writers")) if status == 200 and isinstance(skills, list) else None
 
 
 def _error(status: int, body: dict) -> dict:

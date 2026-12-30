@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MadeSchema } from "./loopStamp";
-import { RAISE_INTRO_KEEP } from "./contact";
+import { FollowedSkillsSchema, RAISE_INTRO_KEEP } from "./contact";
 
 /**
  * A message the team sent one person themselves, recorded with I sent it on their page
@@ -51,6 +51,8 @@ export const PersonMessageSchema = z.object({
   followUp: z.literal(true).optional().catch(undefined),
   /** The offered draft's loop stamp (LOOPS_ENABLED), so the send counts against what made it. */
   made: MadeSchema.optional().catch(undefined),
+  /** The brand's skills its draft followed, and in what version (BRAND_SKILLS_WRITERS_ENABLED); absent when it followed none. */
+  skills: FollowedSkillsSchema,
   /** Where it was recorded: I sent it on the Intro panel. */
   source: z.literal("i_sent_it"),
   at: z.string(),

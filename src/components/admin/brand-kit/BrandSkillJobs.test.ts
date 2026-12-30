@@ -18,6 +18,7 @@ describe("who follows a skill", () => {
   it("names each writer, and none for a job no writer does", () => {
     expect(whoFollows(["emails", "posts", "articles"])).toBe("Vizzy can use it for anything. Writers follow it only for the jobs ticked here: your article, post and email writers will.");
     expect(whoFollows(["posts", "pages"])).toContain("your post writer will.");
+    expect(whoFollows(["emails", "investors"])).toContain("your email and investor intro writers will.");
     expect(whoFollows(["pages"])).toContain("no writer follows skills");
     expect(whoFollows([])).toContain("until a job is ticked");
     for (const text of [whoFollows([...BRAND_SKILL_JOBS]), whoFollows(["pages"]), whoFollows([])]) expect([...dashesIn(text), ...aiTellsIn(text)]).toEqual([]);

@@ -14,6 +14,8 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { EnrolmentsPanel } from "./EnrolmentsPanel";
 import { TimelinePreview } from "./TimelinePreview";
 import { AnalyticsPanel } from "./AnalyticsPanel";
+import { ScreenDraftSkills } from "@/components/admin/workspace/create/DraftSkills";
+import type { JourneySkills } from "@/lib/types/brandSkill";
 import { GeneratePanel } from "./GeneratePanel";
 import { CopyJourneyPanel } from "./CopyJourneyPanel";
 import { LifecycleChatPanel } from "./LifecycleChatPanel";
@@ -88,6 +90,9 @@ export function JourneyEditor({
   const [name, setName] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  // The brand's skills Generate's emails followed, and the ones someone said aren't for this journey.
+  const [skills, setSkills] = useState<JourneySkills | null>(null);
+  const [notSkills, setNotSkills] = useState<string[]>([]);
   const [copying, setCopying] = useState(false);
   const [staleFromChat, setStaleFromChat] = useState(false);
   // The Email style control was touched since the draft loaded (journey styles on).
@@ -114,8 +119,10 @@ export function JourneyEditor({
     dirtyRef.current = dirty;
   }, [dirty]);
   const onChatSaved = useCallback(
-    (card: { id: string }) => {
+    (card: { id: string; kind?: string }) => {
       if (card.id !== journeyId) return;
+      // Vizzy's emails take the place of the ones these were about; Vizzy says what its own followed.
+      if (card.kind !== "journey_style") setSkills(null);
       if (dirtyRef.current) setStaleFromChat(true);
       else void load();
     },
@@ -386,6 +393,7 @@ export function JourneyEditor({
       </div>
 
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      <ScreenDraftSkills skills={skills} not={notSkills} press="Generate" onNot={(id) => setNotSkills((now) => [...now, id])} />
       {askExisting !== null ? (
         <div
           role="alertdialog"
@@ -435,9 +443,11 @@ export function JourneyEditor({
           journeyId={journey.id}
           // A journey that continues from another is rebuilt as the sequence that follows it.
           after={(chain && chain.journeys.find((j) => j.id === continuesFromId(journey.draft.settings))) || null}
+          notSkills={notSkills}
           onCancel={() => setGenerating(false)}
-          onDone={(notes) => {
+          onDone={(notes, followed) => {
             setGenerating(false);
+            setSkills(followed);
             setMsg({
               tone: notes.length ? "info" : "ok",
               text: notes.length ? `Draft rebuilt — ${notes.join("; ")}.` : "Draft rebuilt with fresh copy. Review it, then publish.",

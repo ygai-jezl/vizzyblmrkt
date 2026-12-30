@@ -49,14 +49,14 @@ def _run(rev, invocation="inv1", tenant="ten_A", state=None):
     return req.added
 
 
-def _lists(monkeypatch, result, rev=None):
+def _lists(monkeypatch, result, rev=None, writers=None):
     calls = []
 
     def fake(state):
         calls.append(state)
         if isinstance(result, Exception):
             raise result
-        return None if result is None else (result, rev or sent[-1])
+        return None if result is None else (result, rev or sent[-1], writers)
 
     monkeypatch.setattr(client, "fetch_skill_names", fake)
     return calls
@@ -73,6 +73,41 @@ def test_the_list_is_read_once_per_rev_and_added_to_every_call(monkeypatch):
     # Another brand never shares it, even with the same rev.
     _run(REV, tenant="ten_B")
     assert len(calls) == 3
+
+
+CLINIC = [
+    {"name": "Booking reminder", "useWhen": "An email about a booking", "jobs": ["emails", "replies"]},
+    {"name": "[EU] Investor intro", "useWhen": "A first intro", "jobs": ["investors", "articles"]},
+    {"name": "Reply to a question", "useWhen": "Someone asks", "jobs": ["replies"]},
+    {"name": "No ticks", "useWhen": "Now and then"},
+]
+
+
+def test_once_writers_follow_skills_each_line_names_them_and_vizzy_leaves_it_to_them(monkeypatch):
+    # A job Vizzy doesn't know yet is left out, never shown raw.
+    _lists(monkeypatch, CLINIC, writers=["articles", "emails", "investors", "carrier_pigeons"])
+    how, block = _run(REV)
+    assert how == ctx_mod.SKILLS_INSTRUCTION_WRITERS
+    assert "- Booking reminder [writers: emails and journeys]: An email about a booking" in block
+    # A name is listed as it is, brackets too: it is what `load_brand_skill` finds the skill by.
+    assert "- [EU] Investor intro [writers: articles, intros to investors]: A first intro" in block
+    assert "- Reply to a question: Someone asks" in block and "- No ticks: Now and then" in block
+    assert "pigeons" not in block
+
+
+@pytest.mark.parametrize("writers", [None, [], "emails", ["carrier_pigeons"]])
+def test_from_an_app_whose_writers_read_none_the_words_are_as_they_were(monkeypatch, writers):
+    _lists(monkeypatch, CLINIC, writers=writers)
+    how, block = _run(REV)
+    assert how == ctx_mod.SKILLS_INSTRUCTION
+    assert "- [EU] Investor intro: A first intro" in block and "journeys]" not in block
+
+
+def test_the_block_keeps_its_size_with_writers_named():
+    # As many as a brand can have on (MAX_ON), each with every writer.
+    many = [{"name": f"Skill {i} " + "n" * 200, "useWhen": "w" * 1024, "jobs": list(ctx_mod.WRITER_NAMES)} for i in range(20)]
+    block = ctx_mod.format_brand_skills_block(many, list(ctx_mod.WRITER_NAMES))
+    assert len(block) <= ctx_mod.SKILLS_BLOCK_MAX_CHARS and block.count("\n- Skill ") == 20 and block.count("intros to investors]") == 20
 
 
 @pytest.mark.parametrize("rev", [None, "", "12", 7, "0123456789ab]"])
@@ -124,16 +159,21 @@ def test_the_block_stays_fenced_and_within_its_size():
 
 
 def test_the_cache_ages_out():
-    ctx_mod.cache_put("ten_A", REV, "b", now=0)
-    assert ctx_mod.cache_get("ten_A", REV, now=600) == "b"
+    ctx_mod.cache_put("ten_A", REV, ["how", "b"], now=0)
+    assert ctx_mod.cache_get("ten_A", REV, now=600) == ["how", "b"]
     assert ctx_mod.cache_get("ten_A", REV, now=601) is None
 
 
 def test_the_words_vizzy_gets_put_the_person_first_and_keep_every_check():
-    for text in (ctx_mod.SKILLS_INSTRUCTION, client.HOW):
+    for text in (ctx_mod.SKILLS_INSTRUCTION, ctx_mod.SKILLS_INSTRUCTION_WRITERS, client.HOW):
         assert "comes first" in text and "confirmation" in text and "tool" in text
     assert "never say a skill shaped a draft they wrote" in ctx_mod.SKILLS_INSTRUCTION
-    for text in (ctx_mod.SKILLS_INSTRUCTION, ctx_mod.SKILLS_UNREAD_INSTRUCTION, client.HOW, *client._ERRORS.values()):
+    writers = ctx_mod.SKILLS_INSTRUCTION_WRITERS
+    assert "don't read skills" not in writers and "don't load the skill or copy it into the brief" in writers
+    # Words Vizzy writes itself, such as a change to an intro, still follow a skill it loads.
+    assert "When you write the words yourself, load the skill" in writers
+    assert "never say a skill shaped a draft when the reply doesn't name it" in writers
+    for text in (ctx_mod.SKILLS_INSTRUCTION, writers, ctx_mod.SKILLS_UNREAD_INSTRUCTION, client.HOW, *client._ERRORS.values()):
         assert "\N{EM DASH}" not in text and "\N{EN DASH}" not in text and " - " not in text
 
 

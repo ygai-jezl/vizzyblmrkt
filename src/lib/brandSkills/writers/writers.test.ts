@@ -172,6 +172,9 @@ describe("what the writer reads", () => {
     await writeSkill(A, { name: "Restock post", jobs: ["posts", "articles"] }, deps);
     const forPost = (await pick(model(1)))!.block;
     expect(forPost).toContain("The brief comes first.");
+    // A skill's steps may not mention the news; the piece still has to.
+    expect(forPost).toContain("Say what the brief has to say, with its news, names, dates and figures, even where the skill's steps don't mention them.");
+    expect(forPost).toContain("Where the skill says what the piece opens or ends with, it opens or ends there.");
     expect(forPost).toContain("never making up a fact or a figure");
     expect(forPost).toContain("you can use as written");
     const forArticle = (await pick(model(1), { job: "articles", about: "x" }))!.block;

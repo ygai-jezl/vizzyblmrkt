@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useShell } from "@/components/admin/nav/ShellProvider";
+import { ScreenDraftSkills } from "@/components/admin/workspace/create/DraftSkills";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import { day } from "@/components/admin/people/format";
 import type { IntroContext } from "@/lib/raise/said/introContext";
@@ -15,6 +16,7 @@ import { LINKEDIN_NOTE_MAX, gmailComposeUrl, gmailSearchUrl, mailtoUrl, withPriv
 import { FOLLOW_UP_NEWS_MAX, INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
 import { introPanelLine } from "@/lib/loops/introWords";
 import type { IntroScope } from "@/lib/loops/registry";
+import type { PieceSkills } from "@/lib/types/brandSkill";
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 
 /**
@@ -31,7 +33,8 @@ import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
  * changed since, until the words change. With RAISE_FOLLOWUP_DRAFTS_ENABLED (`initial.followUps`) and a
  * message to them kept, it drafts a follow-up instead of another intro, with a box for any news. With RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's
  * words says whether it followed what Vizzy learned from the team's intro edits, or was held back to
- * check that learning helps. Admins only.
+ * check that learning helps. With BRAND_SKILLS_WRITERS_ENABLED an intro names the brand's skills it
+ * followed, and one that isn't for this person is left out of the next. Admins only.
  */
 
 type Channel = "email" | "linkedin";
@@ -51,6 +54,8 @@ interface Draft {
   deck: string | null;
   /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
   learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
+  /** The brand's skills its words followed, or the ones tried (`stopped`) when these are the plain words; absent when none fitted. */
+  skills?: PieceSkills;
 }
 
 /** How long typing pauses before the draft is saved. */
@@ -87,6 +92,7 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
     followUp: !!k.followUp,
     id: k.id,
     deck: deckBeside(c.decks, c.company?.name || c.firm, k.numbersFrom?.docId)?.id ?? null,
+    ...(k.skills ? { skills: k.skills } : {}),
   };
 }
 
@@ -128,6 +134,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   // Follow-ups: what the admin typed as new, and whether they asked for a new intro instead.
   const [news, setNews] = useState("");
   const [asIntro, setAsIntro] = useState(false);
+  // Skills someone said aren't for this person: those kept with their draft, and any said here since.
+  const [notSkills, setNotSkills] = useState<string[]>(kept?.skills?.not ?? []);
   // Keeping intros: the newest words not yet saved, the timer that saves them, and the saves in order.
   const pending = useRef<SaveBody | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -229,7 +237,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     setNote(null);
     // Words still waiting are saved first: a draft that fails to come keeps them.
     await flush();
-    const r = await post<Omit<Draft, "id" | "deck"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(startFrom ? { docId: startFrom.id } : {}), ...(following ? { followUp: true, news: news.trim() } : {}) });
+    const r = await post<Omit<Draft, "id" | "deck"> & { kept?: boolean; draftId?: string | null }>("/api/admin/raise/said/intro", { personId: ctx.personId, channel, privacy, ...(startFrom ? { docId: startFrom.id } : {}), ...(following ? { followUp: true, news: news.trim() } : notSkills.length ? { notSkills } : {}) });
     acting.current = false;
     setBusy(null);
     if (r.ok) {
@@ -413,7 +421,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ) : draft.warm ? (
             <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p>
           ) : null}
-          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.outline}</p> : null}
+          {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{draft.skills?.stopped?.length ? W.skillStopped(draft.skills.stopped.map((s) => s.name).join(" and ")) : W.outline}</p> : null}
           {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
           {numbers?.old.length ? (
             <div className="space-y-0.5 text-xs text-amber-800 dark:text-amber-300">
@@ -450,6 +458,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
               ) : null}
             </p>
           ) : null}
+          <ScreenDraftSkills skills={draft.skills} not={notSkills} press={W.redraft} onNot={(id) => setNotSkills((now) => [...now, id])} />
           {channel === "linkedin" && asMessage ? <p className="text-xs text-neutral-500">{W.linkedinMessage}</p> : null}
           {channel === "email" && asReply ? <p className="text-xs text-neutral-500">{W.sameThread}</p> : null}
           {channel === "linkedin" && !asMessage ? <p className={`text-xs ${count > LINKEDIN_NOTE_MAX ? "text-red-700 dark:text-red-400" : "text-neutral-500"}`}>{count > LINKEDIN_NOTE_MAX ? W.tooLong(count) : W.count(count)}</p> : null}

@@ -14,9 +14,10 @@ export const SKILLS_USED_LINE = "flex flex-wrap items-center gap-x-3 gap-y-1 tex
 
 /**
  * One skill: its name, linked, then "Not for this" when there is something to tell (`tell`), and what
- * is said once it is noted. `after` follows the name.
+ * is said once it is noted. `after` follows the name. A `tell` of "here" keeps it on the screen: a
+ * draft no record holds, whose use wasn't kept.
  */
-export function UsedSkill({ skill, tell, noted, already = false, after = "", onNoted }: { skill: BrandSkillUsed; tell: unknown; noted: string; already?: boolean; after?: string; onNoted?: () => void }) {
+export function UsedSkill({ skill, tell, noted, already = false, after = "", onNoted }: { skill: BrandSkillUsed; tell: object | "here" | null; noted: string; already?: boolean; after?: string; onNoted?: () => void }) {
   const [state, setState] = useState<"" | "busy" | "noted" | "failed">("");
   const isNoted = already || state === "noted";
   const status = useRef<HTMLSpanElement>(null);
@@ -29,9 +30,9 @@ export function UsedSkill({ skill, tell, noted, already = false, after = "", onN
     if (state === "busy") return;
     pressed.current = true;
     setState("busy");
-    const r = await sendSkill(`/${skill.skillId}/not-for-this`, "POST", tell);
-    setState(r.ok ? "noted" : "failed");
-    if (r.ok) onNoted?.();
+    const ok = tell === "here" || (await sendSkill(`/${skill.skillId}/not-for-this`, "POST", tell)).ok;
+    setState(ok ? "noted" : "failed");
+    if (ok) onNoted?.();
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-x-2">

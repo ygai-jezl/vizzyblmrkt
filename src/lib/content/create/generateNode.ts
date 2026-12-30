@@ -52,7 +52,7 @@ import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { outlineHasSkills } from "@/lib/content/blog/outlineEvidence";
-import { SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
+import { NO_ADDRESS_YET, SHAPE_SETTLED } from "@/lib/brandSkills/writers/block";
 import { countingTokens, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { briefWithPress } from "@/lib/publishers/press";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -425,7 +425,7 @@ export async function generateNode(
     const bakeLine = (text: string) => text.split(/(\{\{F\d[^{}]*\}\})/).map((part, i) => (i % 2 ? part : bakeDynamic(part, dynamic).body)).join("");
     const blog = meta.ownFigures ? { ...meta, ownFigures: { ...meta.ownFigures, lines: meta.ownFigures.lines.map((l) => ({ text: bakeLine(l.text), source: bakeLine(l.source) })) } } : meta;
     // What went into the draft, by id (STAMP_INPUTS_ENABLED): the context pack's refs, the brand map's
-    // rev, the brief's notes, and a hash for each knowledge source, proof asset, competitor angle and
+    // rev, the brief's notes, the brand's skills it followed, and a hash for each knowledge source, proof asset, competitor angle and
     // the brief itself. Kept in the brand's region; its pack rides on the draft's stamp and AI original.
     const inputsPack = await keepInputs(ctx, [
       ...(pack ? packRefs(pack) : []),
@@ -435,6 +435,7 @@ export async function generateNode(
       ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : c.ticketId ? hashedRef("know", c.ticketId) : null)),
       ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
       ...(ownFigures?.figures ?? []).map((f) => inputRef("fig", f.id)),
+      ...skillsUsed.map((s) => inputRef("skill", s.skillId, s.version)),
       ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
       ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),
       hashedRef("cl", "brief", JSON.stringify(brief)),
@@ -635,7 +636,7 @@ export async function generateNode(
       brief: node.brief || "(none)",
       knowledge_context: knowledgeContext,
       proof_assets: proofBlock,
-      brand_skills: skillsBlock(),
+      brand_skills: skillsBlock(dynamic.hubUrl ? "" : NO_ADDRESS_YET),
       exemplars: exemplarsBlock,
     });
     prompt = composePrompt({

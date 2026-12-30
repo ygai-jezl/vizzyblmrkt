@@ -35,6 +35,12 @@ export interface AiDraftVersion {
   userId: string | null;
   /** The stamp the made count used, or why it has none; null where the place counts no made. */
   made: Made | null;
+  /**
+   * The brand's skills a journey's emails followed (BRAND_SKILLS_WRITERS_ENABLED, Work task 86), each
+   * with the emails it shaped, by the start of their parts' keys, so what the team changed can be
+   * compared with a skill and without. Absent when none were.
+   */
+  skills?: Array<{ skillId: string; version: number; emails: string[] }>;
 }
 
 /** What made the thing final. */

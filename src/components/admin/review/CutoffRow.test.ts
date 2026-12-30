@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChangedCutoffs } from "@/components/admin/connectors/ChangedCutoffs";
 import { cutoffLine, CUTOFF_WORDS, offerLines, offerTitle } from "@/lib/connectors/signals/cutoffWords";
-import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
+import { DATA_SIGNAL_RULES, type DataSignalRule } from "@/lib/types/dataSignal";
 import { CutoffRow } from "./CutoffRow";
 
 // Review's offer of another number for a suggestion, and Put back on Connected, as an admin presses them.
@@ -66,7 +66,7 @@ describe("Connected", () => {
   it("says each changed number, and Put back sends the one shown", async () => {
     const cutoffs = [{ rule: "losing_page" as const, own: 20, now: 80 }];
     const onBack = vi.fn();
-    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set(), onBack }));
+    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set<DataSignalRule>(), onBack }));
     expect(text()).toContain("Pages losing clicks are suggested from 80 clicks lost. YouGrow starts from 20.");
     await press("Put back");
     expect(calls).toEqual([{ url: "/api/admin/data-signals/cutoffs", method: "DELETE", body: { rule: "losing_page", now: 80 } }]);
@@ -74,13 +74,13 @@ describe("Connected", () => {
     // The screen keeps it, so it still says so after another connection was picked.
     await act(async () => root.unmount());
     root = createRoot(container);
-    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set(["losing_page" as const]), onBack }));
+    await draw(createElement(ChangedCutoffs, { cutoffs, back: new Set<DataSignalRule>(["losing_page"]), onBack }));
     expect(text()).toContain("Pages losing clicks are suggested from 20 clicks lost again.");
     expect(container.querySelector("button")).toBeNull();
   });
 
   it("shows nothing when no number was changed", async () => {
-    await draw(createElement(ChangedCutoffs, { cutoffs: [], back: new Set(), onBack: vi.fn() }));
+    await draw(createElement(ChangedCutoffs, { cutoffs: [], back: new Set<DataSignalRule>(), onBack: vi.fn() }));
     expect(container.innerHTML).toBe("");
   });
 });

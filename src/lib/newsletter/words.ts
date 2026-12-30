@@ -9,6 +9,14 @@ import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 
 const lists = (n: number) => `${n} sign-up ${n === 1 ? "list" : "lists"}`;
 
+/** Up to three names in a sentence: "A", "A and B", "A, B, C and 2 more". */
+function named(names: readonly string[]): string {
+  const shown = names.slice(0, 3);
+  const rest = names.length - shown.length;
+  const last = rest ? `${rest} more` : shown.length > 1 ? shown.pop()! : null;
+  return last ? `${shown.join(", ")} and ${last}` : shown.join("");
+}
+
 export const CARD_WORDS = {
   badge: "Your newsletter",
   /** Who it goes to: the ticked lists, and their people added up when Mailchimp could say. */
@@ -165,6 +173,18 @@ export const THIS_WEEK_WORDS = {
     return n === 1 ? "1 clipping is only a link or a picture, so it isn't used. Save the words you want from it as text." : `${n} clippings are only a link or a picture, so they aren't used. Save the words you want from them as text.`;
   },
   openScrapbook: "Open the Scrapbook",
+  /** Beside Send now, with a link to the newsletter's Settings: ticked lists that get nobody new. */
+  notFilling(names: readonly string[]): string {
+    return names.length === 1
+      ? `New people don't reach this sign-up list: ${named(names)}. Anyone already on it still gets the issue.`
+      : `New people don't reach these sign-up lists: ${named(names)}. Anyone already on them still gets the issue.`;
+  },
+  seeWhy: "See why in Settings",
+  openConnections: "Open Connections",
+  /** The same check, when a list's welcome emails couldn't be read. */
+  notChecked(names: readonly string[]): string {
+    return `YouGrow couldn't check if new people reach ${names.length === 1 ? "this sign-up list" : "these sign-up lists"}: ${named(names)}. Reload the page to try again.`;
+  },
   whatsNewTitle: "What's new from your products",
   whatsNewNote: "Approved, it goes into the next issue you write, word for word.",
   lastSent(subject: string, when: string): string {

@@ -4,7 +4,7 @@ import { getBrandNewsletter, makeBrandNewsletter, saveNewsletterSettings } from 
 import { listRecentContentPlans } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
-import { isMailchimpConnectable } from "@/lib/mailchimp/connectable";
+import { isMailchimpConnectable, mailchimpConfigCode } from "@/lib/mailchimp/connectable";
 import { tagSizes } from "@/lib/mailchimp/client";
 import { weeklyTag } from "@/lib/mailchimp/sync";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
@@ -82,6 +82,8 @@ export interface NewsletterView {
   counts: CountsState;
   /** An admin can connect the brand's own Mailchimp account on Settings › Connections. */
   mailchimpConnect: boolean;
+  /** Why an issue can't send for want of Mailchimp: the code a send is refused with. Null when it's set up, or with no newsletter yet. */
+  mailchimpProblem: string | null;
   /** Only while there is no newsletter: the programmes that already have newsletter hubs. */
   pick: { suggested: string | null; programmes: PickCandidate[] } | null;
   /** The name a new newsletter gets. */
@@ -139,21 +141,24 @@ async function productsOf(ctx: TenantContext, deps: NewsletterApiDeps): Promise<
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function mailchimpOf(tenant: Tenant | null, deps: NewsletterApiDeps): Promise<ResolvedMailchimpConfig | null> {
-  if (deps.mailchimp && "config" in deps.mailchimp) return deps.mailchimp.config ?? null;
-  const cfg = resolveMailchimpConfig(tenant);
-  return cfg.ok ? cfg.config : null;
+type BrandMailchimp = { config: ResolvedMailchimpConfig; problem: null } | { config: null; problem: string };
+
+/** The brand's Mailchimp settings, or the code a send is refused with for want of them. */
+function mailchimpOf(tenant: Tenant | null, deps: NewsletterApiDeps): BrandMailchimp {
+  const given = deps.mailchimp && "config" in deps.mailchimp ? deps.mailchimp.config : undefined;
+  if (given) return { config: given, problem: null };
+  const cfg = given === null ? ({ ok: false, reason: "shared_not_configured" } as const) : resolveMailchimpConfig(tenant);
+  return cfg.ok ? { config: cfg.config, problem: null } : { config: null, problem: mailchimpConfigCode(cfg.reason) };
 }
 
 /** Each launch's weekly list size, or why there are none. */
 async function countLists(
   launches: Array<Omit<NewsletterLaunch, "count">>,
-  tenant: Tenant | null,
+  config: ResolvedMailchimpConfig | null,
   deps: NewsletterApiDeps,
 ): Promise<{ launches: NewsletterLaunch[]; counts: CountsState }> {
   const blank = launches.map((l) => ({ ...l, count: null }));
   if (!launches.length) return { launches: blank, counts: { ok: true } };
-  const config = await mailchimpOf(tenant, deps);
   if (!config) return { launches: blank, counts: { ok: false, why: "no_mailchimp" } };
   const read = await (deps.mailchimp?.sizes ?? tagSizes)(config, launches.map((l) => weeklyTag(l.id))).catch(() => null);
   if (!read || !read.ok) return { launches: blank, counts: { ok: false, why: "unreadable" } };
@@ -186,7 +191,8 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
   const ws = await getBrandNewsletter(ctx, deps.db);
   const [launches, products] = await Promise.all([launchesOf(ctx, deps.db), productsOf(ctx, deps)]);
   const fed = await withFeeds(ctx, launches, ws !== null, deps.db);
-  const counted = ws ? await countLists(fed, tenant, deps) : { launches: fed.map((l) => ({ ...l, count: null })), counts: { ok: true } as CountsState };
+  const mailchimp = ws ? mailchimpOf(tenant, deps) : null;
+  const counted = mailchimp ? await countLists(fed, mailchimp.config, deps) : { launches: fed.map((l) => ({ ...l, count: null })), counts: { ok: true } as CountsState };
   let pick: NewsletterView["pick"] = null;
   if (!ws) {
     const programmes = await pickCandidates(ctx, deps.db);
@@ -199,6 +205,7 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
     products,
     counts: counted.counts,
     mailchimpConnect: isMailchimpConnectable(),
+    mailchimpProblem: mailchimp?.problem ?? null,
     pick,
     defaultName: defaultNewsletterName(tenant.tenantName),
     sendsAs: { name: sender.fromName ?? null, replyTo: sender.replyTo ?? null },

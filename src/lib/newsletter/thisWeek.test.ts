@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
-import { issueBroadcastOf, issueStateOf, lastSentOf, loadThisWeek, whatsNewProductsOf } from "./thisWeek";
+import type { NewsletterLaunch } from "./adminApi";
+import { issueBroadcastOf, issueStateOf, lastSentOf, loadThisWeek, sendWarningsOf, whatsNewProductsOf } from "./thisWeek";
 import { normalizeNewsletterSettings } from "./settings";
 import { seedClipping, seedNewsletter, seedProgramme } from "./testing/seed";
 import { ISSUE_GAP_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
@@ -86,12 +87,46 @@ describe("the This week page's states", () => {
     expect(whatsNewProductsOf({ products, newsletter: { settings: off } })).toEqual([]);
   });
 
+  it("says beside Send now what stands in the way: no Mailchimp, and ticked lists that get nobody new", () => {
+    const list = (id: string, state: NonNullable<NewsletterLaunch["feed"]>["state"] | null, name = `List ${id}`): NewsletterLaunch => ({
+      id, name, archived: state === null, siteSignups: false, count: null, feed: state ? { state, href: `/admin/lifecycle/${id}` } : null,
+    });
+    const launches = [list("ok", "ok"), list("paused", "not_running", "Beta list"), list("ends", "no_step", "App launch"), list("odd", "unreadable"), list("old", null), list("off", "neither")];
+    const said = (lists: string[], over: { mailchimpProblem?: string; mailchimpConnect?: boolean } = {}) =>
+      sendWarningsOf({ launches, mailchimpConnect: false, mailchimpProblem: null, ...over, newsletter: { id: "ws_nl", settings: normalizeNewsletterSettings({ lists }) } });
+    const why = { label: "See why in Settings", href: "/admin/workspace/ws_nl/settings" };
+
+    // Ready to send: a list that fills, and an archived launch, whose row in Settings says so already.
+    expect(said(["ok", "old"])).toEqual([]);
+    expect(said(["ok", "paused"])).toEqual([{ text: THIS_WEEK_WORDS.notFilling(["Beta list"]), link: why }]);
+    expect(said(["paused", "ends"])).toEqual([{ text: THIS_WEEK_WORDS.notFilling(["Beta list", "App launch"]), link: why }]);
+    // A check that couldn't run is said too, never taken for a list that fills.
+    expect(said(["odd"])).toEqual([{ text: THIS_WEEK_WORDS.notChecked(["List odd"]), link: null }]);
+
+    // Mailchimp comes first, in the words a refused send uses, with the way there only where an admin can connect it.
+    expect(said(["ok"], { mailchimpProblem: "mailchimp_config:not_connected", mailchimpConnect: true })).toEqual([
+      { text: issueSendError("mailchimp_config:not_connected"), link: { label: "Open Connections", href: "/admin/account/connections" } },
+    ]);
+    const both = said(["paused"], { mailchimpProblem: "mailchimp_config:shared_not_configured" });
+    expect(both.map((w) => w.link)).toEqual([null, why]);
+    expect(both[0]!.text).toContain("Mailchimp isn't set up on this YouGrow");
+  });
+
+  it("names up to three lists, then counts the rest", () => {
+    expect(THIS_WEEK_WORDS.notFilling(["A"])).toBe("New people don't reach this sign-up list: A. Anyone already on it still gets the issue.");
+    expect(THIS_WEEK_WORDS.notFilling(["A", "B"])).toContain("these sign-up lists: A and B.");
+    expect(THIS_WEEK_WORDS.notFilling(["A", "B", "C"])).toContain(": A, B and C.");
+    expect(THIS_WEEK_WORDS.notFilling(["A", "B", "C", "D", "E"])).toContain(": A, B, C and 2 more.");
+    expect(THIS_WEEK_WORDS.notChecked(["A", "B"])).toContain("reach these sign-up lists: A and B.");
+  });
+
   it("words every message in house style", () => {
     const texts = [
-      ...Object.values(THIS_WEEK_WORDS).map((v) => (typeof v === "function" ? (v as (a: string, b: string) => string)("Hello", "23 Dec 2026") : v)),
+      ...Object.values(THIS_WEEK_WORDS).filter((v) => v !== THIS_WEEK_WORDS.notFilling && v !== THIS_WEEK_WORDS.notChecked).map((v) => (typeof v === "function" ? (v as (a: string, b: string) => string)("Hello", "23 Dec 2026") : v)),
       ...["already_sent", "issue_not_ready", "too_far_ahead", "already_sending", "not_scheduled", "invalid_input", "forbidden", "no_newsletter", "newsletter_nobody", undefined].map(issueSendError),
     ];
     texts.push(...[null, 0, 1, 4].flatMap((n) => [true, false].flatMap((first) => [true, false].map((brief) => THIS_WEEK_WORDS.clippings(n, first, brief)))), ...[1, 2].map(THIS_WEEK_WORDS.wordless));
+    texts.push(...[["A"], ["A", "B"], ["A", "B", "C", "D", "E"]].flatMap((names) => [THIS_WEEK_WORDS.notFilling(names), THIS_WEEK_WORDS.notChecked(names)]));
     for (const t of texts) expect([...dashesIn(t), ...aiTellsIn(t)], t).toEqual([]);
     expect(issueSendError("newsletter_nobody")).toContain("Nobody is on the sign-up lists");
   });
@@ -127,6 +162,8 @@ describe("loading This week", () => {
       reach: { listCount: 1, people: null },
       canSend: true,
     });
+    // No Mailchimp, and a list whose launch has no welcome emails running.
+    expect(empty!.warnings.map((w) => w.text)).toEqual([issueSendError("mailchimp_config:shared_not_configured"), THIS_WEEK_WORDS.notFilling(["Beta list"])]);
     // Until it is written: the sections switched on, and what the opening has to go on.
     expect(empty).toMatchObject({ chips: ["Opening", "From the blog"], leftOut: [], clippings: { count: 0, wordless: 0, firstIssue: true, hasBrief: false } });
 

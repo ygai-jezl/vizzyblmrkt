@@ -226,6 +226,7 @@ export function whyNot(a: NoTotal): string | null {
     case "stopped":
       return `YouGrow can't see that it was still arriving after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "brand_stopped":
+      if (a.kind === "active") return `This brand was stopped lately, and what ${a.productName} sent then wasn't kept. A count of the people using it now could be too low, so YouGrow offers none yet.`;
       return `This brand was stopped for a time in or just after ${when}, and what ${a.productName} sent then wasn't kept. ${a.kind === "first_week" ? "A share of those months would be wrong" : "A count of that month would be too low"}, so YouGrow offers none.`;
     case "few_left":
       // How often is left out beside how many people did it, which says the rest.

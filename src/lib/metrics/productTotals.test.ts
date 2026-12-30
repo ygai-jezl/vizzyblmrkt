@@ -233,8 +233,18 @@ describe("who did it, and how often", () => {
     ];
     stopped(...outside);
     for (const r of await both()) expect(r).toMatchObject({ ok: true, value: 15 });
-    stopped(...outside, inIt[0]!);
-    for (const r of await both()) expect(r).toMatchObject({ ok: false, gap: "brand_stopped" });
+    // Whichever of them it is.
+    for (const stops of [[...outside, inIt[0]!], [inIt[0]!, ...outside]]) {
+      stopped(...stops);
+      for (const r of await both()) expect(r).toMatchObject({ ok: false, gap: "brand_stopped" });
+    }
+  });
+
+  it("gives none while it can't be told whether the brand was stopped", async () => {
+    around("report_shared");
+    seedEvents(db, monthOf("report_shared", "2026-11", 15, { clinics: false }));
+    db.seed("tenants", "ten_acme", { ...madeUpBrand("Acme"), createdAt: 7 });
+    expect(await read({ kind: "who", event: "report_shared" })).toMatchObject({ ok: false, gap: "unreadable" });
   });
 
   it("leaves out people the product marks as excluded, in what they did and at the floor", async () => {
@@ -573,6 +583,19 @@ describe("how many use it", () => {
     for (let i = 10; i < 16; i++) db.seed("contacts", `ct_${i}`, { tenantId: "ten_acme", memberOf: ["all", `product:${ACME_APP}`, `active:${ACME_APP}`] });
     expect(await read({ kind: "active" })).toMatchObject({ ok: false, gap: "few_left", seen: null });
     expect(await read({ kind: "signed_up" })).toMatchObject({ ok: true, value: 25 });
+  });
+
+  it("counts nobody as active until every day it looks back over is one the brand was open", async () => {
+    db.seed("contacts", "ct_9", { tenantId: "ten_acme", memberOf: ["all", `product:${ACME_APP}`, `active:${ACME_APP}`] });
+    // Read on 28 December: 14 days back is the 14th.
+    for (const to of ["2026-12-27T08:00:00.000Z", "2026-12-14T00:00:00.000Z"]) {
+      stopped(["2026-12-10T08:00:00.000Z", to]);
+      expect(await read({ kind: "active" }), to).toMatchObject({ ok: false, gap: "brand_stopped", seen: null, period: { from: "2026-12-28", to: "2026-12-28" } });
+      // Everyone who ever signed up is still there.
+      expect(await read({ kind: "signed_up" })).toMatchObject({ ok: true, value: 25 });
+    }
+    stopped(["2026-12-10T08:00:00.000Z", "2026-12-13T23:59:59.999Z"]);
+    expect(await read({ kind: "active" })).toMatchObject({ ok: true, value: 10 });
   });
 
   it("says when the product sends no last active date, or the one People list is off", async () => {

@@ -556,6 +556,8 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
         if (v.why === "nothing") return none("too_few", 0, period);
         return none(v.why === "off" || v.why === "no_activity_date" ? v.why : "unreadable", null, period);
       }
+      // Whoever was active while the brand was stopped looks quiet until the app sends them again, so the count could be too low.
+      if (ask.kind === "active" && (await hadAStop({ from: isoDay(now.getTime() - (v.clockDays ?? 0) * DAY_MS), to: day }, 0))) return none("brand_stopped", null, period);
       if (v.value < FIGURE_FLOOR) return none("too_few", v.value, period);
       if (ask.kind === "active") {
         const everyone = await measure("productUsers");

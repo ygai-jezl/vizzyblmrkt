@@ -204,6 +204,12 @@ describe("Stop", () => {
     expect(brand("ten_harbour").stoppedAt).toBe("2026-12-28T10:00:00.000Z");
     // With no organisation, its row is under the id it would start in.
     expect(log()).toEqual([expect.objectContaining({ kind: "brand.stopped", organisationId: "org_ten_harbour", tenantId: "ten_harbour" })]);
+    // Nobody knows since when it had been, so that is kept as since its first day, started again or not.
+    const byHand = { from: brand("ten_harbour").createdAt, to: "2026-12-28T10:00:00.000Z" };
+    expect(brand("ten_harbour").stops).toEqual([byHand]);
+    vi.setSystemTime(Date.parse("2026-12-29T10:00:00Z"));
+    await startBrand("ten_harbour", BY);
+    expect(brand("ten_harbour").stops).toEqual([byHand, { from: "2026-12-28T10:00:00.000Z", to: "2026-12-29T10:00:00.000Z" }]);
   });
 });
 

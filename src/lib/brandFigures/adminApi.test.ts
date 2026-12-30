@@ -146,6 +146,7 @@ describe("why a figure waits", () => {
       [{ kind: "first_week", gap: "stopped", period: cohort, seen: null }, "YouGrow can't see that it was still arriving after November 2026, so the months may not be whole."],
       [{ gap: "brand_stopped", seen: null }, "This brand was stopped for a time in or just after November 2026, and what Acme app sent then wasn't kept. A count of that month would be too low, so YouGrow offers none."],
       [{ kind: "first_week", gap: "brand_stopped", period: cohort, seen: null }, "This brand was stopped for a time in or just after October and November 2026, and what Acme app sent then wasn't kept. A share of those months would be wrong, so YouGrow offers none."],
+      [{ kind: "active", gap: "brand_stopped", seen: null }, "This brand was stopped lately, and what Acme app sent then wasn't kept. A count of the people using it now could be too low, so YouGrow offers none yet."],
       [{ kind: "first_week", gap: "few_left", period: cohort, seen: null }, "Fewer than 10 of the people who signed up in October and November 2026 didn't do it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
       [{ kind: "active", gap: "few_left", seen: null }, "Fewer than 10 of the people signed up to Acme app aren't active. YouGrow offers this with 10 or more on each side, so it never gives away who isn't."],
       [{ kind: "often", gap: "few_left", seen: null }, null],

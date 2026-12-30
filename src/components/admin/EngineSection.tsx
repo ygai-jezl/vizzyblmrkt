@@ -49,6 +49,21 @@ const errorsFor = (w: IdeaWord): Record<string, string> => ({
   already_moved: `This ${w.one} has already moved.`,
 });
 
+/** What switching back does to the welcome emails: they stay off if they are off, and the original engine may have none to send. */
+function switchBackWords({ original, lifecycle }: Status["preview"], w: IdeaWord): { ask: string; done: string } {
+  const ask = "Switch back? New signups go back to the original engine.";
+  if (!original.exists) {
+    return {
+      ask: `${ask} It has no welcome emails for this ${w.one}, so they get none. People already on the new engine finish there.`,
+      done: `Switched back. The original engine has no welcome emails for this ${w.one}.`,
+    };
+  }
+  if (lifecycle.status !== "active") {
+    return { ask: `${ask} The welcome emails stay off until you turn them on.`, done: "Switched back. The welcome emails are off: turn them on when you're ready." };
+  }
+  return { ask: `${ask} People already on the new engine finish there.`, done: "Switched back. New signups get the original engine's emails again." };
+}
+
 const BUTTON =
   "rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 const PRIMARY =
@@ -71,7 +86,7 @@ export function EngineSection({ campaignId }: { campaignId: string }) {
     void load();
   }, [load]);
 
-  const act = async (action: "rehearse" | "end_rehearsal" | "switch" | "rollback", confirmText: string, done: string) => {
+  const act = async (action: "rehearse" | "end_rehearsal" | "switch" | "rollback", confirmText: string, done: string | ((now: Status) => string)) => {
     if (!window.confirm(confirmText)) return;
     setBusy(action);
     setMsg(null);
@@ -84,7 +99,7 @@ export function EngineSection({ campaignId }: { campaignId: string }) {
     setBusy(null);
     if (!res.ok) return setMsg({ ok: false, text: errorsFor(w)[data.error ?? ""] ?? "That didn't work. Please try again." });
     if (data.status) setStatus(data.status);
-    setMsg({ ok: true, text: done });
+    setMsg({ ok: true, text: typeof done === "string" ? done : done(data.status ?? status!) });
     router.refresh();
   };
 
@@ -205,13 +220,7 @@ export function EngineSection({ campaignId }: { campaignId: string }) {
               type="button"
               className={BUTTON}
               disabled={busy !== null}
-              onClick={() =>
-                void act(
-                  "rollback",
-                  "Switch back? New signups go back to the original engine. People already on the new engine finish there.",
-                  "Switched back. New signups get the original engine's emails again.",
-                )
-              }
+              onClick={() => void act("rollback", switchBackWords(p, w).ask, (now) => switchBackWords(now.preview, w).done)}
             >
               Switch back
             </button>

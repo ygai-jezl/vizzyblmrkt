@@ -233,6 +233,7 @@ describe("switching a launch to the lifecycle engine", () => {
 });
 
 describe.each<[string, (db: FakeFirestore) => Promise<unknown>]>([
+  ["its emails are paused", (db) => setJourneyState(ctx, CAMPAIGN_ID, "pause", db)],
   ["its stopped brand is started again", () => holdBackOverdue(system)],
   [
     "it is archived and restored",
@@ -382,6 +383,82 @@ describe.each<[string, (db: FakeFirestore) => Promise<unknown>]>([
       if (after[1] === "paused") expect(after[0], `failed at write ${n}`).toBe("paused");
     }
     expect([...seen].sort()).toEqual(["active active", "paused active", "paused paused"]);
+  });
+});
+
+it("wherever pausing a launch's emails fails, it says they're paused only when nobody is sent any", async () => {
+  for (const engine of ["legacy", "lifecycle"] as const) {
+    const seen = new Set<string>();
+    for (let n = 1; ; n += 1) {
+      const w = world();
+      await w.join("ada");
+      await w.worker();
+      await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+      if (engine === "legacy") await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+      let writes = 0;
+      w.db.writeFails = () => (writes += 1) === n;
+      await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db).catch(() => undefined);
+      w.db.writeFails = undefined;
+      const repo = forTenant(system, w.db);
+      const original = (await repo.journeys.getById(`journey_${CAMPAIGN_ID}`))!.status;
+      const moved = (await repo.lifecycleJourneys.getById(waitlistJourneyId(CAMPAIGN_ID)))!.status;
+      const [own, other] = engine === "legacy" ? [original, moved] : [moved, original];
+      seen.add(`${own} ${other}`);
+      if (writes < n) break;
+      if (own === "paused") expect(other, `${engine}, failed at write ${n}`).toBe("paused");
+    }
+    expect([...seen].sort()).toEqual(["active active", "active paused", "paused paused"]);
+  }
+});
+
+describe("switching back never turns emails on", () => {
+  const originalOf = async (db: FakeFirestore) => (await forTenant(system, db).journeys.getById(`journey_${CAMPAIGN_ID}`))!;
+  /** Nobody is part way through on the original, so it has retired by the time the launch goes back. */
+  const goBack = async (w: ReturnType<typeof world>) => {
+    await reconcileWaitlistDrains(system, { db: w.db, nowMs: T0 });
+    expect(await originalOf(w.db)).toMatchObject({ status: "paused", retiredAt: expect.any(String) });
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H })).toMatchObject({ ok: true });
+  };
+
+  it("paused ones stay paused, for new signups too, until a person turns them on", async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await w.join("grace");
+    await w.tick();
+    await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    await goBack(w);
+    expect(await originalOf(w.db)).toMatchObject({ status: "paused", retiredAt: null });
+    await w.join("lin");
+    vi.setSystemTime(T0 + 30 * H);
+    await w.worker();
+    await w.tick();
+    expect([w.original(), w.lifecycle()]).toEqual([[], ["grace@example.test Welcome"]]);
+
+    expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: true, moved: { released: 1 } });
+    await w.worker();
+    await w.tick();
+    expect([w.original(), w.lifecycle()]).toEqual([["lin@example.test Welcome"], ["grace@example.test Welcome", "grace@example.test Second"]]);
+  });
+
+  it("a draft nobody has published is a draft again, not one that is on", async () => {
+    const w = world({ original: "draft" });
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await goBack(w);
+    expect(await originalOf(w.db)).toMatchObject({ status: "draft", retiredAt: null });
+    await w.join("lin");
+    await w.worker();
+    expect(w.original()).toEqual([]);
+    // It can move again, as the draft it is.
+    expect(await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 + 2 * H })).toMatchObject({ ok: true, value: { engine: "lifecycle" } });
+  });
+
+  it("with no newer journey left to go by, they come back paused", async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await reconcileWaitlistDrains(system, { db: w.db, nowMs: T0 });
+    await forTenant(system, w.db).lifecycleJourneys.delete(waitlistJourneyId(CAMPAIGN_ID));
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+    expect(await originalOf(w.db)).toMatchObject({ status: "paused", retiredAt: null });
   });
 });
 

@@ -1,6 +1,7 @@
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
+import type { JourneyStatus } from "@/lib/types/journey";
 import type { LifecycleDraft, LifecycleJourney } from "@/lib/types/lifecycle";
 import {
   createWaitlistJourney,
@@ -28,7 +29,7 @@ import { isWaitlistEngineEnabled, isWaitlistEnginePilot } from "./flags";
  *                  journey, which retires itself once nobody is left
  *                  (reconcileWaitlistDrains).
  *   rollback       new signups go back to the original engine; people already on
- *                  the new one finish there.
+ *                  the new one finish there. Emails that are off stay off.
  *
  * The emergency brake is WAITLIST_ENGINE_ENABLED=false: everyone on the new
  * engine waits, and nobody is dropped. Every switch is recorded on the launch.
@@ -133,6 +134,17 @@ async function purgeRehearsal(ctx: TenantContext, campaignId: string, db?: Fires
   ]);
 }
 
+/**
+ * How a retired original journey comes back when its launch switches back: as the launch's emails are
+ * now, so that switching back never turns any on. (While people are still finishing on the original it
+ * hasn't retired, and Pause covers both.)
+ */
+function comesBackAs(moved: LifecycleJourney | null): JourneyStatus {
+  if (moved?.status === "active") return "active";
+  // Never published since the launch moved: it moved as a draft, and is one still.
+  return moved && !moved.publishedVersion ? "draft" : "paused";
+}
+
 export async function switchEngine(
   ctx: TenantContext,
   campaignId: string,
@@ -149,9 +161,9 @@ export async function switchEngine(
   if (action === "rollback") {
     // Always possible, even outside the pilot: new signups go back to the original engine.
     if (engine !== "lifecycle") return fail(409, "not_on_lifecycle");
-    const original = await repo.journeys.getById(`journey_${campaignId}`);
+    const [original, moved] = await Promise.all([repo.journeys.getById(`journey_${campaignId}`), repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId))]);
     if (original?.retiredAt) {
-      await repo.journeys.update(original.id, { status: "active", retiredAt: null, updatedAt: new Date(nowMs).toISOString() });
+      await repo.journeys.update(original.id, { status: comesBackAs(moved), retiredAt: null, updatedAt: new Date(nowMs).toISOString() });
     }
     await recordEngine(ctx, campaign, "legacy", d);
     return { ok: true, value: { engine: "legacy" } };

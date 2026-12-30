@@ -188,17 +188,16 @@ async function main() {
     const orgId = tenantLib.organisationIdFor(brand.id);
     const existing = await tenantLib.getOrganisation(orgId);
     // As ensureBrandOrganisation decides, on the raw record: an empty org_<id> is reused even when it
-    // doesn't parse (so its connections are cleared first), and one that lists the brand relinks on its own plan.
+    // doesn't parse (so its connections are cleared first), one that lists the brand relinks on its own
+    // plan, and one that is another brand's, by its list or by that brand's own record, is a conflict.
     const reusable = await tenantLib.reusableOrganisationId(brand.id);
     const row: Row = reusable
       ? { id: brand.id, action: "reuse", orgId, plan }
-      : !existing
-      ? { id: brand.id, action: "create", orgId, plan }
-      : existing.brandIds.includes(brand.id)
+      : existing?.brandIds.includes(brand.id)
         ? { id: brand.id, action: "relink", orgId, plan: existing.plan }
-        : existing.brandIds.length
-          ? { id: brand.id, action: "conflict", orgId, plan }
-          : { id: brand.id, action: "reuse", orgId, plan };
+        : await tenantLib.organisationIsEmpty(orgId)
+          ? { id: brand.id, action: "create", orgId, plan }
+          : { id: brand.id, action: "conflict", orgId, plan };
     rows.push(row);
     if (row.action === "conflict") continue;
     const changes = accessChanges(brand, row.plan);
@@ -212,8 +211,8 @@ async function main() {
   say(`Narrower: ${count(previews.filter((c) => c.narrower).length, "brand")}. Wider: ${count(previews.filter((c) => c.wider).length, "brand")}.`);
   const conflicts = rows.filter((r) => r.action === "conflict");
   if (conflicts.length) {
-    say(`Conflicts stay open (no organisation): their org_<id> lists other brands. Give each its own with scripts/move-brand.ts --tenant <tenantId> --to new --plan <plan>.`);
-    for (const r of conflicts) console.log(`  ${r.id}: ${r.orgId} lists other brands`);
+    say(`Conflicts stay open (no organisation): their org_<id> is another brand's. Give each its own with scripts/move-brand.ts --tenant <tenantId> --to new --plan <plan>.`);
+    for (const r of conflicts) console.log(`  ${r.id}: ${r.orgId} is another brand's`);
   }
   const blocked = guardChanges(previews, ALLOW);
   if (!APPLY) {
@@ -242,7 +241,7 @@ async function main() {
     }
   }
   say(`done: ${results.created!.length} given an organisation, ${results.exists!.length} had one, ${results.conflict!.length} conflicts, ${results.missing_brand!.length} missing, ${results.failed!.length} failed.`);
-  for (const id of results.conflict!) console.log(`  conflict: ${id} (${tenantLib.organisationIdFor(id)} lists other brands)`);
+  for (const id of results.conflict!) console.log(`  conflict: ${id} (${tenantLib.organisationIdFor(id)} is another brand's)`);
   for (const id of results.missing_brand!) console.log(`  missing: ${id}`);
   say("Run --check next.");
   if (results.failed!.length) process.exit(1);

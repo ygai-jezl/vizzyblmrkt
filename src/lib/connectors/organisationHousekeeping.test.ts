@@ -122,6 +122,12 @@ describe("the article step of each brand's erase", () => {
 });
 
 describe("moves never leave a sign in behind", () => {
+  /** Both brands moved out: a move writes the brand's record and the list of the organisation it leaves together. */
+  function everyoneLeft() {
+    for (const b of [EU_BRAND, US_BRAND]) seedTenant(w, b, OTHER_ORG);
+    seedOrganisation(w, ORG, []);
+  }
+
   it("ends a leaving brand's parts, and keeps the connection for the brands left, wherever they are", async () => {
     // Fernhill Plants, the brand it was connected from, moves out: its sign in stays in Europe for Fernhill US.
     seedTenant(w, EU_BRAND, OTHER_ORG);
@@ -138,7 +144,7 @@ describe("moves never leave a sign in behind", () => {
   it("disconnects every connection, in every region, of an organisation a move leaves with no brands", async () => {
     const U = "ocn_uuuuuuuuuuuuuuuuuuuu";
     await seedSource(w, { id: U, region: "us", connectedFromTenantId: US_BRAND.tenantId, secrets: { token: sealConnectorSecret(ORG, U, "token", "made-up") } });
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     expect(await disconnectEmptiedOrganisation(ORG, "script:ops", deps())).toBe(2);
     expect((await listOrganisationConnections(ORG, {}, { regionDb: w.regionDb })).map((c) => [c.id, c.status, Object.keys(c.secrets).length])).toEqual(
       expect.arrayContaining([
@@ -148,11 +154,21 @@ describe("moves never leave a sign in behind", () => {
     );
   });
 
+  it("keeps the connections of an organisation whose list is damaged while a brand's record still names it", async () => {
+    seedOrganisation(w, ORG, []);
+    expect(await disconnectEmptiedOrganisation(ORG, "script:ops", deps())).toBe(0);
+    expect(await sweepOrganisationConnections({ deadlineMs: NOW.getTime() + 25_000, clock: () => NOW.getTime() }, deps())).toEqual({ disconnected: 0, repaired: 0 });
+    expect(await orgRecord()).toMatchObject({ status: "connected" });
+    // The last of them leaves: now nobody is in it.
+    everyoneLeft();
+    expect(await disconnectEmptiedOrganisation(ORG, "script:ops", deps())).toBe(1);
+  });
+
   it("never revokes a Google sign in for a disconnect nobody asked for, even with revoke on", async () => {
     vi.stubEnv("CONNECTOR_GOOGLE_REVOKE_ENABLED", "true");
     const G = "ocn_gggggggggggggggggggg";
     await seedSource(w, { id: G, connectorId: "search-console", method: "oauth_pkce", label: "Search Console", signerUid: "usr_priya", secrets: { [REFRESH_SLOT]: sealConnectorSecret(ORG, G, REFRESH_SLOT, "made-up-refresh") } });
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     const transport = vi.fn(async (_url: string) => new Response("{}", { status: 200 }));
     // A move that empties the organisation, an id taken up again, and the lane's sweep: secrets emptied, nothing revoked.
     expect(await disconnectEmptiedOrganisation(ORG, "script:ops", deps({ transport }))).toBe(2);
@@ -166,7 +182,7 @@ describe("moves never leave a sign in behind", () => {
     const usTask = await createWorkTask(aTask({ organisationId: ORG, brandId: US_BRAND.tenantId, addedFrom: US_BRAND.tenantId, region: "us", ref: 2 }), aWrite(), stores);
     const theirs = await createWorkTask(aTask({ organisationId: OTHER_ORG, brandId: null, addedFrom: US_BRAND.tenantId, region: "us", ref: 1 }), aWrite(), stores);
     await allocateWorkRefs(ORG, 2, w.us);
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     // A move that empties it disconnects its connections only: what the team wrote stays.
     await disconnectEmptiedOrganisation(ORG, "script:ops", deps());
     expect(w.eu.raw("work_tasks", wholeBusiness.task.id)).toBeDefined();
@@ -183,7 +199,7 @@ describe("moves never leave a sign in behind", () => {
   it("refuses to take an id up while a region's Work can't be erased", async () => {
     const stores = { regionDb: w.regionDb, controlDb: w.us };
     await createWorkTask(aTask({ organisationId: ORG, brandId: null, addedFrom: EU_BRAND.tenantId, region: "eu" }), aWrite(), stores);
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     const euDown = failingFirestore(w.eu, { collections: ["work_tasks"] });
     await expect(clearOrganisationIdForReuse(ORG, "script:ops", deps({ regionDb: (r: Region) => (r === "eu" ? euDown : w.regionDb(r)) }))).rejects.toThrow(/work_erase_failed/);
   });
@@ -191,7 +207,7 @@ describe("moves never leave a sign in behind", () => {
   it("clears the weekly retro's home when it names the id taken up, and leaves another organisation's", async () => {
     const home = { organisationId: ORG, brandId: US_BRAND.tenantId, setBy: "usr_priya", setAt: "2026-11-01T09:00:00.000Z" };
     await setRetroHome(home, w.us);
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     await clearOrganisationIdForReuse(ORG, "script:ops", deps());
     const doc = await readRetroLane(w.us);
     expect(doc.home).toBeUndefined();
@@ -202,7 +218,7 @@ describe("moves never leave a sign in behind", () => {
   });
 
   it("an emptied organisation taken up again has no live connection and no secret that opens", async () => {
-    seedOrganisation(w, ORG, []);
+    everyoneLeft();
     expect(await clearOrganisationIdForReuse(ORG, "script:ops", deps())).toBe(1);
     const c = (await orgRecord())!;
     expect(c.status).toBe("disconnected");

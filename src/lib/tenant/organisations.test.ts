@@ -13,6 +13,7 @@ import {
   moveBrandToNewOrganisation,
   organisationDrift,
   organisationIdFor,
+  organisationIsEmpty,
   organisationUserIds,
   reusableOrganisationId,
   scriptActor,
@@ -132,6 +133,18 @@ describe("organisations", () => {
       expect(db.raw("tenants", "ten_A")?.organisationId).toBeUndefined();
       expect(db.raw(ORGANISATIONS, "org_ten_A")?.brandIds).toEqual(["ten_X"]);
       expect(db.dump(ORGANISATION_CHANGES)).toHaveLength(0);
+    });
+
+    it("gives conflict when another brand's record names org_<id>, whatever its list says, and writes nothing", async () => {
+      for (const kept of [org("org_ten_A", { brandIds: [] }), { brandIds: "damaged" }, null]) {
+        const db = new FakeFirestore();
+        db.seed("tenants", "ten_A", brand());
+        db.seed("tenants", "ten_X", brand({ organisationId: "org_ten_A" }));
+        if (kept) db.seed(ORGANISATIONS, "org_ten_A", kept);
+        expect(await ensureBrandOrganisation("ten_A", { plan: "free", createdBy: "backfill" }, db)).toEqual({ status: "conflict", organisationId: "org_ten_A" });
+        expect((await getTenantById("ten_A", db))?.organisationId).toBeUndefined();
+        expect(changes(db)).toEqual([]);
+      }
     });
 
     it("relinks a brand its organisation lists, on the organisation's plan", async () => {
@@ -468,6 +481,24 @@ describe("organisations", () => {
         expect(res).toEqual({ organisationId: "org_ten_B", moved: true });
         expect(await getOrganisation("org_ten_B", db)).toMatchObject({ brandIds: ["ten_B"], ownerIds: ["usr_priya"] });
         expect(db.raw(ORGANISATIONS, "org_ten_A")).toMatchObject({ brandIds: ["ten_A"], ownerIds: ["usr_old", "usr_priya"] });
+        expect(await reusableOrganisationId("ten_B", db)).toBeNull();
+      });
+
+      it("finds no id to take up while a brand's record names it, so what is kept there is never cleared", async () => {
+        // Its own organisation, whose list was damaged: its Work is still kept under it.
+        const db = new FakeFirestore();
+        db.seed("tenants", "ten_B", brand({ organisationId: "org_ten_B", orgPlan: "pro" }));
+        db.seed(ORGANISATIONS, "org_ten_B", org("org_ten_B", { brandIds: [] }));
+        expect(await reusableOrganisationId("ten_B", db)).toBeNull();
+        expect(await organisationIsEmpty("org_ten_B", db)).toBe(false);
+        // So it moves to a new one, for its Work to be taken along to.
+        const moved = await moveBrandToNewOrganisation("ten_B", { plan: "pro", actor: "script:ops", takeUp: null }, db);
+        expect(moved?.organisationId).toMatch(/^org_ten_B_[a-z0-9]{6}$/);
+        // Nobody names the old one now.
+        expect(await organisationIsEmpty("org_ten_B", db)).toBe(true);
+        expect(await reusableOrganisationId("ten_B", db)).toBe("org_ten_B");
+        // Another brand's record is reason enough.
+        db.seed("tenants", "ten_X", brand({ organisationId: "org_ten_B" }));
         expect(await reusableOrganisationId("ten_B", db)).toBeNull();
       });
 

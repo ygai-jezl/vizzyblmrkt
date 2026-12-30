@@ -117,6 +117,7 @@ export {
   ORGANISATION_CHANGES,
   organisationIdFor,
   getOrganisation,
+  organisationIsEmpty,
   organisationMembership,
   listOrganisations,
   organisationsOwnedBy,

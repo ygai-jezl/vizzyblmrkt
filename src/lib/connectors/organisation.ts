@@ -8,7 +8,7 @@ import {
   getOrganisationConnection,
   isRateLimited,
   listOrganisationConnections,
-  organisationMembership,
+  organisationIsEmpty,
   pageRegionOrganisationConnections,
   provisionedRegions,
   removePartEntry,
@@ -239,15 +239,13 @@ export async function endBrandParts(brand: BrandRef, opts: { fromOrganisationId?
 }
 
 /**
- * Disconnect, in every region, the connected connections of an organisation that is gone or lists
- * no brands any more: nobody is left for their parts to serve, and a later claimant of the id must
- * never inherit them. An organisation that still lists brands keeps its connections. Returns how
- * many were disconnected. A read error throws, so nothing is decided on it.
+ * Disconnect, in every region, the connected connections of an organisation that nobody is in any
+ * more: nobody is left for their parts to serve, and a later claimant of the id must never inherit
+ * them. An organisation that still lists brands, or that a brand's record still names, keeps its
+ * connections. Returns how many were disconnected. A read error throws, so nothing is decided on it.
  */
 export async function disconnectEmptiedOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<number> {
-  const control = deps.controlDb ?? deps.db;
-  const m = control ? await organisationMembership(organisationId, control) : await organisationMembership(organisationId);
-  if (m.exists && m.brandIds.length > 0) return 0;
+  if (!(await organisationIsEmpty(organisationId, deps.controlDb ?? deps.db))) return 0;
   // Its connections only: the organisation's Work stays (its whole business tasks and their log)
   // until the id is taken up again, so a move that empties it never erases what the team wrote.
   return disconnectEveryConnection(organisationId, by, deps);
@@ -384,7 +382,7 @@ export function sweepStart(nowMs: number): string {
 /**
  * The lane's sweep over every region's connected organisation connections (equality on status,
  * ordered by id, a page at a time, from a starting id that moves on each run and wraps round):
- * those whose organisation is gone or lists no brands are disconnected (which also catches moves an
+ * those whose organisation nobody is in any more are disconnected (which also catches moves an
  * older build made), and the parts a give, change or take back left half done are repaired, on
  * positive evidence only. Whatever any switch says; a region or an organisation that can't be read
  * is left for the next run.
@@ -393,20 +391,18 @@ export async function sweepOrganisationConnections(opts: { deadlineMs: number; c
   const clock = opts.clock ?? Date.now;
   const minLeft = opts.minLeftMs ?? 0;
   const result: SweepResult = { disconnected: 0, repaired: 0 };
-  const control = deps.controlDb ?? deps.db;
-  const memberships = new Map<string, Promise<{ exists: boolean; brandIds: string[] }>>();
-  const membership = (id: string) => {
-    let hit = memberships.get(id);
+  const known = new Map<string, Promise<boolean>>();
+  const isEmpty = (id: string) => {
+    let hit = known.get(id);
     if (!hit) {
-      hit = control ? organisationMembership(id, control) : organisationMembership(id);
-      memberships.set(id, hit);
+      hit = organisationIsEmpty(id, deps.controlDb ?? deps.db);
+      known.set(id, hit);
     }
     return hit;
   };
   const visit = async (c: OrganisationConnection) => {
     try {
-      const m = await membership(c.organisationId);
-      if (!m.exists || m.brandIds.length === 0) {
+      if (await isEmpty(c.organisationId)) {
         // Nobody asked for this disconnect, so it never revokes (see disconnectOrganisationConnection).
         if ((await disconnectOrganisationConnection(refOf(c), "system", { ...deps, now: new Date(clock()), deadlineMs: Date.now() + (opts.deadlineMs - clock()) })).disconnected) result.disconnected += 1;
         return;

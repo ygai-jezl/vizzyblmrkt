@@ -162,6 +162,23 @@ export async function organisationMembership(id: string, db: FirestoreLike = def
   return snap.exists ? { exists: true, brandIds: idsOf(snap.data()?.brandIds) } : { exists: false, brandIds: [] };
 }
 
+/**
+ * Whether any brand's own record says it is in this organisation, whatever the organisation lists. A move
+ * writes both together, so when the list is empty and a brand still names it, the organisation's record
+ * is damaged: that brand's Work and connections are kept under it all the same. A read error throws.
+ */
+async function isNamedByABrand(id: string, db: FirestoreLike): Promise<boolean> {
+  return (await db.collection(TENANTS).where("organisationId", "==", id).limit(1).get()).docs.length > 0;
+}
+
+/**
+ * Whether nobody is in an organisation any more: it is gone or lists no brands, and no brand names it.
+ * What an organisation keeps is disconnected or erased only then. A read error throws.
+ */
+export async function organisationIsEmpty(id: string, db: FirestoreLike = defaultDb()): Promise<boolean> {
+  return (await organisationMembership(id, db)).brandIds.length === 0 && !(await isNamedByABrand(id, db));
+}
+
 /** The organisations a person is an owner of, each with all its owners, as stored. */
 export async function organisationsOwnedBy(userId: string, db: FirestoreLike = defaultDb()): Promise<Array<{ id: string; ownerIds: string[] }>> {
   const snap = await db.collection(ORGANISATIONS).where("ownerIds", "array-contains", userId).get();
@@ -197,7 +214,8 @@ export type EnsureOrganisationResult = {
  *   moves a brand;
  * - an org_<tenantId> that already lists the brand is only relinked (exists);
  * - an empty org_<tenantId>, left behind by a move, is reused on `plan`;
- * - an org_<tenantId> that lists other brands is left alone (conflict, for --check to report).
+ * - an org_<tenantId> that lists other brands, or that another brand's record names, is left alone
+ *   (conflict, for --check to report).
  */
 export async function ensureBrandOrganisation(
   tenantId: string,
@@ -210,6 +228,9 @@ export async function ensureBrandOrganisation(
   const brandRef = db.collection(TENANTS).doc(tenantId);
   const orgId = organisationIdFor(tenantId);
   const orgRef = db.collection(ORGANISATIONS).doc(orgId);
+  // Another brand's, once this one is seen to have none below. Read before the transaction, which reads
+  // only documents: whoever joins it meanwhile is on its list by then.
+  const named = await isNamedByABrand(orgId, db);
   return db.runTransaction(async (tx) => {
     const brandSnap = await tx.get(brandRef);
     if (!brandSnap.exists) return { status: "missing_brand" };
@@ -232,7 +253,7 @@ export async function ensureBrandOrganisation(
         logChange(tx, db, { organisationId: orgId, kind: "brand.joined", tenantId, actor, at: now });
         return { status: "exists", organisationId: orgId };
       }
-      if (brandIds.length > 0) return { status: "conflict", organisationId: orgId };
+      if (brandIds.length > 0 || named) return { status: "conflict", organisationId: orgId };
       // Empty, left behind by a move: reuse it.
       const reusedOwners = opts.ownerIds ? ownerIds : (current?.ownerIds ?? []);
       const reused: Organisation = {
@@ -258,6 +279,7 @@ export async function ensureBrandOrganisation(
       return { status: "created", organisationId: orgId };
     }
 
+    if (named) return { status: "conflict", organisationId: orgId };
     const org: Organisation = {
       id: orgId,
       name: nameFor(opts.name ?? brandName, tenantId),
@@ -360,7 +382,8 @@ function randomSuffix(): string {
 
 /**
  * The organisation id a brand's organisation of its own would take up again: its org_<tenantId>,
- * when that exists and lists no brands (a move left it empty). Null when there is none to take up.
+ * when that exists and nobody is in it (a move left it empty). Null when there is none to take up, and
+ * when any brand's record still names it, this one's own too: what is kept under it is that brand's.
  * Before anything takes one up (Move out, move-brand --to new, the backfill, a new brand), the
  * caller disconnects every organisation connection still kept under it, in every region, so a
  * later claimant of the id never inherits a sign in (Connectors 3 pick 21), and passes the id as
@@ -368,8 +391,8 @@ function randomSuffix(): string {
  */
 export async function reusableOrganisationId(tenantId: string, db: FirestoreLike = defaultDb()): Promise<string | null> {
   const id = organisationIdFor(tenantId);
-  const snap = await db.collection(ORGANISATIONS).doc(id).get();
-  return snap.exists && idsOf(snap.data()?.brandIds).length === 0 ? id : null;
+  const { exists, brandIds } = await organisationMembership(id, db);
+  return exists && brandIds.length === 0 && !(await isNamedByABrand(id, db)) ? id : null;
 }
 
 /**

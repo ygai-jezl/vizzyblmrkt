@@ -147,13 +147,15 @@ async function main() {
       return;
     }
     // Read raw, as the move decides: an empty org_<id> that doesn't parse is taken up (and cleared) too.
+    // One this brand is still in, though its list reads empty, never is: its Work is kept there.
     const reusedId = await tenantLib.reusableOrganisationId(tenantId);
-    const own = await tenantLib.getOrganisation(tenantLib.organisationIdFor(tenantId));
-    const targetId = reusedId || !own ? tenantLib.organisationIdFor(tenantId) : `${tenantLib.organisationIdFor(tenantId)}_<6 characters>`;
+    const ownId = tenantLib.organisationIdFor(tenantId);
+    const own = (await tenantLib.organisationMembership(ownId)).exists;
+    const targetId = reusedId || !own ? ownId : `${ownId}_<6 characters>`;
     say(`Would move it to a new organisation of its own, ${targetId}, on ${planById(plan)!.name}.`);
     const changes = showChanges(plan);
     if (from) say(`${from.id} is kept, with ${count(from.brandIds.filter((id) => id !== tenantId).length, "brand")}.`);
-    await leaving(reusedId || !own ? tenantLib.organisationIdFor(tenantId) : null, true);
+    await leaving(reusedId || !own ? ownId : null, true);
     const carried = reusedId ? (await tenantLib.listOrganisationConnections(reusedId)).filter((c) => c.status === "connected").length : 0;
     if (carried) say(`${reusedId} still holds ${count(carried, "connection")}: they would be disconnected first, so the brand never takes up a sign in.`);
     const leftover = reusedId ? (await tenantLib.countWorkTasks(reusedId)).count : 0;

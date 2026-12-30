@@ -119,6 +119,19 @@ describe("Home's card of steps", () => {
     expect(getTenantById).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a founder who skipped the welcome at the page that came with their brand, until they publish it", async () => {
+    process.env.ONBOARDING_ENABLED = "true";
+    getTenantById.mockResolvedValue({ tenantName: "Fern Lane Suppers", businessProfile: { status: "skipped", answers: {}, rev: 1, startedAt: "2026-12-20T09:00:00.000Z" } });
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, welcomeEmailLive: false, signups: 0, ideaPage: "waits" });
+    const html = await renderHome();
+    expect(card(html)).toEqual({ title: "Your next action", firstStep: "Create a launch" });
+    expect(html).toContain('<a href="/admin/launches/c1/page" class="text-shell-ink hover:underline">Publish your page</a>');
+    expect(html).toContain("1 of 4 done");
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, welcomeEmailLive: false, signups: 0, ideaPage: "live" });
+    // Then the stage they are on, as before.
+    expect(card(await renderHome()).firstStep).toBe("Verify your sending domain");
+  });
+
   it("sends a new brand's admin to the welcome without marking it shown (the welcome does that)", async () => {
     process.env.ONBOARDING_ENABLED = "true";
     getTenantById.mockResolvedValue({ tenantName: "Fernhill Plants" });

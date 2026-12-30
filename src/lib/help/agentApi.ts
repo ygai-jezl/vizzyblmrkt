@@ -65,7 +65,7 @@ export async function agentSetupStatus(ctx: TenantContext, db?: FirestoreLike, o
   const growth = computeGrowth(signals, { ideas: isIdeaWordsEnabled() });
   const current = growth.stages.find((s) => s.key === growth.current) ?? null;
   const next = current ? nextStepOf(current) : null;
-  const action = onboarding ? nextActionStage(growth, tenant?.businessProfile?.answers) : null;
+  const action = onboarding ? nextActionStage(growth, tenant?.businessProfile?.answers, signals.ideaPage === "waits") : null;
   const actionStep = action ? nextStepOf(action) : null;
   return {
     status: 200,

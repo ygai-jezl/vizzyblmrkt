@@ -267,7 +267,7 @@ export async function HomeV2() {
   // Your next action: the card lists the stage that fits the brand's answers (no extra read: they
   // are on the brand record above). The track, the line under the title, the tiles and the prompts
   // keep the current stage. It is null only when every stage is done, as `current` is.
-  const cardStage = onboarding ? nextActionStage(growth, tenant?.businessProfile?.answers) : current;
+  const cardStage = onboarding ? nextActionStage(growth, tenant?.businessProfile?.answers, signals.ideaPage === "waits") : current;
 
   const aiLines: ReviewItem[] = review.aiLines
     ? [

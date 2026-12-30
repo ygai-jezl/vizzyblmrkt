@@ -153,6 +153,9 @@ export default function GetSetUpHelp({
             first for an idea, content first when you want an audience, and your product first for an app that wants
             customers. A shop or a service never starts with connecting an app. With no answers, it starts at the first stage
             not done.
+            {ideaStart
+              ? ` While you have one ${ideaWords ? "idea" : "launch"} and its page is written but not published, it starts there, whatever you answered or skipped.`
+              : null}
           </P>
 
           {nextActionCard ? (
@@ -247,6 +250,11 @@ export default function GetSetUpHelp({
         <li>
           <Open href="/help/launch-and-waitlist#create">{ideaWords ? "Create an idea" : "Create a launch"}</Open>
         </li>
+        {ideaStart ? (
+          <li>
+            <Open href="/help/make-a-page#publish">Publish your page</Open>, if you wrote one here
+          </li>
+        ) : null}
         <li>
           <Open href="/help/launch-and-waitlist#welcome">Turn on the welcome email</Open>
         </li>

@@ -3,10 +3,8 @@ import type { AiUsage } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
-import { ownWords } from "@/lib/brandMap/madeHere";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { ideaIsOver } from "@/lib/ideas/service";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { countMade } from "@/lib/loops/count";
@@ -20,8 +18,8 @@ import { listBusinessFacts } from "@/lib/onboarding/store";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
 import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
-import { PageDraftSchema } from "@/lib/sites/blocks/schema";
 import { getSitePage } from "@/lib/sites/pages/service";
+import { pageStanding } from "@/lib/sites/pages/standing";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import {
   claimNextActionWrite,
@@ -121,11 +119,8 @@ async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: str
     launchId ? getSitePage(ctx, launchId, { db }) : null,
     canAskVizzyForPages(ctx, { granted: (c) => brandCanUse(c, "site_build", async () => tenant) }),
   ]);
-  const waiting = page && !page.liveVersion && idea && !ideaIsOver(idea) ? PageDraftSchema.safeParse(page.draft) : null;
-  return {
-    start: { page: page?.liveVersion ? "live" : waiting ? "draft" : "none", vizzyWrites, website: !hasNoWebsite(tenant) },
-    written: !!waiting?.success && !!ownWords(waiting.data, tenant?.tenantName ?? ""),
-  };
+  const now = pageStanding(page, idea, tenant?.tenantName ?? "");
+  return { start: { page: now.page, vizzyWrites, website: !hasNoWebsite(tenant) }, written: now.written };
 }
 
 type Counts = Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">;

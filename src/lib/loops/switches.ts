@@ -40,6 +40,8 @@ export const LOOP_SWITCHES = {
   LIFECYCLE_PICKS_LEARNING_ENABLED: () => process.env.LIFECYCLE_PICKS_LEARNING_ENABLED === "true",
   /** Suggestion cut offs (Work task 53): how big a number a suggestion from Search Console needs is offered from what a team used and dismissed, and an admin accepts it. */
   SIGNAL_CUTOFF_LEARNING_ENABLED: () => process.env.SIGNAL_CUTOFF_LEARNING_ENABLED === "true",
+  /** Refresh reasons (Work task 53): a reason that makes a live article due now is offered as look soon, from how often a team found nothing to change, and an admin accepts it. */
+  REFRESH_REASON_LEARNING_ENABLED: () => process.env.REFRESH_REASON_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

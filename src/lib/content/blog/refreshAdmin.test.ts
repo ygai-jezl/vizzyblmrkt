@@ -102,6 +102,10 @@ describe("Checked, nothing to change", () => {
     expect(await now("competitor_articles", "article_refresh")).toEqual(["their_new_points"]);
     expect(await now("competitor_articles")).toEqual([]);
     expect(await now("article_refresh")).toEqual([]);
+    // Moved to look soon by the brand, it made nothing due: an answer to the article is no answer to it.
+    vi.stubEnv("REFRESH_REASON_LEARNING_ENABLED", "true");
+    const moved = { id: "ten_A", region: "us", status: "active", grantedFeatures: ["competitor_articles", "article_refresh"], ruleNumbers: { refreshSoon: ["their_new_points"] } } as unknown as Tenant;
+    expect(await dueReasonsNow(ADMIN, f, { loadTenant: async () => moved })).toEqual([]);
   });
 
   it("needs a live article with a clock, and is off with its switch off", async () => {

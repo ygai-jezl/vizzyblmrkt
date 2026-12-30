@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RefreshReasons, type RefreshReasonRow } from "./RefreshReasons";
 
 /**
  * Brand › Brand map › Refresh clock (BLOG_FRESHNESS_ENABLED): how long a live article goes before
@@ -31,6 +32,8 @@ interface RefreshData {
   byClock: Record<"20" | "30" | "45", number> | null;
   lookedAt: string | null;
   readout?: { clocks: ClockRow[]; since: string | null; suggestion: { clockDays: 20 | 30 | 45; text: string } | null; line: string };
+  /** What makes an article due, and what the team's answers offer (REFRESH_REASON_LEARNING_ENABLED). */
+  reasons?: RefreshReasonRow[];
 }
 
 /** Said under the readout. */
@@ -197,6 +200,7 @@ export function RefreshClockCard({ isAdmin }: { isAdmin: boolean }) {
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{READOUT_NOTE}</p>
         </div>
       ) : null}
+      {data.reasons?.length ? <RefreshReasons reasons={data.reasons} isAdmin={isAdmin} /> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {isAdmin ? (
           <button

@@ -229,7 +229,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   const own = journeyStyleDetail(tenant);
   const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
-  const resume = journey.status === "paused" && connection?.status === "active" ? onResume(journey, version) : null;
+  const resume = journey.status === "paused" && connection?.status === "active" ? onResume(journey, version, (before) => siblings.find((o) => o.id === before)?.name) : null;
   return ok({
     journey,
     audience: "product",

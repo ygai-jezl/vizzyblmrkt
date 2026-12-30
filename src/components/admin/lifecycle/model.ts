@@ -85,7 +85,7 @@ export interface JourneyDetail {
   held?: number;
   /** With `held`: some of them may leave on a last day, waiting or not, by the version they are on. Only sent when true. */
   mayEnd?: boolean;
-  /** A paused, live journey for new users: who joins when it is resumed, and who leaves. Only sent then. */
+  /** A paused, live journey: who joins when it is resumed, and who leaves. Only sent then. */
   resume?: OnResume;
   connection: {
     id: string;
@@ -328,13 +328,26 @@ export const ISSUE_TEXT: Record<string, string> = {
 /** Each person leaves by the version they are on, so no number of days here is true for all of them. */
 const PAST_THEIR_DAYS = "are past the last day it had when they joined";
 
-/** What a paused, live journey for new users says about resuming it: who joins, and who leaves. */
-export function onResumeText({ hours, perDay }: OnResume): string {
-  const back = hours === 1 ? "hour" : hours && hours > 72 && hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
-  const joins = hours
-    ? `When you resume it, whoever signed up in the last ${back} can still join, up to ${perDay.toLocaleString("en-GB")} a day.`
-    : "Whoever signs up meanwhile doesn't join by themselves when you resume it.";
-  return `While this is paused, its emails wait and nobody new joins. ${joins} People already in it carry on, or leave if they ${PAST_THEIR_DAYS}.`;
+/** What a paused, live journey says about resuming it: who joins, and who leaves. */
+export function onResumeText(resume: OnResume): string {
+  return `While this is paused, its emails wait and nobody new joins. ${whoJoins(resume)} People already in it carry on, or leave if they ${PAST_THEIR_DAYS}.`;
+}
+
+function whoJoins(r: OnResume): string {
+  const missed = (who: string) => `Whoever ${who} meanwhile doesn't join by themselves when you resume it.`;
+  switch (r.start) {
+    case "signup": {
+      if (!r.hours) return missed("signs up");
+      const back = r.hours === 1 ? "hour" : r.hours > 72 && r.hours % 24 === 0 ? `${r.hours / 24} days` : `${r.hours} hours`;
+      return `When you resume it, whoever signed up in the last ${back} can still join, up to ${r.perDay.toLocaleString("en-GB")} a day.`;
+    }
+    case "date":
+      return `When you resume it, anyone whose date passed meanwhile can still join, up to ${r.days === 1 ? "a day" : `${r.days} days`} late.`;
+    case "journey":
+      return missed(`finishes ${r.name ?? "the journey before it"}`);
+    case "event":
+      return missed("does what starts it");
+  }
 }
 
 /** What a paused welcome journey says about the people waiting in it. Nobody waits over 90 days (WAITLIST_HOLD_MAX_AGE_DAYS). */

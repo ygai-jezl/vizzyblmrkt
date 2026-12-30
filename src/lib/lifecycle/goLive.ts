@@ -2,11 +2,11 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
-import type { LifecycleJourney, LifecycleVersion } from "@/lib/types/lifecycle";
+import { continuesFromId, dateStartOf, startsOnDate, type LifecycleJourney, type LifecycleVersion } from "@/lib/types/lifecycle";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { aboutOf, counterDocId, enrolmentIdFor, enrolUser, entryWindowHours, lookFrom, lookTomorrow, versionDocId } from "./enrol";
 import { enrolTargets } from "./entities";
-import { isLifecycleGoLiveSweepEnabled, lifecycleModeCeiling } from "./flags";
+import { isLifecycleDateStartEnabled, isLifecycleGoLiveSweepEnabled, lifecycleModeCeiling } from "./flags";
 import { lowestMode } from "./policy";
 
 /**
@@ -97,21 +97,30 @@ export async function lookAgain(ctx: TenantContext, connectionId: string, db?: F
   await Promise.all(journeys.filter((j) => j.goLiveSweep).map((j) => repo.lifecycleJourneys.update(j.id, { goLiveSweep: null })));
 }
 
-/** What turning a paused journey for new users on again does. */
-export interface OnResume {
-  /** How many hours back it looks for who signed up meanwhile. Null where this copy doesn't look (LIFECYCLE_GO_LIVE_SWEEP). */
-  hours: number | null;
-  /** How many people it takes a day. */
-  perDay: number;
-}
+/** What turning a paused journey on again does for whoever would have joined it meanwhile, by what starts it. */
+export type OnResume =
+  /** It looks back so many hours for who signed up, and takes so many a day. Null hours: this copy doesn't look (LIFECYCLE_GO_LIVE_SWEEP). */
+  | { start: "signup"; hours: number | null; perDay: number }
+  /** Its daily check still finds whoever passed the date, for so many days (./dateStart.ts). */
+  | { start: "date"; days: number }
+  /** Finishing another journey hands people on at that moment, and never again (./chain.ts). That journey's name, when it is known. */
+  | { start: "journey"; name: string | null }
+  /** Something people do starts it, and when each of them did it isn't kept by journey. */
+  | { start: "event" };
 
-/** That, for the words on its page. Null for a journey that starts on something else, or isn't live. */
-export function onResume(journey: LifecycleJourney, version: LifecycleVersion | null): OnResume | null {
-  if (version?.settings.trigger.event !== RESERVED_EVENTS.signedUp || lowestMode(journey.deliveryMode, lifecycleModeCeiling()) !== "live") return null;
-  return {
-    hours: isLifecycleGoLiveSweepEnabled() ? entryWindowHours(version.settings) : null,
-    perDay: journey.caps.enrolmentsPerDay,
-  };
+/** That, for the words on its page. Null when it isn't live, or can't take anybody in. `nameOf` names a journey by its id. */
+export function onResume(journey: LifecycleJourney, version: LifecycleVersion | null, nameOf: (journeyId: string) => string | undefined = () => undefined): OnResume | null {
+  if (!version || lowestMode(journey.deliveryMode, lifecycleModeCeiling()) !== "live") return null;
+  const { settings } = version;
+  if (settings.trigger.event === RESERVED_EVENTS.signedUp) {
+    return { start: "signup", hours: isLifecycleGoLiveSweepEnabled() ? entryWindowHours(settings) : null, perDay: journey.caps.enrolmentsPerDay };
+  }
+  if (startsOnDate(settings)) {
+    const date = dateStartOf(settings);
+    return date && isLifecycleDateStartEnabled() ? { start: "date", days: date.windowDays } : null;
+  }
+  const before = continuesFromId(settings);
+  return before ? { start: "journey", name: nameOf(before) ?? null } : { start: "event" };
 }
 
 async function sweepJourney(

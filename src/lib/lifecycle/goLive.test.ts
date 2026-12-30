@@ -4,7 +4,8 @@ import { forTenant } from "@/lib/tenant";
 import type { DeliveryMode, LifecycleSettings } from "@/lib/types/lifecycle";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 import type { ProductConnection } from "@/lib/types/productConnection";
-import { counterDocId, enrolmentDocId, enrolOnSignup, enrolUser } from "./enrol";
+import type { ProductUser } from "@/lib/types/productUser";
+import { counterDocId, enrolmentDocId, enrolOnEvents, enrolOnSignup, enrolUser } from "./enrol";
 import { patchConnection } from "@/lib/connect/adminApi";
 import { getJourneyDetail } from "./adminApi";
 import { sweepGoLive, type OnResume } from "./goLive";
@@ -389,12 +390,12 @@ describe("who signs up while a journey is paused", () => {
     expect(await w.marker()).toEqual(looked);
   });
 
-  it("its page says what resuming it does, while it is paused and live, and starts when somebody signs up", async () => {
+  it("its page says what resuming it does, while it is paused and live", async () => {
     const says = async (w: Awaited<ReturnType<typeof running>>) => ((await getJourneyDetail(ctx, w.journey.id, w.db)).body as { resume?: OnResume }).resume;
     const w = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 48 } }, 40);
     expect(await says(w)).toBeUndefined();
     await w.turn("paused", T0 + 2 * HOUR);
-    expect(await says(w)).toEqual({ hours: 48, perDay: 40 });
+    expect(await says(w)).toEqual({ start: "signup", hours: 48, perDay: 40 });
 
     await w.setMode("shadow", T0 + 3 * HOUR);
     await w.setMode("test", T0 + 3 * HOUR);
@@ -405,7 +406,7 @@ describe("who signs up while a journey is paused", () => {
     await w.turnProduct("active");
     // Where this copy doesn't look for them, it says so.
     process.env.LIFECYCLE_GO_LIVE_SWEEP = "false";
-    expect(await says(w)).toEqual({ hours: null, perDay: 40 });
+    expect(await says(w)).toEqual({ start: "signup", hours: null, perDay: 40 });
     process.env.LIFECYCLE_GO_LIVE_SWEEP = "true";
     process.env.LIFECYCLE_MODE_CEILING = "test";
     expect(await says(w)).toBeUndefined();
@@ -413,10 +414,27 @@ describe("who signs up while a journey is paused", () => {
     process.env.LIFECYCLE_MODE_CEILING = "live";
     const long = await running({ trigger: { event: "user.signed_up", maxEventAgeHours: 720 } });
     await long.turn("paused", T0 + 2 * HOUR);
-    expect((await says(long))?.hours).toBe(12 * 24);
-    const other = await running({ trigger: { event: "report.exported", maxEventAgeHours: 72 } });
-    await other.turn("paused", T0 + 2 * HOUR);
-    expect(await says(other)).toBeUndefined();
+    expect(await says(long)).toMatchObject({ hours: 12 * 24 });
+  });
+});
+
+describe("somebody does what starts a journey while it is paused", () => {
+  it("isn't taken in when it is turned on again, and its page says so", async () => {
+    const w = await setup("live", { trigger: { event: "report.exported", maxEventAgeHours: 72 } });
+    const turn = (status: "active" | "paused") => setLifecycleJourneyStatus(ctx, w.journey.id, status, { db: w.db, nowMs: T0 });
+    const exported = async (user: ProductUser) => {
+      const connection = (await w.repo.productConnections.getById(CONNECTION_ID))!;
+      await enrolOnEvents(system, connection, [{ user, event: "report.exported", timestamp: iso(T0) }], { db: w.db, nowMs: T0 });
+    };
+    await turn("paused");
+    expect((await getJourneyDetail(ctx, w.journey.id, w.db)).body).toMatchObject({ resume: { start: "event" } satisfies OnResume });
+    await exported(w.recent);
+    await turn("active");
+    await w.sweep(T0 + HOUR);
+    expect(await w.enrolled(w.recent)).toBe(false);
+    // Whoever does it from now on joins, as before.
+    await exported(w.old);
+    expect(await w.enrolled(w.old)).toBe(true);
   });
 });
 

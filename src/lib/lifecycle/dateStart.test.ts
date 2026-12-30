@@ -4,12 +4,13 @@ import { forTenant } from "@/lib/tenant";
 import { TenantCollection } from "@/lib/tenant/repository";
 import { DATE_PASSED_EVENT, type DateStart, type DeliveryMode, type LifecycleSettings } from "@/lib/types/lifecycle";
 import type { ProductUser } from "@/lib/types/productUser";
-import { checkJourneyDates, enrolByHand, journeyAnalytics } from "./adminApi";
+import { checkJourneyDates, enrolByHand, getJourneyDetail, journeyAnalytics } from "./adminApi";
 import { checkDatesNow, decideEntry, mayEnter, storedDateMs, sweepDateStarts } from "./dateStart";
 import { enrolmentDocId, enrolOnEvents } from "./enrol";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 import { processEnrolment, runLifecycleTick } from "./runner";
-import { createLifecycleJourney, publishLifecycleJourney, saveLifecycleDraft } from "./service";
+import type { OnResume } from "./goLive";
+import { createLifecycleJourney, publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus } from "./service";
 import { CONNECTION_ID, STEPS, T0, TENANT_ID, contextStub, ctx, productContext, publishOnboarding, seedUser, seedWorld, sendStub, system } from "./testing/fixtures";
 import type { ProductContext } from "@/lib/connect/protocol";
 
@@ -108,6 +109,24 @@ describe("who is past the line", () => {
 });
 
 describe("the daily check (LIFECYCLE_DATE_START)", () => {
+  it("still takes in whoever passed the line while the journey was paused, inside the window, and its page says so", async () => {
+    const w = await setup();
+    const turn = (status: "active" | "paused") => setLifecycleJourneyStatus(ctx, w.journey.id, status, { db: w.db, nowMs: NOW });
+    const page = async () => (await getJourneyDetail(ctx, w.journey.id, w.db)).body;
+    for (const daysAgo of [14, 21, 22]) quiet(w.db, `quiet_${daysAgo}`, daysAgo);
+    await turn("paused");
+    expect(await page()).toMatchObject({ resume: { start: "date", days: START.windowDays } satisfies OnResume });
+    await w.sweep();
+    expect(await w.entered()).toEqual([]);
+    await turn("active");
+    await w.sweep();
+    expect(await w.entered()).toEqual(["quiet_14", "quiet_21"]);
+    // Nothing checks dates where that is switched off, so its page promises nothing.
+    await turn("paused");
+    process.env.LIFECYCLE_DATE_START = "false";
+    expect(await page()).not.toHaveProperty("resume");
+  });
+
   it("publishing marks the journey, so the check finds it without reading every version", async () => {
     const w = await setup();
     expect(w.journey.startsOnDate).toBe(true);

@@ -251,7 +251,9 @@ export default function TroubleshootingHelp({
       <UL>
         <li>
           <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>. While a live
-          journey for new users is paused, its page says whether people who sign up meanwhile join then.
+          journey is paused, its page says who can still join then. Whoever finishes the journey before it meanwhile, or does
+          what starts it, isn&apos;t taken in later: add them under <strong>Enrol someone now</strong> on its{" "}
+          <strong>People</strong> tab once it is on.
         </li>
         <li>
           <strong>Test mode.</strong> Only listed test users join. Add them on the <strong>Delivery</strong> tab, or switch to

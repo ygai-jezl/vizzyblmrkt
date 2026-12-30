@@ -47,8 +47,8 @@ export default function OnboardingJourneysHelp({
       <Warning>
         Publish it before your developer starts sending sign-ups. A journey only takes people who signed up in the last 72 hours.
         To reach further back, raise <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up
-        to 720, and <strong>Stop after (days)</strong> too if that is shorter. While a live journey for new users is paused, its
-        page says who joins when you resume it.
+        to 720, and <strong>Stop after (days)</strong> too if that is shorter. While a live journey is paused, its page says who
+        can still join when you resume it.
       </Warning>
 
       <H2 id="build">Build it from the 7-day template</H2>
@@ -170,7 +170,7 @@ export default function OnboardingJourneysHelp({
       </Steps>
       <P>
         People join when they reach the end of the first journey, and its waits count from then. Nobody finishes the first
-        journey until it&apos;s live.
+        journey until it&apos;s live. Whoever finishes it while this one is paused isn&apos;t taken in later.
       </P>
       <H3>A journey for people who go quiet</H3>
       <P>Your catalog needs a date fact, such as when someone was last active. Your developer sends it.</P>

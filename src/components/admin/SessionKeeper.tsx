@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { signInWithPopup, signOut } from "firebase/auth";
+import { signInWithPopup } from "firebase/auth";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
@@ -10,7 +10,6 @@ import {
   goToStoppedPage,
   installSessionFetchInterceptor,
   msSinceSessionMint,
-  mustSignOut,
   refreshSession,
   REMINT_AFTER_MS,
   SESSION_EXPIRED_EVENT,
@@ -83,9 +82,6 @@ export function SessionKeeper({ brandId, founder }: { brandId: string; founder: 
         if (result === "brand_stopped") goToStoppedPage();
         return;
       }
-      // The door removed an account it couldn't trust, or moved a renamed Google address (which
-      // revoked this sign-in): drop the sign-in so the next try starts fresh.
-      if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);
       setError(
         result === "forbidden"
           ? accessDeniedMessage(founder ? "some" : "none")
@@ -121,7 +117,7 @@ export function SessionKeeper({ brandId, founder }: { brandId: string; founder: 
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">Your session has expired</h2>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Sign back in to continue — your unsaved work stays right here.
+            Sign back in to continue. Your unsaved work stays right here.
           </p>
         </div>
         <button

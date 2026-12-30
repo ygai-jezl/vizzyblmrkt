@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessDeniedMessage } from "@/lib/auth/accessDenied";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { dashesIn } from "@/lib/content/writingRules";
 
 // The window over a page left open, once its session has ended for good. Made up people and brands.
 // What a stopped brand does here is in src/components/auth/stoppedBrand.test.ts, and the window with the
@@ -42,6 +43,7 @@ async function expired(over: Partial<Parameters<typeof SessionKeeper>[0]> = {}) 
   await act(async () => root!.render(createElement(SessionKeeper, { brandId: "ten_kiln", founder: false, ...over })));
   await act(async () => void window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)));
   expect(text()).toContain("Your session has expired");
+  expect(dashesIn(text())).toEqual([]);
 }
 
 beforeEach(() => {

@@ -199,11 +199,14 @@ export async function signOutHere(): Promise<void> {
 /**
  * Sign somebody back in over a page left open in a brand. They may pick another account, and what the
  * page saves next goes to whichever brand is open: so the page's own is opened again, and where that
- * account can't open it ("other_brand") nobody is left signed in.
+ * account can't open it ("other_brand") nobody is left signed in. Nor is one the door didn't let in: the
+ * page's own check (silentRefresh) would go on with that account later, and never ask whose page it is.
  */
 export async function signBackInTo(tenantId: string, user: User): Promise<MintResult | "other_brand"> {
-  const { result, brandClosed } = await mint(user);
-  return result === "ok" ? openPageBrand(tenantId, brandClosed === true) : result;
+  const { result, brandClosed } = await mint(user).catch(() => ({ result: "error" as const, brandClosed: false }));
+  if (result === "ok") return openPageBrand(tenantId, brandClosed === true);
+  if (result !== "brand_stopped") await signOut(getClientAuth()).catch(() => undefined);
+  return result;
 }
 
 /**
@@ -211,8 +214,9 @@ export async function signBackInTo(tenantId: string, user: User): Promise<MintRe
  * one this browser had switched to, which another tab may have picked. "brand_stopped" is for /login to
  * say, with the brand's name.
  */
-async function openPageBrand(tenantId: string, brandClosed: boolean, ask?: typeof fetch): Promise<"ok" | "brand_stopped" | "other_brand" | "error"> {
-  const { status, brand } = await openBrand(tenantId, ask);
+async function openPageBrand(tenantId: string, brandClosed: boolean): Promise<"ok" | "brand_stopped" | "other_brand" | "error"> {
+  const { status, brand } = await openBrand(tenantId, plainFetch ?? undefined);
+  pageShut = status !== 200;
   if (status === 200) return "ok";
   // The one it had switched to is stopped or deleted, and nothing is answered in it: /login reads that
   // from the switch, and takes them to their own without signing in again.
@@ -341,9 +345,16 @@ export function goToStoppedPage(): void {
 /** The brand the page on screen is in, or null outside the admin portal. */
 let pageBrand: string | null = null;
 
+/**
+ * That brand couldn't be opened again, until somebody signs in over the page who can. Its calls stop here
+ * meanwhile, whatever became of the sign-out, which needs the network too.
+ */
+let pageShut = false;
+
 /** Said by the admin layout as it is drawn, for a session that starts over under the page (silentRefresh). */
 export function setPageBrand(tenantId: string | null): void {
   pageBrand = tenantId;
+  pageShut = false;
 }
 
 /**
@@ -369,7 +380,7 @@ export function refreshSession(): Promise<boolean> {
 }
 
 async function silentRefresh(): Promise<boolean> {
-  if (isLeaving()) return false;
+  if (isLeaving() || pageShut) return false;
   try {
     const auth = getClientAuth();
     if (!auth.currentUser) await auth.authStateReady();
@@ -383,7 +394,7 @@ async function silentRefresh(): Promise<boolean> {
     // Left open for longer than a session lasts, with the switch to its brand gone too: what the page
     // saves next would go to their own. Only then, since another tab may have switched since.
     if (result === "ok" && startedOver && pageBrand) {
-      opened = await openPageBrand(pageBrand, false, plainFetch ?? undefined);
+      opened = await openPageBrand(pageBrand, false);
       // It can't be, and they are signed in to nothing now: said at once, not at the next thing they press.
       if (opened === "other_brand" || opened === "error") window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     }
@@ -458,11 +469,11 @@ export function installSessionFetchInterceptor(): void {
   const origFetch = window.fetch.bind(window);
   plainFetch = origFetch;
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const res = await origFetch(input, init);
-    if (res.status !== 401) return res;
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!shouldInterceptApi(url, window.location.origin)) return res;
+    const ours = shouldInterceptApi(url, window.location.origin);
+    const res = ours && pageShut ? new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }) : await origFetch(input, init);
+    if (!ours || res.status !== 401) return res;
     if (!(await refreshSession())) {
       if (!isLeaving()) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       return res;

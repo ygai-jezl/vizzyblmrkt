@@ -85,11 +85,16 @@ const assign = vi.fn();
 
 /** How often the page asked an admin API for something. */
 let sent = 0;
-/** Addresses that answer 401 for now, as when Firebase can't be asked whether a session is good. */
-const unsure = new Set<string>();
+/** Calls that fail for now: refused, as when Firebase can't be asked whether a session is good, or lost with the connection. */
+const fails = new Map<string, "refused" | "lost">();
+const SWITCH = "POST /api/admin/tenants/switch";
+const SIGN_IN = "POST /api/auth/session";
+const SIGN_OUT = "DELETE /api/auth/session";
 /** The app's routes. Any other address is an admin API, which says the brand it answers from. */
 async function net(to: string, init: RequestInit = {}): Promise<Response> {
-  if (unsure.has(to)) return new Response("{}", { status: 401 });
+  const failing = fails.get(`${init.method ?? "GET"} ${to}`);
+  if (failing === "lost") throw new TypeError("offline");
+  if (failing) return new Response("{}", { status: 401 });
   const req = new Request(`http://localhost${to}`, { ...init, headers: { "content-type": "application/json", origin: "http://localhost", host: "localhost" } });
   if (to === "/api/auth/session") return init.method === "DELETE" ? door.DELETE(req) : door.POST(req);
   if (to === "/api/admin/tenants/switch") return switchTo(req);
@@ -110,10 +115,14 @@ const button = () => [...document.querySelectorAll("button")].find((b) => b.text
 const covered = () => text().includes("Your session has expired");
 const signBackIn = () => act(async () => button()!.click());
 const post = (path: string, body: unknown) => net(path, { method: "POST", body: JSON.stringify(body) });
-/** Sam signs in, and works in Tidewell, which isn't Sam's own brand. */
-async function atWorkInTidewell() {
+/** Sam signs in on /login. */
+async function signIn() {
   browser.user = signedInAs("uid_sam");
   await post("/api/auth/session", { idToken: await browser.user.getIdToken() });
+}
+/** Sam signs in, and works in Tidewell, which isn't Sam's own brand. */
+async function atWorkInTidewell() {
+  await signIn();
   expect((await post("/api/admin/tenants/switch", { tenantId: TIDEWELL })).status).toBe(200);
   await open(TIDEWELL);
 }
@@ -142,7 +151,7 @@ beforeEach(() => {
   vi.stubEnv("ADMIN_ALLOWED_EMAILS", "sam@mainstay.test,kim@mainstay.test");
   store.db = db = new FakeFirestore();
   jar.clear();
-  unsure.clear();
+  fails.clear();
   sent = 0;
   accounts.clear();
   for (const name of ["sam", "kim"]) accounts.set(`uid_${name}`, { email: `${name}@mainstay.test`, validAfter: START - 30 * DAY } satisfies Account);
@@ -191,6 +200,23 @@ describe("signing back in over a page", () => {
     browser.picks = "uid_sam";
     await signBackIn();
     expect([covered(), await openHere()]).toEqual([false, TIDEWELL]);
+  });
+
+  it("forgets an account that couldn't be let in just now, so the page doesn't go on with it by itself", async () => {
+    await atWorkInTidewell();
+    // Two days on the switch is still here, and the session was ended on another device.
+    vi.setSystemTime(START + 2 * DAY);
+    accounts.get("uid_sam")!.validAfter = Date.now();
+    await expired();
+    browser.picks = "uid_kim";
+    for (const how of ["refused", "lost"] as const) {
+      fails.set(SIGN_IN, how);
+      await signBackIn();
+      expect([covered(), browser.user], how).toEqual([true, null]);
+    }
+    fails.clear();
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect([covered(), await openHere()]).toEqual([true, null]);
   });
 
   it("goes by the page's own brand, whatever became of the one another tab switched to", async () => {
@@ -279,14 +305,33 @@ describe("a page of another brand than their own, left open for as long as they 
     expect(text()).toContain(AUTH_MESSAGES.otherBrand);
   });
 
+  it("saves nothing by itself under the window, though the connection went before they could be signed out", async () => {
+    await atWorkInTidewell();
+    vi.setSystemTime(START + 7 * DAY);
+    // The new session came through, and nothing after it did.
+    for (const call of [SWITCH, SIGN_OUT]) fails.set(call, "lost");
+    await lookAt();
+    fails.clear();
+    expect([covered(), await openHere()]).toEqual([true, MAINSTAY.id]);
+    expect(await save()).toBe(401);
+    // Refused in the server's own words, which is what every screen reads.
+    expect(await act(async () => (await window.fetch("/api/admin/ideas")).json())).toEqual({ error: "unauthorized" });
+    // Nor once they are signed in again in another tab, which is in their own brand.
+    await signIn();
+    expect(await save()).toBe(401);
+    expect(sent).toBe(0);
+    await signBackIn();
+    expect([covered(), await save()]).toEqual([false, TIDEWELL]);
+  });
+
   it("covers it, and waits for nobody, when nothing could say just now whether they may open it", async () => {
     await atWorkInTidewell();
     vi.setSystemTime(START + 7 * DAY);
-    unsure.add("/api/admin/tenants/switch");
+    fails.set(SWITCH, "refused");
     await lookAt();
     expect([covered(), await openHere()]).toEqual([true, null]);
     expect(await save()).toBe(401);
-    unsure.clear();
+    fails.clear();
     await signBackIn();
     expect([covered(), await save()]).toEqual([false, TIDEWELL]);
   });

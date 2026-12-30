@@ -210,7 +210,7 @@ export default function SignInAndPasswordsHelp({ signupLinks = isSignupLinksEnab
           [AUTH_MESSAGES.brandStopped, <>Whoever runs your copy stopped your brand. Ask them to start it again. See <Open href="/help/troubleshooting#brand-stopped">Signing in says my brand is stopped</Open>.</>],
           [AUTH_MESSAGES.brandGoneTitle, <>The brand you had open was deleted. Press the button to go to your own.</>],
           [AUTH_MESSAGES.brandUnreadable, <>Wait a minute, then sign in again.</>],
-          [AUTH_MESSAGES.otherBrand, <>You signed back in over a page of another brand than that account&apos;s. Pick the account you opened the page with. Going to the sign-in page instead loses what you hadn&apos;t saved.</>],
+          [AUTH_MESSAGES.otherBrand, <>You signed back in over a page left open. Pick the account you opened it with: going to the sign-in page instead loses what you hadn&apos;t saved. If it was that account, the page can&apos;t save there any more. Ask whoever runs your YouGrow what became of the brand.</>],
           [AUTH_MESSAGES.googleAddressChanged, <>Your team renamed your Google address. Moving your account to it signs you out on every device, so press {AUTH_LABELS.google} once more. Your brands and settings stay as they were.</>],
         ]}
       />

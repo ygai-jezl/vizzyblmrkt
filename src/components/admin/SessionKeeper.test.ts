@@ -8,13 +8,14 @@ import { accessDeniedMessage } from "@/lib/auth/accessDenied";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 
 // The window over a page left open, once its session has ended for good. Made up people and brands.
-// What a stopped brand does here is in src/components/auth/stoppedBrand.test.ts.
+// What a stopped brand does here is in src/components/auth/stoppedBrand.test.ts, and the window with the
+// real routes behind it in ./signBackIn.test.ts.
 const fb = vi.hoisted(() => ({ signInWithPopup: vi.fn(), signOut: vi.fn(async () => {}) }));
 vi.mock("firebase/auth", () => fb);
 const googleProvider = vi.hoisted(() => vi.fn((_: { anyone: boolean }) => ({})));
 vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: () => ({ currentUser: null, authStateReady: async () => {} }), googleProvider }));
 const { SessionKeeper } = await import("./SessionKeeper");
-const { SESSION_EXPIRED_EVENT } = await import("@/lib/auth/clientSession");
+const { SESSION_EXPIRED_EVENT, takeStoppedBrand } = await import("@/lib/auth/clientSession");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -97,19 +98,33 @@ describe("signing back in over a page left open", () => {
     }
   });
 
-  it("leaves for the page that says a brand is closed when the page's own is", async () => {
-    // Stopped or deleted since they switched to it, which the door says; or by the time it is opened again.
-    for (const [say, open] of [[{ ok: true, brandClosed: true }, 200], [{ ok: true }, 409]] as const) {
+  it("leaves for the page that says a brand is closed when the page's own is, and lets go of this one first", async () => {
+    // Stopped or deleted, with the switch to it still in this browser: they stay signed in, and /login
+    // takes them to their own. Without the switch nothing holds them back from that one, so they are out.
+    for (const [say, open, kept, out] of [[{ ok: true, brandClosed: true }, 409, null, 0], [{ ok: true, brandClosed: true }, 403, null, 0], [{ ok: true }, 409, "Kiln & Co", 1]] as const) {
+      fb.signOut.mockClear();
       door = () => answer(200, say);
-      opens = () => answer(open);
+      opens = () => answer(open, open === 409 ? { error: "tenant_unavailable", brand: "Kiln & Co" } : { error: "forbidden" });
       await expired();
       await click("Sign in with Google");
       expect(assign.mock.lastCall).toEqual(["/login"]);
+      expect(takeStoppedBrand()).toBe(kept);
+      expect(fb.signOut).toHaveBeenCalledTimes(out);
+      expect(text()).not.toContain("Your session has expired");
       await act(async () => root!.unmount());
       document.body.innerHTML = "";
     }
-    expect(assign).toHaveBeenCalledTimes(2);
-    expect(fb.signOut).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledTimes(3);
+  });
+
+  it("does the same when it is their own brand that was stopped, which the door says", async () => {
+    door = () => answer(403, { error: "brand_stopped", brand: "Kiln & Co" });
+    await expired();
+    await click("Sign in with Google");
+    expect(asked()).toEqual([["POST", DOOR]]);
+    expect(assign.mock.calls).toEqual([["/login"]]);
+    expect(takeStoppedBrand()).toBe("Kiln & Co");
+    expect(text()).not.toContain("Your session has expired");
   });
 
   it("offers a founder any Google account of theirs, and the team the ones of its domain", async () => {

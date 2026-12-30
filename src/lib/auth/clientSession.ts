@@ -176,13 +176,15 @@ async function mint(user: User, late?: AbortSignal): Promise<{ result: MintResul
   return { result: r.nameYourBrand ? "name_your_brand" : refusalOf(r) };
 }
 
-/** Open a brand of theirs in this browser: the answer's status, or 0 when none came. */
-export function openBrand(tenantId: string): Promise<number> {
-  return fetch("/api/admin/tenants/switch", {
+/** Open a brand of theirs in this browser: the answer's status, or 0 when none came, and the brand's name when it is stopped. */
+export async function openBrand(tenantId: string): Promise<{ status: number; brand?: string }> {
+  const res = await fetch("/api/admin/tenants/switch", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ tenantId }),
-  }).then((res) => res.status, () => 0);
+  }).catch(() => null);
+  const { brand } = answerOf((await res?.json().catch(() => null)) ?? {});
+  return { status: res?.status ?? 0, brand };
 }
 
 /** Sign this browser out: our session, and its own sign-in. Neither half waits for the other to work. */
@@ -197,13 +199,24 @@ export async function signOutHere(): Promise<void> {
  */
 export async function signBackInTo(tenantId: string, user: User): Promise<MintResult | "other_brand"> {
   const { result, brandClosed } = await mint(user);
-  if (result !== "ok") return result;
-  const opened = brandClosed ? 409 : await openBrand(tenantId);
-  if (opened === 200) return "ok";
-  // Stopped or deleted meanwhile: /login says so, and takes them to their own.
-  if (opened === 409) return "brand_stopped";
+  return result === "ok" ? openPageBrand(tenantId, brandClosed === true) : result;
+}
+
+/**
+ * Open the brand a page is in, for somebody who has just signed in over it. Asked whatever became of the
+ * one this browser had switched to, which another tab may have picked. "brand_stopped" is for /login to
+ * say, with the brand's name.
+ */
+async function openPageBrand(tenantId: string, brandClosed: boolean): Promise<"ok" | "brand_stopped" | "other_brand" | "error"> {
+  const { status, brand } = await openBrand(tenantId);
+  if (status === 200) return "ok";
+  // The one it had switched to is stopped or deleted, and nothing is answered in it: /login reads that
+  // from the switch, and takes them to their own without signing in again.
+  if (brandClosed && (status === 403 || status === 409)) return "brand_stopped";
   await signOutHere();
-  return opened === 403 ? "other_brand" : "error";
+  if (status !== 409) return status === 403 ? "other_brand" : "error";
+  keepStoppedBrand(brand ?? "");
+  return "brand_stopped";
 }
 
 /** What a newcomer says on Name your brand. */

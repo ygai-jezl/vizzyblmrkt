@@ -49,11 +49,11 @@ export function LoginClient({ passwordSignin, selfServeSignup, founders, legal, 
 
   async function goHome(tenantId: string) {
     setError(null);
-    const opened = await openBrand(tenantId);
+    const { status } = await openBrand(tenantId);
     // A whole page load, so nothing of the closed brand is left on it.
-    if (opened === 200) window.location.assign("/admin");
+    if (status === 200) window.location.assign("/admin");
     // Their session ran out while they read this: sign in, then.
-    else if (opened === 401) setClosed(null);
+    else if (status === 401) setClosed(null);
     else setError(AUTH_MESSAGES.somethingWentWrong);
   }
 

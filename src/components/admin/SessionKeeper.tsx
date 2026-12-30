@@ -69,12 +69,13 @@ export function SessionKeeper({ brandId, founder }: { brandId: string; founder: 
     try {
       const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founder }));
       const result = await signBackInTo(brandId, cred.user);
-      if (result === "ok") {
+      if (result === "ok" || result === "brand_stopped") {
+        // Before the page leaves too: whoever stays for their unsaved words has to get at them.
         setExpired(false);
         setBusy(false);
+        if (result === "brand_stopped") goToStoppedPage();
         return;
       }
-      if (result === "brand_stopped") return goToStoppedPage();
       // The door removed an account it couldn't trust, or moved a renamed Google address (which
       // revoked this sign-in): drop the sign-in so the next try starts fresh.
       if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);

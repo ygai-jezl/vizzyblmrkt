@@ -241,6 +241,18 @@ export async function clearSearchConsoleRefreshes(
   return out;
 }
 
+/**
+ * What this connection's numbers added up to for the brand's articles (articleResults.ts): every
+ * one, or the listed old sites'. Equality only. Throws when it can't, so the erase stays pending.
+ */
+export async function eraseArticleResults(ctx: TenantContext, connectionId: string, gens: "all" | readonly number[], deps: { db?: FirestoreLike } = {}): Promise<number> {
+  const repo = forTenant(ctx, deps.db).articleResults;
+  if (gens === "all") return repo.deleteWhere([["connectionId", "==", connectionId]]);
+  let n = 0;
+  for (const gen of new Set(gens)) n += await repo.deleteWhere([["connectionId", "==", connectionId], ["gen", "==", gen]]);
+  return n;
+}
+
 /** The due list and every article, the quick one first. */
 export async function clearSearchConsoleReasons(ctx: TenantContext, deps: { db?: FirestoreLike; now?: Date; deadlineMs?: number } = {}): Promise<ClearedReasons> {
   const due = await clearSearchConsoleDue(ctx, deps);

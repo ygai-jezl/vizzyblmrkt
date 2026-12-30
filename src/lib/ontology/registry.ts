@@ -2234,6 +2234,28 @@ export const ONTOLOGY: readonly OntologyType[] = [
       tool: "list_articles_due",
     },
   },
+  {
+    id: "article_result",
+    name: "Article result",
+    description: "What a live blog article got from Google in the 90 days after it began, in three parts (days 1 to 28, 29 to 56 and 57 to 90): one from the day it went live, and one from the day its page showed each refresh. Added up from Search Console's daily rows before they go, with where the article came from. Numbers and ids only; nothing learns from them yet.",
+    place: "content",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("article_results")],
+    links: [{ to: "content_plan", via: "planId", many: false }],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property delete every result added up from that Search Console connection, or from its old site"),
+      ],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "numbers; the article is searched as itself" },
+    numbers: { meanings: ["searchClicks", "searchImpressions", "searchPosition", "daysCollected", "daysPageCut"], tool: "list_articles_due" },
+  },
 
   // ===== Partner and agent: who acts for the brand ===========================================
   {

@@ -1,4 +1,4 @@
-import { clearSearchConsoleArticles, clearSearchConsoleDue, clearSearchConsoleRefreshes } from "@/lib/content/blog/freshnessErase";
+import { clearSearchConsoleArticles, clearSearchConsoleDue, clearSearchConsoleRefreshes, eraseArticleResults } from "@/lib/content/blog/freshnessErase";
 import { forgetPicks } from "@/lib/loops/picks/keep";
 import { removeFromIndex } from "@/lib/search/indexer";
 import type { SearchStore } from "@/lib/search/types";
@@ -160,7 +160,8 @@ export async function eraseConnectionData(
   // The due list and Next up first (two documents), so Review, Next up and Vizzy stop at once.
   // These steps never throw: a failure is logged there and keeps the erase pending here.
   const due = searchConsole ? await clearSearchConsoleDue(ctx, { db: opts.db, now: opts.now }) : null;
-  // Past refreshes after it: a result being measured now looks at the count of erases that step moved on.
+  // Articles' results and past refreshes after it: one being added up now looks at the count of erases that step moved on.
+  if (searchConsole) await eraseArticleResults(ctx, connectionId, gens, { db: opts.db });
   const deadlineMs = opts.lastTry ? Number.POSITIVE_INFINITY : opts.deadlineMs;
   const refreshes = searchConsole ? await clearSearchConsoleRefreshes(ctx, connectionId, gens, { db: opts.db, deadlineMs }) : null;
   const search = await eraseSearchText(ctx, connectionId, searchConsole, opts);

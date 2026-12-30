@@ -76,6 +76,12 @@ export interface LearningHelpProps {
   notesRemovedRest?: boolean;
   /** Review lists the journey emails whose AI lines a team keeps turning down (isLinesTurnedDownOn()). */
   linesTurnedDown?: boolean;
+  /** Review offers how big a number a suggestion from Search Console needs (isSignalCutoffLearningEnabled()). */
+  signalCutoffs?: boolean;
+  /** The Refresh clock offers to move a reason to look soon (isRefreshReasonLearningEnabled()). */
+  refreshReasons?: boolean;
+  /** The investor board has a brand's own Quiet after, and offers a longer one (isInvestorQuietLearningEnabled()). */
+  quietAfter?: boolean;
   /** AI drafts are kept beside the version a team used (isAiDraftsKeptEnabled()). */
   draftsKept?: boolean;
   /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */

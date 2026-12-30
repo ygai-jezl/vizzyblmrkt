@@ -31,6 +31,7 @@ import { inlineLinks } from "./markdown";
 import { changeShows } from "./live";
 import { outlineArticle } from "./outline";
 import { clearRefreshesLeftBehind } from "./freshnessErase";
+import { lookSoonOf } from "./refreshReasons";
 import { notePageSeen } from "./refreshRecords";
 import { readVersions } from "./versions";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
@@ -227,7 +228,7 @@ function dueRow(a: LiveArticle, f: Pick<FreshnessDueItem, "state" | "reasons" | 
 }
 
 /** Look at one brand's live articles now: their clocks, their states, and the brand's due list. */
-export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refreshClock" | "refreshKeepTesting">, deps: FreshnessDeps & { deadlineMs?: number } = {}): Promise<FreshnessWatchDoc> {
+export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refreshClock" | "refreshKeepTesting" | "ruleNumbers">, deps: FreshnessDeps & { deadlineMs?: number } = {}): Promise<FreshnessWatchDoc> {
   const now = (deps.now ?? (() => new Date()))();
   const db = deps.db;
   const repo = forTenant(ctx, db).freshnessWatch;
@@ -310,6 +311,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     (deps.openQuestions ?? ((c, ids) => defaultOpenQuestions(c, ids, db)))(ctx, subjects).catch(() => new Map<string, number>()),
   ]);
   const checkLink = deps.checkLink ?? checkLinkState;
+  // The reasons this brand moved to look soon: they make no article due by themselves.
+  const lookSoon = lookSoonOf(tenant);
 
   // The clocks each subject already has, so a new article's clock keeps each subject mixed.
   const clocksBySubject = new Map<string, Partial<Record<FreshnessClock, number>>>();
@@ -453,7 +456,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
       }
     }
     const state = articleFreshness(
-      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals: [...signals, ...onPage] },
+      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals: [...signals, ...onPage], lookSoon },
       now,
     );
     if (!state) continue;
@@ -512,6 +515,7 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
             checkedAt: current.checkedAt,
             clockDays: clock.clockDays,
             signals: [...counted(current.settled, current.openAtStart ?? openNow), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : []), ...onPage],
+            lookSoon,
           },
           now,
         );

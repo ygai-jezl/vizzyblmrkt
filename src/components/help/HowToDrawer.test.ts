@@ -173,6 +173,9 @@ describe("the How to drawer's help bodies", () => {
     imagePicks: "IMAGE_PICKS_LEARNING_ENABLED",
     notesRemovedRest: "NOTES_REMOVED_REST_ENABLED",
     linesTurnedDown: "LIFECYCLE_PICKS_LEARNING_ENABLED",
+    signalCutoffs: "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    refreshReasons: "REFRESH_REASON_LEARNING_ENABLED",
+    quietAfter: "INVESTOR_QUIET_LEARNING_ENABLED",
   };
   const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept", "resultsKept"].map((k) => [k, on]));
 
@@ -197,6 +200,9 @@ describe("the How to drawer's help bodies", () => {
       imagePicks: ["what-yougrow-learned", "your-brand"],
       notesRemovedRest: ["what-yougrow-learned", "your-brand", "write-and-schedule"],
       linesTurnedDown: ["what-yougrow-learned", "review-and-approvals", "onboarding-journeys"],
+      signalCutoffs: ["what-yougrow-learned", "review-and-approvals", "connected-data"],
+      refreshReasons: ["what-yougrow-learned", "write-and-schedule", "brand-map"],
+      quietAfter: ["what-yougrow-learned", "review-and-approvals", "investors-and-funding"],
       decisionLearning: ["what-yougrow-learned", "work"],
     };
     // As /help draws them: told nothing, each reads its switches.

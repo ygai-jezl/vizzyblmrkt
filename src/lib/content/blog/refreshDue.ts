@@ -7,7 +7,9 @@ import { REFRESH_DUE_REASONS, type RefreshDueReason } from "@/lib/types/articleR
 import type { BlogArticleFreshness, FreshnessReason } from "@/lib/types/contentPlan";
 import type { RefreshDuePick } from "@/lib/types/loopPicks";
 import type { Tenant } from "@/lib/types/tenant";
+import { softened } from "./freshness";
 import { newerSourcesOnFor } from "./newerSources";
+import { lookSoonFor } from "./refreshReasons";
 import { freshnessReasons } from "./theirNewPoints";
 
 /**
@@ -15,7 +17,8 @@ import { freshnessReasons } from "./theirNewPoints";
  * Work task 53): applied a change, or found nothing to change (Checked, or every change dismissed).
  * Only the reasons a brand could want sooner or later, by name, never their words. An article due
  * for two of them answers both. A review where YouGrow itself found nothing is nobody's answer.
- * Nothing reads these yet. Server only.
+ * A reason the brand moved to look soon made nothing due, so nothing is kept for it. What the answers
+ * are for: ./refreshReasons.ts. Server only.
  */
 
 /** Those of the four that made an article due: the strong ones it has. Pure. */
@@ -30,7 +33,7 @@ export async function dueReasonsNow(ctx: TenantContext, f: BlogArticleFreshness,
   const granted = async (f: "article_refresh" | "competitor_articles") => brandCanUse(ctx, f, deps.loadTenant).catch(() => false);
   const theirs = Boolean(f.theirPoints?.raised) && isRefreshTheirPointsEnabled() && (await granted("article_refresh")) && (await granted("competitor_articles"));
   const press = Boolean(f.newerSource?.raised) && (await newerSourcesOnFor(ctx, deps.loadTenant).catch(() => false));
-  return dueReasons(freshnessReasons(f, { theirs, press }));
+  return dueReasons(softened(freshnessReasons(f, { theirs, press }), await lookSoonFor(ctx, deps)));
 }
 
 /** Keep a person's answer under each reason the article was due for. Never throws, and never holds up what they did. */

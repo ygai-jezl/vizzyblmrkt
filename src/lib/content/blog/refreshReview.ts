@@ -37,7 +37,9 @@ import { outlineArticle } from "./outline";
 import { fetchSourcePage, researchBlogBrief, type FetchedPage } from "./research";
 import { matchSeen } from "./seen";
 import { recordDecision, recordProposals, recordStart } from "./refreshRecords";
+import { softened } from "./freshness";
 import { dueReasons } from "./refreshDue";
+import { lookSoonFor } from "./refreshReasons";
 import { reviewId } from "./refreshHold";
 import { freshnessReasons } from "./theirNewPoints";
 import { citedBy, citedKey, isDated, isNewerSource, maxYearAt, ownYear } from "./newerSources";
@@ -203,7 +205,7 @@ export async function startReview(
   const at = now.toISOString();
   const f = node.blog.freshness;
   const reasons = freshnessReasons(f, { theirs: await theirPointsOnFor(ctx, deps), press: await pressRefreshOnFor(ctx, deps) });
-  const due = isRuleResultsKeptEnabled() ? dueReasons(reasons) : [];
+  const due = isRuleResultsKeptEnabled() ? dueReasons(softened(reasons, await lookSoonFor(ctx, deps))) : [];
   const why: ArticleReviewDoc["why"] = {
     state: f?.state ?? null,
     clockDays: f?.clockDays ?? null,

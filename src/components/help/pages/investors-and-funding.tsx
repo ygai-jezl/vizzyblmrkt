@@ -7,10 +7,12 @@ import { boardStageHint, PASTE_WORDS } from "@/lib/crm/paste/words";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { LIST_WORDS } from "@/lib/lists/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { QUIET_AFTER_CHOICES } from "@/lib/types/ruleNumbers";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
-import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
+import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES } from "@/lib/raise/pipeline/presets";
-import { BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
+import { BOARD_WORDS, NOUNS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
@@ -25,7 +27,8 @@ import { INTRO_WORDS } from "@/lib/raise/said/words";
  * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
  * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Whose intro says an old number shows
  * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`), and that a quiet one opens where a follow-up is
- * drafted while RAISE_FOLLOWUP_DRAFTS_ENABLED is (`followUpDrafts`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
+ * drafted while RAISE_FOLLOWUP_DRAFTS_ENABLED is (`followUpDrafts`). A brand's own Quiet after, and the
+ * offer of a longer one, show while INVESTOR_QUIET_LEARNING_ENABLED is on (`quietAfter`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
  * and src/lib/raise/find/words.ts for finding), and the reason table comes from src/lib/raise/reasons.ts, so neither
  * can drift. Client safe: the drawer loads it in the browser, so it imports no server code
  * (help.test.ts checks the 14 day expiry and the board's address against the server's).
@@ -41,7 +44,9 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled(), quietAfter = isInvestorQuietLearningEnabled() }: HelpBodyProps = {}) {
+  // YouGrow's own number, and that an admin may have changed it while they can.
+  const daysAgo = quietAfter ? `${QUIET_AFTER_DAYS} or more days ago, or as many as your ${QUIET_WORDS.label} says,` : `${QUIET_AFTER_DAYS} or more days ago`;
   // The firms picked become a Paste a list card, so finding them needs that on too.
   const find = findInvestors && paste;
   const atFirms = find && foundFirms;
@@ -135,7 +140,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           once it has passed.
         </li>
         <li>
-          &quot;{BOARD_WORDS.quietFor(16)}&quot; when their Last touch was {QUIET_AFTER_DAYS} or more days ago while they are in a stage in play.
+          &quot;{BOARD_WORDS.quietFor(16)}&quot; when their Last touch was {daysAgo} while they are in a stage in play.
         </li>
         {raiseFollowUps ? (
           <li>
@@ -146,7 +151,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
       <P>
         The top of the board says &quot;{BOARD_WORDS.guidance}&quot; and counts the people on it, such as &quot;
         {BOARD_WORDS.counts("raising", 31, 5, 2, QUIET_AFTER_DAYS)}&quot;. Quiet means in a stage in play with a Last touch{" "}
-        {QUIET_AFTER_DAYS} or more days ago. Past their next step date means not yet in Money in, Funds in or Passed, with a Next step date
+        {quietAfter ? daysAgo.slice(0, -1) : daysAgo}. Past their next step date means not yet in Money in, Funds in or Passed, with a Next step date
         before today. Days are your brand&apos;s own, in its time zone.
       </P>
       <P>
@@ -186,6 +191,32 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           to a stage in use.
         </li>
       </UL>
+
+      {quietAfter ? (
+        <>
+          <H2 id="quiet-after">Change when someone is quiet</H2>
+          <P>
+            At the top of the board, an admin sets <strong>{QUIET_WORDS.label}</strong> to {QUIET_AFTER_CHOICES.slice(0, -1).join(", ")} or{" "}
+            {QUIET_AFTER_CHOICES.at(-1)} days. It is one number for your whole team: the board, the follow-ups in Review, each
+            person&apos;s page and Vizzy all go by it.
+          </P>
+          {raiseFollowUps ? (
+            <UL>
+              <li>
+                A longer one clears the follow-ups in Review that came up sooner. They come back once those people have been quiet for
+                that long. A shorter one brings new ones the next morning.
+              </li>
+              <li>
+                When your team dismissed {LOOP_RULES.quietDismissed.dismissed} of the last {LOOP_RULES.quietDismissed.of} follow-ups for
+                someone quiet, the board asks an admin to use the next number up. <strong>{QUIET_WORDS.take(21)}</strong> changes it.{" "}
+                <strong>{QUIET_WORDS.keep(QUIET_AFTER_DAYS)}</strong> leaves it, and YouGrow won&apos;t ask again until your team has
+                answered {LOOP_RULES.offerRest} more.
+              </li>
+              <li>It never changes by itself, and only answers since it last changed count.</li>
+            </UL>
+          ) : null}
+        </>
+      ) : null}
 
       {find ? (
         <>
@@ -336,12 +367,12 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             brand&apos;s time zone, and adds one when:
           </P>
           <UL>
-            <li>someone in a stage in play has a Last touch {QUIET_AFTER_DAYS} or more days ago, or</li>
+            <li>someone in a stage in play has a Last touch {daysAgo}{quietAfter ? "" : ","} or</li>
             <li>someone not yet in Money in, Funds in or Passed has a Next step date before today.</li>
           </UL>
           <P>
             Each person gets one at most for each reason in each stage, and the same quiet spell or the same date never brings a second
-            while they stay in that stage. A row says how long they have been quiet, or that their next step date passed, and their stage,
+            while they stay in that stage{quietAfter ? <>, unless a longer {QUIET_WORDS.label} cleared the first</> : null}. A row says how long they have been quiet, or that their next step date passed, and their stage,
             never their name: <strong>{REVIEW_WORDS.open}</strong> goes to their page.
           </P>
           <UL>

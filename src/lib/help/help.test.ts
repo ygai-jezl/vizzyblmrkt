@@ -86,7 +86,7 @@ import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
 import { INTRO_WORDS, PRIVACY_LINE, SAID_MESSAGES } from "@/lib/raise/said/words";
-import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
+import { BOARD_WORDS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
 import { FOLLOWUP_EXPIRY_DAYS } from "@/lib/raise/pipeline/followups";
@@ -97,6 +97,8 @@ import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
+import { CUTOFF_WORDS, offerTitle } from "@/lib/connectors/signals/cutoffWords";
+import { REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
@@ -2420,6 +2422,45 @@ describe("What each article got from Google, and why it was due (RULE_RESULTS_KE
   });
 });
 
+describe("Fixed rules a brand may move (Work task 53)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  /** What a page says only with the switch on: checked for house style. */
+  const added = (slug: string, prop: string, props: Record<string, boolean> = {}) => {
+    const off = new Set(md(slug, { ...props, [prop]: false }).split("\n"));
+    const lines = md(slug, { ...props, [prop]: true }).split("\n").filter((l) => !off.has(l));
+    for (const line of lines) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+    return lines.join("\n");
+  };
+
+  it("says what Review's offer of another number does, and where to put it back, in the screens' own words", () => {
+    const review = added("review-and-approvals", "signalCutoffs", { connectorsCollect: true, connectorSignals: true });
+    for (const w of [offerTitle("rising_search", { from: 50, to: 100 }), `**${CUTOFF_WORDS.take(100)}**`, `**${CUTOFF_WORDS.keep(50)}**`, `**${CUTOFF_WORDS.back}**`, `1 in ${LOOP_RULES.cutoffStillShown} of the smaller ones still shows`, `answered ${LOOP_RULES.offerRest} more`]) expect(review).toContain(w);
+    const connected = added("connected-data", "signalCutoffs", { connectorsCollect: true, connectorSignals: true });
+    for (const w of [`**${CUTOFF_WORDS.heading}**`, `**${CUTOFF_WORDS.back}**`, "it stays if you disconnect"]) expect(connected).toContain(w);
+  });
+
+  it("says when a reason is offered as look soon, which ones, and what stays due", () => {
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const write = added("write-and-schedule", "refreshReasons");
+    for (const w of [`When ${LOOP_RULES.reasonNothing.nothing} of the last ${LOOP_RULES.reasonNothing.of} articles`, `**${REASON_WORDS.move}**`, `**${REASON_WORDS.keep}**`, "losing clicks, old figures, a competitor's new points and a newer source", "A link that no longer opens is always due now"]) expect(write).toContain(w);
+  });
+
+  it("says who sets Quiet after, to what, and what a longer one clears, and says 14 days alone without it", () => {
+    const board = added("investors-and-funding", "quietAfter", { raiseFollowUps: true });
+    for (const w of [`**${QUIET_WORDS.label}** to 7, 14, 21 or 30 days`, `${LOOP_RULES.quietDismissed.dismissed} of the last ${LOOP_RULES.quietDismissed.of} follow-ups`, `**${QUIET_WORDS.take(21)}**`, `**${QUIET_WORDS.keep(14)}**`, "clears the follow-ups in Review that came up sooner", "14 or more days ago, or as many as your Quiet after says, or"]) expect(board).toContain(w);
+    const off = md("investors-and-funding", { raiseFollowUps: true, quietAfter: false });
+    expect(off).not.toContain(QUIET_WORDS.label);
+    expect(off).toContain("someone in a stage in play has a Last touch 14 or more days ago, or");
+    expect(off).toContain("Quiet means in a stage in play with a Last touch 14 or more days ago. Past their next step date");
+    expect(added("review-and-approvals", "quietAfter", { raiseFollowUps: true })).toContain("quiet for 14 days, or as long as your [Quiet after]");
+    expect(md("review-and-approvals", { raiseFollowUps: true, quietAfter: false })).toContain("quiet for 14 days, or whose next step date has passed");
+  });
+});
+
 describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
   const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
   const section = (text: string, heading: string) => {
@@ -2635,10 +2676,15 @@ describe("Choices that teach (Work task 54)", () => {
     imagePicks: "The style of an image.",
     notesRemovedRest: "Your team's notes.",
     linesTurnedDown: "AI lines in journey emails.",
+    signalCutoffs: "How big a number a suggestion needs.",
+    refreshReasons: "What makes an article due a refresh.",
+    quietAfter: "When an investor has gone quiet.",
   } as const;
+  /** The ones that ask an admin before anything changes; kinds and notes move by themselves. */
+  const ASKS = ["imagePicks", "linesTurnedDown", "signalCutoffs", "refreshReasons", "quietAfter"];
   const REPEATS = "Choices your team repeats";
   const only = (...on: Array<keyof typeof COUNTED>) => Object.fromEntries(Object.keys(COUNTED).map((k) => [k, on.includes(k as keyof typeof COUNTED)]));
-  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown");
+  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown", "signalCutoffs", "refreshReasons", "quietAfter");
 
   it("says on What YouGrow learned what is learned by counting, a line for each place that is on, in both layouts", () => {
     for (const layout of LAYOUTS) {
@@ -2649,8 +2695,7 @@ describe("Choices that teach (Work task 54)", () => {
         expect(one).toContain("by counting what your team picks, with no AI");
         expect(one).toContain("Only the newest choices count");
         for (const [other, line] of Object.entries(COUNTED)) expect(one.includes(`**${line}**`), `${place}: ${line}`).toBe(other === place);
-        // Kinds and notes move by themselves; a setting never does.
-        expect(one.includes("A setting never changes by itself")).toBe(place === "imagePicks" || place === "linesTurnedDown");
+        expect(one.includes("A setting never changes by itself"), place).toBe(ASKS.includes(place));
         plain(one);
       }
       const all = page(everywhere);
@@ -2667,8 +2712,12 @@ describe("Choices that teach (Work task 54)", () => {
     const hrefs = (props: Record<string, boolean>) => elements(HELP_BODIES["what-yougrow-learned"]!({ loops: true, imageVersions: true, ...props })).map((e) => String(e.props.href ?? ""));
     const before = new Set(hrefs(only()));
     const added = hrefs(everywhere).filter((h) => h.startsWith("/") && !before.has(h));
-    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines"]);
-    for (const href of added) expectHelpPath(href, "/help/what-yougrow-learned");
+    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines", "/help/review-and-approvals#numbers", "/help/write-and-schedule#freshness", "/help/investors-and-funding#quiet-after"]);
+    // The Quiet after section is there while its switch is on, as this link is.
+    const sections = (props: HelpBodyProps) => elements(HELP_BODIES["investors-and-funding"]!(props)).filter((e) => e.type === H2).map((e) => e.props.id);
+    expect(sections({ quietAfter: true })).toContain("quiet-after");
+    expect(sections({ quietAfter: false })).not.toContain("quiet-after");
+    for (const href of added.filter((h) => !h.endsWith("#quiet-after"))) expectHelpPath(href, "/help/what-yougrow-learned");
   });
 
   it("names, under what your team picks, the choices that are counted beside the ones Vizzy learns from", () => {
@@ -2677,7 +2726,7 @@ describe("Choices that teach (Work task 54)", () => {
       expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
       const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
       expect(all).toContain(
-        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out, the AI lines your team swaps or skips, the Search Console suggestions your team uses or dismisses, the articles due a refresh that needed no change and the follow-ups for someone quiet that your team dismisses, as above. Nothing learns from the other choices yet.",
       );
       expect(all).not.toContain("Nothing learns from these choices yet.");
       plain(all);

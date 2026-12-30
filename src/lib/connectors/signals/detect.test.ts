@@ -6,11 +6,13 @@ import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { AgentActionSchema, type AgentAction } from "@/lib/types/agentAction";
 import { DATA_SIGNAL_ID, type DataSignal } from "@/lib/types/dataSignal";
 import type { MetricSnapshot } from "@/lib/types/metricSnapshot";
+import type { Tenant } from "@/lib/types/tenant";
+import { stillShown } from "@/lib/loops/picks/cutoff";
 import { planningId } from "../keys";
 import { addDays } from "../period";
 import { cutRows, putSnapshot, ttlFor } from "../snapshots";
 import { LAST_DAY, page, search, seedSearchConsole, writeDays, writePlanning } from "../testing/signals";
-import { addDay, CAPS, detectConnection, losingPages, NEAR_SUBJECT, NEAR_SUBJECT_WORDS, newTally, pageOf, risingSearches, topicOf, withinReach, type MapView } from "./detect";
+import { addDay, CAPS, detectConnection, losingPages, NEAR_SUBJECT, NEAR_SUBJECT_WORDS, newTally, pageOf, risingSearches, ROWS_PER_RULE, topicOf, withinReach, type MapView } from "./detect";
 import { DATA_SIGNAL_ACTION, SIGNALS_REVIEW_HREF } from "./names";
 import { dismissSignal } from "./review";
 import { blankSignal } from "./store";
@@ -368,6 +370,69 @@ describe("looking at a connection", () => {
     const r = await detectConnection(A, await load(), [], { db, now: NOW, map: async () => mapView() });
     expect(r.checked).toEqual(["rising_search"]);
     expect(r.fired.losing_page).toBe(0);
+  });
+});
+
+describe("a brand's own cut off", () => {
+  /** 40 small rising searches (112 impressions) and 3 big ones (280), none seen before. */
+  const seed = () =>
+    writeDays(A, db, ID, "topic", 28, (_day, i) => (i >= 14 ? [...Array.from({ length: 40 }, (_, k) => search(`pet search ${k}`, 8)), ...Array.from({ length: 3 }, (_, k) => search(`big pet search ${k}`, 20))] : []));
+  const small = (r: DataSignal) => r.numbers!.searchImpressions! < 200;
+  const accepted = (signals: Partial<Record<DataSignal["rule"], number>> | undefined) => vi.fn(async () => ({ ruleNumbers: { signals } }) as unknown as Tenant);
+  const look = async (now: Date, loadTenant = accepted({ rising_search: 200 })) => detectConnection(A, await load(), [], { db, now, map: async () => mapView(), loadTenant });
+  beforeEach(async () => {
+    for (const s of ["PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED", "SIGNAL_CUTOFF_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+    await seed();
+  });
+
+  it("holds back most of the smaller ones, lets the same 1 in 5 through each day, and never a bigger one", async () => {
+    const r = await look(NOW);
+    const first = await rows();
+    const through = first.filter(small);
+    expect(first.filter((x) => !small(x))).toHaveLength(3);
+    expect(through.length).toBeGreaterThan(0);
+    expect(through.length).toBeLessThan(20);
+    expect(through.every((x) => stillShown(x.id))).toBe(true);
+    expect(r.fired.rising_search).toBe(first.length);
+    await look(new Date(NOW.getTime() + DAY));
+    expect((await rows()).map((x) => x.id).sort()).toEqual(first.map((x) => x.id).sort());
+  });
+
+  it("takes away nothing already waiting: it stays open and its numbers stay fresh", async () => {
+    vi.stubEnv("SIGNAL_CUTOFF_LEARNING_ENABLED", "");
+    await writeDays(A, db, ID, "topic", 28, (_day, i) => (i >= 14 ? Array.from({ length: 5 }, (_, k) => search(`pet search ${k}`, 8)) : []));
+    expect((await look(NOW)).proposed).toBe(5);
+    vi.stubEnv("SIGNAL_CUTOFF_LEARNING_ENABLED", "true");
+    const r = await look(new Date(NOW.getTime() + DAY));
+    expect(r).toMatchObject({ refreshed: 5, stale: 0, proposed: 0 });
+    expect(await listOpenAgentActions(A, { action: DATA_SIGNAL_ACTION, db, now: NOW.toISOString() })).toHaveLength(5);
+  });
+
+  it("is YouGrow's own number for a rule none was accepted for, and with the switch off, when the brand isn't even read", async () => {
+    await look(NOW, accepted({ losing_page: 80 }));
+    // Every small one fires; a rule writes 30 rows, strongest first.
+    expect(await rows()).toHaveLength(ROWS_PER_RULE);
+    vi.stubEnv("SIGNAL_CUTOFF_LEARNING_ENABLED", "");
+    const load200 = accepted({ rising_search: 200 });
+    expect((await look(new Date(NOW.getTime() + DAY), load200)).fired.rising_search).toBe(ROWS_PER_RULE);
+    expect(load200).not.toHaveBeenCalled();
+  });
+
+  it("tries the look again when the brand can't be read, rather than using YouGrow's numbers", async () => {
+    await expect(look(NOW, vi.fn(async () => Promise.reject(new Error("unavailable"))))).rejects.toThrow("unavailable");
+    expect(await rows()).toEqual([]);
+    expect((await load()).collect?.detectedOn ?? null).toBeNull();
+  });
+
+  it("holds a page's lost clicks and a question's impressions beside theirs", async () => {
+    await pages();
+    await questions();
+    const none = await look(NOW, accepted({ rising_search: 100_000, losing_page: 100_000, within_reach: 100_000 }));
+    const left = (await rows()).filter((x) => x.rule !== "rising_search");
+    expect(left.every((x) => stillShown(x.id))).toBe(true);
+    expect(none.checked).toEqual(["rising_search", "losing_page", "within_reach"]);
+    const r = await look(new Date(NOW.getTime() + DAY), accepted({ rising_search: 100_000, losing_page: 55, within_reach: 1900 }));
+    expect(r.fired).toMatchObject({ losing_page: 1, within_reach: 1 });
   });
 });
 

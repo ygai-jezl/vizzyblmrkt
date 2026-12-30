@@ -77,6 +77,25 @@ describe("the freshness watch", () => {
     expect(checked).toEqual(["https://research.example.org/2023", "https://gone.example.net/report"]);
   });
 
+  it("lets a reason the brand moved to look soon make nothing due by itself, beside a strong one or with the switch off as before", async () => {
+    for (const s of ["PICKS_KEPT_ENABLED", "RULE_RESULTS_KEPT_ENABLED", "REFRESH_REASON_LEARNING_ENABLED"]) vi.stubEnv(s, "true");
+    // Live 15 days: past its first 14, and not past its clock. Its links all open.
+    const look = async (over: Partial<Tenant>, more: Partial<ReturnType<typeof deps>> = {}) => {
+      const { db } = world({}, "2026-11-09");
+      await sweepBrand(A, over, { ...deps(db), losingPages: async () => new Map(), checkLink: async () => "ok" as const, ...more });
+      const f = (await hubOf(db)).freshness!;
+      return { state: f.state, hard: f.reasons.filter((r) => r.hard).map((r) => r.kind), kinds: f.reasons.map((r) => r.kind), events: f.events.length };
+    };
+    const moved = { ruleNumbers: { refreshSoon: ["old_figure" as const] } };
+    expect(await look({})).toMatchObject({ state: "due", hard: ["old_figure"] });
+    // It is still said, and still asks for a look soon.
+    expect(await look(moved)).toMatchObject({ state: "soon", hard: [], kinds: expect.arrayContaining(["old_figure"]), events: 0 });
+    expect(await look(moved, { losingPages: async () => new Map([["acme.example/blog/visibility", "Search Console: 120 clicks, down from 260."]]) })).toMatchObject({ state: "due", hard: ["losing_clicks"] });
+    expect(await look(moved, { checkLink: async () => "dead" as const })).toMatchObject({ state: "due", hard: ["dead_link"] });
+    vi.stubEnv("REFRESH_REASON_LEARNING_ENABLED", "");
+    expect(await look(moved)).toMatchObject({ state: "due", hard: ["old_figure"] });
+  });
+
   it("leaves old figures and old sources out for an article's first 14 days live", async () => {
     // Live, 26 Nov 2026: an autopilot article went due for a 2024 figure three days after it went live.
     const { db, tenant } = world({}, "2026-11-20");

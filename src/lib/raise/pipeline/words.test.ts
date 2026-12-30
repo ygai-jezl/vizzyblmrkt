@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { AGENT_NOT_SET_UP, AGENT_NOTE, BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, ROLE_WORDS, SETUP_WORDS, setupMessage, TIMELINE_WORDS } from "./words";
+import { AGENT_NOT_SET_UP, agentNote, BOARD_WORDS, NOUNS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS, ROLE_WORDS, SETUP_WORDS, setupMessage, TIMELINE_WORDS } from "./words";
 
 /** Every string in a words object, with each function called on made-up values. */
 function strings(value: unknown, out: string[] = []): string[] {
@@ -26,7 +26,7 @@ function strings(value: unknown, out: string[] = []): string[] {
 }
 
 describe("the board's words", () => {
-  const all = strings([SETUP_WORDS, BOARD_WORDS, PASS_WORDS, REVIEW_WORDS, TIMELINE_WORDS, NOUNS, ROLE_WORDS, AGENT_NOTE, AGENT_NOT_SET_UP]);
+  const all = strings([SETUP_WORDS, BOARD_WORDS, QUIET_WORDS, PASS_WORDS, REVIEW_WORDS, TIMELINE_WORDS, NOUNS, ROLE_WORDS, agentNote(14), AGENT_NOT_SET_UP]);
 
   it("keep to house style: no dashes as punctuation, no AI tells", () => {
     expect(all.length).toBeGreaterThan(60);

@@ -19,7 +19,7 @@ import type { BoardCard } from "./board";
 import { raiseFieldsOf } from "./fields";
 import { isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { QUIET_AFTER_DAYS, quietDays, todayFor, type DueReason } from "./due";
-import { isRaiseFollowupsEnabled } from "./flags";
+import { isRaiseFollowupsEnabled, quietAfterOf } from "./flags";
 import { REVIEW_WORDS } from "./words";
 
 /**
@@ -31,8 +31,8 @@ import { REVIEW_WORDS } from "./words";
  *   Next step date) and the Stage, so the same quiet spell or the same past date in the same stage
  *   never raises a second one, whether the first is still open or was decided. A new one needs a new
  *   Last touch or Next step date, or a new Stage they are still due in. One set aside as stale (their
- *   Stage moved, or the board went) was decided by nobody, so if they are back in that stage and
- *   still due, a new round of the key raises one again. The key holds no value: the hash, as person
+ *   Stage moved, the board went, or it came up sooner than the brand's new Quiet after) was decided
+ *   by nobody, so once they are due in that stage again, a new round of the key raises one again. The key holds no value: the hash, as person
  *   field suggestions do (src/lib/audience/fieldSuggestions.ts).
  * - Cleared when touched or moved: a new Last touch marks the quiet ones acted, a new Next step date
  *   the next step ones; a new Stage declines every open one as stale. I followed up today sets Last
@@ -87,15 +87,15 @@ export function followUpKey(input: { personId: string; due: DueReason; day: stri
 const MAX_ROUNDS = 10;
 
 /** One follow-up for one person and one due reason, as proposeAgentAction takes it. Pure. */
-export function followUpProposal(input: { personId: string; due: DueReason; day: string; stageOptionId: string; stageField: string; dateField: string; at: string; round?: number }): AgentProposal {
-  const { personId, due, day, stageOptionId, stageField, dateField, at, round } = input;
+export function followUpProposal(input: { personId: string; due: DueReason; day: string; stageOptionId: string; stageField: string; dateField: string; at: string; round?: number; quietAfterDays?: number }): AgentProposal {
+  const { personId, due, day, stageOptionId, stageField, dateField, at, round, quietAfterDays = QUIET_AFTER_DAYS } = input;
   return {
     dedupeKey: followUpKey({ personId, due, day, dateField, stageOptionId, round }),
     agent: RAISE_FOLLOWUPS_AGENT,
     action: RAISE_FOLLOWUP_ACTION,
     target: { type: "person", id: personId },
     personId: personId as ContactPersonId,
-    proposal: { due, ...FOLLOWUP_RULE, quietAfterDays: QUIET_AFTER_DAYS },
+    proposal: { due, ...FOLLOWUP_RULE, quietAfterDays },
     basis: { fields: { [stageField]: stageOptionId, [dateField]: day } },
     fieldIds: [stageField, dateField],
     // The day first, then the stage: refs only, so they outlive a field erase.
@@ -126,7 +126,7 @@ export function followUpParts(a: Pick<AgentAction, "proposal" | "signals" | "bas
 export async function proposeFollowUps(
   ctx: TenantContext,
   cards: readonly Pick<BoardCard, "id" | "stageOptionId" | "lastTouch" | "nextStepDate" | "due">[],
-  opts: { fields: FollowUpFields; now: Date; openNow: number; maxOpen: number; maxNew: number; stop?: () => boolean },
+  opts: { fields: FollowUpFields; quietAfterDays: number; now: Date; openNow: number; maxOpen: number; maxNew: number; stop?: () => boolean },
   db?: FirestoreLike,
 ): Promise<{ created: number; open: number }> {
   let created = 0;
@@ -140,7 +140,7 @@ export async function proposeFollowUps(
       const dateField = due === "quiet" ? opts.fields.lastTouch : opts.fields.nextStepDate;
       if (!day || !dateField) continue;
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        const r = await proposeAgentAction(ctx, followUpProposal({ personId: card.id, due, day, stageOptionId: card.stageOptionId, stageField: opts.fields.stage, dateField, at, round }), { db });
+        const r = await proposeAgentAction(ctx, followUpProposal({ personId: card.id, due, day, stageOptionId: card.stageOptionId, stageField: opts.fields.stage, dateField, at, round, quietAfterDays: opts.quietAfterDays }), { db });
         if (r.outcome === "created") {
           created += 1;
           open += 1;
@@ -163,6 +163,24 @@ export function followUpChange(a: Pick<AgentAction, "proposal" | "signals" | "ba
   return null;
 }
 
+/** What a brand's Quiet after is now, and its day today. */
+export interface QuietNow {
+  quietAfterDays: number;
+  today: string;
+}
+
+/**
+ * Whether an open quiet follow-up came up sooner than the brand's Quiet after is now: it was raised
+ * on a lower number, and the person hasn't been quiet for the new one yet. Pure.
+ */
+export function cameUpTooSoon(a: Pick<AgentAction, "proposal" | "signals" | "basis">, now: QuietNow): boolean {
+  const { due, dateField, basis } = followUpParts(a);
+  const raisedAfter = a.proposal?.quietAfterDays;
+  if (due !== "quiet" || typeof raisedAfter !== "number" || raisedAfter >= now.quietAfterDays) return false;
+  const days = quietDays(dateField ? basis[dateField] : null, now.today);
+  return days !== null && days < now.quietAfterDays;
+}
+
 /** The most pages of open follow-ups one brand's reconcile reads. */
 const RECONCILE_PAGES = 4;
 
@@ -170,12 +188,13 @@ const RECONCILE_PAGES = 4;
  * Put every open follow-up in step with its person, for changes no route cleared at once (Vizzy's
  * confirmed suggestions, a paste, another writer): their Stage no longer what it came from means
  * declined as stale, its day no longer what it came from means acted (they were touched, or got a
- * new date), and past its expiry means declined as expired. `valuesOf` answers a person's values by
+ * new date), sooner than the brand's Quiet after is now (`quiet`) means stale too, and past its
+ * expiry means declined as expired. `valuesOf` answers a person's values by
  * field id, or null when they are gone. Equality only (no composite index). Returns the open ones left.
  */
 export async function reconcileFollowUps(
   ctx: TenantContext,
-  opts: { now: Date; valuesOf: (personId: string) => Promise<Record<string, unknown> | null>; stop?: () => boolean },
+  opts: { now: Date; quiet?: QuietNow; valuesOf: (personId: string) => Promise<Record<string, unknown> | null>; stop?: () => boolean },
   db?: FirestoreLike,
 ): Promise<{ acted: number; cleared: number; expired: number; open: number; openPeople: Set<string> }> {
   const out = { acted: 0, cleared: 0, expired: 0, open: 0, openPeople: new Set<string>() };
@@ -197,6 +216,7 @@ export async function reconcileFollowUps(
         const change = values ? followUpChange(a, (id) => values[id]) : "stale";
         if (change === "stale") move = { to: "declined", reason: "stale" };
         else if (change === "acted") move = { to: "acted" };
+        else if (opts.quiet && cameUpTooSoon(a, opts.quiet)) move = { to: "declined", reason: "stale" };
       }
       if (!move) {
         out.open += 1;
@@ -213,6 +233,31 @@ export async function reconcileFollowUps(
     after = p.last;
   }
   return out;
+}
+
+/** Open follow-ups declined at once when Quiet after gets longer. */
+const TOO_SOON_AT_ONCE = 10;
+
+/**
+ * An admin made Quiet after longer: the open quiet follow-ups that came up sooner than it are
+ * declined as stale now, by them, so Review doesn't wait for the next hourly run. They are nobody's
+ * answer, so none is counted. The run does the same for any this misses (reconcileFollowUps).
+ */
+export async function clearTooSoon(ctx: TenantContext, quiet: QuietNow, by: EventActor, opts: { db?: FirestoreLike; now: Date }): Promise<number> {
+  const at = opts.now.toISOString();
+  let cleared = 0;
+  let after: string | null = null;
+  for (let page = 0; page < RECONCILE_PAGES; page++) {
+    const p = await pageAgentActions(ctx, { action: RAISE_FOLLOWUP_ACTION, state: "proposed" }, { after, limit: 50, db: opts.db });
+    const soon = p.actions.filter((a) => cameUpTooSoon(a, quiet));
+    for (let i = 0; i < soon.length; i += TOO_SOON_AT_ONCE) {
+      const done = await Promise.all(soon.slice(i, i + TOO_SOON_AT_ONCE).map((a) => transitionAgentAction(ctx, a.id, { to: "declined", reason: "stale", by, at, expectRev: a.rev }, { db: opts.db })));
+      cleared += done.filter((r) => r.ok).length;
+    }
+    if (!p.more) break;
+    after = p.last;
+  }
+  return cleared;
 }
 
 /**
@@ -314,7 +359,13 @@ export async function followUpReviewItems(
   if (!raiseFieldsOf(list.items).setUp) return [];
   const today = todayFor(tenant?.timeZone, now);
   const toIntro = ctx.role === "admin" && isFollowUpDraftsEnabled();
-  return open.map((a) => followUpReviewItem(a, list.items, today, toIntro)).filter((i): i is ReviewItem => !!i);
+  // The section's line says 14 days; a brand with its own Quiet after reads its own.
+  const quietAfter = quietAfterOf(tenant);
+  const about = quietAfter === QUIET_AFTER_DAYS ? {} : { about: REVIEW_WORDS.describe(quietAfter) };
+  return open.flatMap((a) => {
+    const item = followUpReviewItem(a, list.items, today, toIntro);
+    return item ? [{ ...item, ...about }] : [];
+  });
 }
 
 // --- Deciding one ------------------------------------------------------------------------------

@@ -82,7 +82,7 @@ export async function ReviewHub() {
               <h2 id={`${kind}-title`} className="text-base font-semibold">
                 {title} <span className="font-normal tabular-nums text-shell-muted">· {countOf(kind)}</span>
               </h2>
-              <p className="max-w-prose text-sm text-shell-muted">{description}</p>
+              <p className="max-w-prose text-sm text-shell-muted">{items.find((i) => i.about)?.about ?? description}</p>
             </div>
             {kind === "ai_line" ? (
               <ApprovalQueue canEdit={ctx.role === "admin"} embedded />

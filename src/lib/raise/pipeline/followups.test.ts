@@ -34,7 +34,7 @@ const cards = async (at = NOW): Promise<BoardCard[]> => {
   return r.columns.flatMap((c) => c.cards);
 };
 const fields = () => ({ stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate });
-const propose = async (at = NOW) => proposeFollowUps(w.ctx, (await cards(at)).filter((c) => c.due.length), { fields: fields(), now: at, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
+const propose = async (at = NOW) => proposeFollowUps(w.ctx, (await cards(at)).filter((c) => c.due.length), { fields: fields(), quietAfterDays: 14, now: at, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
 const open = () => listOpenAgentActions(w.ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 200, now: NOW.toISOString(), db });
 const all = () => db.dump("agent_actions").filter((a) => a.action === RAISE_FOLLOWUP_ACTION) as unknown as AgentAction[];
 
@@ -141,8 +141,8 @@ describe("raising follow-ups", () => {
   it("stops at the open and new caps", async () => {
     for (let i = 0; i < 4; i++) await w.add({ email: `p${i}@example.com`, stage: "contacted", lastTouch: "2026-11-01" });
     const due = (await cards()).filter((c) => c.due.length);
-    expect((await proposeFollowUps(w.ctx, due, { fields: fields(), now: NOW, openNow: 0, maxOpen: 50, maxNew: 2 }, db)).created).toBe(2);
-    expect((await proposeFollowUps(w.ctx, due, { fields: fields(), now: NOW, openNow: 3, maxOpen: 3, maxNew: 25 }, db)).created).toBe(0);
+    expect((await proposeFollowUps(w.ctx, due, { fields: fields(), quietAfterDays: 14, now: NOW, openNow: 0, maxOpen: 50, maxNew: 2 }, db)).created).toBe(2);
+    expect((await proposeFollowUps(w.ctx, due, { fields: fields(), quietAfterDays: 14, now: NOW, openNow: 3, maxOpen: 3, maxNew: 25 }, db)).created).toBe(0);
   });
 });
 

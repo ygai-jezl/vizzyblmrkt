@@ -23,6 +23,7 @@ import { voiceChatDone } from "@/lib/waitlist/voiceChat";
 import { doneInsight } from "@/lib/voiceInsights/view";
 import { RAISE_FOLLOWUP_ACTION } from "@/lib/raise/pipeline/followups";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
+import { isInvestorQuietLearningEnabled } from "@/lib/raise/pipeline/flags";
 import { TIMELINE_WORDS } from "@/lib/raise/pipeline/words";
 import { atFirmFound } from "@/lib/raise/find/words";
 import { PASTE_TIMELINE, timelineDetail } from "@/lib/crm/paste/words";
@@ -217,7 +218,7 @@ function followUpOutcome(a: AgentAction | null | undefined, names: Names): strin
     case "expired":
       return TIMELINE_WORDS.expired;
     default:
-      return TIMELINE_WORDS.cleared;
+      return isInvestorQuietLearningEnabled() && followUpWasQuiet(a) ? TIMELINE_WORDS.clearedOrLonger : TIMELINE_WORDS.cleared;
   }
 }
 
@@ -225,6 +226,16 @@ function followUpOutcome(a: AgentAction | null | undefined, names: Names): strin
 function followUpWasQuiet(a: AgentAction | null | undefined): boolean | null {
   const due = a?.dedupeKey.split("|")[1];
   return due === "quiet" ? true : due === "next_step" ? false : null;
+}
+
+/**
+ * That someone had gone quiet, with the days it came up after. Those go with its details once it is
+ * decided, so while a brand may pick its own (INVESTOR_QUIET_LEARNING_ENABLED) a decided one says none.
+ */
+function wentQuietText(a: AgentAction | null | undefined): string {
+  const days = a?.proposal?.quietAfterDays;
+  if (typeof days === "number") return TIMELINE_WORDS.proposedQuiet(days);
+  return isInvestorQuietLearningEnabled() ? TIMELINE_WORDS.proposedQuietWhile : TIMELINE_WORDS.proposedQuiet(QUIET_AFTER_DAYS);
 }
 
 /**
@@ -371,7 +382,7 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
         return {
           ...base,
           kind: "agent",
-          text: quiet === false ? TIMELINE_WORDS.proposedNextStep : TIMELINE_WORDS.proposedQuiet(QUIET_AFTER_DAYS),
+          text: quiet === false ? TIMELINE_WORDS.proposedNextStep : wentQuietText(a),
           detail: followUpOutcome(a, names),
         };
       }

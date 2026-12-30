@@ -150,7 +150,7 @@ describe("cards", () => {
   });
 
   it("read a team's own option as in play", () => {
-    const card = cardOf({ id: "ct_1", fields: { [w.ids.stage]: "opt_unknown1", [w.ids.lastTouch]: "2026-11-01" } }, w.rf, "2026-11-26");
+    const card = cardOf({ id: "ct_1", fields: { [w.ids.stage]: "opt_unknown1", [w.ids.lastTouch]: "2026-11-01" } }, w.rf, "2026-11-26", 14);
     expect(card.due).toEqual(["quiet"]);
   });
 });

@@ -169,6 +169,8 @@ export interface ReviewItem {
   signal?: { id: string };
   /** An offer to change how big a number those suggestions need (SIGNAL_CUTOFF_LEARNING_ENABLED): Use and Keep instead of the link (admins only). */
   cutoff?: { rule: DataSignalRule; from: number; to: number };
+  /** The section's line in place of its own, where a brand's setting changes what it says (its Quiet after, on follow-ups). */
+  about?: string;
   /** The detail as lines, each shown in full (a suggestion's numbers). */
   details?: string[];
   /** A Go back card for a learned image look: Go back and Keep this look instead of the link (admins only). */

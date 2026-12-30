@@ -82,7 +82,7 @@ export async function recordDecision(
 export const changedCopy = (r: RefreshRecord): r is RefreshRecord & { decision: NonNullable<RefreshRecord["decision"]> } => r.decision?.outcome === "applied" && r.decision.real && !r.undone;
 
 /**
- * Restore put back a version kept at `keptAt`. A refresh applied since, whose page never showed it,
+ * Restore put back a copy first kept at `keptAt`. A refresh applied since, whose page never showed it,
  * is undone: a date that page gets later is another change's. One applied before that copy was kept
  * is in it, so it counts again.
  */

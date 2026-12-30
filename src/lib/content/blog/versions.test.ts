@@ -99,6 +99,11 @@ describe("an article's versions", () => {
     await restoreVersion(ctx, { plan: db.raw(PLANS, "plan_1") as ContentPlan, nodeId: "hub", n: 2 }, { db, now });
     expect(stored(db).body).toBe("Second copy.");
     expect(undone("waiting")).toBe(false);
+    // The first copy is on the list again, kept later than the refresh it doesn't hold.
+    const back = async (n: number) => restoreVersion(ctx, { plan: db.raw(PLANS, "plan_1") as ContentPlan, nodeId: "hub", n }, { db, now });
+    await back(3);
+    expect(stored(db).body).toBe("First copy.");
+    expect(undone("waiting")).toBe(true);
   });
 
   it("counts the copy a person turned away from as undone when YouGrow made it (learning loops step 5)", async () => {

@@ -24,7 +24,8 @@ import { changedCopy, listRecords } from "./refreshRecords";
  *   hold and says how many days that was. Every day's rows are read once, for all the articles.
  * - A day that wasn't collected is counted as missing, never as zero, and so is one whose rows were
  *   cut before the article's page. A page in no row of any day read isn't known either: the property
- *   may not be the one that reads it, so another one's days are tried first.
+ *   may not be the one that reads it. With more than one that could, an article has no result until
+ *   one of them has its page.
  * - A part is written once. A second run the same day reads what is stored and writes nothing.
  * - A result is one connection's for good. While that one can't be read it waits, and another's
  *   numbers never take its place: the days its first parts were added up from may be gone.
@@ -34,7 +35,7 @@ import { changedCopy, listRecords } from "./refreshRecords";
  */
 
 export const ARTICLE_RESULTS = {
-  /** Parts added up in one look, about, the ones whose days go first at the front: the rest wait a day. */
+  /** Parts written in one look, about, the ones whose days go first at the front: the rest wait a day. */
   PARTS_PER_LOOK: 100,
   /** Results read at once: every article the watch knows, live and refreshed several times. */
   MAX_READ: 2000,
@@ -149,7 +150,7 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
   if (!pages.length || !sources.size || late()) return 0;
 
   const starts = await startsOf(ctx, pages, deps);
-  const due: Array<{ start: Start; kept: ArticleResult | null; tries: Array<{ source: Source; tasks: Task[] }>; toCome: boolean }> = [];
+  const due: Array<{ start: Start; kept: ArticleResult | null; tries: Array<{ source: Source; tasks: Task[] }>; oneReader: boolean }> = [];
   const changed = new Map<string, string | null>();
   for (const s of starts) {
     const kept = stored.get(s.id) ?? null;
@@ -162,20 +163,14 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
       const tasks = partsReady(start, kept, source);
       return tasks.length ? [{ source, tasks }] : [];
     });
-    if (tries.length) due.push({ start, kept, tries, toCome: tries.length < able.length });
+    if (tries.length) due.push({ start, kept, tries, oneReader: able.length === 1 });
   }
   // The ones whose days go first, then the ones whose last day does.
   const edge = (d: (typeof due)[number], k: "from" | "to") => d.tries.flatMap((t) => t.tasks.map((x) => x[k])).sort()[0]!;
   due.sort((a, b) => edge(a, "from").localeCompare(edge(b, "from")) || edge(a, "to").localeCompare(edge(b, "to")));
-  let taken = 0;
-  const now = due.filter((d) => {
-    const room = taken < ARTICLE_RESULTS.PARTS_PER_LOOK;
-    if (room) taken += d.tries.reduce((n, t) => n + t.tasks.length, 0);
-    return room;
-  });
 
   const found = new Map<Source, Set<string>>();
-  const tried = now.flatMap((d) => d.tries);
+  const tried = due.flatMap((d) => d.tries);
   for (const source of new Set(tried.map((t) => t.source))) {
     const tasks = tried.filter((t) => t.source === source).flatMap((t) => t.tasks);
     const byPage = new Map<string, Task[]>();
@@ -188,12 +183,14 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
   }
 
   let written = 0;
-  for (const { start: { key, id, ...start }, kept, tries, toCome } of now) {
-    if (late()) break;
+  let parted = 0;
+  for (const { start: { key, id, ...start }, kept, tries, oneReader } of due) {
+    if (late() || parted >= ARTICLE_RESULTS.PARTS_PER_LOOK) break;
     const inRows = tries.find((t) => found.get(t.source)!.has(samePage(key)));
-    // The first result stays one connection's: not one that never saw the page while another is still to come.
-    if (!inRows && toCome) continue;
+    // A first result ties the article to its connection, so not to one that never saw its page while another may.
+    if (!inRows && !oneReader) continue;
     const { source, tasks } = inRows ?? tries[0]!;
+    parted += tasks.length;
     const known = Boolean(inRows) || RESULT_PART_KEYS.some((k) => typeof kept?.[k]?.clicks === "number");
     const parts = Object.fromEntries(tasks.map((t) => [t.part, partOf(t, known)])) as Partial<Record<ResultPartKey, ArticleResultPart>>;
     const more = (cur: ArticleResult) => (cur.connectionId === source.conn.id && cur.gen === source.gen ? { ...onlyNew(cur, parts), changedOn: changed.get(id) ?? null, updatedAt: at } : null);
@@ -216,7 +213,7 @@ export async function addArticleResults(ctx: TenantContext, deps: ResultsDeps = 
   for (const [id, changedOn] of changed) {
     const kept = stored.get(id);
     if (late()) break;
-    if (!kept || !changedOn || kept.changedOn === changedOn || now.some((d) => d.start.id === id)) continue;
+    if (!kept || !changedOn || kept.changedOn === changedOn || due.some((d) => d.start.id === id)) continue;
     await repo.articleResults.claim(id, (cur) => (cur.changedOn === changedOn ? null : { changedOn, updatedAt: at }));
     written += 1;
   }

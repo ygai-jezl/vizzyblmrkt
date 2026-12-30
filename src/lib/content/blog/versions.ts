@@ -140,7 +140,8 @@ export async function restoreVersion(
   });
   if (!updated) return { ok: false, error: "not_found" };
   await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db, now: deps.now });
-  await noteRestored(ctx, plan.id, version.at, deps);
+  // The same copy may have been kept more than once, after a Restore of its own: it is as old as the first.
+  await noteRestored(ctx, plan.id, doc!.versions.filter((v) => v.body === version.body).map((v) => v.at).sort()[0]!, deps);
   // The copy a person turned away from counts undone against its stamp (learning loops step 5).
   await countStamped(ctx, node.made, { undone: 1 }, { db: deps.db });
   return { ok: true, node: updated, kept };

@@ -13,7 +13,7 @@ import { freshCollect } from "@/lib/types/dataConnection";
 import type { FreshnessPage } from "@/lib/types/freshness";
 import type { SnapshotRow } from "@/lib/types/metricSnapshot";
 import { planningConnections } from "@/lib/connectors/signals/review";
-import { addArticleResults } from "./articleResults";
+import { addArticleResults, ARTICLE_RESULTS } from "./articleResults";
 import { measureOutcomes } from "./refreshOutcome";
 import { samplePlan } from "./testing/samplePlan";
 
@@ -206,6 +206,7 @@ describe("what an article got from Google", () => {
     expect(await addArticleResults(F, { db, now, connections: async () => [all.get(OTHER)!] })).toBe(0);
     expect(JSON.stringify(result(db, "ares_plan_fig_live"))).toBe(before);
     // One that reads the whole site comes first for a new article.
+    for (const id of [CONN, OTHER]) await writeDays(F, db, id, "page", 90, () => [row("/care/fig", 2, 40, 8), row("/care/moss", 1, 10, 5)]);
     brand(db, [page("fig", "2026-08-30"), page("moss", "2026-08-30")]);
     await addArticleResults(F, { db, now, connections: async () => [all.get(OTHER)!, all.get(CONN)!] });
     expect(result(db, "ares_plan_moss_live")!.connectionId).toBe(CONN);
@@ -235,6 +236,37 @@ describe("what an article got from Google", () => {
     await changeDataConnection(F, OTHER, () => ({ patch: { collect: { ...filling, backfilledTo: addDays(LAST_DAY, -89), filled: true } }, activity: [] }), db);
     expect(await addArticleResults(F, { db, now })).toBe(1);
     expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 56, days: 28 } });
+  });
+
+  it("waits for whichever connection first has its page, and goes on with that one", async () => {
+    const db = new FakeFirestore();
+    // Nobody saw it in its first 28 days, by either of the site's two addresses.
+    await seedSearchConsole(F, db, CONN, { account: "https://www.fernhill.example/" });
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/" });
+    await writeDays(F, db, CONN, "page", 90, () => [row("/care/fern", 9, 90, 1, "www.fernhill.example")]);
+    await writeDays(F, db, OTHER, "page", 90, (day) => (day > "2026-10-10" ? [row("/care/fig", 5, 50, 4)] : [row("/care/fern", 1, 9, 9)]));
+    brand(db, [page("fig", "2026-09-05")]);
+    const upTo = async (last: string) => {
+      for (const id of [CONN, OTHER]) await changeDataConnection(F, id, (cur) => ({ patch: { collect: { ...cur.collect!, lastDay: last, finalThrough: last } }, activity: [] }), db);
+    };
+    await upTo("2026-10-05");
+    expect(await addArticleResults(F, { db, now })).toBe(0);
+    await upTo(LAST_DAY);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 0, days: 28 }, d56: { clicks: 105, days: 28 } });
+  });
+
+  it("isn't held up by others that wait, however many and however long", async () => {
+    const db = new FakeFirestore();
+    // One stopped long ago and still offers days for every old article; the other's days for them have gone.
+    const stopped = "2026-08-25";
+    await seedSearchConsole(F, db, CONN, { collect: { ...freshCollect(null, 0), lastDay: stopped, finalThrough: stopped, backfilledTo: addDays(stopped, -89), filled: true } });
+    await seedSearchConsole(F, db, OTHER, { account: "https://fernhill.example/" });
+    await writeDays(F, db, OTHER, "page", 90, () => [row("/care/fig", 2, 40, 8)]);
+    const old = Array.from({ length: ARTICLE_RESULTS.PARTS_PER_LOOK + 5 }, (_, i) => page(`old${i}`, "2026-05-20"));
+    brand(db, [...old, page("fig", "2026-09-10")]);
+    expect(await addArticleResults(F, { db, now })).toBe(1);
+    expect(result(db, "ares_plan_fig_live")).toMatchObject({ connectionId: OTHER, d28: { clicks: 56 } });
   });
 
   it("isn't held up by a connection that never collected a day, and says not known when none has the page", async () => {

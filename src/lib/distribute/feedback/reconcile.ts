@@ -51,6 +51,7 @@ async function reconcilePost(
   ctx: TenantContext,
   post: PostPerformance,
   baselineUs: number[],
+  db?: FirestoreLike,
 ): Promise<RewardTier | null> {
   const measurement = post.measurement;
   if (!measurement) return null;
@@ -118,7 +119,7 @@ async function reconcilePost(
       vector,
     );
   }
-  await writePostReward(ctx, post.id, { reward, clusterId });
+  await writePostReward(ctx, post.id, { reward, clusterId }, db);
 
   // Harvest a proven performer (replaces the old flat likes≥25 gate). Excludes `cold` (scored
   // only against the generic prior — no real tenant baseline yet) and `quarantined` (bot/viral
@@ -180,7 +181,7 @@ async function reconcileChannels(ctx: TenantContext, db?: FirestoreLike): Promis
     let channelPromoted = false;
     for (const post of settled) {
       try {
-        const tier = await reconcilePost(ctx, post, baselineUs);
+        const tier = await reconcilePost(ctx, post, baselineUs, db);
         if (tier === "promoted") channelPromoted = true;
         if ((post.measurement?.metrics.impressions ?? 0) >= REACH_FLOOR) {
           baselineUs.push(logOutcome(post.measurement!.ER)); // grow the baseline as we go

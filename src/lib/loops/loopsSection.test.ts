@@ -500,7 +500,7 @@ describe("a closed week, every block of screen 6", () => {
     const gap = d.notLearning.find((g) => g.label.startsWith("Gap"))!;
     expect(gap.open).toBe(true);
     expect(gap.note).toBe("Should learn, not yet: each with its reason and a date to look again.");
-    expect(gap.lines[0]).toMatchObject({ when: "Overdue, 26 Feb 2027", over: true });
+    expect(gap.lines[0]).toMatchObject({ when: "Overdue, 25 Mar 2027", over: true });
     expect(gap.lines.at(-1)).toMatchObject({ when: "24 Jun 2027", over: false });
     expect(gap.over).toBe(`${gap.lines.filter((l) => l.over).length} overdue`);
     // Vizzy's image style suggestion reads the counts, so it stands with the lines that learn by counting.

@@ -2249,6 +2249,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("deleteWorkspace", "src/lib/admin/workspaces.ts"),
         brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property delete every result added up from that Search Console connection, or from its old site"),
       ],
     },

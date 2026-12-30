@@ -4,10 +4,10 @@ import { topicKey } from "@/lib/connectors/keys";
 import { planningConnections } from "@/lib/connectors/signals/review";
 import { signalIdFor } from "@/lib/connectors/signals/store";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
-import { readNextUp } from "@/lib/nextUp/pick";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isAgentActionId } from "@/lib/types/agentAction";
+import { nextUpDocId } from "@/lib/types/autopilot";
 import type { CameFrom, ContentPlan } from "@/lib/types/contentPlan";
 import type { DataSignal } from "@/lib/types/dataSignal";
 
@@ -31,7 +31,7 @@ export async function cameFromOf(
   try {
     const questionId = plan.blog?.primaryRef ?? null;
     if (questionId) {
-      if ((await readNextUp(ctx, deps))?.picks.some((p) => p.questionId === questionId)) return "next_up";
+      if ((await forTenant(ctx, deps.db).nextUp.getById(nextUpDocId(ctx.tenantId)))?.picks.some((p) => p.questionId === questionId)) return "next_up";
       if (from.runId && (await getRun(ctx, from.runId, deps))?.question?.questionId === questionId) return "next_up";
     }
     return (await plannedFromSuggestion(ctx, { questionId, question: plan.blog?.primaryQuestion ?? "", hubUrl: plan.strategy.hubUrl ?? null }, deps)) ? "suggestion" : "person";

@@ -314,7 +314,6 @@ export const LEARNING_SCOPES: readonly string[] = [
   ...WORK_DECISION_SCOPES,
 ];
 
-const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
 /**
@@ -479,7 +478,7 @@ export const LOOPS = {
 
   // ----- Rule decisions (RULE_DECISIONS above) -----
   send_time: gap(
-    "Product journeys send in one weekday morning window unless a person changes it, so opens can't say whether another hour does better, and though each email's hour is kept with results kept, nobody is sent at another hour to compare yet.",
+    "Product journeys send in one weekday morning window unless a person changes it and a waitlist's emails go as each step comes due, so opens can't say whether another hour does better: each email's hour is kept with results kept, and nobody is sent at another one to compare yet.",
     PICKS_LATER,
   ),
   ab_split: none("The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better."),

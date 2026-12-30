@@ -75,6 +75,9 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/review/summary.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/sources"],
   // The brand pack's Search Console planning lines.
   "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
+  // Where a new article came from, for the plans Vizzy makes in a chat: whether a person planned it
+  // from a Search Console suggestion, told by the suggestion's id and never its numbers.
+  "src/lib/content/blog/cameFrom.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/signals/store"],
   // The one raise reader of a cap table: it returns issues only, never figures.
   "src/lib/raise/capTableMatch.ts": ["src/lib/connectors/byUse"],
   // The team's cap table reader (RAISE_CAP_TABLE_ENABLED): figures for the Room tab's lines and

@@ -533,8 +533,8 @@ export default function WriteAndScheduleHelp({
             Looked, and nothing needs to change? Press <strong>Checked, nothing to change</strong> on the Freshness card. The
             clock starts again from today, and Updated stays as it is, because the page didn&apos;t change. What you checked
             stays checked: the same old figure, link or source doesn&apos;t make the article due again, only one you
-            haven&apos;t seen. A drop in clicks is left for 28 days, so the next look has new numbers. A refresh review settles
-            them the same way.
+            haven&apos;t seen. A drop in clicks, or a page a refresh could lift onto page one, is left for 28 days, so the next
+            look has new numbers. A refresh review settles them the same way.
           </P>
           {resultsKept ? (
             <>
@@ -549,11 +549,12 @@ export default function WriteAndScheduleHelp({
               <P>
                 Search Console&apos;s days are kept for 90 days, so for an article that is already live it adds up what is
                 still there. It says how many days it had, and on how many of them the page was left out because only the
-                busiest 500 are kept. A missing day is never counted as zero.
+                busiest 500 are kept. A missing day is never counted as zero. If your page is in none of those days, its numbers
+                show as not known: the property you connected may not be the one that reads it.
               </P>
               <P>
                 To see them, ask Vizzy &quot;what did our latest articles get from Google?&quot; They say what happened, not
-                why. They go when you delete the article, or when Search Console is disconnected or its property changed.
+                why. They go when you delete the article or its programme, or when Search Console is disconnected or its property changed.
               </P>
             </>
           ) : null}

@@ -267,10 +267,10 @@ async function readSitemaps(site: string, doc: LiveWatchDoc, budget: Budget, fet
     if (left(budget) < LIVE_WATCH.MIN_LEFT_MS) break;
     const url = files.shift()!;
     if (!mayFetch(robots, url)) continue;
-    const got = await fetchSitemapFile(url, fetchDeps);
+    const got = await fetchSitemapFile(url, (f) => parseSitemap(f.text), fetchDeps);
     read += 1;
     if (!got.ok) continue;
-    const parsed = parseSitemap(got.text);
+    const parsed = got.value;
     if (parsed.kind === "unknown") continue;
     if (tryCommon && !found.length) found.push(url);
     if (parsed.kind === "index") {
@@ -301,17 +301,18 @@ interface OpenedPage {
 /** Open a page found on the sitemap, as the brand's robots.txt allows. */
 async function openPage(url: string, robots: Robots, fetchDeps: FetchDeps): Promise<OpenedPage | null> {
   if (!mayFetch(robots, url)) return null;
-  const got = await fetchHtml(url, fetchDeps);
-  if (!got.ok) return null;
-  const html = got.text;
-  return {
-    url: got.url || url,
-    title: readPageMeta(html).title,
-    h1: readH1(html),
-    text: htmlToText(html),
-    publishedAt: readPostMeta(html).publishedAt,
-    dates: readPageDates(html),
-  };
+  const got = await fetchHtml(
+    url,
+    ({ text: html }) => ({
+      title: readPageMeta(html).title,
+      h1: readH1(html),
+      text: htmlToText(html),
+      publishedAt: readPostMeta(html).publishedAt,
+      dates: readPageDates(html),
+    }),
+    fetchDeps,
+  );
+  return got.ok ? { url: got.url || url, ...got.value } : null;
 }
 
 /** Run `work` over `items`, `limit` at a time. */
@@ -436,7 +437,7 @@ async function sitemapPass(
   const site = await brandSite(ctx, tenant, deps);
   if (!site) return { ...out, state: { site: "", sitemaps: [], queue: [], lastError: "no_site" } };
   const fetchDeps: FetchDeps = { agent: liveAgent(), maxSitemapBytes: LIVE_WATCH.SITEMAP_BYTES, ...(deps.fetch ? { fetch: deps.fetch } : {}) };
-  const read = await readSitemaps(site, doc, budget, fetchDeps);
+  const read = await readSitemaps(site, doc, budget, { ...fetchDeps, slow: { files: 0 } });
   const state = { site, sitemaps: read.sitemaps, queue: read.queue, lastError: read.error };
   if (!read.robots || !read.entries.length) return { ...out, more: read.queue.length > 0, state };
 

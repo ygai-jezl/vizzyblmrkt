@@ -23,8 +23,8 @@ import {
 } from "@/lib/types/competitor";
 import { labelSite, plainAnalysis, searchForSite, summarisePosts, summariseSiteChange, type AnalyseDeps } from "./analyse";
 import { diffBaselines, worthReanalysing } from "./diff";
-import { feedLinkFromHtml, isPostOf, listingCards, parseFeed, type FeedItem } from "./feed";
-import { fetchFeed, fetchHtml, fetchSitemapFile, mayFetch, robotsFor, ROBOTS_TOKEN, type FetchDeps } from "./fetch";
+import { feedLinkFromHtml, isPostOf, listingCards, parseFeed, type FeedItem, type ListingCard } from "./feed";
+import { fetchFeed, fetchHtml, fetchSitemapFile, isWebPage, mayFetch, readFetched, robotsFor, ROBOTS_TOKEN, type FetchDeps, type FetchedText } from "./fetch";
 import { isCompetitorsGoogleReaderEnabled } from "./flags";
 import {
   GOOGLE_POSTS_MAX,
@@ -180,12 +180,13 @@ export async function advanceCompetitor(ctx: TenantContext, id: string, deadline
   });
   if (!claimed) return repo.getById(id);
   let c = claimed;
+  const slow = { files: 0 };
   try {
     for (let guard = 0; guard < 40; guard += 1) {
       const step = nextStep(c, clock());
       if (!step || deadlineMs - clock() < needs(step)) break;
       const used = new Set<StepPurpose>();
-      const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used });
+      const patch = await runStep(step, c, ctx, deadlineMs, { ...deps, used, slow });
       if (!patch) break;
       // AI credits: a competitor counts as added once, when its setup first reaches watching (its
       // analysis, sitemap and first read done). Setup that needs a person costs nothing until then.
@@ -252,10 +253,9 @@ type SitemapTry = "sitemap" | "turned_away" | "html" | "none";
 
 /** What a sitemap address gave: a sitemap with at least one entry, their bot screen, a web page, or nothing. */
 async function trySitemap(url: string, deps: StepDeps): Promise<SitemapTry> {
-  const got = await fetchSitemapFile(url, deps);
+  const got = await fetchSitemapFile(url, (f): SitemapTry => (parseSitemap(f.text).entries.length > 0 ? "sitemap" : isWebPage(f) ? "html" : "none"), deps);
   if (!got.ok) return got.reason === "turned_away" ? "turned_away" : "none";
-  if (parseSitemap(got.text).entries.length > 0) return "sitemap";
-  return /text\/html|application\/xhtml/i.test(got.contentType) || /^\s*<(!doctype|html)\b/i.test(got.text) ? "html" : "none";
+  return got.value;
 }
 
 async function readsAsSitemap(url: string, deps: StepDeps): Promise<boolean> {
@@ -506,7 +506,7 @@ async function readOne(c: Competitor, ctx: TenantContext, deadlineMs: number, de
   if (!read.queue.length) return finishRead(c, read, ctx, deadlineMs, deps);
 
   const [file, ...rest] = read.queue as [SitemapFile, ...SitemapFile[]];
-  const got = await fetchSitemapFile(file.url, deps);
+  const got = await fetchSitemapFile(file.url, (f) => parseSitemap(f.text), deps);
   const next: CompetitorRead = { ...read, queue: rest, done: [...read.done, file.url] };
   if (!got.ok) {
     next.failed += 1;
@@ -514,7 +514,7 @@ async function readOne(c: Competitor, ctx: TenantContext, deadlineMs: number, de
     return { read: next };
   }
   if (got.truncated) next.truncated = true;
-  const parsed = parseSitemap(got.text);
+  const parsed = got.value;
   if (parsed.kind === "index") {
     const known = new Set([...next.done, ...next.queue.map((q) => q.url)]);
     for (const e of parsed.entries) {
@@ -697,33 +697,38 @@ async function gatherPosts(c: Competitor, news: CompetitorNews, deps: StepDeps):
   let feedUrl = news.feedUrl;
   let reached = false;
   let turnedAway = false;
-  let html = "";
-  const readPage = async () => {
-    const page = await fetchHtml(news.url, deps);
-    if (page.ok) {
-      reached = true;
-      html = page.text;
-    } else if (page.reason === "turned_away") {
-      turnedAway = true;
-    }
-    return page;
+  let tooSlow = false;
+  /** The news page, and the feed it links to. Its posts are read only when there is no feed to read: on some pages that is the part that takes too long. */
+  const readPage = async (): Promise<{ file: FetchedText; feedUrl: string | null } | null> => {
+    const page = await fetchHtml(news.url, (p) => ({ file: p, feedUrl: feedLinkFromHtml(p.text, p.url, c.site) }), deps);
+    if (page.ok) reached = true;
+    else if (page.reason === "turned_away") turnedAway = true;
+    else if (page.reason === "too_slow") tooSlow = true;
+    return page.ok ? page.value : null;
   };
+  let page: Awaited<ReturnType<typeof readPage>> = null;
   if (!feedUrl) {
-    const page = await readPage();
-    if (page.ok) feedUrl = feedLinkFromHtml(page.text, page.url, c.site);
+    page = await readPage();
+    feedUrl = page?.feedUrl ?? null;
   }
   if (feedUrl && mayFetch(robots, feedUrl)) {
-    const feed = await fetchFeed(feedUrl, deps);
+    const feed = await fetchFeed(feedUrl, (f) => parseFeed(f.text, f.url).filter((i) => onSite(i.url, c.site)), deps);
     if (feed.ok) {
-      const items = parseFeed(feed.text, feed.url).filter((i) => onSite(i.url, c.site));
-      if (items.length) return { items, feedUrl, reached: true, blocked: false, turnedAway: false };
+      if (feed.value.length) return { items: feed.value, feedUrl, reached: true, blocked: false, turnedAway: false };
     } else if (feed.reason === "turned_away") {
       turnedAway = true;
     }
   }
-  if (!html && !turnedAway) await readPage();
-  // Each post with the date on its card, and its place on the page for one that shows none.
-  const cards = html ? listingCards(html, news.url, news.url, c.site, new Date(clockOf(deps)())) : [];
+  if (!page && !turnedAway && !tooSlow) page = await readPage();
+  let cards: ListingCard[] = [];
+  if (page) {
+    const now = new Date(clockOf(deps)());
+    // Each post with the date on its card, and its place on the page for one that shows none.
+    const read = readFetched(page.file, (p) => listingCards(p.text, news.url, news.url, c.site, now), deps);
+    if (read.ok) cards = read.value;
+    // It answered, but we can't make out what it lists: a page we couldn't read, not one with no posts.
+    else reached = false;
+  }
   if (cards.length) {
     return { items: cards.map((card) => ({ url: card.url, title: "", publishedAt: card.publishedAt, rank: card.rank })), feedUrl: null, reached, blocked: false, turnedAway: false };
   }
@@ -731,10 +736,10 @@ async function gatherPosts(c: Competitor, news: CompetitorNews, deps: StepDeps):
   // A page drawn by script lists nothing we can read: the sitemap file that holds its posts may.
   const file = c.sitemap?.files.find((f) => /post|blog|news|article/i.test(f));
   if (file) {
-    const got = await fetchSitemapFile(file, deps);
+    const got = await fetchSitemapFile(file, (f) => parseSitemap(f.text).entries, deps);
     if (got.ok) {
-      const items = parseSitemap(got.text)
-        .entries.filter((e) => isPostOf(asHttps(e.loc), news.url, c.site))
+      const items = got.value
+        .filter((e) => isPostOf(asHttps(e.loc), news.url, c.site))
         .sort((a, b) => (b.lastmod ?? "").localeCompare(a.lastmod ?? ""))
         .slice(0, 100)
         .map((e) => ({ url: normalizeUrl(asHttps(e.loc)), title: "", publishedAt: e.lastmod }));
@@ -821,12 +826,11 @@ async function checkPosts(c: Competitor, ctx: TenantContext, deadlineMs: number,
     let { title, publishedAt } = item;
     let description = "";
     if (i < LIMITS.MAX_NEW_POSTS && deadlineMs - clock() > MODEL_MS && mayFetch(robots, item.url)) {
-      const page = await fetchHtml(item.url, deps);
+      const page = await fetchHtml(item.url, (p) => readPostMeta(p.text, new Date(nowMs)), deps);
       if (page.ok) {
-        const meta = readPostMeta(page.text, new Date(nowMs));
-        title = title || meta.title;
-        description = meta.description;
-        publishedAt = publishedAt ?? meta.publishedAt;
+        title = title || page.value.title;
+        description = page.value.description;
+        publishedAt = publishedAt ?? page.value.publishedAt;
       }
     }
     read.push({ url: item.url, title, publishedAt, description });

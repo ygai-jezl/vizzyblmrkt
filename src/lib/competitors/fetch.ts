@@ -1,6 +1,7 @@
 import { constants, gunzipSync } from "node:zlib";
 import { platformOrigin } from "@/lib/platform/origin";
 import { readBytesUpTo, safeFetch } from "@/lib/security/ssrf";
+import { TooSlowError, withinTime } from "@/lib/security/timeLimit";
 import { allowedFor } from "@/lib/content/blog/crawlers";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
 
@@ -8,6 +9,10 @@ import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
  * Everything Competitors fetches from someone else's site goes through here: https only, the
  * connect-time private address check and capped redirects (safeFetch), capped bodies, and one
  * polite client name. Never throws: a failure is a value the caller turns into words.
+ *
+ * A file's text is only ever handed to the reader the caller gives, which runs under a time limit
+ * (withinTime): some badly formed files make a pattern go over the same text for minutes, and one
+ * that can't be read in time is a file we couldn't read, like any other.
  */
 
 /** The product token robots.txt groups can name us by. */
@@ -27,18 +32,34 @@ export interface FetchDeps {
   agent?: string;
   /** A smaller cap for sitemap files than COMPETITOR_LIMITS.MAX_SITEMAP_BYTES. */
   maxSitemapBytes?: number;
+  /** How many files took too long to read so far, kept by a caller that reads several from one site: after SLOW_FILES_MOST it gets no more from it. */
+  slow?: { files: number };
 }
+
+/** Each file that takes too long holds the server for the whole time limit, and one site can name dozens. */
+const SLOW_FILES_MOST = 2;
+const hadEnough = (deps: FetchDeps): boolean => deps.slow !== undefined && deps.slow.files >= SLOW_FILES_MOST;
 
 /**
  * Why a fetch failed. "turned_away": the site answered, but not to us: a refusal (401, 403, 429,
  * 451) or a bot screen's challenge page where the file or page should be. Their bot screen, not
- * their robots.txt: robots rules are read and obeyed separately (mayFetch).
+ * their robots.txt: robots rules are read and obeyed separately (mayFetch). "too_slow": the file
+ * came, but reading it was stopped at the time limit, so fetching it again now is no use.
  */
-export type FetchFailure = "not_found" | "turned_away" | "failed";
+export type FetchFailure = "not_found" | "turned_away" | "failed" | "too_slow";
 
-export type Fetched =
-  | { ok: true; url: string; text: string; truncated: boolean; contentType: string }
-  | { ok: false; reason: FetchFailure };
+/** A fetched file, as its reader gets it: `url` is where it answered from, after redirects. */
+export interface FetchedText {
+  url: string;
+  text: string;
+  truncated: boolean;
+  contentType: string;
+}
+
+/** What a reader makes of a fetched file. It waits for nothing: the time limit covers only what it does at once. */
+export type Reader<T> = (file: FetchedText) => T;
+
+export type Fetched<T> = { ok: true; url: string; truncated: boolean; value: T } | { ok: false; reason: FetchFailure };
 
 const HTML_BYTES = 1_000_000;
 /** How much of an HTML answer is searched for a bot screen's challenge. */
@@ -96,6 +117,7 @@ async function fetchBytes(
   deps: FetchDeps,
   timeoutMs = 8000,
 ): Promise<{ ok: true; url: string; bytes: Buffer; truncated: boolean; contentType: string } | { ok: false; reason: FetchFailure }> {
+  if (hadEnough(deps)) return { ok: false, reason: "too_slow" };
   try {
     const res = await (deps.fetch ?? safeFetch)(url, { headers: { "User-Agent": deps.agent ?? userAgent(), Accept: accept } }, { timeoutMs, maxRedirects: 3 });
     const at = res.url || url;
@@ -126,16 +148,33 @@ async function fetchBytes(
   }
 }
 
+/**
+ * What `read` makes of a file, within the time limit. A reader that fails is a file we couldn't
+ * read. Also for reading a fetched file a second way, when only some of them need it.
+ */
+export function readFetched<T>(file: FetchedText, read: Reader<T>, deps: FetchDeps = {}): Fetched<T> {
+  // Asked again here: files fetched side by side are all here before the first is read.
+  if (hadEnough(deps)) return { ok: false, reason: "too_slow" };
+  try {
+    return { ok: true, url: file.url, truncated: file.truncated, value: withinTime(() => read(file)) };
+  } catch (err) {
+    const slow = err instanceof TooSlowError;
+    if (slow && deps.slow) deps.slow.files += 1;
+    logFailure(file.url, slow ? "a file that takes too long to read" : `a file we can't read (${err instanceof Error ? err.name : "error"})`);
+    return { ok: false, reason: slow ? "too_slow" : "failed" };
+  }
+}
+
 /** Gzip starts with these two bytes, whatever the server calls it. */
 function isGzip(b: Buffer): boolean {
   return b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
 }
 
 /**
- * One sitemap file as text: plain or gzipped (a `.xml.gz` arrives as raw gzip), cut at
+ * One sitemap file, read from its text: plain or gzipped (a `.xml.gz` arrives as raw gzip), cut at
  * MAX_SITEMAP_BYTES after unzipping. A cut file says so, so it never reads as a smaller site.
  */
-export async function fetchSitemapFile(url: string, deps: FetchDeps = {}): Promise<Fetched> {
+export async function fetchSitemapFile<T>(url: string, read: Reader<T>, deps: FetchDeps = {}): Promise<Fetched<T>> {
   const max = Math.min(deps.maxSitemapBytes ?? COMPETITOR_LIMITS.MAX_SITEMAP_BYTES, COMPETITOR_LIMITS.MAX_SITEMAP_BYTES);
   const got = await fetchBytes(url, "application/xml,text/xml,text/plain;q=0.8,*/*;q=0.5", max, deps, 10_000);
   if (!got.ok) return got;
@@ -147,25 +186,30 @@ export async function fetchSitemapFile(url: string, deps: FetchDeps = {}): Promi
       bytes = gunzipSync(bytes, { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: max });
     } catch {
       // Bigger than the cap once unzipped (or not gzip after all): nothing we can trust.
-      return { ok: true, url: got.url, text: "", truncated: true, contentType: got.contentType };
+      return readFetched({ url: got.url, text: "", truncated: true, contentType: got.contentType }, read, deps);
     }
   }
-  return { ok: true, url: got.url, text: bytes.toString("utf8"), truncated, contentType: got.contentType };
+  return readFetched({ url: got.url, text: bytes.toString("utf8"), truncated, contentType: got.contentType }, read, deps);
 }
 
-/** A page of HTML (a news page or a post), capped. Anything that isn't HTML is a failure. */
-export async function fetchHtml(url: string, deps: FetchDeps = {}): Promise<Fetched> {
+/** A page of HTML (a news page or a post), capped, and read. Anything that isn't HTML is a failure. */
+export async function fetchHtml<T>(url: string, read: Reader<T>, deps: FetchDeps = {}): Promise<Fetched<T>> {
   const got = await fetchBytes(url, "text/html,application/xhtml+xml", HTML_BYTES, deps);
   if (!got.ok) return got;
   if (!/text\/html|application\/xhtml/i.test(got.contentType)) return { ok: false, reason: "failed" };
-  return { ok: true, url: got.url, text: got.bytes.toString("utf8"), truncated: got.truncated, contentType: got.contentType };
+  return readFetched({ url: got.url, text: got.bytes.toString("utf8"), truncated: got.truncated, contentType: got.contentType }, read, deps);
 }
 
-/** A feed (RSS or Atom), capped. */
-export async function fetchFeed(url: string, deps: FetchDeps = {}): Promise<Fetched> {
+/** A feed (RSS or Atom), capped, and read. */
+export async function fetchFeed<T>(url: string, read: Reader<T>, deps: FetchDeps = {}): Promise<Fetched<T>> {
   const got = await fetchBytes(url, "application/rss+xml,application/atom+xml,application/xml,text/xml", HTML_BYTES, deps);
   if (!got.ok) return got;
-  return { ok: true, url: got.url, text: got.bytes.toString("utf8"), truncated: got.truncated, contentType: got.contentType };
+  return readFetched({ url: got.url, text: got.bytes.toString("utf8"), truncated: got.truncated, contentType: got.contentType }, read, deps);
+}
+
+/** Whether a file is a web page, by what its server calls it or how it starts. */
+export function isWebPage(file: Pick<FetchedText, "text" | "contentType">): boolean {
+  return /text\/html|application\/xhtml/i.test(file.contentType) || /^\s*<(!doctype|html)\b/i.test(file.text);
 }
 
 const ROBOTS_BYTES = 200_000;

@@ -9,6 +9,13 @@ import { loopWeekOf } from "@/lib/loops/count";
 import { advanceCompetitor, nextStep, type StepDeps } from "./steps";
 import { listChanges, listPosts, monitorCompetitor } from "./store";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms) };
+});
+
 /**
  * A competitor's whole life against a made-up site: found through robots.txt, read through a
  * sitemap index (one child gzipped), labelled, its news page's feed kept as the baseline, then a
@@ -271,6 +278,84 @@ describe("watching", () => {
     expect(cur!.status).toBe("needs_you");
     expect(cur!.problem).toBe("read_failed");
     expect(await listChanges(ctx, c.id, { db })).toEqual([]);
+  });
+});
+
+describe("files made so badly that reading them would hold the server for minutes", () => {
+  const due = (c: Competitor, field: "nextPostsCheckAt" | "nextSiteCheckAt") => forTenant(ctx, db).competitors.update(c.id, { [field]: new Date(Date.now() - 1000).toISOString() });
+  afterEach(() => {
+    limit.ms = undefined;
+    vi.restoreAllMocks();
+  });
+
+  it("a sitemap like that is one we couldn't read: nothing is reported removed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const c = await watched();
+    web.set(`${W}/page-sitemap.xml`, { body: `<urlset>${"<url>".repeat(400_000)}` });
+    await due(c, "nextSiteCheckAt");
+    limit.ms = 100;
+    const after = await advanceCompetitor(ctx, c.id, far(), deps);
+    expect(after!.sitemap!.pages).toBe(8);
+    expect((await listChanges(ctx, c.id, { db })).flatMap((ch) => (ch.kind === "site" ? [ch.removed.count] : [])).filter(Boolean)).toEqual([]);
+  });
+
+  it("a feed and a news page like that count as a check that failed, not as a week with no news", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const c = await watched();
+    web.set(`${W}/news/feed/`, { body: `<rss>${"<item>".repeat(150_000)}`, type: "application/rss+xml" });
+    web.set(`${W}/news`, { body: "<link ".repeat(150_000), type: "text/html" });
+    web.delete(`${W}/post-sitemap.xml.gz`);
+    await due(c, "nextPostsCheckAt");
+    limit.ms = 100;
+    expect(await advanceCompetitor(ctx, c.id, far(), deps)).toMatchObject({ failures: 1, news: { url: `${W}/news` } });
+  });
+
+  /** A page whose posts can't be made out in time: comments that never close. */
+  const endless = (head = "") => ({ body: `<html><head>${head}</head><body><a href="/news/a">A</a>${"<!--".repeat(60_000)}`, type: "text/html" });
+
+  it("keeps the feed a news page links to, though its posts couldn't be made out in time", async () => {
+    web.set(`${W}/news`, endless(`<link rel="alternate" type="application/rss+xml" href="/news/feed/">`));
+    limit.ms = 100;
+    const c = await watched();
+    expect(c).toMatchObject({ status: "watching", problem: null, news: { feedUrl: `${W}/news/feed/` } });
+    expect((await listPosts(ctx, c.id, { db })).map((p) => p.title).sort()).toEqual(["Implants explained", "Opening hours", "Whitening myths"]);
+  });
+
+  it("fetches a news page like that once a check, reads the posts' sitemap file instead, and never takes it for one with no posts", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    // Its posts can't be made out in time, then not even the feed it links to.
+    for (const page of [endless(), { body: "<link ".repeat(40_000), type: "text/html" }]) {
+      db = new FakeFirestore();
+      deps = { ...deps, db };
+      site();
+      web.set(`${W}/news`, page);
+      fetched = [];
+      limit.ms = 100;
+      const c = await watched();
+      expect(fetched.filter((u) => u === `${W}/news`)).toHaveLength(1);
+      expect(c).toMatchObject({ status: "watching", problem: null, news: { url: `${W}/news`, feedUrl: null } });
+      expect((await listPosts(ctx, c.id, { db })).map((p) => p.url.split("/").pop()).sort()).toEqual(["a", "b", "c"]);
+      // With no file that names posts, the news page stays, to be tried again tomorrow.
+      web.set(`${W}/more.xml`, web.get(`${W}/post-sitemap.xml.gz`)!);
+      web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex><sitemap><loc>${W}/page-sitemap.xml</loc></sitemap><sitemap><loc>${W}/more.xml</loc></sitemap></sitemapindex>` });
+      db = new FakeFirestore();
+      deps = { ...deps, db };
+      fetched = [];
+      expect(await watched()).toMatchObject({ status: "watching", problem: "news_unreachable", news: { url: `${W}/news` } });
+      expect(fetched.filter((u) => u === `${W}/news`)).toHaveLength(1);
+      limit.ms = undefined;
+    }
+  });
+
+  it("asks a site for no more once two of its files are like that", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const files = Array.from({ length: 12 }, (_, i) => `${W}/part-${i}.xml`);
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${files.map((f) => `<sitemap><loc>${f}</loc></sitemap>`).join("")}</sitemapindex>` });
+    for (const f of files) web.set(f, { body: `<urlset>${"<url>".repeat(40_000)}` });
+    limit.ms = 100;
+    await watched();
+    expect(files.filter((f) => fetched.includes(f))).toEqual(files.slice(0, 2));
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("takes too long to read"))).toHaveLength(2);
   });
 });
 

@@ -11,6 +11,13 @@ import { updatePublisher, watchPublisher } from "./store";
 import { refreshBrandDue } from "./brandState";
 import { NO_FEED_MESSAGE, PROBLEM_TEXT, unsortableText } from "./words";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms) };
+});
+
 /**
  * A publisher's life against a made-up site, The Health Desk: its feed found from the site, a
  * section or the feed itself, or a news sitemap; its history from its posts API; then daily checks
@@ -190,6 +197,35 @@ describe("finding a publisher's feed", () => {
     expect(p).toMatchObject({ status: "needs_you", problem: "no_feed", nextCheckAt: null });
     expect(PROBLEM_TEXT[p.problem!]).toBe(NO_FEED_MESSAGE);
     expect(nextStep(p, t)).toBeNull();
+  });
+
+  it("asks robots.txt about 50 news files of an index at most, however many it lists", async () => {
+    const child = (i: number) => `${W}/${i < 50 ? "private" : "open"}/news-${i}.xml`;
+    web.set(`${W}/robots.txt`, { body: `User-agent: *\nDisallow: /private\nSitemap: ${W}/sitemap_index.xml\n`, type: "text/plain" });
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    web.delete(`${W}/feed/`);
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${Array.from({ length: 2_000 }, (_, i) => `<sitemap><loc>${child(i)}</loc></sitemap>`).join("")}</sitemapindex>` });
+    expect(await watched(`${W}/`)).toMatchObject({ status: "needs_you", problem: "no_feed" });
+    expect(fetched.filter((u) => /news-\d/.test(u))).toEqual([]);
+    // One place sooner, and it is found.
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${Array.from({ length: 2_000 }, (_, i) => `<sitemap><loc>${child(i + 1)}</loc></sitemap>`).join("")}</sitemapindex>` });
+    db = new FakeFirestore();
+    deps = { ...deps, db };
+    await watched(`${W}/`);
+    expect(fetched.filter((u) => /news-\d/.test(u))).toEqual([child(50)]);
+  });
+
+  it("reads no more of a site once two of its files would hold the server for minutes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    // The usual feed addresses are fetched side by side: all are here before the first is read.
+    for (const path of ["/feed", "/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"]) web.set(`${W}${path}`, { body: `<rss>${"<item>".repeat(40_000)}`, type: "application/rss+xml" });
+    limit.ms = 100;
+    const p = await watched(`${W}/`);
+    limit.ms = undefined;
+    expect(p).toMatchObject({ status: "needs_you", problem: "no_feed" });
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("takes too long to read"))).toHaveLength(2);
+    warn.mockRestore();
   });
 
   it("needs a person when robots.txt keeps us from the page and every feed", async () => {
@@ -423,6 +459,19 @@ describe("the daily check", () => {
       expect(p.failures).toBe(i);
     }
     expect(p).toMatchObject({ status: "needs_you", problem: "feed_unreachable" });
+  });
+
+  it("takes a feed made so badly that reading it would hold the server for minutes as one it can't read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let p = await watched(`${W}/`);
+    web.set(`${W}/feed/`, { body: `<rss>${"<item>".repeat(150_000)}`, type: "application/rss+xml" });
+    t = Date.parse(p.nextCheckAt!);
+    limit.ms = 100;
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    limit.ms = undefined;
+    expect(p).toMatchObject({ status: "watching", failures: 1 });
+    expect(warn.mock.calls.flat().join("\n")).toContain("a file that takes too long to read");
+    warn.mockRestore();
   });
 
   it("backs off a check that throws, so it doesn't run again on every scheduled run", async () => {

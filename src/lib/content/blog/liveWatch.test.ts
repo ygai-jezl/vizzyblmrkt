@@ -10,6 +10,12 @@ import { addressScore, articlesToWatch, keyWords, LIVE_WATCH, runLiveWatch, wake
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 import { SAMPLE_ARTICLE } from "./testing/sampleArticle";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms) };
+});
 vi.mock("./hubActions", async (importOriginal) => ({ ...(await importOriginal<typeof import("./hubActions")>()), keepApprovedSeen: vi.fn(async () => true) }));
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -237,6 +243,22 @@ describe("the live watch lane", () => {
     const s = site({ [`${SITE}/robots.txt`]: { body: "User-agent: *\nAllow: /", type: "text/plain" } });
     await run(db, { fetch: s.fetch });
     expect((await watchDoc(db))!.lastError).toBe("no_sitemap");
+  });
+
+  it("asks for no more sitemap files once two would hold the server for minutes, and still finds nothing wrong with the site", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const db = new FakeFirestore();
+    seed(db, draft());
+    const parts = Array.from({ length: 8 }, (_, i) => `${SITE}/part-${i}.xml`);
+    const s = standardSite();
+    s.files[`${SITE}/sitemap_index.xml`] = { body: `<sitemapindex>${parts.map((p) => `<sitemap><loc>${p}</loc></sitemap>`).join("")}</sitemapindex>`, type: "application/xml" };
+    for (const p of parts) s.files[p] = { body: `<urlset>${"<url>".repeat(40_000)}`, type: "application/xml" };
+    limit.ms = 100;
+    await run(db, { fetch: s.fetch });
+    limit.ms = undefined;
+    vi.restoreAllMocks();
+    expect(parts.filter((p) => s.opened.includes(p))).toEqual(parts.slice(0, 2));
+    expect((await watchDoc(db))?.lastError).toBeNull();
   });
 
   it("keeps out of pages the brand's robots.txt keeps us out of", async () => {

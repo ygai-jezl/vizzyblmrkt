@@ -1,7 +1,9 @@
-import { NodeType, parse, type HTMLElement, type Node } from "node-html-parser";
+import { NodeType, type HTMLElement, type Node } from "node-html-parser";
 import { isLinkablePage } from "@/lib/content/blog/links";
 import { normalizeUrl } from "@/lib/content/blog/brief";
-import { onSite } from "./sitemap";
+import { parseHtml } from "@/lib/security/parseHtml";
+import { trimEndOf } from "@/lib/text/trimEndOf";
+import { ADDRESS_MAX, onSite } from "./sitemap";
 
 /**
  * A competitor's news page, read three ways: its feed (RSS or Atom), the sitemap files that list
@@ -54,7 +56,7 @@ export function feedLinkFromHtml(html: string, pageUrl: string, site: string): s
     if (!href) continue;
     try {
       const url = new URL(decode(href), pageUrl).toString();
-      if (onSite(url, site)) return url;
+      if (url.length <= ADDRESS_MAX && onSite(url, site)) return url;
     } catch {
       /* not an address */
     }
@@ -90,6 +92,7 @@ export function parseFeed(xml: string, baseUrl: string): FeedItem[] {
     } catch {
       continue;
     }
+    if (url.length > ADDRESS_MAX) continue;
     const title = decode(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(inner)?.[1] ?? "").slice(0, 200);
     const dated = /<(?:pubDate|published|updated|dc:date)\b[^>]*>([\s\S]*?)<\/(?:pubDate|published|updated|dc:date)>/i.exec(inner)?.[1] ?? "";
     out.push({ url, title, publishedAt: dated ? dayOf(decode(dated)) : null });
@@ -101,7 +104,7 @@ export function parseFeed(xml: string, baseUrl: string): FeedItem[] {
 /** The path a news page lists its posts under: "/news" for "/news/" or "/news?page=1". */
 export function newsPrefix(newsUrl: string): string {
   try {
-    return new URL(newsUrl).pathname.replace(/\/+$/, "");
+    return trimEndOf(new URL(newsUrl).pathname, "/");
   } catch {
     return "";
   }
@@ -146,7 +149,7 @@ export function listingLinks(html: string, pageUrl: string, newsUrl: string, sit
     } catch {
       continue;
     }
-    if (!isPostOf(url, newsUrl, site)) continue;
+    if (url.length > ADDRESS_MAX || !isPostOf(url, newsUrl, site)) continue;
     const key = normalizeUrl(url.replace(/^http:\/\//i, "https://"));
     if (!key || key === self || seen.has(key)) continue;
     seen.add(key);
@@ -227,11 +230,20 @@ function dateIn(el: HTMLElement, now: Date): string | null {
  * taken from the card beside it. Posts on a page that shows no dates keep their order (`rank`).
  */
 export function listingCards(html: string, pageUrl: string, newsUrl: string, site: string, now: Date = new Date()): ListingCard[] {
-  const root = parse(html ?? "", { blockTextElements: { script: false, noscript: false, style: false, pre: true } });
+  const root = parseHtml(html ?? "", { blockTextElements: { script: false, noscript: false, style: false, pre: true } });
   const self = normalizeUrl(newsUrl);
-  const keyOf = new Map<HTMLElement, string>();
   const order: string[] = [];
   const anchors = new Map<string, HTMLElement[]>();
+  /** The one post a box links to, or null when it links to more than one. */
+  const onlyPost = new Map<HTMLElement, string | null>();
+  /** Told to each box around a post's link, up to one that knows it already: a page of thousands of posts is gone through once. */
+  const tellBoxes = (a: HTMLElement, key: string) => {
+    for (let el = a.parentNode as HTMLElement | null; el; el = el.parentNode as HTMLElement | null) {
+      const had = onlyPost.get(el);
+      if (had === key || had === null) return;
+      onlyPost.set(el, had === undefined ? key : null);
+    }
+  };
   for (const a of root.querySelectorAll("a[href]")) {
     const href = a.getAttribute("href") ?? "";
     if (!href || href.startsWith("#")) continue;
@@ -241,10 +253,10 @@ export function listingCards(html: string, pageUrl: string, newsUrl: string, sit
     } catch {
       continue;
     }
-    if (!isPostOf(url, newsUrl, site)) continue;
+    if (url.length > ADDRESS_MAX || !isPostOf(url, newsUrl, site)) continue;
     const key = normalizeUrl(url.replace(/^http:\/\//i, "https://"));
     if (!key || key === self) continue;
-    keyOf.set(a, key);
+    tellBoxes(a, key);
     if (!anchors.has(key)) {
       if (order.length >= MAX_LINKS) continue;
       order.push(key);
@@ -252,8 +264,6 @@ export function listingCards(html: string, pageUrl: string, newsUrl: string, sit
     }
     anchors.get(key)!.push(a);
   }
-  // Only another post's link stops the climb: links to tags or the author don't.
-  const holdsOther = (el: HTMLElement, key: string) => el.querySelectorAll("a[href]").some((x) => keyOf.has(x) && keyOf.get(x) !== key);
   return order.map((url, rank) => {
     const own = anchors.get(url)!;
     let publishedAt: string | null = null;
@@ -262,7 +272,8 @@ export function listingCards(html: string, pageUrl: string, newsUrl: string, sit
       if (publishedAt) break;
     }
     for (let el = own[0]!.parentNode as HTMLElement | null, up = 0; !publishedAt && el && up < CARD_LEVELS; el = el.parentNode as HTMLElement | null, up++) {
-      if (!el.tagName || holdsOther(el, url)) break;
+      // Only another post's link stops the climb: links to tags or the author don't.
+      if (!el.tagName || onlyPost.get(el) !== url) break;
       publishedAt = dateIn(el, now);
     }
     return { url, publishedAt, rank };

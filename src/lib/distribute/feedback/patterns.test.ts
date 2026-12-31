@@ -42,10 +42,12 @@ function post(kind: string, day: number, rate: number, { usual = 0.02, views = 1
     reward: { ...rewardFor({ u: logOutcome(rate), baseline: { m: logOutcome(usual), mad: 0.5, n: 20 }, novelty: 1, before: [] }), computedAt: at, ...reward },
   };
 }
-/** Posts of one kind, one every five days. */
-const kind = (name: string, rates: number[], over?: Over) => rates.map((rate, i) => post(name, i * 5 + 1, rate, over));
-/** Twenty posts, each its own kind, that got about what the brand usually gets. */
-const others = (over?: Over) => Array.from({ length: 20 }, (_, i) => post(`other ${i} `, i + 1, i % 2 ? 0.022 : 0.018, over));
+/** Posts of one kind, one every eight days. */
+const kind = (name: string, rates: number[], over?: Over, from = 1) => rates.map((rate, i) => post(name, i * 8 + from, rate, over));
+/** Eight of a good kind, beside eight of one that is better still. */
+const twoGood = (good: string, best: string) => [...kind(good, Array.from({ length: 8 }, () => 0.05)), ...kind(best, Array.from({ length: 8 }, () => 0.12), {}, 5), ...others({}, 64)];
+/** Posts, each its own kind, that got about what the brand usually gets, one a day: twenty, unless `n` says otherwise. */
+const others = (over?: Over, n = 20) => Array.from({ length: n }, (_, i) => post(`other ${i} `, i + 1, i % 2 ? 0.022 : 0.018, over));
 const provenAmong = (posts: PostPerformance[]) => promotedClusters(groupByCluster(posts));
 const proven = (...posts: PostPerformance[]) => provenAmong([...posts, ...others()]).map((c) => c.clusterId);
 const avoided = (...posts: PostPerformance[]) => {
@@ -77,7 +79,7 @@ describe("how much better a kind of post did", () => {
   it("is its engagement for each view against the brand's other posts, not the reward score", () => {
     // Half the others got 1.8 in 100 and half 2.2: 5 in 100 is two and a half times what lies between.
     expect(meanLift(held(kind("c1", four)))).toBeCloseTo(1.52, 1);
-    expect(deterministicRationale([held(kind("c1", four))])).toBe("Learned from 1 proven pattern: 4 posts, typically with 151% more engagement per view than your other posts, 4 of them clearly above your usual.");
+    expect(deterministicRationale([held(kind("c1", four))])).toBe("Learned from one proven kind of post: 4 posts, typically with 151% more engagement per view than your other posts from around the same time, 4 of them clearly above your usual.");
   });
 
   it("is what they typically did: one that took off doesn't stand for the rest", () => {
@@ -94,12 +96,20 @@ describe("how much better a kind of post did", () => {
   it("gives no share when most of them had a usual of nothing at all", () => {
     const quiet = [...kind("c1", [0.03, 0.03, 0.03, 0.02], { usual: 0 }), post("c1", 30, 0.03, { usual: 0.0001 })];
     expect(meanLift(held(quiet))).toBeNull();
-    expect(deterministicRationale([held(quiet)])).toBe("Learned from 1 proven pattern: 5 posts, 5 of them clearly above your usual.");
+    expect(deterministicRationale([held(quiet)])).toBe("Learned from one proven kind of post: 5 posts, 5 of them clearly above your usual.");
   });
 
-  it("tells of several kinds as one, against the posts of none of them", () => {
-    const [a, b] = provenAmong([...kind("a", [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]), ...kind("b", [0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]), ...others(), ...others()]);
-    expect(deterministicRationale([a!, b!])).toBe("Learned from 2 proven patterns: 16 posts, typically with 151% more engagement per view than your other posts, 16 of them clearly above your usual.");
+  it("is never less than nothing at all", () => {
+    // Nobody did anything with these, whose usual was half that of the posts beside them.
+    const flat = kind("c1", [0, 0, 0, 0], { usual: 0.01 });
+    expect(meanLift(held(flat, others({ usual: 0.005 })))).toBe(-1);
+  });
+
+  it("of several kinds, says how many there are and what the strongest did", () => {
+    const both = provenAmong(twoGood("a", "b"));
+    expect(both.map((c) => c.clusterId)).toEqual(["b", "a"]);
+    expect(deterministicRationale(both)).toBe("Learned from 2 proven kinds of post. The strongest: 8 posts, typically with 564% more engagement per view than your other posts from around the same time, 8 of them clearly above your usual.");
+    expect(deterministicRationale([])).toBe("");
   });
 });
 
@@ -111,17 +121,84 @@ describe("promotedClusters (what counts as proven)", () => {
 
   it("isn't one held to a few other posts, as that is luck too", () => {
     const five = kind("c1", [0.06, 0.06, 0.06, 0.06, 0.06]);
-    expect(provenAmong([...five, ...others().slice(0, 9)]).map((c) => c.clusterId)).toEqual(["c1"]);
-    expect(provenAmong([...five, ...others().slice(0, 8)])).toEqual([]);
+    const ten = Array.from({ length: 10 }, (_, i) => post(`other ${i} `, i * 3 + 2, i % 2 ? 0.022 : 0.018));
+    expect(provenAmong([...five, ...ten]).map((c) => c.clusterId)).toEqual(["c1"]);
+    expect(provenAmong([...five, ...ten.slice(1)])).toEqual([]);
     expect(provenAmong(five)).toEqual([]);
   });
 
-  it("asks for good ones in three different weeks, as a launch lifts everything that comes out beside it", () => {
-    // Weeks as a calendar has them: Monday 5 to Friday 9 January 2026, then Thursday 15 and Friday 16.
-    const twoWeeks = [5, 6, 7, 8, 9, 15, 16].map((day) => post("c1", day, 0.06));
-    expect(proven(...twoWeeks)).toEqual([]);
-    expect(proven(...twoWeeks, post("c1", 19, 0.02))).toEqual([]); // a third week, with an ordinary one
-    expect(proven(...twoWeeks, post("c1", 19, 0.06))).toEqual(["c1"]);
+  it("asks for three good ones, each a week or more after the last, as one good week lifts everything that comes out in it", () => {
+    // Nine days, from a Sunday to the Monday of the week after next: three weeks as a calendar has them.
+    const nineDays = [4, 5, 6, 7, 8, 9, 10, 11, 12].map((day) => post("c1", day, 0.06));
+    expect(proven(...nineDays)).toEqual([]);
+    expect(proven(...nineDays, post("c1", 18, 0.02))).toEqual([]); // two weeks after the first, and an ordinary one
+    expect(proven(...nineDays, post("c1", 17, 0.06))).toEqual([]);
+    expect(proven(...nineDays, post("c1", 18, 0.06))).toEqual(["c1"]);
+    // Two weeks apart, and only twice.
+    expect(proven(...[1, 2, 3, 15, 16, 17].map((day) => post("c1", day, 0.06)))).toEqual([]);
+  });
+
+  it("is held to the posts from around the same time: a launch lifts everything that comes out in it", () => {
+    // Four weeks that did three times as well as those before and after them, most of their posts of one kind.
+    const before = Array.from({ length: 20 }, (_, i) => post(`before ${i} `, i + 1, i % 2 ? 0.022 : 0.018));
+    const after = Array.from({ length: 20 }, (_, i) => post(`after ${i} `, i + 61, i % 2 ? 0.022 : 0.018));
+    const launch = Array.from({ length: 14 }, (_, i) => post("launch", 30 + i * 2, i % 2 ? 0.066 : 0.054));
+    const beside = (rate: number) => Array.from({ length: 13 }, (_, i) => post(`beside ${i} `, 31 + i * 2, i % 2 ? rate * 1.1 : rate * 0.9));
+    expect(provenAmong([...before, ...launch, ...beside(0.06), ...after])).toEqual([]);
+    // The same posts, when the others that came out in them did as posts usually do.
+    const [kindOfPost] = provenAmong([...before, ...launch, ...beside(0.02), ...after]);
+    expect(kindOfPost).toMatchObject({ clusterId: "launch", others: { length: 13 } });
+    // And when nothing else came out in them there is nothing to tell it by.
+    expect(provenAmong([...before, ...launch, ...after])).toEqual([]);
+  });
+
+  it("is held to those of its first day and its last too, and to none from the day before or after", () => {
+    const beside = [29, 30, 56, 57].map((day) => post(`on ${day} `, day, 0.02));
+    const { others: from } = held([30, 43, 56].map((day) => post("c1", day, 0.06)), beside);
+    expect(from.map((m) => m.kind)).toEqual(["on 30 ", "on 56 "]);
+  });
+
+  it("is held to the three others up to each of its posts and the three after it, each of them once", () => {
+    const daily = Array.from({ length: 40 }, (_, i) => post(`on ${i + 1} `, i + 1, 0.02)).reverse();
+    const days = (own: number[]) => held(own.map((day) => post("c1", day, 0.06)), daily).others.map((m) => Number(m.kind.slice(3)));
+    expect(days([5, 20, 22, 35])).toEqual([5, 6, 7, 8, 18, 19, 20, 21, 22, 23, 24, 25, 33, 34, 35]);
+    // The nearest there are, however far away.
+    expect(held([5, 20, 35].map((day) => post("c1", day, 0.06)), daily.filter((_, i) => i % 8 === 0)).others.map((m) => m.kind)).toEqual(["on 8 ", "on 16 ", "on 24 ", "on 32 "]);
+  });
+
+  it("isn't one that comes out only when everything does well, or rests while everything does badly", () => {
+    const near = (rate: number, i: number) => rate * (i % 2 ? 1.1 : 0.9);
+    // Three launches seven weeks apart, two posts of one kind in each beside two others, and a post every other day between them.
+    const launches = [15, 64, 113];
+    const between = Array.from({ length: 70 }, (_, i) => i * 2 + 1).filter((day) => !launches.some((at) => day >= at - 3 && day <= at + 10));
+    const launch = launches.flatMap((at, i) => [post("shipped", at, near(0.05, i)), post("shipped", at + 4, near(0.05, i + 1))]);
+    const beside = launches.flatMap((at, i) => [2, 6].map((d) => post(`beside ${at + d} `, at + d, near(0.05, i + d / 2))));
+    const quiet = between.map((day, i) => post(`between ${day} `, day, near(0.02, i)));
+    expect(provenAmong([...launch, ...beside, ...quiet])).toEqual([]);
+    // The same posts, when what came out beside them did as posts usually do.
+    expect(provenAmong([...launch, ...beside.map((p) => post(p.clusterId!, Number(p.clusterId!.slice(7)), 0.02)), ...quiet]).map((c) => c.clusterId)).toEqual(["shipped"]);
+    // A series that rests for six weeks in which everything gets a third.
+    const series = [1, 8, 15, 22, 71, 78, 85, 92].map((day, i) => post("weekly", day, near(0.02, i)));
+    const rest = Array.from({ length: 48 }, (_, i) => i * 2 + 2).map((day, i) => post(`rest ${day} `, day, near(day > 24 && day < 70 ? 0.007 : 0.02, i)));
+    expect(provenAmong([...series, ...rest])).toEqual([]);
+  });
+
+  it("isn't an ordinary kind beside a really poor one, or one of two kinds and nothing else", () => {
+    const plain = kind("plain", Array.from({ length: 10 }, (_, i) => (i % 2 ? 0.022 : 0.018)), { usual: 0.012 });
+    const poor = Array.from({ length: 20 }, (_, i) => post("poor", i * 4 + 2, 0.004, { usual: 0.012 }));
+    const few = others({ usual: 0.012 }).slice(0, 6);
+    const clusters = groupByCluster([...plain, ...poor, ...few]);
+    const among = heldToOthers(clusters)[0]!;
+    expect(standing(among.members.map((m) => m.beyond), among.others.map((m) => m.beyond))).toBeGreaterThan(SURE);
+    expect(among.members.every((m) => m.above)).toBe(true);
+    expect(promotedClusters(clusters)).toEqual([]);
+    expect(provenAmong([...plain, ...poor])).toEqual([]);
+  });
+
+  it("isn't one that does more for each view and less in all, as posts few people see do", () => {
+    const seen = (views: number) => kind("c1", [0.05, 0.05, 0.05, 0.05], { views });
+    expect(proven(...seen(300))).toEqual([]);
+    expect(proven(...seen(400))).toEqual(["c1"]); // twenty each, as the others
   });
 
   it("isn't a kind that did better three times and worse six: what it usually does is what counts", () => {
@@ -156,22 +233,31 @@ describe("promotedClusters (what counts as proven)", () => {
   });
 
   it("is one with a poor post or two, when all of them together still stand well above the others", () => {
-    const [c] = provenAmong([...kind("c1", [0.06, 0.06, 0.02, 0.06, 0.05, 0.06]), ...others()]);
-    expect(deterministicRationale([c!])).toContain("6 posts, typically with 174% more engagement per view than your other posts, 5 of them clearly above your usual");
+    const [c] = provenAmong([...kind("c1", [0.06, 0.06, 0.02, 0.06, 0.05, 0.06, 0.06]), ...others()]);
+    expect(deterministicRationale([c!])).toContain("7 posts, typically with 174% more engagement per view than your other posts from around the same time, 6 of them clearly above your usual");
   });
 
   it("puts the strongest first", () => {
-    const eight = (rate: number) => Array.from({ length: 8 }, () => rate);
-    const beside = [...others(), ...others(), ...others()];
-    expect(provenAmong([...kind("good", eight(0.05)), ...kind("best", eight(0.12)), ...beside]).map((c) => c.clusterId)).toEqual(["best", "good"]);
+    expect(provenAmong(twoGood("good", "best")).map((c) => c.clusterId)).toEqual(["best", "good"]);
   });
 });
 
 describe("avoidClusters", () => {
-  it("is a kind that clearly did worse, asked for as surely as a proven one: four times, in three weeks", () => {
+  it("is a kind that clearly did worse, asked for as surely as a proven one: four times, three of them a week apart", () => {
     expect(avoided(...kind("bad", [0.004, 0.005, 0.004, 0.005]))).toEqual(["bad"]);
     expect(avoided(...kind("bad", [0.004, 0.005, 0.004]))).toEqual([]);
-    expect(avoided(...[5, 6, 7, 8, 9, 15, 16].map((day) => post("bad", day, 0.004)))).toEqual([]);
+    expect(avoided(...[4, 5, 6, 7, 8, 9, 10, 11, 12].map((day) => post("bad", day, 0.004)))).toEqual([]);
+  });
+  it("isn't an ordinary kind when two are much better, whether or not both of them are proven yet", () => {
+    const usual = 0.04;
+    const best = Array.from({ length: 20 }, (_, i) => post("best", i * 5 + 1, 0.08, { usual }));
+    const good = Array.from({ length: 20 }, (_, i) => post("good", i * 5 + 2, 0.08, { usual }));
+    const plain = Array.from({ length: 20 }, (_, i) => post("plain", i * 5 + 3, 0.02, { usual }));
+    const clusters = groupByCluster([...best, ...good, ...plain, ...others({ usual }).slice(0, 6)]);
+    const but = (...proven: string[]) => avoidClusters(clusters, clusters.filter((c) => proven.includes(c.clusterId))).map((c) => c.clusterId);
+    expect(but("best", "good")).toEqual([]);
+    expect(but("best")).toEqual([]);
+    expect(but()).toEqual(["plain"]);
   });
   it("names real flops: seen by plenty, answered by next to nobody", () => {
     expect(avoided(...kind("bad", Array.from({ length: 12 }, (_, i) => (i % 2 ? 0.001 : 0.002))))).toEqual(["bad"]);
@@ -190,10 +276,11 @@ describe("avoidClusters", () => {
     expect(promoted.map((c) => c.clusterId)).toEqual(["best"]);
     expect(clusters.find((c) => c.clusterId === "plain")!.members.every((m) => m.below)).toBe(true);
     expect(avoidClusters(clusters, promoted)).toEqual([]);
-    expect(avoidClusters(clusters, []).map((c) => c.clusterId)).toEqual(["plain"]);
+    // Nor before that one is proven.
+    expect(avoidClusters(clusters, [])).toEqual([]);
   });
   it("is never one that travels: less for each view, and more engagement in all than the others get", () => {
-    const far = (views: number) => [0, 1, 2, 3, 4].map((i) => post("far", i * 5 + 1, 0.006, { views }));
+    const far = (views: number) => kind("far", [0.006, 0.006, 0.006, 0.006, 0.006], { views });
     expect(avoided(...far(12_000))).toEqual([]);
     expect(avoided(...far(1000))).toEqual(["far"]);
   });

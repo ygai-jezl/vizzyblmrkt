@@ -142,8 +142,8 @@ const old = (tier: PostReward["tier"], over: Partial<PostReward> = {}) => ({ rew
 /** Six posts scored before that got the brand's usual, 10 actions for 1,000 views. */
 const AS_USUAL = { reward: { usual: 0.01, example: false, R_baseline: 0, R_final: 0, z: 0, z_cluster: 0, novelty: 1, tier: "scored", computedAt: "x" } };
 const usual = (days = [20, 30, 40, 50, 60, 70]) => days.forEach((at) => fake.seed(POST_PERFORMANCE, `usual${at}`, post(at, 10, { ...AS_USUAL, clusterId: `usual${at}` })));
-/** Fifteen of them: enough to hold a kind of post to. */
-const plenty = () => usual(Array.from({ length: 15 }, (_, i) => 15 + i * 5));
+/** Fifty of them, nearly one a day: enough to hold a kind of post to in any three weeks. */
+const plenty = () => usual(Array.from({ length: 50 }, (_, i) => 14 + i * 1.25));
 
 describe("scoring a post against the brand's own", () => {
   it("tells a post that beats them from one that does as they do and one that does worse", async () => {
@@ -377,26 +377,46 @@ describe("when something fails while a post is scored", () => {
     expect(await score()).toBe(0);
     waits("better");
     expect(reward("better")).toBeUndefined();
+    // Nor is it an example no card mentions.
+    expect(kept()).toEqual([]);
     stand.down.clear();
     expect(await score()).toBe(1);
     expect(reward("better")).toMatchObject({ tier: "scored", novelty: 1, example: true });
     expect(kept()).toEqual(["post 10"]);
   });
 
-  it("a second look that fails leaves the post as it was", async () => {
+  it.each(["embed", "vector", "reward"] as const)("(%s), a second look leaves the post as it was", async (part) => {
     deployed();
     quiet();
     usual();
-    fake.seed(POST_PERFORMANCE, "first", post(30, 40, { ...old("cold"), clusterId: "first" }));
+    // One scored while its kind couldn't be told, and good enough to be an example once it is.
+    const before = { ...AS_USUAL.reward, R_baseline: 0.97, R_final: 0.97 };
+    fake.seed(POST_PERFORMANCE, "first", post(30, 40, { reward: before, clusterId: null }));
     fake.seed(POST_PERFORMANCE, "new", post(10, 10, { ...settled, body: "" }));
-    stand.down.add("embed");
-    expect(await score()).toBe(1);
-    expect(reward("first")).toEqual(old("cold").reward);
+    stand.down.add(part);
+    // One with no words is a kind of its own: there is nothing to ask of it.
+    expect(await score()).toBe(part === "reward" ? 0 : 1);
+    if (part !== "reward") expect(kindOf("new")).toBe("new");
+    expect(fake.raw(POST_PERFORMANCE, "first")).toMatchObject({ reward: before, clusterId: null });
+    expect(kept()).toEqual([]);
 
     stand.down.clear();
     fake.seed(POST_PERFORMANCE, "next", post(9, 10, settled));
-    expect(await score()).toBe(2);
+    expect(await score()).toBe(part === "reward" ? 3 : 2);
     expect(reward("first")).toMatchObject({ tier: "scored", example: true });
+    expect(kept()).toEqual(["post 30"]);
+  });
+
+  it("and one that was an example already stays one", async () => {
+    deployed();
+    quiet();
+    usual();
+    fake.seed(POST_PERFORMANCE, "first", post(30, 40, { ...old("cold", { example: true }), clusterId: "first" }));
+    fake.seed(PERFORMANCE_EXEMPLARS, "pex:ten_kiln:post 30", { tenantId: "ten_kiln", channel: "linkedin", sourcePostId: "post 30" });
+    fake.seed(POST_PERFORMANCE, "new", post(10, 10, { ...settled, body: "" }));
+    stand.down.add("embed");
+    expect(await score()).toBe(1);
+    expect(reward("first")).toEqual(old("cold", { example: true }).reward);
     expect(kept()).toEqual(["post 30"]);
   });
 
@@ -405,26 +425,28 @@ describe("when something fails while a post is scored", () => {
     quiet();
     plenty();
     stand.down.add("embed");
+    const cracks = (id: string, days: number) => fake.seed(POST_PERFORMANCE, id, post(days, 40, { ...settled, sourcePostId: id, body: "Cracks and how to stop them" }));
     const ids = Array.from({ length: 9 }, (_, i) => `Cracks${i}`);
     for (const [i, id] of ids.entries()) {
       vi.setSystemTime(NOW - (72 - i * 8) * DAY);
-      fake.seed(POST_PERFORMANCE, id, post(79.5 - i * 8, 40, { ...settled, sourcePostId: id, body: "Cracks and how to stop them" }));
+      cracks(id, 79.5 - i * 8);
       expect(await score()).toBe(1);
     }
     expect(ids.map((id) => reward(id).tier)).toEqual(ids.map(() => "scored"));
     expect(ids.map(kindOf)).toEqual(ids.map(() => null));
     // With no kinds told there is nothing to learn from, however well they did.
     expect(stand.asked).toEqual([]);
-
     vi.setSystemTime(NOW);
     stand.down.clear();
-    fake.seed(POST_PERFORMANCE, "next", post(7.5, 10, settled));
+    // The next that settles is one more of them, and is told as their repeat, never as the first of its kind.
+    cracks("Cracks9", 7.5);
     expect(await score()).toBe(10);
-    expect(ids.map(kindOf)).toEqual(ids.map(() => "Cracks0"));
+    expect([...ids, "Cracks9"].map(kindOf)).toEqual([...ids, "Cracks9"].map(() => "Cracks0"));
+    expect(reward("Cracks9")).toMatchObject({ novelty: 0, example: false });
     expect(kept()).toEqual(["Cracks0"]);
   });
 
-  it("the ones that settled come before second looks, so many of those never hold a new post up", async () => {
+  it("the ones that settled go next once a second look fails, so many of those never hold a new post up", async () => {
     deployed();
     quiet();
     usual();
@@ -458,6 +480,40 @@ describe("when something fails while a post is scored", () => {
     }
     expect(await score()).toBe(1);
     expect(reward("new12").tier).toBe("scored");
+  });
+
+  it("and so they are when the example it had just kept can't be taken back either", async () => {
+    deployed();
+    quiet();
+    usual();
+    fake.seed(POST_PERFORMANCE, "better", post(12, 40, settled));
+    fake.seed(POST_PERFORMANCE, "next", post(11, 10, settled));
+    const tenant = await import("@/lib/tenant");
+    vi.mocked(tenant.writePostReward).mockRejectedValueOnce(new Error("unavailable"));
+    vi.spyOn(tenant, "deletePerformanceExemplars").mockRejectedValueOnce(new Error("unavailable"));
+    expect(await score()).toBe(1);
+    waits("better");
+    expect(reward("next").tier).toBe("scored");
+    // The next pass keeps it again, in the same place, and its card says so.
+    expect(await score()).toBe(1);
+    expect(reward("better")).toMatchObject({ tier: "scored", example: true });
+    expect(kept()).toEqual(["post 12"]);
+  });
+
+  it("but its example stays when its card promises it: the score was saved, and only the answer was lost", async () => {
+    deployed();
+    quiet();
+    usual();
+    fake.seed(POST_PERFORMANCE, "better", post(12, 40, settled));
+    const tenant = await import("@/lib/tenant");
+    const { writePostReward: real } = await vi.importActual<typeof import("@/lib/tenant")>("@/lib/tenant");
+    vi.mocked(tenant.writePostReward).mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw new Error("no answer");
+    });
+    await score();
+    expect(reward("better")).toMatchObject({ tier: "scored", example: true });
+    expect(kept()).toEqual(["post 12"]);
   });
 
   it("none is scored against the few that wait beside it: they all wait until the brand's posts can be read", async () => {
@@ -498,6 +554,18 @@ describe("the time a run has", () => {
     expect(fake.raw(POST_PERFORMANCE, "new4")).toMatchObject({ rewardStatus: "scored" });
     expect(fake.raw(POST_PERFORMANCE, "new5")).toMatchObject({ rewardStatus: "settled" });
     expect(await score()).toBe(5);
+  });
+
+  it("goes to the posts that settled before any second look at one whose kind is known", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "kiln-test");
+    plenty();
+    // Twenty held back until now, each good enough to be an example, whose words take 6 seconds to embed.
+    for (let i = 0; i < 20; i += 1) fake.seed(POST_PERFORMANCE, `cold${i}`, post(21 + i / 2, 40, { ...old("cold"), clusterId: `cold${i}` }));
+    fake.seed(POST_PERFORMANCE, "new", post(8, 40, settled));
+    stand.embedMs = 6_000;
+    expect(await score()).toBe(5);
+    expect(reward("new")).toMatchObject({ tier: "scored", example: true });
+    expect(kept()).toHaveLength(5);
   });
 
   it("is one minute for all its brands: what one takes, the ones after it don't have", async () => {
@@ -552,7 +620,7 @@ describe("what the learner takes for proven", () => {
     await score();
     const [synthesis, judge] = stand.asked;
     expect(stand.asked).toHaveLength(2);
-    const words = "4 posts, typically with 100% more engagement per view than the brand's other posts, 4 of them clearly above the brand's usual";
+    const words = "4 posts, typically with 100% more engagement per view than the brand's other posts from around the same time, 4 of them clearly above the brand's usual";
     expect(synthesis).toContain(`#1 [${words}]`);
     expect(judge).toContain(`#1 ${words}`);
     const [version] = fake.dump(LEARNED_PATTERN_VERSIONS) as unknown as LearnedPatternVersion[];
@@ -633,17 +701,35 @@ describe("what the learner takes for proven", () => {
 
   it("is asked about again when one more of a proven kind does better, and not when it doesn't", async () => {
     plenty();
-    several("Cracks", 20, {}, 1000, [43, 36, 29, 22, 15]);
+    several("Cracks", 20, {}, 1000, [71, 64, 57, 50, 43, 36, 29, 22, 15]);
     await score();
     expect(stand.asked).toHaveLength(2);
+    // It is still proven, with ten in all.
     fake.seed(POST_PERFORMANCE, "plain", post(9, 10, { ...settled, body: "Cracks one more time" }));
     await score();
+    // Nor when one of another kind does better, which says nothing new of this one.
+    fake.seed(POST_PERFORMANCE, "other", post(8.5, 40, { ...settled, body: "Glazes that ran" }));
+    await score();
+    expect(["plain", "other"].map((id) => reward(id).R_baseline > 0.3)).toEqual([false, true]);
     expect(stand.asked).toHaveLength(2);
     fake.seed(POST_PERFORMANCE, "again", post(8, 22, { ...settled, body: "Cracks and one last time" }));
     await score();
     expect(stand.asked).toHaveLength(4);
-    expect(stand.asked[2]).toContain("#1 [7 posts, ");
-    expect(stand.asked[2]).toContain("6 of them clearly above the brand's usual]");
+    expect(stand.asked[2]).toContain("#1 [11 posts, ");
+    expect(stand.asked[2]).toContain("10 of them clearly above the brand's usual]");
+  });
+
+  it("isn't looked for when no post did better, so a pass like most reads no more than it scores with", async () => {
+    usual();
+    const queries = async (id: string, actions: number) => {
+      const before = runs.length;
+      fake.seed(POST_PERFORMANCE, id, post(9, actions, settled));
+      expect(await score()).toBe(1);
+      return runs.length - before;
+    };
+    const plain = await queries("plain", 10);
+    // The learner's own look at every scored post.
+    expect(await queries("better", 40)).toBeGreaterThan(plain);
   });
 
   it("isn't a kind that only ever did as the others do", async () => {
@@ -697,6 +783,22 @@ describe("what the page What's working shows", () => {
     expect(await read(indexCheckingFirestore(fake, runs))).toEqual([expect.objectContaining({ channel: "linkedin", directive: "Open with a question.", versions: [] })]);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(await read(failingFirestore(fake, { ordered: [LEARNED_PATTERN_VERSIONS] }))).toEqual([expect.objectContaining({ directive: "Open with a question.", versions: null })]);
+  });
+
+  it("is a channel's versions too when the brand's own record never got to name one", async () => {
+    fake.seed("tenants", "ten_kiln", KILN);
+    fake.seed(LEARNED_PATTERN_VERSIONS, "v1", { tenantId: "ten_kiln", channel: "linkedin", version: 1, directive: "Open with a question.", perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: "2026-12-20T12:00:00.000Z" });
+    expect(await read(indexCheckingFirestore(fake, runs))).toEqual([expect.objectContaining({ channel: "linkedin", directive: null, versions: [expect.objectContaining({ version: 1 })] })]);
+  });
+
+  it("says whether new posts follow it, by the switch that has them do so", async () => {
+    vi.stubEnv("CONTENT_STEERING_ENABLED", "true");
+    vi.spyOn(await import("./steeringState"), "getSteeringState").mockResolvedValue([]);
+    const { default: Page } = await import("@/app/admin/brand-kit/steering/page");
+    const NOT_YET = "New posts don&#x27;t follow this guidance yet.";
+    expect(renderToStaticMarkup(await Page())).toContain(NOT_YET);
+    vi.stubEnv("POST_PATTERNS_INJECT_ENABLED", "true");
+    expect(renderToStaticMarkup(await Page())).not.toContain(NOT_YET);
   });
 
   it("is never that nothing was learned when it couldn't be read", async () => {

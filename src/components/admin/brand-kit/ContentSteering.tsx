@@ -12,12 +12,14 @@ const CHANNEL_LABEL: Record<string, string> = {
 };
 
 /** How many posts of a kind there are, and how much more engagement for each view they typically got than
- *  the brand's other posts (left out when its usual post gets none). */
+ *  the brand's other posts from around the same time, as the page says (left out when its usual post gets none). */
 function proof(support: number, lift: number | undefined): string {
   const posts = `${support} post${support === 1 ? "" : "s"}`;
-  return lift === undefined ? posts : `${posts} · ${Math.round(lift * 100)}% above your other posts`;
+  return lift === undefined ? posts : `${posts} · ${Math.round(lift * 100)}% more per view`;
 }
 
+/** While POST_PATTERNS_INJECT_ENABLED is off. Examples have a switch of their own. */
+const NOT_IN_USE = "New posts don't follow this guidance yet. They may still be written with your best posts as examples.";
 const NOT_DONE = "That didn't go through. Reload the page and try again.";
 const NOT_SHOWN = "That's done. Reload the page to see it.";
 
@@ -76,10 +78,10 @@ export function ContentSteering({ initialChannels, inUse }: { initialChannels: C
     return (
       <div className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
         <Sparkles size={22} className="mx-auto mb-2 text-neutral-400" />
-        Nothing learned yet. YouGrow calls a kind of post proven once it has done better than your other
-        posts again and again, in at least three different weeks and by more than luck would explain.{" "}
-        {inUse ? "It then writes guidance that new posts follow, and shows it here" : "It then writes guidance and shows it here"},
-        with its reasons and the posts behind it.{inUse ? null : " New posts don't follow it yet."}
+        Nothing learned yet. YouGrow calls a kind of post proven when it keeps doing better than your other
+        posts from around the same time: more engagement for each view and no less in all, three times or
+        more, a week or more apart, and by more than luck would explain. It then writes guidance for new posts
+        and shows it here, with its reasons and how many posts are behind it.{inUse ? null : ` ${NOT_IN_USE}`}
       </div>
     );
   }
@@ -88,7 +90,7 @@ export function ContentSteering({ initialChannels, inUse }: { initialChannels: C
     <div className="space-y-6">
       {inUse ? null : (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-          New posts don&apos;t follow this yet. YouGrow is only learning for now.
+          {NOT_IN_USE}
         </p>
       )}
       {error && (

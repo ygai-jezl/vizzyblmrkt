@@ -3,7 +3,6 @@ import { aiUsage } from "@/lib/plans/meter";
 import { countLearnedSignal } from "@/lib/loops/count";
 import { brandLearnFacts, learnLogEntry, onceTenant, writeLearnLog, type LearnLogEntry } from "@/lib/loops/learnLog";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
-import { isoWeekOf } from "@/lib/connectors/period";
 import { getTenantById } from "@/lib/tenant/registry";
 import {
   listScoredForChannel,
@@ -21,8 +20,8 @@ import type { LearnedChannelPatterns, LearnedPatternRule, Tenant } from "@/lib/t
 /**
  * P3 — the learned-pattern DIRECTIVE + transparent judge + versioning. Groups a channel's scored
  * posts into near-duplicate clusters (already assigned by reconcile), keeps only PROVEN clusters
- * (posts that clearly did better in several different weeks, and all of the kind together above the
- * brand's other posts by more than luck would put them: promotedClusters), synthesizes an
+ * (posts that clearly did better again and again, and all of the kind together above the brand's other
+ * posts from around the same time by more than luck would put them: stands), synthesizes an
  * abstract "what performs" directive, has an LLM JUDGE explain the change + guard regression, and
  * writes an immutable version snapshot so an operator can see the rationale + evidence and revert
  * to any prior point. Gated by POST_PATTERNS_LEARN_ENABLED; fail-soft (a model/Firestore blip keeps
@@ -71,12 +70,14 @@ export function injectionCohortForNode(nodeId: string): "injected" | "holdout" {
 
 export interface ClusterMemberAgg {
   id: string;
+  /** The kind of post it is: its cluster. */
+  kind: string;
   day: string;
   /** It clearly did better than the brand's usual (didBetter), or worse (didWorse). */
   above: boolean;
   below: boolean;
-  /** How far its log outcome was from the usual of its own time, so an account that grows doesn't make
-   *  a better kind of whatever it posts last; */
+  /** How far its log outcome was from the brand's usual when it was scored. That still favours the latest
+   *  posts of an account that grows, so a kind is only held to others from around the same time (heldToOthers); */
   beyond: number;
   /** and that usual, written the same way. */
   usualU: number;
@@ -90,7 +91,7 @@ export interface ClusterAgg {
   clusterId: string;
   members: ClusterMemberAgg[];
 }
-/** A kind of post, and the brand's other posts it is held to. */
+/** A kind of post, and the brand's other posts it is held to: those from around the same time. */
 export interface HeldCluster extends ClusterAgg {
   others: ClusterMemberAgg[];
 }
@@ -105,6 +106,7 @@ export function groupByCluster(posts: PostPerformance[]): ClusterAgg[] {
     const usualU = logOutcome(p.reward.usual ?? 0);
     const m: ClusterMemberAgg = {
       id: p.sourcePostId ?? p.id,
+      kind: cid,
       day: (p.publishedAt ?? p.createdAt ?? "").slice(0, 10),
       above: didBetter(p.reward, p.measurement.metrics),
       below: didWorse(p.reward),
@@ -122,52 +124,90 @@ export function groupByCluster(posts: PostPerformance[]): ClusterAgg[] {
   return [...map.values()];
 }
 
-/** Each of these kinds of post, held to the posts of all the others. */
+/** How many of the others just before each post of a kind it is held to, and how many just after. */
+const BESIDE = 3;
+
+/** Each of these kinds of post, held to the few others just before each of its own posts and the few just
+ *  after, from its first to its last. A launch, or an account that grows, lifts whatever comes out in it: posts
+ *  from weeks that had none of a kind say nothing of it. */
 export function heldToOthers(clusters: ClusterAgg[]): HeldCluster[] {
-  return clusters.map((c) => ({ ...c, others: clusters.filter((o) => o !== c).flatMap((o) => o.members) }));
+  return clusters.map((c) => {
+    const days = c.members.map((m) => m.day).sort();
+    const others = clusters
+      .filter((o) => o !== c)
+      .flatMap((o) => o.members)
+      .filter((m) => m.day >= days[0]! && m.day <= days.at(-1)!)
+      .sort((a, b) => a.day.localeCompare(b.day));
+    const beside = days.flatMap((day) => {
+      const upTo = others.filter((m) => m.day <= day).length;
+      return others.slice(Math.max(0, upTo - BESIDE), upTo + BESIDE);
+    });
+    return { ...c, others: [...new Set(beside)] };
+  });
 }
 
 const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const beyond = (posts: ClusterMemberAgg[]): number[] => posts.map((m) => m.beyond);
-/** Whether it happened again and again, and not in one good week, or one bad one. */
-const again = (posts: ClusterMemberAgg[]): boolean => posts.length >= K_CLUSTER && new Set(posts.map((m) => isoWeekOf(m.day))).size >= K_WEEKS;
+const typicalActions = (posts: ClusterMemberAgg[]): number => median(posts.map((m) => m.actions));
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Proven clusters, strongest first: their posts clearly did better again and again, and all of them
- * together, the poor ones too, stand above the brand's other posts by more than luck would put them.
- * `clusters` is every kind on the channel. Held to the others and not to the usual: on an account that
- * grows, or where a few posts take off, any kind of post is above the usual more often than below it.
- */
-export function promotedClusters(clusters: ClusterAgg[]): HeldCluster[] {
-  return heldToOthers(clusters)
-    .filter((c) => again(c.members.filter((m) => m.above)) && standing(beyond(c.members), beyond(c.others)) >= SURE)
-    .sort((a, b) => mean(b.members.map((m) => m.rBaseline)) - mean(a.members.map((m) => m.rBaseline)));
+/** Whether it happened again and again, and not in one good week, or one bad one: counting only posts that
+ *  came out a week or more after the last one counted. */
+function again(posts: ClusterMemberAgg[]): boolean {
+  let times = 0;
+  let last = -Infinity;
+  for (const at of posts.map((m) => Date.parse(m.day)).sort((a, b) => a - b)) {
+    if (at - last < WEEK_MS) continue;
+    times += 1;
+    last = at;
+  }
+  return posts.length >= K_CLUSTER && times >= K_WEEKS;
 }
 
 /**
- * Underperforming clusters → the AVOID signal, asked for as surely as the proven ones: clearly worse
- * again and again, and together below the others that aren't proven (beside a really good kind, every
- * ordinary one would be one to avoid). Never a kind that gets more engagement in all than those do: a
- * post that travels far gets less per view.
+ * Whether a kind of post is better than the others it is held to (`side` 1), or worse (-1):
+ * - its posts clearly were, again and again;
+ * - all of them together, whatever each one did, stand apart from the others by more than luck would put
+ *   them, and still do with any one other kind left out: beside one really poor kind, every ordinary one
+ *   stands above "the others";
+ * - it gets no less engagement in all than they do, or for a worse one no more. A post few people see gets
+ *   more for each view, and one that travels far gets less.
+ * It is held to the others and not to the usual: on an account that grows, or where a few posts take off,
+ * any kind of post is above the usual more often than below it.
  */
-export function avoidClusters(clusters: ClusterAgg[], promoted: ClusterAgg[]): HeldCluster[] {
-  const proven = new Set(promoted.map((c) => c.clusterId));
-  return heldToOthers(clusters.filter((c) => !proven.has(c.clusterId))).filter(
-    (c) =>
-      again(c.members.filter((m) => m.below)) &&
-      standing(beyond(c.members), beyond(c.others)) <= -SURE &&
-      median(c.members.map((m) => m.actions)) <= median(c.others.map((m) => m.actions)),
+function stands({ members, others }: HeldCluster, side: 1 | -1): boolean {
+  const sure = (these: ClusterMemberAgg[]) => side * standing(beyond(members), beyond(these)) >= SURE;
+  return (
+    again(members.filter((m) => (side === 1 ? m.above : m.below))) &&
+    sure(others) &&
+    [...new Set(others.map((m) => m.kind))].every((kind) => sure(others.filter((m) => m.kind !== kind))) &&
+    side * (typicalActions(members) - typicalActions(others)) >= 0
   );
 }
 
-/** How much more engagement per view a kind of post typically got than the others: 0.38 is 38% more. The
- *  middle difference of every pair of one of each, so it is never less for one that stands above them.
- *  Null where the usual post gets none, so there is no share to give. */
+/** Proven clusters, strongest first: better than the brand's other posts (stands). `clusters` is every
+ *  kind on the channel. */
+export function promotedClusters(clusters: ClusterAgg[]): HeldCluster[] {
+  return heldToOthers(clusters)
+    .filter((c) => stands(c, 1))
+    .sort((a, b) => mean(b.members.map((m) => m.rBaseline)) - mean(a.members.map((m) => m.rBaseline)));
+}
+
+/** Underperforming clusters → the AVOID signal, asked for as surely as the proven ones: worse than the
+ *  others that aren't proven (beside a really good kind, every ordinary one would be one to avoid). */
+export function avoidClusters(clusters: ClusterAgg[], promoted: ClusterAgg[]): HeldCluster[] {
+  const proven = new Set(promoted.map((c) => c.clusterId));
+  return heldToOthers(clusters.filter((c) => !proven.has(c.clusterId))).filter((c) => stands(c, -1));
+}
+
+/** How much more engagement per view a kind of post typically got than the others: 0.38 is 38% more, and
+ *  -1, all of it less, is the least there is. The middle difference of every pair of one of each, so it is
+ *  never less for one that stands above them. Null where the usual post gets none, so there is no share to give. */
 export function meanLift({ members, others }: Omit<HeldCluster, "clusterId">): number | null {
   const usual = median(members.map((m) => m.usualU));
   if (!usual) return null;
   const more = median(members.flatMap((a) => others.map((b) => a.beyond - b.beyond)));
-  return Number((rateOf(usual + more) / rateOf(usual) - 1).toFixed(3));
+  return Number((rateOf(Math.max(0, usual + more)) / rateOf(usual) - 1).toFixed(3));
 }
 
 /** A lift as it is stored: left out when there is none to give. Never null: a build from before this
@@ -182,7 +222,7 @@ const liftField = (c: HeldCluster): { meanLift?: number } => {
  *  avoid), so mixed evidence reads as mixed. */
 function proofWords(c: Omit<HeldCluster, "clusterId">, whose: "your" | "the brand's", side: "above" | "below" = "above"): string {
   const lift = meanLift(c);
-  const typically = lift === null ? "" : `, typically with ${Math.abs(Math.round(lift * 100))}% ${lift < 0 ? "less" : "more"} engagement per view than ${whose} other posts`;
+  const typically = lift === null ? "" : `, typically with ${Math.abs(Math.round(lift * 100))}% ${lift < 0 ? "less" : "more"} engagement per view than ${whose} other posts from around the same time`;
   return `${c.members.length} posts${typically}, ${c.members.filter((m) => m[side]).length} of them clearly ${side} ${whose} usual`;
 }
 
@@ -208,9 +248,10 @@ function renderAvoidBlock(clusters: HeldCluster[]): string {
 
 /** The evidence's own rationale, for a judge verdict that gives none (still transparent and evidence based). */
 export function deterministicRationale(promoted: HeldCluster[]): string {
-  const members = promoted.flatMap((c) => c.members);
-  const others = (promoted[0]?.others ?? []).filter((m) => !members.includes(m));
-  return `Learned from ${promoted.length} proven pattern${promoted.length === 1 ? "" : "s"}: ${proofWords({ members, others }, "your")}.`;
+  const [strongest] = promoted;
+  if (!strongest) return "";
+  const learned = promoted.length === 1 ? "Learned from one proven kind of post:" : `Learned from ${promoted.length} proven kinds of post. The strongest:`;
+  return `${learned} ${proofWords(strongest, "your")}.`;
 }
 
 // ── LLM synthesis + judge (impure) ──────────────────────────────────────────────────────
@@ -462,7 +503,7 @@ export async function revertToVersion(
         directive: v.directive ?? null,
         perform: v.perform,
         avoid: v.avoid,
-        judgeRationale: `Went back to v${toVersion}. Learning is paused until you resume it.`,
+        judgeRationale: `The same guidance as v${toVersion}, from when someone went back to it.`,
         evidence: v.evidence,
         championScore: v.championScore ?? null,
         createdBy: "revert",
@@ -477,7 +518,7 @@ export async function revertToVersion(
     directive: v.directive ?? null,
     perform: v.perform,
     avoid: v.avoid,
-    sampleCount: frag?.sampleCount ?? 0,
+    sampleCount: v.evidence.reduce((posts, e) => posts + e.support, 0),
     championScore: v.championScore ?? null,
     activeVersion: newVersion,
     latestVersion: newVersion,

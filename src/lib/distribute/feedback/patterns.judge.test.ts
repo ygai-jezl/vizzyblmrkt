@@ -64,10 +64,10 @@ function post(id: string, day: string, kind = "c1", rate = 0.08): PostPerformanc
     reward: { ...reward, computedAt: at },
   };
 }
-/** Five of one kind over three weeks, and a dozen others that got what the brand usually gets. */
-const OTHERS = Array.from({ length: 12 }, (_, i) => post(`other${i}`, `2026-10-${10 + i}`, `other${i}`, 0.02));
+/** Five of one kind over three weeks, and a dozen others from those weeks that got what the brand usually gets. */
+const OTHERS = Array.from({ length: 12 }, (_, i) => post(`other${i}`, `2026-11-${String(5 + i).padStart(2, "0")}`, `other${i}`, 0.02));
 const KIND = ["a", "b", "c", "d", "e"];
-const PROMOTED = [...["2026-11-02", "2026-11-04", "2026-11-06", "2026-11-12", "2026-11-18"].map((day, i) => post(KIND[i]!, day)), ...OTHERS];
+const PROMOTED = [...["2026-11-02", "2026-11-04", "2026-11-06", "2026-11-12", "2026-11-20"].map((day, i) => post(KIND[i]!, day)), ...OTHERS];
 
 function brand(existing?: string): Tenant {
   const fragments = existing
@@ -206,22 +206,25 @@ describe("a safe verdict", () => {
 
 describe("what the model is told", () => {
   it("is every post of a kind, what they typically got and how many did better, with the best and the worst of them shown", async () => {
+    const more = (month: number, from: number, n: number) => Array.from({ length: n }, (_, i) => `2026-${month}-${from + i}`).map((day) => post(`more ${day}`, day, `more ${day}`, 0.02));
     vi.mocked(listScoredForChannel).mockResolvedValue([
-      ...[0.05, 0.09, 0.02, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05].map((rate, i) => post(`mixed${i}`, `2026-10-${String(i * 3 + 1).padStart(2, "0")}`, "mixed", rate)),
-      ...[0.2, 0.22, 0.2, 0.2, 0.2].map((rate, i) => post(`strong${i}`, `2026-1${i % 2}-1${i}`, "strong", rate)),
+      ...[0.05, 0.09, 0.02, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05].map((rate, i) => post(`mixed${i}`, `2026-11-${String(i * 3 + 1).padStart(2, "0")}`, "mixed", rate)),
+      ...[0.2, 0.22, 0.2, 0.2, 0.2].map((rate, i) => post(`strong${i}`, `2026-1${i % 3}-1${i}`, "strong", rate)),
       ...[0.005, 0.002, 0.004, 0.004, 0.005].map((rate, i) => post(`flop${i}`, `2026-1${i % 3}-2${i}`, "flop", rate)),
       ...OTHERS,
-      ...["more", "most"].flatMap((as) => OTHERS.map((p) => ({ ...p, id: `${as} ${p.id}`, clusterId: `${as} ${p.id}` }))),
+      ...more(10, 20, 6),
+      ...more(11, 17, 12),
+      ...more(12, 17, 6),
     ]);
     judgeSays(SAFE);
     const db = new FakeFirestore();
     await pass(db);
     const [synthesis, verdict] = asked();
-    const strong = "#1 [5 posts, typically with 900% more engagement per view than the brand's other posts, 5 of them clearly above the brand's usual]\nFresh sourdough question strong1";
-    const mixed = "#2 [10 posts, typically with 150% more engagement per view than the brand's other posts, 9 of them clearly above the brand's usual]\nFresh sourdough question mixed1";
+    const strong = "#1 [5 posts, typically with 900% more engagement per view than the brand's other posts from around the same time, 5 of them clearly above the brand's usual]\nFresh sourdough question strong1";
+    const mixed = "#2 [10 posts, typically with 150% more engagement per view than the brand's other posts from around the same time, 9 of them clearly above the brand's usual]\nFresh sourdough question mixed1";
     expect(synthesis).toContain(`${strong}\n\n${mixed}`);
-    expect(synthesis).toContain("- [5 posts, typically with 80% less engagement per view than the brand's other posts, 5 of them clearly below the brand's usual] Fresh sourdough question flop1");
-    expect(verdict).toContain("#1 5 posts, typically with 900% more engagement per view than the brand's other posts, 5 of them clearly above the brand's usual\n#2 10 posts, typically with 150% more");
+    expect(synthesis).toContain("- [5 posts, typically with 80% less engagement per view than the brand's other posts from around the same time, 5 of them clearly below the brand's usual] Fresh sourdough question flop1");
+    expect(verdict).toContain("#1 5 posts, typically with 900% more engagement per view than the brand's other posts from around the same time, 5 of them clearly above the brand's usual\n#2 10 posts, typically with 150% more");
     // The panel counts every post of the kinds it learned from.
     expect(setTenantLearnedChannelPatterns).toHaveBeenCalledWith(ctx.tenantId, "linkedin", expect.objectContaining({ sampleCount: 15 }), 0, db);
   });

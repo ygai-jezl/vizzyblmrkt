@@ -40,11 +40,12 @@ export const EXEMPLAR_MIN = envNum("POST_REWARD_EXEMPLAR_MIN", 0.3);
 export const K_CLUSTER = envInt("POST_REWARD_PROMOTE_K", 3);
 /** each this far from the brand's usual (R_baseline; about z ≥ 0.6), */
 export const R_PROMOTE = envNum("POST_REWARD_PROMOTE_R", 0.3);
-/** in this many different weeks: a launch lifts everything that comes out beside it. */
+/** this many of them a week or more apart: one good week lifts everything that comes out in it. */
 export const K_WEEKS = envInt("POST_REWARD_PROMOTE_WEEKS", 3);
-/** And all its posts together stand this far from the others (standing). Over half a year an ordinary
- *  kind of post gets there by luck on fewer than one made up account in ten, and on one in five where
- *  each kind has whole weeks to itself, some of them good for everything. */
+/** And all its posts together stand this far from the others from around the same time (standing). Over half
+ *  a year an ordinary kind of post got there by luck on three made up accounts in a hundred at most, and on
+ *  more only where it came out in launch weeks alone or beside two really poor kinds. One that got twice as
+ *  much for each view did on 15 to 50 in a hundred with a post a week, most with three and nearly all with five. */
 export const SURE = 3;
 
 /** How much the prior's spread counts for, in posts, beside a brand's own few. */

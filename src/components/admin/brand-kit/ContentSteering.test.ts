@@ -29,12 +29,12 @@ const channel: ChannelSteeringState = {
 const shown = (initialChannels: ChannelSteeringState[] | null, inUse = true) =>
   renderToStaticMarkup(createElement(ContentSteering, { initialChannels, inUse })).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|").replace(/&#x27;/g, "'");
 
-const NOT_FOLLOWED = "New posts don't follow this yet. YouGrow is only learning for now.";
+const NOT_FOLLOWED = "New posts don't follow this guidance yet. They may still be written with your best posts as examples.";
 
 describe("what a learned pattern has to show for itself", () => {
   it("is how many posts there are of its kind, and how much more engagement for each view they typically got", () => {
     const words = shown([channel]);
-    for (const proof of ["|4 posts · 38% above your other posts|", "4 posts · 250% above your other posts"]) expect(words).toContain(proof);
+    for (const proof of ["|4 posts · 38% more per view|", "|4 posts · 250% more per view|"]) expect(words).toContain(proof);
     // Not all seven are proof of it: some of them may have done no better than usual.
     expect(words).toContain("v2 · from 7 posts");
     // With nothing to measure against (its usual post gets none), only how many.
@@ -54,11 +54,9 @@ describe("whether new posts follow it", () => {
   });
 
   it("is said before anything is learned too, with what it takes to learn something", () => {
-    const takes = "once it has done better than your other posts again and again, in at least three different weeks and by more than luck would explain.";
-    for (const inUse of [true, false]) expect(shown([], inUse)).toContain(takes);
-    expect(shown([])).toContain("It then writes guidance that new posts follow, and shows it here, with its reasons and the posts behind it.");
-    expect(shown([])).not.toContain("don't follow");
-    expect(shown([], false)).toContain("It then writes guidance and shows it here, with its reasons and the posts behind it. New posts don't follow it yet.");
+    const takes = "when it keeps doing better than your other posts from around the same time: more engagement for each view and no less in all, three times or more, a week or more apart, and by more than luck would explain. It then writes guidance for new posts and shows it here, with its reasons and how many posts are behind it.";
+    expect(shown([])).toContain(`${takes}|`);
+    expect(shown([], false)).toContain(`${takes} ${NOT_FOLLOWED}|`);
   });
 });
 

@@ -56,6 +56,16 @@ describe("revertToVersion", () => {
     expect(setTenantLearnedChannelPatterns).toHaveBeenLastCalledWith("ten_lumen", "linkedin", expect.objectContaining({ activeVersion: 5, latestVersion: 5, frozen: true }), undefined, db);
   });
 
+  it("says what it is in words that stay true once learning goes on, and counts the posts behind it, not behind the one turned away from", async () => {
+    const db = new FakeFirestore();
+    const kinds = [4, 3].map((support, i) => ({ clusterId: `kind${i}`, support, meanLift: 0.5, samplePostIds: [] }));
+    await appendPatternVersion(ctx, { channel: "linkedin", version: 1, directive: "Open with a question.", perform: [], avoid: [], judgeRationale: "First.", evidence: kinds, championScore: null, createdBy: "auto", createdAt: "2026-11-01T10:00:00.000Z" }, db);
+    expect(await revertToVersion(ctx, "linkedin", 1, db)).toEqual({ ok: true });
+    const kept = db.dump(LEARNED_PATTERN_VERSIONS).find((v) => v.createdBy === "revert");
+    expect(kept).toMatchObject({ judgeRationale: "The same guidance as v1, from when someone went back to it.", evidence: kinds });
+    expect(setTenantLearnedChannelPatterns).toHaveBeenLastCalledWith("ten_lumen", "linkedin", expect.objectContaining({ sampleCount: 7 }), undefined, db);
+  });
+
   it("says no, and changes nothing, when what is stored can't be read just now", async () => {
     vi.mocked(setTenantLearnedChannelPatterns).mockClear();
     const db = await seeded();

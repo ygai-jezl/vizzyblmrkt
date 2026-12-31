@@ -17,7 +17,7 @@ import {
   EXEMPLAR_MIN,
   type Baseline,
 } from "./reward";
-import { deletePerformanceExemplars, listSettledForReward, listBaselineCohort, writePostReward } from "@/lib/tenant";
+import { deletePerformanceExemplars, listSettledForReward, listBaselineCohort, readPostPerformance, writePostReward } from "@/lib/tenant";
 import { writePostPerfVector, findNearestPostVectors } from "@/lib/tenant/postVectors";
 import { refreshLearnedPostPatterns } from "./patterns";
 import { STEERING_CHANNELS } from "./steeringState";
@@ -155,6 +155,13 @@ async function scorePost(ctx: TenantContext, post: Settled, baseline: Baseline, 
   return { ...post, reward, clusterId, rewardStatus: "scored" };
 }
 
+/** Deletes the example kept for a post that then couldn't be scored, as it stays as it was. The record is
+ *  read again first: it promises the example when it was saved after all, or when another run scored it. */
+async function takeBack(ctx: TenantContext, post: Settled, db?: FirestoreLike): Promise<void> {
+  const record = await readPostPerformance(ctx, post.id, db);
+  if (!record?.reward?.example) await deletePerformanceExemplars(ctx, [exemplarId(ctx.tenantId, post.sourcePostId)], db);
+}
+
 /** The floors: a post too few people saw says nothing, and one they did next to nothing with is never
  *  taken for a good one, though it counts. */
 function floored({ R_final, tier }: Pick<PostReward, "R_final" | "tier">, metrics: MetricRaw): Pick<PostReward, "R_final" | "tier"> {
@@ -210,17 +217,23 @@ async function reconcileChannels(ctx: TenantContext, time: LearningTime, db?: Fi
     const scored = new Map(cohort.map((p) => [p.id, p]));
     /** The kinds of post one of which just did better. */
     const better = new Set<string>();
-    // The new ones first, as only they have no answer yet. Of each, the oldest first, so a post finds
-    // the ones it repeats scored already.
-    for (const post of [...settled.sort(byPublished), ...again.sort(byPublished)]) {
-      if (noTime()) break;
+    // The oldest first, so a post finds the ones it repeats told already. Those with a kind go last, as no
+    // other post waits for them; and once a second look fails the new ones go next, as only they have no
+    // answer yet.
+    const queue = [...settled, ...again].sort((a, b) => Number(Boolean(a.clusterId)) - Number(Boolean(b.clusterId)) || byPublished(a, b));
+    let newFirst = false;
+    while (queue.length && !noTime()) {
+      const [post] = queue.splice(newFirst ? Math.max(0, queue.findIndex((p) => !p.reward)) : 0, 1);
+      if (!post) break;
       try {
         const done = await scorePost(ctx, post, usualBeside(post), [...scored.values()], db);
         scored.set(done.id, done);
         if (didBetter(done.reward, done.measurement.metrics)) better.add(done.clusterId ?? done.id);
         count += 1;
       } catch (err) {
+        newFirst = true;
         console.warn("[reconcile] score failed for", post.id, message(err));
+        await takeBack(ctx, post, db).catch(() => undefined);
       }
     }
     // One of them may be proven by it → re-synthesize the channel's learned directive (fail-soft +

@@ -21,13 +21,14 @@ export async function loadSlideBrand(ctx: TenantContext, tenant: Tenant | null, 
   const looks = { dark: lookFor(colors, "dark"), light: lookFor(colors, "light") };
   const name = tenant?.tenantName?.trim() || "Your brand";
   const language = writingLanguageOf(tenant);
-  const [fonts, logo] = await Promise.all([openFonts(await fontSources(ctx, tenant), [name, ...words, capitals(SWIPE[language] ?? "", language), madeUpNote(language)], language), logoOf(ctx, tenant)]);
+  const [{ fonts, tooDetailed }, { logo, unreadable }] = await Promise.all([openFonts(await fontSources(ctx, tenant), [name, ...words, capitals(SWIPE[language] ?? "", language), madeUpNote(language)], language), logoOf(ctx, tenant)]);
   return {
     name,
     language,
     fonts,
     looks,
     logos: { dark: logo && (await logoOn(logo, looks.dark)), light: logo && (await logoOn(logo, looks.light)) },
+    trouble: [...(unreadable ? ["logo" as const] : []), ...(tooDetailed ? ["small_words" as const] : [])],
   };
 }
 
@@ -40,14 +41,15 @@ export function slideAccent(tenant: Tenant | null): string {
 /** Opening a logo takes a tenth of a second, and its file never changes under its name. */
 const logos = rememberer<OpenLogo | null>(20);
 
-async function logoOf(ctx: TenantContext, tenant: Tenant | null): Promise<OpenLogo | null> {
-  if (tenant?.imageStyle?.logoOnSocial === false) return null;
+async function logoOf(ctx: TenantContext, tenant: Tenant | null): Promise<{ logo: OpenLogo | null; unreadable?: boolean }> {
+  if (tenant?.imageStyle?.logoOnSocial === false) return { logo: null };
   const row = await getPrimaryLogo(ctx).catch(() => null);
-  if (!row) return null;
-  return logos(`${ctx.tenantId}/${row.filename}`, async () => {
+  if (!row) return { logo: null };
+  const logo = await logos(`${ctx.tenantId}/${row.filename}`, async () => {
     const file = await readBrandLogo(ctx.tenantId, row.filename).catch(() => null);
     return file && { keep: await openLogo(file.bytes) };
   });
+  return { logo, unreadable: !logo };
 }
 
 /** How heavy each of a slide's fonts should be, and which of Brand's text styles name it. */
@@ -64,7 +66,7 @@ const ALWAYS = "→ 0123456789 / . , *";
 /** The most lines and curves a letter of small words may have. A font drawn to look like chalk has three times as many: it's for headlines. Small, it can't be read, and a slide full of it takes four times the server's memory. */
 const SMALL_WORDS = 600;
 
-async function openFonts(sources: FontSources, words: string[], language: string): Promise<Record<FontRole, SlideFont>> {
+async function openFonts(sources: FontSources, words: string[], language: string): Promise<{ fonts: Record<FontRole, SlideFont>; tooDetailed: boolean }> {
   const said = words.join(" ");
   // Small labels are set in capitals.
   const text = `${said} ${capitals(said, language)} ${ALWAYS}`;
@@ -74,12 +76,17 @@ async function openFonts(sources: FontSources, words: string[], language: string
     if (!files.has(bytes)) files.set(bytes, openFont(bytes));
     return files.get(bytes)!;
   };
+  let tooDetailed = false;
   const open = async ({ role, weight, styles }: (typeof WANTED)[FontRole]): Promise<SlideFont> => {
     const near = role === "heading" ? 700 : 400;
     let font: FontFile | null = null;
     for await (const file of brandFontFiles(sources, role, weight, styles)) {
       const next = opened(file.bytes);
-      if (!next || (role === "body" && next.detail(text) > SMALL_WORDS)) continue;
+      if (!next) continue;
+      if (role === "body" && next.detail(text) > SMALL_WORDS) {
+        tooDetailed = true;
+        continue;
+      }
       font = next;
       break;
     }
@@ -91,5 +98,5 @@ async function openFonts(sources: FontSources, words: string[], language: string
     return withSpares(font, spares.filter((spare) => spare !== null));
   };
   const fonts = await Promise.all(FONT_ROLES.map(async (role) => [role, await open(WANTED[role])] as const));
-  return Object.fromEntries(fonts) as Record<FontRole, SlideFont>;
+  return { fonts: Object.fromEntries(fonts) as Record<FontRole, SlideFont>, tooDetailed };
 }

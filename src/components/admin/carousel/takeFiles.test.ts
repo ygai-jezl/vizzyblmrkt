@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EDITOR_WORDS, FILE_WORDS as W } from "@/lib/carousel/words";
-import { fileName, makeFiles, pdfOf, picturesOf } from "./takeFiles";
+import { CHECK_WORDS, EDITOR_WORDS, FILE_WORDS as W } from "@/lib/carousel/words";
+import { fileName, makeFiles, pdfOf, picturesOf, saveAs } from "./takeFiles";
 
 const asked = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 beforeEach(() => vi.stubGlobal("fetch", asked));
@@ -27,6 +27,8 @@ describe("having a carousel's files made", () => {
     expect(await make(409, { error: "font_too_detailed" })).toEqual({ say: EDITOR_WORDS.font });
     expect(await make(409, { error: "no_slides" })).toEqual({ say: W.noSlides });
     expect(await make(409, { error: "pictures_gone", slides: [2, 5] })).toEqual({ say: W.picturesGone([2, 5]) });
+    expect(await make(409, { error: "unfinished", name: false, slides: [3] })).toEqual({ say: CHECK_WORDS.slides([3]) });
+    expect(await make(409, { error: "unfinished", name: true, slides: [] })).toEqual({ say: CHECK_WORDS.name });
     expect(await make(502, { error: "not_kept" })).toEqual({ say: W.failed });
     expect(await make(504, undefined)).toEqual({ say: W.failed });
     asked.mockRejectedValue(new TypeError("offline"));
@@ -66,6 +68,23 @@ describe("taking them away", () => {
     kept("c.pdf");
     await expect(pdfOf("ws_1", files)).rejects.toThrow("404");
   });
+});
+
+it("hands a file to the browser under its name, and lets go of it a minute later", () => {
+  vi.useFakeTimers();
+  const did: string[] = [];
+  const link = { click: () => did.push("click"), remove: () => did.push("remove") };
+  vi.stubGlobal("document", { createElement: () => link, body: { append: () => did.push("append") } });
+  const free = vi.spyOn(URL, "revokeObjectURL");
+  saveAs(new Blob(["x"]), "Bread.pdf");
+  const { href, download } = link as typeof link & { href: string; download: string };
+  expect([href.startsWith("blob:"), download, did]).toEqual([true, "Bread.pdf", ["append", "click", "remove"]]);
+  vi.advanceTimersByTime(59_000);
+  expect(free).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(2_000);
+  expect(free.mock.calls).toEqual([[href]]);
+  free.mockRestore();
+  vi.useRealTimers();
 });
 
 describe("the name of a file somebody downloads", () => {

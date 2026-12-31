@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Side } from "./boxes";
-import { cleanEdges, crossed, greysWidth, type Greys } from "./edges";
+import { cleanEdges, crossed, cutsThrough, greysWidth, type Greys } from "./edges";
 import type { Area } from "./types";
 
 /** A laptop's screen of 1,440 by 900, two pixels to each of the page's: rows of words with a gap between every two, in two columns. */
@@ -79,5 +79,30 @@ describe("the edges of a crop", () => {
     // The same screen at twice the pixels, read at half of them.
     const rough = { x: 812, y: 360, width: 800, height: 452 };
     expect(cleanEdges(rough, greys, { width: 5760, height: 3600 }, ["left"]).x).toBe(794);
+  });
+});
+
+describe("a crop that cuts through something", () => {
+  const through = (area: Area, sides: Side[] = ["top", "bottom", "left", "right"]) => cutsThrough(area, greys, screen, sides);
+  it("is said of one that could have missed it, and only of the sides that show", () => {
+    const tidy = { x: 280, y: 180, width: 400, height: 226 };
+    // Between two letters of a word: the line itself runs into nothing.
+    const rough = { ...tidy, width: 450 };
+    expect(crossed(greys, true, 730, [180, 406])).toBe(0);
+    expect([through(tidy), through(rough), through(rough, ["top", "left", "bottom"]), through(rough, ["right"])]).toEqual([false, true, false, true]);
+    for (const area of [{ ...tidy, x: 320 }, { ...tidy, y: 204 }, { ...tidy, height: 185 }]) expect([through(area), through(clean(area))]).toEqual([true, false]);
+  });
+
+  it("is never said of the picture's own edge, nor of a photo", () => {
+    expect(through({ x: 0, y: 0, ...screen })).toBe(false);
+    let seed = 3;
+    const grain = Uint8Array.from({ length: 400 * 300 }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256);
+    expect(cutsThrough({ x: 61, y: 47, width: 200, height: 120 }, { data: grain, width: 400, height: 300 }, { width: 400, height: 300 }, ["top", "bottom", "left", "right"])).toBe(false);
+  });
+
+  it("isn't said when a side stands right beside a word and through none", () => {
+    // The last pixel before a word: moving would make it nicer, and nothing is cut.
+    const beside = { x: 299, y: 180, width: 381, height: 226 };
+    expect([through(beside, ["left"]), crossed(greys, true, 299, [180, 406])]).toEqual([false, 0]);
   });
 });

@@ -70,12 +70,14 @@ describe("the fonts slides are set in", () => {
   it("keep a very ornate one for headlines, and set small words in the next", async () => {
     google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 700) : null));
     const chalk = tenant(styles({ title: "Chalk", body: "Chalk" }));
-    const { fonts } = await loadSlideBrand(ctx, chalk, ["Bake"]);
-    const plain = (await loadSlideBrand(ctx, null, ["Bake"])).fonts.body;
+    const { fonts, trouble } = await loadSlideBrand(ctx, chalk, ["Bake"]);
+    const { trouble: none, fonts: { body: plain } } = await loadSlideBrand(ctx, null, ["Bake"]);
+    expect([trouble, none]).toEqual([["small_words"], []]);
     expect([fonts.headline.width("Bake", 100), fonts.body.width("Bake", 100)]).toEqual([240, plain.width("Bake", 100)]);
     // One with four hundred corners a letter does for both.
     google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 400) : null));
-    expect((await loadSlideBrand(ctx, chalk, ["Bake"])).fonts.body.width("Bake", 100)).toBe(240);
+    const both = await loadSlideBrand(ctx, chalk, ["Bake"]);
+    expect([both.fonts.body.width("Bake", 100), both.trouble]).toEqual([240, []]);
   });
 
   it("are the ones YouGrow ships when the brand has none, or its file can't be drawn with", async () => {
@@ -158,6 +160,7 @@ describe("the colours and the logo slides use", () => {
     files.readBrandLogo.mockResolvedValue({ bytes: black, contentType: "image/png" });
     const brand = await loadSlideBrand(ctx, tenant({ brandKit: { palette } }), ["Hi"]);
     expect(files.readBrandLogo).toHaveBeenCalledWith("ten_A", "black.png");
+    expect(brand.trouble).toEqual([]);
     const middle = async (image: Uint8Array) => [...(await sharp(image).extract({ left: 50, top: 40, width: 1, height: 1 }).raw().toBuffer())];
     expect(await middle(brand.logos.dark!.image)).toEqual([255, 255, 255, 255]);
     expect(await middle(brand.logos.light!.image)).toEqual([0, 0, 0, 255]);
@@ -172,13 +175,13 @@ describe("the colours and the logo slides use", () => {
   it("do without the logo when Brand keeps it off social pictures, or it can't be read", async () => {
     logos.getPrimaryLogo.mockResolvedValue({ filename: "unread.png" });
     files.readBrandLogo.mockResolvedValue(null);
-    for (let i = 0; i < 2; i++) expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
+    for (let i = 0; i < 2; i++) expect(await loadSlideBrand(ctx, tenant(), ["Hi"])).toMatchObject({ logos: { dark: null, light: null }, trouble: ["logo"] });
     // It may be back the next time.
     expect(files.readBrandLogo).toHaveBeenCalledTimes(2);
     logos.getPrimaryLogo.mockRejectedValueOnce(new Error("offline"));
     expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
     files.readBrandLogo.mockClear();
-    await loadSlideBrand(ctx, tenant({ imageStyle: { logoOnSocial: false } }), ["Hi"]);
+    expect((await loadSlideBrand(ctx, tenant({ imageStyle: { logoOnSocial: false } }), ["Hi"])).trouble).toEqual([]);
     expect(files.readBrandLogo).not.toHaveBeenCalled();
   });
 

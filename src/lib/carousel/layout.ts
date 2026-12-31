@@ -29,7 +29,11 @@ export interface SlideBrand {
   fonts: Record<FontRole, SlideFont>;
   looks: Record<Tone, Look>;
   logos: Record<Tone, Logo | null>;
+  /** What of Brand couldn't be used as it is, so somebody can put it right there. */
+  trouble?: BrandTrouble[];
 }
+/** `logo`: its file can't be opened, so slides give the name alone. `small_words`: the brand's own font is too detailed for small words, so another one sets them. */
+export type BrandTrouble = "logo" | "small_words";
 
 export interface LaidOut {
   slide: Slide;

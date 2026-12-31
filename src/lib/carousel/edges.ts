@@ -53,6 +53,23 @@ export function cleanEdges(area: Area, greys: Greys, picture: { width: number; h
   return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
 
+/** Whether one of the sides runs through something it could have missed by moving a little. In a photo nothing could, so it never does. */
+export function cutsThrough(area: Area, greys: Greys, picture: { width: number; height: number }, sides: readonly Side[]): boolean {
+  const clean = cleanEdges(area, greys, picture, sides);
+  const scale = greys.width / picture.width;
+  const [left, top, right, bottom] = [area.x, area.y, area.x + area.width, area.y + area.height].map((n) => Math.round(n * scale)) as [number, number, number, number];
+  const moved = { left: clean.x !== area.x, top: clean.y !== area.y, right: clean.x + clean.width !== area.x + area.width, bottom: clean.y + clean.height !== area.y + area.height };
+  const line = { left, top, right, bottom };
+  return sides.some((side) => {
+    if (!moved[side]) return false;
+    const upright = side === "left" || side === "right";
+    const runsInto = (beside: number) => crossed(greys, upright, line[side] + beside, upright ? [top, bottom] : [left, right]) > CLEAN;
+    const near = Array.from({ length: BESIDE }, (_, i) => i + 1);
+    // Between two letters it crosses nothing, and still leaves half a word.
+    return runsInto(0) || (near.some((n) => runsInto(-n)) && near.some(runsInto));
+  });
+}
+
 /** The nearest gap to `at`, or `at` itself when there is none. */
 function cleanest(greys: Greys, upright: boolean, at: number, reach: number, [least, most]: [number, number], along: [number, number]): number {
   const known = new Map<number, number>();

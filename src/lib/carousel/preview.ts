@@ -1,8 +1,9 @@
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loadSlideBrand } from "./brand";
+import { adviceOn, type Advice } from "./checks";
 import { altOf, openCovered, type OpenPicture, type Picture } from "./crop";
-import { layOut, type SlideBrand } from "./layout";
+import { layOut, type BrandTrouble, type SlideBrand } from "./layout";
 import type { Tone } from "./look";
 import { measuredPictures } from "./pictures";
 import { cutsOn, wordsOn, type CarouselWords } from "./types";
@@ -17,18 +18,22 @@ export interface SlidePreview {
   /** Characters no font of the brand's could draw, and pictures that are gone or can't be opened. */
   missing: string[];
   gone: string[];
+  /** What would make it better. */
+  advice: Advice[];
 }
 
 export interface CarouselPreview {
   slides: SlidePreview[];
   /** The brand's logo on each ground, where a view only names it. It comes with a look at every slide. */
   logos?: Partial<Record<Tone, string>>;
+  /** What of Brand couldn't be used as it is. It comes with the logos. */
+  brand?: BrandTrouble[];
 }
 
 /** A carousel's slides as they look right now, saved or not. `only`: the ids of the ones to look at. */
 export async function previewCarousel(ctx: TenantContext, words: CarouselWords, only?: readonly string[]): Promise<CarouselPreview> {
   const brand = await loadSlideBrand(ctx, await getTenantById(ctx.tenantId), words.slides.flatMap(wordsOn));
-  return { slides: await lookAt(words, brand, measuredPictures(ctx), only), ...(only ? {} : { logos: logosOf(brand) }) };
+  return { slides: await lookAt(words, brand, measuredPictures(ctx), only), ...(only ? {} : { logos: logosOf(brand), brand: brand.trouble ?? [] }) };
 }
 
 /** Lays slides out without painting them. */
@@ -52,7 +57,7 @@ export async function lookAt({ slides, covers }: CarouselWords, brand: SlideBran
       images.set(picture.image, { picture: id, width: picture.width, height: picture.height });
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: slides.length }, brand, pictures);
-    looks.push({ id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone });
+    looks.push({ id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone, advice: adviceOn(slide, marks.marks, pictures) });
   }
   return looks;
 }

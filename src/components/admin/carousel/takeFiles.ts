@@ -1,5 +1,6 @@
+import type { LeftToDo } from "@/lib/carousel/checks";
 import type { Carousel } from "@/lib/carousel/types";
-import { EDITOR_WORDS, FILE_WORDS as W } from "@/lib/carousel/words";
+import { EDITOR_WORDS, FILE_WORDS as W, saysLeft } from "@/lib/carousel/words";
 import { imageAssetProxyUrl } from "@/lib/content/brandKit";
 
 /** A carousel's files, by their names in the workspace. */
@@ -17,6 +18,7 @@ export async function makeFiles(url: string, version: number): Promise<Made> {
   const out = (await res?.json().catch(() => null)) as { pdf?: string; slides?: string[] | number[]; error?: string; carousel?: Carousel | null } | null;
   if (res?.ok && out?.pdf) return { files: { pdf: out.pdf, slides: out.slides as string[] } };
   if (out?.error === "pictures_gone") return { say: W.picturesGone(out.slides as number[]) };
+  if (out?.error === "unfinished") return { say: saysLeft(out as unknown as LeftToDo) };
   return { say: SAYS[out?.error ?? ""] ?? W.failed, ...(out?.error === "changed" ? { theirs: out.carousel ?? null } : {}) };
 }
 

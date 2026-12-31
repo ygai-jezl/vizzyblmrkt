@@ -6,13 +6,15 @@ import { ArrowLeft, ArrowRight, Copy, Download, Eye, Plus, Redo2, Trash2, Undo2,
 import { Banner, Button } from "@/components/admin/connect/ui";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey } from "@/components/sites/editor/undo";
 import { addSlide, changeSlide, coverPicture, coversOf, emptySlide, moveSlide, newId, removeSlide, wordsOf } from "@/lib/carousel/edit";
-import { CAROUSEL_LIMITS as L, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
-import { EDITOR_WORDS as W, FILE_WORDS } from "@/lib/carousel/words";
+import { unfinished, unfinishedOn } from "@/lib/carousel/checks";
+import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
+import { CHECK_WORDS, EDITOR_WORDS as W, FILE_WORDS, saysLeft } from "@/lib/carousel/words";
 import { CarouselDownload } from "./CarouselDownload";
 import { CarouselPreview } from "./CarouselPreview";
 import { useLooks } from "./looker";
 import type { EditorPicture, Shelf } from "./pictures";
 import { useCarouselSaver } from "./saver";
+import { SlideChecks } from "./SlideChecks";
 import { SlideFields } from "./SlideFields";
 import { readOut, SlideShown } from "./SlideShown";
 import { makeFiles, type Files } from "./takeFiles";
@@ -118,6 +120,8 @@ export function CarouselEditor({
 
   async function files(): Promise<Files | string> {
     if (!latest.current.present.slides.length) return FILE_WORDS.noSlides;
+    const left = unfinished(latest.current.present);
+    if (left) return saysLeft(left);
     // Nothing was changed yet, so what it starts from isn't saved either.
     if (!saving.version && saving.status === "saved") saver.edited(latest.current.present);
     const saved = await saver.now();
@@ -201,12 +205,13 @@ export function CarouselEditor({
               <li key={each.id} className="w-[70px] shrink-0">
                 <button
                   type="button"
-                  aria-label={readOut(each, i + 1, count, its)}
+                  aria-label={`${readOut(each, i + 1, count, its)}${unfinishedOn(each).length ? `. ${CHECK_WORDS.slideLeft}` : ""}`}
                   aria-current={i === at}
                   onClick={() => setSelected(each.id)}
-                  className={`block w-full overflow-hidden rounded ring-2 ${i === at ? "ring-blue-600" : "ring-transparent hover:ring-neutral-300 dark:hover:ring-neutral-700"}`}
+                  className={`relative block w-full overflow-hidden rounded ring-2 ${i === at ? "ring-blue-600" : "ring-transparent hover:ring-neutral-300 dark:hover:ring-neutral-700"}`}
                 >
                   <SlideShown look={its} logos={looks.logos} className="block w-full" />
+                  {unfinishedOn(each).length ? <span aria-hidden title={CHECK_WORDS.slideLeft} className="absolute right-1 top-1 h-2.5 w-2.5 rounded-full border border-white bg-amber-500" /> : null}
                 </button>
               </li>
             );
@@ -236,11 +241,12 @@ export function CarouselEditor({
                 <Icon of={Copy} label={W.copy} disabled={count >= L.slides} onClick={() => add({ ...slide, id: newId() })} />
                 <Icon of={Trash2} label={W.remove} onClick={() => remove(slide)} />
               </div>
-              <div role="status" className="space-y-1 text-xs text-amber-800 dark:text-amber-300">
-                {looks.why ? <p>{NOT_SHOWN[looks.why] ?? W.behind}</p> : null}
-                {look?.missing.length ? <p>{W.leftOut(look.missing.join(" "))}</p> : null}
-                {look?.gone.length ? <p>{W.pictureGone}</p> : null}
-              </div>
+              {looks.why ? (
+                <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
+                  {NOT_SHOWN[looks.why] ?? W.behind}
+                </p>
+              ) : null}
+              <SlideChecks slide={slide} look={look} brand={looks.brand} madeUp={cutsOn(slide).some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp)} />
             </>
           ) : (
             <div className="space-y-3 py-16 text-center text-sm text-neutral-500">

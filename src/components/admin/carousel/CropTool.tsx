@@ -5,7 +5,7 @@ import { X } from "lucide-react";
 import { boxBetween, fitBox, moveBox, pullBox, type Side, type Size } from "@/lib/carousel/boxes";
 import { densityOf } from "@/lib/carousel/crop";
 import type { Area, Cut } from "@/lib/carousel/types";
-import { CROP_WORDS as W, EDITOR_WORDS } from "@/lib/carousel/words";
+import { CROP_WORDS as W, CHECK_WORDS } from "@/lib/carousel/words";
 import { brandAssetFileUrl } from "@/lib/content/brandKit";
 import { cleaned } from "./greysOf";
 import { usePictureSize } from "./pictureSize";
@@ -39,7 +39,7 @@ export function CropTool({ cut, covers, covering, alt, onChange, onCovers, large
   const picture = useRef<HTMLImageElement>(null);
   /** The box in somebody's hand, until they let go. */
   const [held, setHeld] = useState<{ name: string; area: Area } | null>(null);
-  if (size === null) return <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">{EDITOR_WORDS.pictureGone}</p>;
+  if (size === null) return <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">{CHECK_WORDS.pictureGone}</p>;
 
   const src = brandAssetFileUrl(cut.picture);
   const whole = size ?? { width: 1, height: 1 };

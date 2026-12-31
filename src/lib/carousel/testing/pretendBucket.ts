@@ -8,11 +8,13 @@ export const bucket = {
   files: new Map<string, Buffer>(),
   /** What the bucket can't do right now. */
   fails: null as "save" | "delete" | null,
+  /** What happens while the next file is on its way in. */
+  onSave: null as (() => Promise<unknown>) | null,
   /** Every file read, by its key, in order. */
   reads: [] as string[],
   empty() {
     bucket.files.clear();
-    bucket.fails = null;
+    bucket.fails = bucket.onSave = null;
     bucket.reads = [];
   },
   /** The names of the files whose key starts like this. */
@@ -26,7 +28,12 @@ export const storage = {
   getStorage: () => ({
     bucket: () => ({
       file: (key: string) => ({
-        save: async (bytes: Buffer) => (bucket.fails === "save" ? unavailable() : void bucket.files.set(key, bytes)),
+        save: async (bytes: Buffer) => {
+          const meanwhile = bucket.onSave;
+          bucket.onSave = null;
+          await meanwhile?.();
+          return bucket.fails === "save" ? unavailable() : void bucket.files.set(key, bytes);
+        },
         download: async () => {
           bucket.reads.push(key);
           return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(new Error("No such object"));

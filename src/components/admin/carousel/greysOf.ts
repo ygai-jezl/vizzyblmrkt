@@ -1,4 +1,4 @@
-import { cleanEdges, greysWidth, type Greys } from "@/lib/carousel/edges";
+import { cleanEdges, cutsThrough, greysWidth, type Greys } from "@/lib/carousel/edges";
 import type { Side, Size } from "@/lib/carousel/boxes";
 import type { Area } from "@/lib/carousel/types";
 
@@ -25,12 +25,23 @@ export function toGreys({ data, width, height }: Pick<ImageData, "data" | "width
   return { data: greys, width, height };
 }
 
+function greysFor(src: string, size: Size): Promise<Greys | null> {
+  const known = read.get(src);
+  if (known) return known;
+  if (read.size >= 3) read.delete(read.keys().next().value!);
+  const greys = greysOf(src, size).catch(() => null);
+  read.set(src, greys);
+  return greys;
+}
+
 /** The box with those sides moved to the nearest gap. The box itself when the picture can't be read. */
 export async function cleaned(src: string, size: Size, area: Area, sides: readonly Side[]): Promise<Area> {
-  if (!read.has(src)) {
-    if (read.size >= 3) read.delete(read.keys().next().value!);
-    read.set(src, greysOf(src, size).catch(() => null));
-  }
-  const greys = await read.get(src);
+  const greys = await greysFor(src, size);
   return greys ? cleanEdges(area, greys, size, sides) : area;
+}
+
+/** Whether one of those sides cuts through something it could miss. */
+export async function runsThrough(src: string, size: Size, area: Area, sides: readonly Side[]): Promise<boolean> {
+  const greys = await greysFor(src, size);
+  return greys !== null && cutsThrough(area, greys, size, sides);
 }

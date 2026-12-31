@@ -27,7 +27,7 @@ beforeEach(() => {
       asked.push({
         carousel,
         only,
-        answer: () => (done(Response.json({ slides: looks, ...(only ? {} : { logos: { dark: "logo" } }) })), settle()),
+        answer: () => (done(Response.json({ slides: looks, ...(only ? {} : { logos: { dark: "logo" }, brand: ["small_words"] }) })), settle()),
         refuse: (status, error) => (done(error ? Response.json({ error }, { status }) : new Response("<html>", { status })), settle()),
       });
     });
@@ -45,7 +45,7 @@ describe("the slides on screen while somebody writes", () => {
     await soon();
     expect(asked[0]!.only).toBeUndefined();
     await asked[0]!.answer();
-    expect(last.logos).toEqual({ dark: "logo" });
+    expect([last.logos, last.brand]).toEqual([{ dark: "logo" }, ["small_words"]]);
     expect(shown()).toEqual({ a: "One 1/3", b: "Two 2/3", c: "Three 3/3" });
 
     l.want({ ...start, title: "Another name" });
@@ -60,7 +60,7 @@ describe("the slides on screen while somebody writes", () => {
     expect(asked.map(({ only }) => only)).toEqual([undefined, ["b"]]);
     await asked[1]!.answer();
     expect(shown()).toEqual({ a: "One 1/3", b: "Twice 2/3", c: "Three 3/3" });
-    expect(last.logos).toEqual({ dark: "logo" });
+    expect([last.logos, last.brand]).toEqual([{ dark: "logo" }, ["small_words"]]);
   });
 
   it("asks one at a time, and catches up with what changed meanwhile", async () => {
@@ -100,6 +100,11 @@ describe("the slides on screen while somebody writes", () => {
     l.want(removeSlide(more, "d"));
     await soon();
     expect(asked[3]!.only).toEqual(["b", "a", "c"]);
+    await asked[3]!.answer();
+    // The others keep their number when the last one goes, and each one says how many there are.
+    l.want(removeSlide(moveSlide(start, "a", 1), "c"));
+    await soon();
+    expect(asked[4]!.only).toEqual(["b", "a"]);
   });
 
   it("tries again by itself when that can help, and otherwise waits for a change", async () => {

@@ -41,6 +41,9 @@ export const SCREENSHOT_WORDS = {
   cantOpen: "That picture is too large for a slide, or damaged. Save it again as an ordinary PNG or JPG and add that.",
 } as const;
 
+/** What's left to do before a carousel can go out, as one or two sentences. */
+export const saysLeft = ({ name, slides: numbers }: { name: boolean; slides: readonly number[] }) => [name ? CHECK_WORDS.name : "", numbers.length ? CHECK_WORDS.slides(numbers) : ""].filter(Boolean).join(" ");
+
 const slides = (n: number) => `${n} ${n === 1 ? "slide" : "slides"}`;
 
 /** The carousel editor, and the card on a LinkedIn post that opens it. */
@@ -85,8 +88,39 @@ export const EDITOR_WORDS = {
   behind: "Couldn't show your last change. Trying again.",
   busy: "Lots of slides are being drawn right now. Yours will show in a moment.",
   font: "Your brand's font is too detailed to draw this slide. Choose another one in Brand › Fonts.",
+} as const;
+
+/** The checks beside every slide. */
+export const CHECK_WORDS = {
+  title: "Checks",
+  /** A slide can't go out until these are done. */
+  left: {
+    headline: "Write a headline.",
+    picture: "Choose a picture.",
+    numbers: "Add a number, or a big word at the top.",
+    number: "One of the numbers is empty. Fill it in, or take it away.",
+    chart: "The bar chart is empty. Fill it in, or take it away.",
+  },
   leftOut: (letters: string) => `Your fonts can't write ${letters}, so this slide leaves it out.`,
   pictureGone: "A picture on this slide is gone, or can't be opened. Choose another.",
+  advice: {
+    to_fill_in: "Something here in brackets looks left to fill in.",
+    tiny_picture: "If this picture has words in it, they're too small to read on a phone. Crop it closer.",
+    soft_picture: "This part is small, so it looks blurred at this size. Show more of the picture, or use a sharper one.",
+    tiny_words: "There are a lot of words here, so they come out too small for a phone. Say less, or make it two slides.",
+    say_made_up: "This picture's data is made up, and your small note takes the place of the words that say so. Say it there.",
+    say_what_it_shows: "Nobody has said what this picture shows. Say it under What its pictures show, for people who can't see it.",
+  },
+  brand: {
+    logo: "Your logo's file can't be opened, so slides give your name alone. Add it again in Brand › Logos.",
+    small_words: "Your brand's font is too detailed for small words, so slides use another one for those.",
+  },
+  cutThrough: "An edge of this picture cuts through something. Pull that side a little and let go, and it moves to the nearest gap.",
+  good: "Reads on a phone. Nothing is cut off.",
+  goodMadeUp: "Reads on a phone. Nothing is cut off. Made-up data is labelled.",
+  slideLeft: "Not finished yet",
+  name: "Give your carousel a name first. LinkedIn shows it.",
+  slides: (numbers: readonly number[]) => (numbers.length > 1 ? `Slides ${listed(numbers)} aren't finished yet. Each one says what's left under Checks.` : `Slide ${numbers[0]} isn't finished yet. It says what's left under Checks.`),
 } as const;
 
 /** What each kind of slide is called, and what it's for. */

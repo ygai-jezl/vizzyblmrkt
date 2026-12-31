@@ -3,6 +3,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, keepCarouselFiles } from "@/lib/tenant/workspaceContent";
 import { loadSlideBrand } from "./brand";
+import { unfinished, type LeftToDo } from "./checks";
 import { makeCarouselFiles, PicturesGoneError } from "./files";
 import { deleteCarouselFiles } from "./keptFiles";
 import type { SlideBrand } from "./layout";
@@ -14,6 +15,8 @@ export type FilesMade =
   | { ok: true; files: CarouselFiles }
   /** `not_kept`: the storage didn't take them. */
   | { ok: false; error: "not_found" | "not_linkedin" | "no_slides" | "not_kept" }
+  /** Something is left to do on it, so nothing half done goes out. */
+  | { ok: false; error: "unfinished"; left: LeftToDo }
   /** Somebody has changed it since `version`: theirs. */
   | { ok: false; error: "changed"; carousel: Carousel | null };
 
@@ -30,6 +33,8 @@ export async function filesOf(ctx: TenantContext, post: { workspaceId: string; p
   if ((node.carousel?.version ?? 0) !== version) return { ok: false, error: "changed", carousel: node.carousel ?? null };
   const carousel = carouselOf(node);
   if (!carousel) return { ok: false, error: "no_slides" };
+  const left = unfinished(carousel);
+  if (left) return { ok: false, error: "unfinished", left };
 
   const brand = await loadSlideBrand(ctx, await getTenantById(ctx.tenantId), carousel.slides.flatMap(wordsOn));
   const looks = await lookAt(carousel, brand, measuredPictures(ctx));
@@ -68,7 +73,7 @@ const nodeOf = async (ctx: TenantContext, { workspaceId, planId, nodeId }: Param
 
 /** Everything the files show: the slides as they look, the words behind them, and the logo itself, which a look only names. */
 function keyOf({ title, slides }: CarouselWords, { language, logos }: SlideBrand, looks: SlidePreview[]): string {
-  const hash = createHash("sha256").update(JSON.stringify({ title, language, slides, looks }));
+  const hash = createHash("sha256").update(JSON.stringify({ title, language, slides, looks: looks.map(({ view, alt }) => ({ view, alt })) }));
   for (const logo of [logos.dark, logos.light]) hash.update(logo?.image ?? "none");
   return hash.digest("hex").slice(0, 32);
 }

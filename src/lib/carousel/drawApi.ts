@@ -33,7 +33,7 @@ export async function previewFromRequest(req: Request, params: PostParams): Prom
 }
 
 const FilesSchema = z.object({ /** The saved version to draw. */ version: z.number().int().min(1) });
-const STATUS = { not_found: 404, not_linkedin: 409, no_slides: 409, changed: 409, not_kept: 502 } as const;
+const STATUS = { not_found: 404, not_linkedin: 409, no_slides: 409, unfinished: 409, changed: 409, not_kept: 502 } as const;
 
 /** The PDF and the pictures of a saved carousel, by their names in the workspace's private storage. */
 export async function filesFromRequest(req: Request, params: PostParams): Promise<Response> {
@@ -43,7 +43,7 @@ export async function filesFromRequest(req: Request, params: PostParams): Promis
   if (!sent.success) return refuseInput(sent.error);
   return drawn(async () => {
     const made = await filesOf(gate.ctx, gate.post, sent.data.version);
-    if (!made.ok) return refuse(made.error, STATUS[made.error], made.error === "changed" ? { carousel: made.carousel } : {});
+    if (!made.ok) return refuse(made.error, STATUS[made.error], made.error === "changed" ? { carousel: made.carousel } : made.error === "unfinished" ? { ...made.left } : {});
     return answer({ pdf: made.files.pdf, slides: made.files.slides });
   });
 }

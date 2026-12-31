@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Area, Cut } from "@/lib/carousel/types";
-import { CROP_WORDS as W, EDITOR_WORDS } from "@/lib/carousel/words";
+import { CROP_WORDS as W, CHECK_WORDS } from "@/lib/carousel/words";
 
 /** The picture's size, as the browser finds it. Null: it can't be opened. */
 let size: { width: number; height: number } | null | undefined;
@@ -58,6 +58,6 @@ describe("choosing what a slide shows of a picture", () => {
     size = undefined;
     expect([shown().includes("<img"), sliders(shown())]).toEqual([true, []]);
     size = null;
-    expect(shown()).toContain(EDITOR_WORDS.pictureGone.replace("'", "&#x27;"));
+    expect(shown()).toContain(CHECK_WORDS.pictureGone.replace("'", "&#x27;"));
   });
 });

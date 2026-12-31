@@ -7,6 +7,8 @@ export interface Looks {
   /** The latest of each slide, by its id: for a moment after a change, still the one before it. */
   slides: ReadonlyMap<string, SlidePreview>;
   logos: NonNullable<CarouselPreview["logos"]>;
+  /** What of Brand couldn't be used as it is. */
+  brand: NonNullable<CarouselPreview["brand"]>;
   /** Why the last change doesn't show, as the server names it. */
   why?: string;
 }
@@ -26,6 +28,7 @@ export const LATER_MS = 3_000;
 export function slideLooker(url: string, onChange: (looks: Looks) => void) {
   const drawn = new Map<string, { slide: CarouselSlide; number: number; of: number; on: On; look: SlidePreview }>();
   let logos: Looks["logos"] | null = null;
+  let brand: Looks["brand"] = [];
   let words: CarouselWords = { title: "", slides: [] };
   let on: On = {};
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -53,12 +56,12 @@ export function slideLooker(url: string, onChange: (looks: Looks) => void) {
     const out = (await res?.json().catch(() => null)) as (Partial<CarouselPreview> & { error?: string }) | null;
     asking = false;
     const why = res?.ok && out?.slides ? undefined : (out?.error ?? "no_answer");
-    if (!why) logos ??= out!.logos ?? {};
+    if (!why && !logos) [logos, brand] = [out!.logos ?? {}, out!.brand ?? []];
     for (const look of (!why && out?.slides) || []) {
       const at = asked.slides.findIndex(({ id }) => id === look.id);
       if (at >= 0) drawn.set(look.id, { slide: asked.slides[at]!, number: at + 1, of: asked.slides.length, on: askedOn, look });
     }
-    onChange({ slides: new Map([...drawn].map(([id, { look }]) => [id, look])), logos: logos ?? {}, ...(why ? { why } : {}) });
+    onChange({ slides: new Map([...drawn].map(([id, { look }]) => [id, look])), logos: logos ?? {}, brand, ...(why ? { why } : {}) });
     // Anything else that went wrong stays wrong until something changes.
     if (!why || why === "busy" || why === "no_answer") askIn(why ? LATER_MS : SOON_MS);
   }
@@ -77,7 +80,7 @@ export function slideLooker(url: string, onChange: (looks: Looks) => void) {
 }
 
 export function useLooks(url: string, words: CarouselWords, pictures: unknown): Looks {
-  const [looks, setLooks] = useState<Looks>({ slides: new Map(), logos: {} });
+  const [looks, setLooks] = useState<Looks>({ slides: new Map(), logos: {}, brand: [] });
   const [looker] = useState(() => slideLooker(url, setLooks));
   useEffect(() => {
     looker.want(words, pictures);

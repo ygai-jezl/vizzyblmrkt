@@ -82,7 +82,7 @@ describe("the fields of a slide", () => {
       changed.add(JSON.stringify(it.slide));
       names.add(it.typed[0]!);
     }
-    expect([changed.size, names.size]).toEqual([count, count]);
+    expect([changed.size, names.size, [...names].every(Boolean)]).toEqual([count, count, true]);
   });
 
   it("offer the six kinds, say what this one is for, and keep what the next one has a place for", () => {

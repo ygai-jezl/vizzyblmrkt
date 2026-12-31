@@ -71,9 +71,10 @@ describe("how a carousel looks while somebody writes it", () => {
   const look = async (body: object) => said(preview(ask("POST", body), at()));
 
   it("comes back for every slide in the brand's own look, and nothing is saved or painted", async () => {
-    const [status, { slides, logos }] = (await look({ carousel: words() })) as [number, CarouselPreview];
-    expect([status, logos, slides.map((s) => [s.id, s.view.width, s.view.height, s.view.ground, s.missing, s.gone, s.alt])]).toEqual([
-      200, {}, [["a", 1080, 1350, "#101014", [], [], ""], ["s", 1080, 1350, "#101014", [], [], "Five new sign-ups."]],
+    const [status, { slides, logos, brand }] = (await look({ carousel: words() })) as [number, CarouselPreview];
+    expect([status, logos, brand, slides.map((s) => [s.id, s.view.width, s.view.height, s.view.ground, s.missing, s.gone, s.advice, s.alt])]).toEqual([
+      // The picture is only 200 pixels wide.
+      200, {}, [], [["a", 1080, 1350, "#101014", [], [], [], ""], ["s", 1080, 1350, "#101014", [], [], ["soft_picture"], "Five new sign-ups."]],
     ]);
     const [cover, second] = slides.map((s) => s.view.marks);
     expect(cover!.flatMap((m) => (m.kind === "words" ? m.shapes.map((s) => s.color) : []))).toContain("#e4572e");
@@ -104,8 +105,14 @@ describe("how a carousel looks while somebody writes it", () => {
     expect(slides.map((s) => [s.missing, s.gone])).toEqual([[["🥐"], []], [[], ["theirs"]], [[], ["never"]]]);
   });
 
+  it("says that Brand's logo can't be opened", async () => {
+    bucket.files.set("brand/ten_A/logos/torn.png", Buffer.from("not a picture"));
+    plans().seed("brand_logos", "l1", { id: "l1", tenantId: "ten_A", filename: "torn.png", mimeType: "image/png", title: "Mark", byteSize: 1, isPrimary: true, createdAt: T });
+    expect((await look({ carousel: words() }))[1]).toMatchObject({ logos: {}, brand: ["logo"] });
+  });
+
   it("takes words that aren't finished, and refuses what isn't a carousel", async () => {
-    expect((await look({ carousel: { title: "", slides: [] } }))[1]).toEqual({ slides: [], logos: {} });
+    expect((await look({ carousel: { title: "", slides: [] } }))[1]).toEqual({ slides: [], logos: {}, brand: [] });
     expect(await look({ carousel: words({ id: "a", kind: "poster" }) })).toMatchObject([400, { error: "invalid_input" }]);
     expect(await look({})).toMatchObject([400, { error: "invalid_input" }]);
   });
@@ -154,10 +161,8 @@ describe("the files of a carousel", () => {
 
   it("aren't kept when somebody changes a slide while they are drawn", async () => {
     await saved();
-    const drawing = made(1);
-    await vi.waitFor(() => expect(kept().length).toBeGreaterThan(0));
-    await saved(words({ id: "a", kind: "cover", headline: "Ben's words" }), 1);
-    expect(await drawing).toEqual([409, { error: "changed", carousel: expect.objectContaining({ version: 2 }) }]);
+    bucket.onSave = () => saved(words({ id: "a", kind: "cover", headline: "Ben's words" }), 1);
+    expect(await made(1)).toEqual([409, { error: "changed", carousel: expect.objectContaining({ version: 2 }) }]);
     expect([kept(), node().carouselFiles]).toEqual([[], undefined]);
   });
 
@@ -204,6 +209,14 @@ describe("the files of a carousel", () => {
     bucket.fails = "save";
     expect(await made()).toEqual([502, { error: "not_kept" }]);
     expect(node().carouselFiles).toBeUndefined();
+  });
+
+  it("are refused while something is left to do, with the slides it is on", async () => {
+    await saved({ title: " ", slides: [{ id: "a", kind: "cover", headline: "**" }, { id: "b", kind: "words", headline: "Hi" }, { id: "c", kind: "screens", headline: "Look" }] });
+    expect(await made()).toEqual([409, { error: "unfinished", name: true, slides: [3] }]);
+    await saved(words({ id: "c", kind: "screens", headline: "" }), 1);
+    expect(await made(2)).toEqual([409, { error: "unfinished", name: false, slides: [1] }]);
+    expect(kept()).toEqual([]);
   });
 
   it("need slides, and a LinkedIn post", async () => {

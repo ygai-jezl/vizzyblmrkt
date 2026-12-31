@@ -2,7 +2,7 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CAROUSEL_LIMITS as L, type CarouselSlide } from "@/lib/carousel/types";
-import { CHOOSE_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS } from "@/lib/carousel/words";
+import { CHECK_WORDS, CHOOSE_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS } from "@/lib/carousel/words";
 import { CarouselCard } from "./CarouselCard";
 import { CarouselEditor } from "./CarouselEditor";
 import { CarouselPreview } from "./CarouselPreview";
@@ -43,6 +43,12 @@ describe("the carousel editor", () => {
     expect([off(editor(), W.add), off(editor(), W.copy)]).toEqual([false, false]);
   });
 
+  it("marks the slides that aren't finished, for people who see them and people who don't", () => {
+    const html = editor({ start: { title: "Bread", slides: [slides(1)[0]!, { id: "p", kind: "screens", headline: "Look", cuts: [] }] } });
+    expect([button(html, `Slide 2 of 2. Look. ${CHECK_WORDS.slideLeft}`), html.split(`title="${CHECK_WORDS.slideLeft}"`).length - 1]).toEqual([expect.any(String), 1]);
+    expect(button(html, "Slide 1 of 2. Slide says 1")).toBeTruthy();
+  });
+
   it("still opens when its slides were all taken away", () => {
     const html = editor({ start: { title: "Bread", slides: [] } });
     expect(html).toContain(W.none);
@@ -74,7 +80,7 @@ describe("choosing a picture", () => {
 });
 
 describe("the preview", () => {
-  const preview = (body: string) => renderToStaticMarkup(createElement(CarouselPreview, { body, words: { title: "Bread", slides: slides(2) }, looks: { slides: new Map(), logos: {} }, onClose: () => {} }));
+  const preview = (body: string) => renderToStaticMarkup(createElement(CarouselPreview, { body, words: { title: "Bread", slides: slides(2) }, looks: { slides: new Map(), logos: {}, brand: [] }, onClose: () => {} }));
   it("shows the post's first words as people meet them, and the first slide with a way to the next", () => {
     const html = preview(`First line.\n${"More words here. ".repeat(40)}`);
     expect([html.includes("First line."), html.includes(FILE_WORDS.seeMore), html.includes(W.slide(1, 2))]).toEqual([true, true, true]);

@@ -176,7 +176,7 @@ describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
     const r = await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "say they're organically grown" }, deps(db, generate));
     expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: ["organic"] } });
     expect(blockOf(await draftOf(db), "waitlist")).toEqual(before);
-    expect(generate.mock.calls[0]![0]).toMatch(/they clear on the page\.\n9\. Never make these claims[^\n]*"organic"/);
+    expect(generate.mock.calls[0]![0]).toMatch(/they clear on the page\.\n9\. Never make these claims[^\n]*"organic"[^\n]*A field you aren't changing keeps its words as they are/);
     // Asked for something else, nothing was left out.
     expect(await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "shorter" }, deps(db, gen({ heading: "Be first", line: "We'll write." })))).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
   });
@@ -191,6 +191,14 @@ describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
     expect(blockOf(await draftOf(db), "hero")).toMatchObject({ heading: "Rare plants, monthly", lede });
     // Nothing was asked to be written again over it.
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing was left out while the block still says it", async () => {
+    const lede = "Organic pots, sent monthly.";
+    const db = await claimed((b) => (b.kind === "hero" ? { ...b, lede } : b));
+    const { heading, button } = blockOf(await draftOf(db), "hero");
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "keep saying they're organic" }, deps(db, gen({ eyebrow: "", heading, lede, button })));
+    expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: [] } });
   });
 
   it("says which word went when the line that held it was changed", async () => {

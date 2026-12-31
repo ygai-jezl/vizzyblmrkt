@@ -221,7 +221,7 @@ describe("site_page canvas kind", () => {
     vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
     vi.stubEnv("IDEA_OFFER_ENABLED", "true");
     expect((await setIdea(A, "box", { status: "testing", offer: { what: "A rare plant each month", claims: [{ word: "organic", proof: null }] } }, { db })).ok).toBe(true);
-    const says = "Vizzy left “organic” out of its words, as nothing proves it yet. Say what proves it on the idea's Overview, then ask again.";
+    const says = "Vizzy's words leave out “organic”, as nothing proves it yet. To use it, say what proves it on the idea's Overview, then ask again.";
     const drafted = await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } });
     expect(drafted.ok && drafted.summary).toContain(says);
     generate.mockResolvedValue(JSON.stringify({ heading: "Be first", line: "We'll write when boxes open." }));
@@ -229,7 +229,7 @@ describe("site_page canvas kind", () => {
     const asked = await call(A, { ...block, ask: "say they're organic" });
     expect(asked.ok && asked.summary).toContain(says);
     const same = await call(A, { ...block, ask: "say they're organic" });
-    expect(same.ok && same.summary).toMatch(/^The Waitlist stays as it was.*Vizzy left “organic” out/);
+    expect(same.ok && same.summary).toMatch(/^The Waitlist stays as it was.*Vizzy's words leave out “organic”/);
     // An ask that makes no claim says nothing of one.
     generate.mockResolvedValue(JSON.stringify({ heading: "Be the first", line: "We'll write when boxes open." }));
     const plain = await call(A, { ...block, ask: "shorter" });

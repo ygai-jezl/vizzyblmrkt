@@ -160,6 +160,22 @@ function ownYes(sentence: string, count: number, text: string): NonNullable<Idea
 }
 
 /**
+ * What it is, less the parts of the sentence that say a yes, which stays inside the team, or a price,
+ * which has a line of its own. A part is what stands between two marks, so the rest still reads well.
+ */
+function lessTheRest(line: string, yes: OfferDraft["yes"], price: string | null): string {
+  let left = line.split(/(?<=[.,;:!?])\s+/);
+  const without = (said: string) => {
+    let from = 0;
+    const at = left.join(" ").indexOf(said);
+    return at < 0 ? left : left.filter((part) => ((from += part.length + 1), from <= at || from - part.length - 1 >= at + said.length));
+  };
+  if (yes) left = without(yes.words);
+  const unpriced = price ? without(price) : left;
+  return (unpriced.length ? unpriced : left).join(" ");
+}
+
+/**
  * The model's answer, checked against what the founder typed. Null when nobody looked for claims, so
  * the answer can't be used. Pure.
  */
@@ -186,13 +202,15 @@ export function checkOfferDraft(raw: unknown, words: FoundersWords): OfferDraft 
   };
   const own = (line: string, max: number) => fits((ownSlices(sentence, line)[0] ?? ownSlices(without, line)[0])?.text, max);
   const run = (PROFILE_CHOICES.run as readonly string[]).includes(a.run) ? (a.run as ProfileRun) : null;
+  const price = fits(ownPrice(sentence, trimmed(a.price)), OFFER_LIMITS.price);
+  const yes = ownYes(sentence, a.yes_count, trimmed(a.yes_words));
   return {
     run,
     // Whatever went wrong with this one, their sentence is what it is.
-    what: own(a.what, OFFER_LIMITS.what) ?? fits(sentence, OFFER_LIMITS.what),
+    what: fits(lessTheRest(own(a.what, OFFER_LIMITS.what) ?? sentence, yes, price), OFFER_LIMITS.what),
     audience: own(a.audience, OFFER_LIMITS.audience),
-    price: fits(ownPrice(sentence, trimmed(a.price)), OFFER_LIMITS.price),
-    yes: ownYes(sentence, a.yes_count, trimmed(a.yes_words)),
+    price,
+    yes,
     then: [...startWords(run).steps],
     claims,
   };

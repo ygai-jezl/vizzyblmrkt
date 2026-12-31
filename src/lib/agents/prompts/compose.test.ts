@@ -72,6 +72,13 @@ describe("what a prompt is told about an idea", () => {
     );
   });
 
+  it("reads the founder's tone notes without a claim nothing proves yet", () => {
+    const offer = { what: "Milkshakes", price: null, proven: [], unproven: ["organic"], names: [] };
+    const out = ideaSection({ strategy: { ...strategy, customToneInstructions: "Say organic milk often." }, audience: null, offer });
+    expect(out).toContain("Extra tone notes from the founder: Say milk often.");
+    expect(out.match(/organic/gi)).toHaveLength(1);
+  });
+
   it("leaves out what nobody has said, with no empty line in its place", () => {
     expect(ideaSection({ audience: null, offer: null })).toBe("Campaign goal: build a waitlist before launch\n");
     // The audience and tone every idea used to be stored with, which nobody picked.

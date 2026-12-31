@@ -126,7 +126,7 @@ function toneLine({ strategy, brandVoice }: IdeaPrompt): string {
 /** Everything a writer is told about an idea: its goal, what it is, who it's for, its price, its claims, its tone, the founder's notes and the brand's voice. */
 export function ideaSection(idea: IdeaPrompt): string {
   const { strategy, audience, offer, brandVoice } = idea;
-  const notes = strategy?.customToneInstructions?.trim();
+  const notes = saidOf(strategy?.customToneInstructions?.trim(), offer);
   return promptLines(
     `Campaign goal: ${GOAL_WORDS[strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST"]}`,
     whatSection(offer),

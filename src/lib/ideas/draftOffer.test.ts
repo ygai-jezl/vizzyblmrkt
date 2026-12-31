@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { NO_USAGE } from "@/lib/agents/gemini";
+import { OFFER_LIMITS } from "@/lib/types/campaign";
 import { checkOfferDraft, draftOffer, wordsForPrompt } from "./draftOffer";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
 
@@ -39,6 +40,22 @@ describe("what a founder's sentence gives", () => {
     const words = { sentence: SHAKES };
     const made = checkOfferDraft(said({ what: "Creamy shakes", audience: "Busy café owners", price: "£42 a crate", yes_count: 30, yes_words: "cafés" }), words)!;
     expect(made).toMatchObject({ what: "Organic milkshakes in glass bottles, for cafés", audience: null, price: null, yes: null });
+  });
+
+  it("keeps the yes and the price out of what it is, however the answer went", () => {
+    const what = (sentence: string, over: Partial<typeof blank>) => checkOfferDraft(said(over), { sentence })!.what;
+    const all = "Vegan biscuits for dogs that can't eat meat, £12 a box, worth it if 30 people order a box";
+    const rest = { price: "£12 a box", yes_count: 30, yes_words: "people order a box" };
+    for (const answer of ["", "Vegan dog biscuits", all]) expect(what(all, { ...rest, what: answer })).toBe("Vegan biscuits for dogs that can't eat meat");
+    expect(what("Dog biscuits for £12 a box. Worth it if 1,200 people order a box, twice.", { price: "£12 a box", yes_count: 1200, yes_words: "people order a box, twice" })).toBe("Dog biscuits for £12 a box");
+    // Nothing is left to say, so they say it: a yes never goes out for want of another line.
+    expect(what("Dog biscuits if 30 people order a box", { yes_count: 30, yes_words: "people order a box" })).toBeNull();
+    expect(what("Dog biscuits at £12", { price: "£12" })).toBe("Dog biscuits at £12");
+  });
+
+  it("starts a line with a capital, and leaves a name as they write it", () => {
+    const what = (sentence: string) => checkOfferDraft(said({ what: sentence }), { sentence })!.what;
+    expect(["dog biscuits", "iPhone cases made from cork", "eBike hire"].map(what)).toEqual(["Dog biscuits", "iPhone cases made from cork", "eBike hire"]);
   });
 
   it("keeps a yes only with the number they gave", () => {
@@ -91,6 +108,14 @@ describe("words that need proof", () => {
     expect(claims(["world's best"], { what: "The world’s best oats" })).toEqual(["world's best"]);
     expect(claims(["gluten free"], { what: "Gluten-free biscuits" })).toEqual(["gluten free"]);
     expect(claims(["biologique"], { what: "Lait biologique" })).toEqual(["biologique"]);
+  });
+
+  it("a long one is kept by as many of its words as fit, and one past the room there is still tells", () => {
+    const long = "certified organic by the county growers and makers association since 1994";
+    const [kept] = claims([long], { what: `Oats, ${long}` })!;
+    expect(kept).toBe("certified organic by the county growers and makers");
+    const many = Array.from({ length: OFFER_LIMITS.claims + 5 }, (_, i) => `word${i}x`);
+    expect(claims(many, { what: many.join(" ") })).toHaveLength(OFFER_LIMITS.claims + 1);
   });
 
   it("with no answer about them, nobody has looked, so there is no draft", () => {

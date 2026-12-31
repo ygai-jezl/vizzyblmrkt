@@ -1,6 +1,7 @@
 import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
+import { claimsSaid } from "@/lib/ideas/claimWords";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -158,7 +159,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
       brand_name: fenced(sources.brand.name) || "the brand",
       no_dashes: NO_DASHES,
       avoid: avoidText(sources),
-      claim_rule: claimRule(sources, "9."),
+      claim_rule: claimRule(sources, "9.", true),
       fields_help: shape.help,
       current: currentText(current),
       facts: `${ideaFacts(sources)}\n${brandFacts(sources)}`,
@@ -243,9 +244,9 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
 
   const block = BlockSchema.parse(next);
   // Asked to make a claim nothing proves yet, or one the person had typed went as the words around it changed: Vizzy says so.
-  const claimed = (b: VizzyBlock) => unprovenIn(currentText(b), sources, b.kind === "hero");
-  const stays = new Set(claimed(next));
-  const leftOut = [...new Set([...unprovenIn(ask, sources), ...claimed(current).filter((word) => !stays.has(word))])];
+  const isTitle = kind === "hero";
+  const there = new Set(claimsSaid(currentText(next), sources.offer?.unproven ?? []));
+  const leftOut = [...new Set([...unprovenIn(ask, sources, isTitle), ...unprovenIn(currentText(current), sources, isTitle)])].filter((word) => !there.has(word));
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
   if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks, leftOut } };
   const r = await save(draft);

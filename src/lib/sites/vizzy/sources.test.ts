@@ -144,7 +144,7 @@ describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
     on();
     const says = { hypothesis: "Cafés will pay more for organic milk.", offer: { ...stored("milkshakes"), audience: "Cafés with organic menus" } };
     const button = { configurationStyleJson: { joinButtonLabel: "Get organic milk" } };
-    const organic = { ...map, identity: { ...map.identity, statement: "Organic Fields sells organic milk." } };
+    const organic = { ...map, identity: { ...map.identity, category: "Organic dairy", statement: "Organic Fields sells organic milk." } };
     const named = { ...tenant, tenantName: "Organic Fields" };
     const more = { loadTenant: async () => named, brandMap: async () => organic };
     const s = await read(shop("milkshakes", button, says), more);
@@ -153,12 +153,19 @@ describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
     expect(ideaFacts(s)).not.toContain("Join words");
     expect(s.idea.joinWords).toBe("");
     expect(brandFacts(s)).toContain("Name: Organic Fields\n");
+    expect(brandFacts(s)).toContain("What kind of business: dairy");
     expect(brandFacts(s)).toContain("What it is: Organic Fields sells milk.");
     // All of it is there to read while the switch is off.
     vi.stubEnv("IDEA_OFFER_ENABLED", "");
     const off = await read(shop("milkshakes", button, says), more);
     expect(ideaFacts(off)).toBe("Heading: Organic milkshakes\nWhat the team expects, and for whom: Cafés will pay more for organic milk.\nJoin words: Get organic milk");
     expect(brandFacts(off)).toContain("What it is: Organic Fields sells organic milk.");
+  });
+
+  it("reads the notes on its tone without that claim too", async () => {
+    on();
+    const strategy = { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 1, brandTone: "BOLD_CHALLENGER", customToneInstructions: "Say organic milk often." };
+    expect(voiceText(await read(shop("milkshakes", { strategy })))).toContain("Notes on this idea's tone: Say milk often.");
   });
 
   it("keeps a claim that has proof whole, though a word in it has none alone", async () => {

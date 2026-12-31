@@ -57,7 +57,7 @@ export function ideaFacts(s: PageSources): string {
 export function brandFacts(s: PageSources): string {
   return [
     `Name: ${fenced(s.brand.name) || "(not set)"}`,
-    s.brand.category ? `What kind of business: ${fenced(s.brand.category)}` : "",
+    said(s, s.brand.category) ? `What kind of business: ${said(s, s.brand.category)}` : "",
     said(s, s.brand.statement) ? `What it is: ${said(s, s.brand.statement)}` : "",
     s.brand.isNot.length ? `What it is not: ${s.brand.isNot.map(fenced).join("; ")}` : "",
   ]
@@ -70,16 +70,17 @@ export const avoidText = (s: PageSources) => (s.brand.avoid.length ? s.brand.avo
 export function voiceText(s: PageSources): string {
   const voice = fenced(s.voice) || "(none set: plain, warm and direct)";
   const { tone, toneNotes } = s.offer ?? {};
-  return [tone ? `Tone picked for this idea, to keep to wherever the brand's voice differs: ${fenced(tone)}` : "", toneNotes ? `Notes on this idea's tone: ${fenced(toneNotes)}` : "", voice].filter(Boolean).join("\n");
+  return [tone ? `Tone picked for this idea, to keep to wherever the brand's voice differs: ${fenced(tone)}` : "", said(s, toneNotes) ? `Notes on this idea's tone: ${said(s, toneNotes)}` : "", voice].filter(Boolean).join("\n");
 }
 /**
  * The rule about words the founder can't prove, as one more line of a prompt's rules; "" when there
- * is none. floor.ts holds the page to it in code as well.
+ * is none. floor.ts holds the page to it in code as well. `typed`: the page has a person's own words
+ * on it, which stay as they are until somebody asks to change them.
  */
-export function claimRule(s: PageSources, mark: string): string {
+export function claimRule(s: PageSources, mark: string, typed = false): string {
   const words = s.offer?.unproven ?? [];
   if (!words.length) return "";
-  return `\n${mark} Never make these claims or hint at them, in any language, even where a source does, as nothing proves them yet: ${words.map((w) => `"${fenced(w)}"`).join(", ")}. If the idea's name holds one, write the name only in the main heading or the line above it.`;
+  return `\n${mark} Never make these claims or hint at them, in any language, even where a source does, as nothing proves them yet: ${words.map((w) => `"${fenced(w)}"`).join(", ")}. If the idea's name holds one, write the name only in the main heading or the line above it.${typed ? " A field you aren't changing keeps its words as they are, one of these too: the person typed them." : ""}`;
 }
 export const knowledgeText = (s: PageSources) => (s.knowledge.length ? s.knowledge.map((k) => `${k.id}${k.title ? ` (${fenced(k.title)})` : ""}: ${fenced(k.text)}`).join("\n") : "(none)");
 export const quotesText = (quotes: readonly QuoteCandidate[]) =>

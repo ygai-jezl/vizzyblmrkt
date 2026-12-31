@@ -5,6 +5,7 @@ import { blockPlain, countWords, inlineLinks, parseArticle, plainInline } from "
 import { outlineArticle, type ArticleOutline } from "./outline";
 import { EMPTY_BLOG_BRIEF, hostOf, normalizeUrl, ownHosts, usableSources } from "./brief";
 import type { ArticleMap } from "./articleMap";
+import { brandRole } from "./brandRole";
 import { avoidedUses, countName, mentionsName } from "./names";
 import { aiTellsIn } from "@/lib/content/writingRules";
 import { focusedBrief, isChoosingHeading, isChoosingQuestion, isSloganLabel } from "./focus";
@@ -174,7 +175,7 @@ function voiceItems(markdown: string, o: ArticleOutline, brief: BlogBrief, map: 
       "Brand kept to the margins",
       inOpening || n > 4 ? "fail" : n > 2 ? "warn" : "pass",
       `${said(brand)} is named ${plural(n, "time")} in the body${inOpening ? ", and in the opening" : ""} (aim for 2 at most, none in the opening).`,
-      `Leave ${said(brand)} out of the opening paragraphs, and name it at most twice in the body, each time as the tool that measures or does what is discussed.`,
+      `Leave ${said(brand)} out of the opening paragraphs, and name it at most twice in the body, each time as ${brandRole()} what is discussed.`,
     );
   }
 

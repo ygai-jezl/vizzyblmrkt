@@ -55,6 +55,18 @@ describe("the editorial writer (CREATE_BLOG_EDITORIAL_ENABLED)", () => {
     expect(prompt).toContain('"leverage"');
   });
 
+  it("names the brand as the tool, or as whoever makes the thing once ideas say what they are (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");
+    const generate = vi.fn(async (_prompt: string) => answer);
+    await draftBlogArticle(input(), { generate: generate as never, now: NOW });
+    expect(generate.mock.calls[0]![0]).toContain("each time as the tool that measures or does what is being discussed");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    await draftBlogArticle(input(), { generate: generate as never, now: NOW });
+    expect(generate.mock.calls.at(-1)![0]).toContain("each time as the one that makes, does or measures what is being discussed");
+  });
+
   it("stamps the date with the byline, adds the author box once in the author's own words, and marks the article editorial", async () => {
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
     vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", "true");

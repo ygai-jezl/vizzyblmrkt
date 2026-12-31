@@ -1,6 +1,7 @@
 import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
 import { coveredIn, inTime } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
 import { packRefs } from "@/lib/brandContext/packRefs";
 import { hashedRef, inputRef, keepInputs } from "@/lib/agents/inputs";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
@@ -239,6 +240,11 @@ export function fenceProof(assets: string[]): string {
   );
 }
 
+/** The operator's proof, then the brand's own ideas (src/lib/brandContext/ideas.ts), each fenced as data. */
+export function withIdeas(proof: string, ideas: string): string {
+  return [proof, ideas].filter(Boolean).join("\n\n");
+}
+
 /** Light, deterministic critic — channel fit + leftover tokens. */
 function nodeWarnings(node: ContentNode, body: string, applied: Record<string, string>, hasAddress: boolean): string[] {
   const w: string[] = [];
@@ -338,7 +344,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack, coverage, learned, ownFigures, skills] = await Promise.all([
+  const [rag, theirs, pack, coverage, learned, ownFigures, skills, ideas] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -360,11 +366,15 @@ export async function generateNode(
     citableBlog ? figuresForWriting(ctx, { db: input.db }) : Promise.resolve(null),
     // How the brand does this job, in its own words (BRAND_SKILLS_WRITERS_ENABLED).
     input.skills?.() ?? null,
+    // The brand's own ideas, each with what it is, its price and its claims (IDEA_OFFER_ENABLED).
+    ideasToTell(ctx, input.db),
   ]);
   const skillsUsed = (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version }));
   const followedSkills = () => (skills && counted ? { followed: { skills, ms: Date.now() - started, tokens: counted.tokens() } } : {});
   const knowledgeContext = rag?.formatted ?? "";
-  const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
+  const assets = fenceProof(plan.knowledge.proofAssets ?? []);
+  // Beside the operator's proof, so whoever writes or checks a piece has the ideas as facts too.
+  const proofBlock = withIdeas(assets, ideasBlock(ideas));
 
   if (citableBlog) {
     // Told to cover their points (COMPETITOR_COVERAGE_ENABLED), the writer goes further than them rather than taking another angle.
@@ -435,6 +445,7 @@ export async function generateNode(
       ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : c.ticketId ? hashedRef("know", c.ticketId) : null)),
       ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
       ...(ownFigures?.figures ?? []).map((f) => inputRef("fig", f.id)),
+      ...(ideas ?? []).map((i) => hashedRef("cl", "idea", i.id, JSON.stringify(i))),
       ...skillsUsed.map((s) => inputRef("skill", s.skillId, s.version)),
       ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
       ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),
@@ -461,8 +472,9 @@ export async function generateNode(
           knowledge: rag?.chunks ?? [],
           competitor_angles: anglesBlock(theirs),
           context_pack: writerPack,
-          proof: proofBlock,
+          proof: assets,
           own_figures: ownFigures?.figures ?? [],
+          ideas: ideas ?? [],
           brief: true,
           brand_skill: skillsUsed,
         }),
@@ -570,7 +582,7 @@ export async function generateNode(
       madeBy: {
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: "content.email_fill",
-        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: proofBlock, exemplars: exemplarsBlock, brand_skill: skillsUsed }),
+        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: assets, ideas: ideas ?? [], exemplars: exemplarsBlock, brand_skill: skillsUsed }),
         ...followed,
       } satisfies MadeBy,
     };
@@ -730,7 +742,8 @@ export async function generateNode(
         brand_voice: input.brandVoice ?? "",
         audience: input.audience ?? "",
         knowledge: rag?.chunks ?? [],
-        proof: proofBlock,
+        proof: assets,
+        ideas: ideas ?? [],
         exemplars: exemplarsBlock,
         brand_skill: skillsUsed,
         ...(hubDraft

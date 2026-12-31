@@ -295,6 +295,8 @@ export const IdeaSchema = z.object({
   justAList: z.boolean().optional(),
   /** What it is, who it's for, what it costs, what a yes is and what to count (IDEA_OFFER_ENABLED). */
   offer: IdeaOfferSchema.optional(),
+  /** When one of those lines last changed. */
+  offerAt: z.string().nullable().optional(),
 });
 export type Idea = z.infer<typeof IdeaSchema>;
 

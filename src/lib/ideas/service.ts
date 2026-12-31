@@ -111,7 +111,10 @@ export function planIdea(
   if (change.justAList !== undefined) next.justAList = change.justAList;
   if (change.offer) {
     const offer = mergeOffer(was.offer, change.offer, who);
-    if (!sameOffer(offer, was.offer)) next.offer = offer;
+    if (!sameOffer(offer, was.offer)) {
+      next.offer = offer;
+      next.offerAt = who.nowIso;
+    }
   }
   if (change.status !== undefined && change.status !== was.status) {
     next.status = change.status;

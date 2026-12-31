@@ -633,7 +633,7 @@ SLUG: <lowercase-words-joined-by-hyphens>
   },
   "content.blog_draft_editorial": {
     id: "content.blog_draft_editorial",
-    version: 9,
+    version: 10,
     description:
       "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and its outline (CREATE_BLOG_OUTLINE_ENABLED), the brand's own skills (BRAND_SKILLS_WRITERS_ENABLED) and the team's style learned from their edits (BLOG_EDITS_LEARNING_ENABLED) when there are some, with the brand's approved figures by reference (BRAND_FIGURES_ENABLED).",
     template: `Write ONE finished blog article for the brand "[[brand_name]]". It should read as if someone who does this work for a living wrote it for a reader who does too: plain, specific and confident, with a point of view. AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) must still find the answer and be able to quote it, so the answer comes first and every section opens by answering its heading. It should need only a light edit before publishing.
@@ -685,7 +685,7 @@ VOICE
 
 THE BRAND
 - The question is the subject of the article, not [[brand_name]]. Leave [[brand_name]] out of the two opening paragraphs.
-- Name [[brand_name]] at most twice in the body, each time as the tool that measures or does what is being discussed, never in a sales line. Never write "according to [[brand_name]]'s documentation", and never send the reader to the brand's own docs as evidence.
+- Name [[brand_name]] at most twice in the body, each time as [[brand_role]] what is being discussed, never in a sales line. Never write "according to [[brand_name]]'s documentation", and never send the reader to the brand's own docs as evidence.
 - Never describe how software is built, nor walk through its screens, tabs or menus: no internal names, statuses, field names, hashes, data models or code, whatever the material says. Say what it does for the reader.
 - Your own pages: link 1 to 3 of them where they genuinely help a reader go deeper, with anchor text that says what the page is (never "click here", never a page's slogan). Link any one page at most once. The bottom line may end with ONE link to the best CONVERSION page from your own pages (leave it out if none is listed).
 

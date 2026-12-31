@@ -7,7 +7,7 @@ import type { ContextPack } from "./pack";
  */
 
 /** The pack's parts made of lines. */
-export const LINE_PARTS = ["map", "strategy", "yours", "theirs", "research", "numbers", "learned"] as const;
+export const LINE_PARTS = ["map", "strategy", "ideas", "yours", "theirs", "research", "numbers", "learned"] as const;
 
 /**
  * What the pack read, as refs of the inputs: the question and subject it is about, each line's own

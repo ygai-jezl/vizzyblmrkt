@@ -32,6 +32,7 @@ import { isPress, pressOn, type PressOutcome } from "@/lib/publishers/press";
 import { leftOutLine, leftOutMoreLine } from "@/lib/publishers/pressWords";
 import type { PressPage, PressSource } from "@/lib/types/contentPlan";
 import { inputRef } from "@/lib/agents/inputs";
+import { ideasToTell, ideaText, type ToldIdea } from "./ideas";
 import { isStampInputsEnabled } from "@/lib/agents/flags";
 
 /**
@@ -45,6 +46,8 @@ import { isStampInputsEnabled } from "@/lib/agents/flags";
  *   strategy  the brand's approved strategy (BRAND_STRATEGY_ENABLED): its focus situations (and
  *             whether this question is asked in one), the quarter's goal, what it is not, and
  *             where it wins, each claim with its proof (claims without proof are left out)
+ *   ideas     the brand's own ideas out in the world (IDEA_OFFER_ENABLED): what each is, who it's for,
+ *             its price and its claims, up to 5, the most recently changed first (./ideas.ts)
  *   yours     what the brand already made that is closest (brand search: words and meaning), led by
  *             any of its live articles on the subject that is due a refresh (BLOG_FRESHNESS_ENABLED)
  *   theirs    what competitors wrote: the subject's flag, angles taken, whether any answers it
@@ -80,6 +83,8 @@ export interface ContextPack {
   map: PackLine[];
   /** The approved brand strategy (BRAND_STRATEGY_ENABLED); absent or empty without one. */
   strategy?: PackLine[];
+  /** The brand's own ideas (IDEA_OFFER_ENABLED); absent while the switch is off or none says what it is. */
+  ideas?: PackLine[];
   yours: PackLine[];
   theirs: PackLine[];
   research: PackLine[];
@@ -146,6 +151,8 @@ export interface PackDeps {
   coverage?: (ctx: TenantContext, c: CompetitorContext | null) => Promise<TheirCoverageOutcome>;
   /** What the press says on the question (PUBLISHER_SOURCES_ENABLED). */
   press?: (ctx: TenantContext, question: string) => Promise<PressOutcome>;
+  /** The brand's own ideas (IDEA_OFFER_ENABLED); null when they couldn't be read. */
+  ideas?: (ctx: TenantContext) => Promise<ToldIdea[] | null>;
 }
 
 
@@ -206,6 +213,7 @@ export function dueArticleLines(subjectId: string | null, due: FreshnessDueItem[
 }
 
 export const STRATEGY_SOURCE = "Brand strategy";
+export const IDEAS_SOURCE = "The brand's ideas";
 
 /**
  * The approved strategy as lines: its focus situations (and whether this question is asked in
@@ -363,6 +371,7 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
   const strategyP = (deps.strategy ?? ((c) => readBrandStrategy(c, { db: deps.db })))(ctx)
     .then((s) => strategyLines(ctx, s, questionId, deps))
     .catch((): PackLine[] => []);
+  const ideasP = (deps.ideas ?? ((c) => ideasToTell(c, deps.db)))(ctx).catch(() => null);
   const pack: ContextPack = {
     about: { query, questionId, subjectId },
     map: map.lines.slice(0, PART_MAX),
@@ -375,9 +384,15 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
     figures: {},
     missing,
   };
+  const addIdeas = async () => {
+    const ideas = await ideasP;
+    if (ideas?.length) pack.ideas = ideas.map((i) => ({ text: ideaText(i), source: IDEAS_SOURCE }));
+    if (!ideas) missing.push("The brand's own ideas couldn't be read just now.");
+  };
   if (!query && !subjectId) {
     missing.push("No question to look for.");
     pack.strategy = await strategyP;
+    await addIdeas();
     return pack;
   }
 
@@ -400,6 +415,7 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
     strategyP,
   ]);
   pack.strategy = strategy;
+  await addIdeas();
 
   // Yours leads with the brand's own live article on the subject when it is due a refresh.
   pack.yours.push(...dueArticleLines(subjectId, due));
@@ -489,9 +505,10 @@ export async function contextPack(ctx: TenantContext, ask: PackAsk, deps: PackDe
   return pack;
 }
 
-const PARTS: Array<[keyof Pick<ContextPack, "map" | "strategy" | "yours" | "theirs" | "research" | "numbers" | "learned">, string]> = [
+const PARTS: Array<[keyof Pick<ContextPack, "map" | "strategy" | "ideas" | "yours" | "theirs" | "research" | "numbers" | "learned">, string]> = [
   ["map", "Where it sits on the brand map"],
   ["strategy", "The brand's approved strategy"],
+  ["ideas", "The brand's own ideas, in its founders' words"],
   ["yours", "What the brand already made that is closest"],
   ["theirs", "What competitors wrote"],
   ["research", "Earlier research near it"],
@@ -515,7 +532,8 @@ export function packText(pack: ContextPack, opts: { parts?: Array<(typeof PARTS)
 
 /**
  * The pack as a block for blog research or the writer (CREATE_RESEARCH_CONTEXT_ENABLED). The writer
- * gets no numbers part: Google's numbers are about the market, never facts for the article. A writer
+ * gets no numbers part: Google's numbers are about the market, never facts for the article. Nor does
+ * it get the ideas here: it has them with its proof (ideasBlock), where a price may be used. A writer
  * told to cover competitors' points (`covers`, COMPETITOR_COVERAGE_ENABLED) is told to go further
  * than them here, not to take a different angle.
  */

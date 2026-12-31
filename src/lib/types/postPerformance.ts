@@ -60,11 +60,17 @@ export type PostMeasurement = z.infer<typeof PostMeasurementSchema>;
 
 /** Reward output (filled by the P2 reconciliation pass). */
 export const PostRewardSchema = z.object({
+  /** The engagement rate the brand's posts here usually got when this one was scored. Left out by the
+   *  builds that couldn't read them, so what those said of a post is no proof of anything. */
+  usual: z.number().nonnegative().optional(),
+  /** Whether it was kept as an example to write from. */
+  example: z.boolean().optional(),
   R_baseline: z.number(),
   R_final: z.number(),
   z: z.number(),
   z_cluster: z.number(),
   novelty: z.number(),
+  /** `promoted` is on posts scored before the learner alone said which kinds are proven. */
   tier: z.enum(["cold", "quarantined", "scored", "promoted", "below"]),
   computedAt: z.string(),
 });

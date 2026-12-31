@@ -282,17 +282,17 @@ async function embedWithGeminiApi(
  * the asymmetric pair — pair with embedQuery at read time). Returns null on missing
  * config / any error so the caller can skip persisting rather than fail. Used by the
  * Distribute performance-exemplar store (which, unlike knowledge_bases, embeds
- * in-app rather than via the scraper worker).
+ * in-app rather than via the scraper worker). `signal`, when given, stops the request part way.
  */
 export async function embedDocument(
   text: string,
   region: Region,
-  opts: { title?: string } = {},
+  opts: { title?: string; signal?: AbortSignal } = {},
 ): Promise<number[] | null> {
   const trimmed = text?.trim();
   if (!trimmed || !isEmbeddingsConfigured()) return null;
   try {
-    const [vec] = await predict(region, [{ content: trimmed, title: opts.title }], "RETRIEVAL_DOCUMENT");
+    const [vec] = await predict(region, [{ content: trimmed, title: opts.title }], "RETRIEVAL_DOCUMENT", opts.signal);
     return vec ?? null;
   } catch (err) {
     console.warn(

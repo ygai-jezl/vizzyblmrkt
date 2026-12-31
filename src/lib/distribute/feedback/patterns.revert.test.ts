@@ -2,14 +2,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/tenant", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant")>()),
-  setTenantLearnedChannelPatterns: vi.fn(async () => undefined),
+  setTenantLearnedChannelPatterns: vi.fn(async () => true),
 }));
 vi.mock("@/lib/tenant/registry", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant/registry")>()),
   getTenantById: vi.fn(async () => ({ id: "ten_lumen", learnedPostPatterns: { channelFragments: { linkedin: { activeVersion: 3, latestVersion: 3, sampleCount: 8 } } } })),
 }));
 
-import { appendPatternVersion } from "@/lib/tenant";
+import { appendPatternVersion, setTenantLearnedChannelPatterns } from "@/lib/tenant";
+import { LEARNED_PATTERN_VERSIONS } from "@/lib/tenant/patternVersions";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "@/lib/loops/count";
@@ -39,6 +41,29 @@ describe("revertToVersion", () => {
     expect(await revertToVersion(ctx, "linkedin", 1, db)).toEqual({ ok: true });
     const week = sumWeek(db, ctx.tenantId, loopWeekOf(new Date())) as { c: Record<string, unknown> };
     expect(week.c).toEqual({ linkedin: { post_feedback: { v3: { learned: { undone: 1 } } } } });
+  });
+
+  it("goes back even when a newer version was stored that the brand's record never named", async () => {
+    const db = await seeded();
+    // The record says 3 is the newest; 4 was stored, and the write that would have said so failed.
+    await appendPatternVersion(ctx, { channel: "linkedin", version: 4, directive: "Open with a number.", perform: [], avoid: [], judgeRationale: "Next.", evidence: [], championScore: null, createdBy: "auto", createdAt: "2026-11-02T10:00:00.000Z" }, db);
+    expect(await revertToVersion(ctx, "linkedin", 1, db)).toEqual({ ok: true });
+    expect(db.dump("learned_pattern_versions").map((v) => [v.version, v.createdBy, v.directive]).sort()).toEqual([
+      [1, "auto", "Open with a question."],
+      [4, "auto", "Open with a number."],
+      [5, "revert", "Open with a question."],
+    ]);
+    expect(setTenantLearnedChannelPatterns).toHaveBeenLastCalledWith("ten_lumen", "linkedin", expect.objectContaining({ activeVersion: 5, latestVersion: 5, frozen: true }), undefined, db);
+  });
+
+  it("says no, and changes nothing, when what is stored can't be read just now", async () => {
+    vi.mocked(setTenantLearnedChannelPatterns).mockClear();
+    const db = await seeded();
+    // The version itself is read by its id; the newest is found with a query.
+    const unread = failingFirestore(db, { ordered: [LEARNED_PATTERN_VERSIONS] });
+    expect(await revertToVersion(ctx, "linkedin", 1, unread)).toEqual({ ok: false, reason: "version_conflict" });
+    expect(db.dump(LEARNED_PATTERN_VERSIONS)).toHaveLength(1);
+    expect(setTenantLearnedChannelPatterns).not.toHaveBeenCalled();
   });
 
   it("counts nothing for a version that isn't there, or with LOOPS_ENABLED off", async () => {

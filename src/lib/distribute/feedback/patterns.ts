@@ -1,25 +1,28 @@
-import { generateText, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
+import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { countLearnedSignal } from "@/lib/loops/count";
 import { brandLearnFacts, learnLogEntry, onceTenant, writeLearnLog, type LearnLogEntry } from "@/lib/loops/learnLog";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { isoWeekOf } from "@/lib/connectors/period";
 import { getTenantById } from "@/lib/tenant/registry";
 import {
   listScoredForChannel,
   appendPatternVersion,
   getPatternVersion,
+  listPatternVersions,
   setTenantLearnedChannelPatterns,
 } from "@/lib/tenant";
 import { scrubExemplarText } from "./recordExemplar";
-import { logOutcome, clusterStatsFromMembers, promotableCluster, R_PROMOTE } from "./reward";
+import { didBetter, didWorse, isProof, K_CLUSTER, K_WEEKS, logOutcome, median, rateOf, standing, SURE } from "./reward";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { PostPerformance } from "@/lib/types/postPerformance";
 import type { LearnedChannelPatterns, LearnedPatternRule, Tenant } from "@/lib/types/tenant";
 
 /**
  * P3 — the learned-pattern DIRECTIVE + transparent judge + versioning. Groups a channel's scored
- * posts into near-duplicate clusters (already assigned by reconcile), keeps only PROMOTED clusters
- * (repeatable, spread-out, above-baseline — the repeatability gate from reward.ts), synthesizes an
+ * posts into near-duplicate clusters (already assigned by reconcile), keeps only PROVEN clusters
+ * (posts that clearly did better in several different weeks, and all of the kind together above the
+ * brand's other posts by more than luck would put them: promotedClusters), synthesizes an
  * abstract "what performs" directive, has an LLM JUDGE explain the change + guard regression, and
  * writes an immutable version snapshot so an operator can see the rationale + evidence and revert
  * to any prior point. Gated by POST_PATTERNS_LEARN_ENABLED; fail-soft (a model/Firestore blip keeps
@@ -27,8 +30,9 @@ import type { LearnedChannelPatterns, LearnedPatternRule, Tenant } from "@/lib/t
  */
 
 const SCORED_QUERY_LIMIT = 200;
-const AVOID_MEAN_R = -0.1; // clusters whose members average below this are "avoid" patterns
 const MAX_EVIDENCE = 12;
+/** Each of the two model calls ends by then at the latest (PostPatternsDeps.until). */
+const MODEL_MS = 60_000;
 
 export function isPostPatternsLearnEnabled(): boolean {
   return process.env.POST_PATTERNS_LEARN_ENABLED === "true";
@@ -67,11 +71,18 @@ export function injectionCohortForNode(nodeId: string): "injected" | "holdout" {
 
 export interface ClusterMemberAgg {
   id: string;
-  u: number;
   day: string;
+  /** It clearly did better than the brand's usual (didBetter), or worse (didWorse). */
   above: boolean;
+  below: boolean;
+  /** How far its log outcome was from the usual of its own time, so an account that grows doesn't make
+   *  a better kind of whatever it posts last; */
+  beyond: number;
+  /** and that usual, written the same way. */
+  usualU: number;
+  /** How much was done with it in all, weighted as its rate is. */
+  actions: number;
   rBaseline: number;
-  rFinal: number;
   body: string;
   format: string | null;
 }
@@ -79,20 +90,28 @@ export interface ClusterAgg {
   clusterId: string;
   members: ClusterMemberAgg[];
 }
+/** A kind of post, and the brand's other posts it is held to. */
+export interface HeldCluster extends ClusterAgg {
+  others: ClusterMemberAgg[];
+}
 
-/** Group scored posts by their reconcile-assigned clusterId, recomputing the per-member fields. */
+/** Group scored posts by their reconcile-assigned clusterId, recomputing the per-member fields. Every
+ *  one that says something, good or bad (isProof): the scorer turned the others away. */
 export function groupByCluster(posts: PostPerformance[]): ClusterAgg[] {
   const map = new Map<string, ClusterAgg>();
   for (const p of posts) {
-    if (!p.reward || !p.measurement) continue;
+    if (!p.reward || !p.measurement || !isProof(p.reward)) continue;
     const cid = p.clusterId ?? p.id;
+    const usualU = logOutcome(p.reward.usual ?? 0);
     const m: ClusterMemberAgg = {
       id: p.sourcePostId ?? p.id,
-      u: logOutcome(p.measurement.ER),
       day: (p.publishedAt ?? p.createdAt ?? "").slice(0, 10),
-      above: p.reward.R_baseline >= R_PROMOTE,
+      above: didBetter(p.reward, p.measurement.metrics),
+      below: didWorse(p.reward),
+      beyond: logOutcome(p.measurement.ER) - usualU,
+      usualU,
+      actions: p.measurement.actions,
       rBaseline: p.reward.R_baseline,
-      rFinal: p.reward.R_final,
       body: p.body ?? "",
       format: p.format ?? null,
     };
@@ -103,51 +122,95 @@ export function groupByCluster(posts: PostPerformance[]): ClusterAgg[] {
   return [...map.values()];
 }
 
-const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
-
-export function clusterStatsOf(c: ClusterAgg) {
-  return clusterStatsFromMembers(c.members.map((m) => ({ u: m.u, day: m.day, above: m.above })));
+/** Each of these kinds of post, held to the posts of all the others. */
+export function heldToOthers(clusters: ClusterAgg[]): HeldCluster[] {
+  return clusters.map((c) => ({ ...c, others: clusters.filter((o) => o !== c).flatMap((o) => o.members) }));
 }
 
-/** Promoted clusters (pass the repeatability gate), strongest first. */
-export function promotedClusters(clusters: ClusterAgg[]): ClusterAgg[] {
-  return clusters
-    .filter((c) => promotableCluster(clusterStatsOf(c)))
+const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const beyond = (posts: ClusterMemberAgg[]): number[] => posts.map((m) => m.beyond);
+/** Whether it happened again and again, and not in one good week, or one bad one. */
+const again = (posts: ClusterMemberAgg[]): boolean => posts.length >= K_CLUSTER && new Set(posts.map((m) => isoWeekOf(m.day))).size >= K_WEEKS;
+
+/**
+ * Proven clusters, strongest first: their posts clearly did better again and again, and all of them
+ * together, the poor ones too, stand above the brand's other posts by more than luck would put them.
+ * `clusters` is every kind on the channel. Held to the others and not to the usual: on an account that
+ * grows, or where a few posts take off, any kind of post is above the usual more often than below it.
+ */
+export function promotedClusters(clusters: ClusterAgg[]): HeldCluster[] {
+  return heldToOthers(clusters)
+    .filter((c) => again(c.members.filter((m) => m.above)) && standing(beyond(c.members), beyond(c.others)) >= SURE)
     .sort((a, b) => mean(b.members.map((m) => m.rBaseline)) - mean(a.members.map((m) => m.rBaseline)));
 }
 
-/** Underperforming clusters (≥2 members, net-negative) → the AVOID signal. */
-export function avoidClusters(clusters: ClusterAgg[]): ClusterAgg[] {
-  return clusters.filter((c) => c.members.length >= 2 && mean(c.members.map((m) => m.rBaseline)) < AVOID_MEAN_R);
+/**
+ * Underperforming clusters → the AVOID signal, asked for as surely as the proven ones: clearly worse
+ * again and again, and together below the others that aren't proven (beside a really good kind, every
+ * ordinary one would be one to avoid). Never a kind that gets more engagement in all than those do: a
+ * post that travels far gets less per view.
+ */
+export function avoidClusters(clusters: ClusterAgg[], promoted: ClusterAgg[]): HeldCluster[] {
+  const proven = new Set(promoted.map((c) => c.clusterId));
+  return heldToOthers(clusters.filter((c) => !proven.has(c.clusterId))).filter(
+    (c) =>
+      again(c.members.filter((m) => m.below)) &&
+      standing(beyond(c.members), beyond(c.others)) <= -SURE &&
+      median(c.members.map((m) => m.actions)) <= median(c.others.map((m) => m.actions)),
+  );
 }
 
-function renderPromotedBlock(clusters: ClusterAgg[]): string {
+/** How much more engagement per view a kind of post typically got than the others: 0.38 is 38% more. The
+ *  middle difference of every pair of one of each, so it is never less for one that stands above them.
+ *  Null where the usual post gets none, so there is no share to give. */
+export function meanLift({ members, others }: Omit<HeldCluster, "clusterId">): number | null {
+  const usual = median(members.map((m) => m.usualU));
+  if (!usual) return null;
+  const more = median(members.flatMap((a) => others.map((b) => a.beyond - b.beyond)));
+  return Number((rateOf(usual + more) / rateOf(usual) - 1).toFixed(3));
+}
+
+/** A lift as it is stored: left out when there is none to give. Never null: a build from before this
+ *  one asks for a number there, and a brand it can't read stops the scheduled work of every brand. */
+const liftField = (c: HeldCluster): { meanLift?: number } => {
+  const lift = meanLift(c);
+  return lift === null ? {} : { meanLift: lift };
+};
+
+/** What a kind of post has to show for itself, in words: every post of it, how much more or less they
+ *  typically got than the others, and how many were clearly above the usual (or below it, for a kind to
+ *  avoid), so mixed evidence reads as mixed. */
+function proofWords(c: Omit<HeldCluster, "clusterId">, whose: "your" | "the brand's", side: "above" | "below" = "above"): string {
+  const lift = meanLift(c);
+  const typically = lift === null ? "" : `, typically with ${Math.abs(Math.round(lift * 100))}% ${lift < 0 ? "less" : "more"} engagement per view than ${whose} other posts`;
+  return `${c.members.length} posts${typically}, ${c.members.filter((m) => m[side]).length} of them clearly ${side} ${whose} usual`;
+}
+
+function renderPromotedBlock(clusters: HeldCluster[]): string {
   return clusters
     .map((c, i) => {
-      const stats = clusterStatsOf(c);
-      const lift = Math.round(mean(c.members.map((m) => m.rBaseline)) * 100);
-      const best = [...c.members].sort((a, b) => b.rFinal - a.rFinal)[0];
+      const best = [...c.members].sort((a, b) => b.rBaseline - a.rBaseline)[0];
       const body = scrubExemplarText(best?.body ?? "").slice(0, 300);
-      return `#${i + 1} [support ${stats.count} posts, avg lift ${lift}%]\n${body}`;
+      return `#${i + 1} [${proofWords(c, "the brand's")}]\n${body}`;
     })
     .join("\n\n");
 }
 
-function renderAvoidBlock(clusters: ClusterAgg[]): string {
+function renderAvoidBlock(clusters: HeldCluster[]): string {
   if (!clusters.length) return "(none)";
   return clusters
     .map((c) => {
-      const best = [...c.members].sort((a, b) => a.rFinal - b.rFinal)[0];
-      return `- [${c.members.length} posts] ${scrubExemplarText(best?.body ?? "").slice(0, 200)}`;
+      const worst = [...c.members].sort((a, b) => a.rBaseline - b.rBaseline)[0];
+      return `- [${proofWords(c, "the brand's", "below")}] ${scrubExemplarText(worst?.body ?? "").slice(0, 200)}`;
     })
     .join("\n");
 }
 
 /** The evidence's own rationale, for a judge verdict that gives none (still transparent and evidence based). */
-export function deterministicRationale(promoted: ClusterAgg[]): string {
-  const posts = promoted.reduce((a, c) => a + c.members.length, 0);
-  const lift = Math.round(mean(promoted.flatMap((c) => c.members.map((m) => m.rBaseline))) * 100);
-  return `Learned from ${promoted.length} proven pattern${promoted.length === 1 ? "" : "s"} (${posts} posts averaging +${lift}% engagement vs your baseline).`;
+export function deterministicRationale(promoted: HeldCluster[]): string {
+  const members = promoted.flatMap((c) => c.members);
+  const others = (promoted[0]?.others ?? []).filter((m) => !members.includes(m));
+  return `Learned from ${promoted.length} proven pattern${promoted.length === 1 ? "" : "s"}: ${proofWords({ members, others }, "your")}.`;
 }
 
 // ── LLM synthesis + judge (impure) ──────────────────────────────────────────────────────
@@ -158,14 +221,14 @@ interface Proposed {
   avoid: LearnedPatternRule[];
 }
 
-async function synthesize(channel: string, promoted: ClusterAgg[], avoid: ClusterAgg[], usage: AiUsage): Promise<Proposed | null> {
-  const raw = await generateText(
+async function synthesize(channel: string, promoted: HeldCluster[], avoid: HeldCluster[], usage: AiUsage, timeoutMs: number): Promise<Proposed | null> {
+  const raw = await generateTextWithDeadline(
     renderPrompt("content.post_patterns_synthesize", {
       channel,
       promoted: renderPromotedBlock(promoted),
       avoid: renderAvoidBlock(avoid),
     }),
-    { usage },
+    { timeoutMs, usage },
   );
   if (!raw) return null;
   const json = parseFirstJson(raw) as { directive?: unknown; labels?: unknown; avoid?: unknown } | null;
@@ -176,13 +239,13 @@ async function synthesize(channel: string, promoted: ClusterAgg[], avoid: Cluste
   const perform: LearnedPatternRule[] = promoted.slice(0, 8).map((c, i) => ({
     text: (labels[i] ?? `Pattern ${i + 1}`).slice(0, 200),
     support: c.members.length,
-    meanLift: Number(mean(c.members.map((m) => m.rBaseline)).toFixed(3)),
+    ...liftField(c),
   }));
   // Per-rule support isn't attributable (the model returns free-form avoid moves, not per-cluster),
   // so leave it 0 rather than stamping the summed support onto every rule (which would overstate it).
   const avoidRules: LearnedPatternRule[] = (Array.isArray(json.avoid) ? json.avoid : [])
     .slice(0, 6)
-    .map((a) => ({ text: String(a).slice(0, 200), support: 0, meanLift: 0 }));
+    .map((a) => ({ text: String(a).slice(0, 200), support: 0 }));
   return { directive, perform, avoid: avoidRules };
 }
 
@@ -197,21 +260,22 @@ async function judge(
   channel: string,
   oldDirective: string | null,
   proposed: Proposed,
-  promoted: ClusterAgg[],
+  promoted: HeldCluster[],
   usage: AiUsage,
+  timeoutMs: number,
 ): Promise<JudgeResult | null> {
   const evidence = promoted
     .slice(0, MAX_EVIDENCE)
-    .map((c, i) => `#${i + 1} support ${c.members.length} posts, avg lift ${Math.round(mean(c.members.map((m) => m.rBaseline)) * 100)}%`)
+    .map((c, i) => `#${i + 1} ${proofWords(c, "the brand's")}`)
     .join("\n");
-  const raw = await generateText(
+  const raw = await generateTextWithDeadline(
     renderPrompt("content.post_pattern_judge", {
       channel,
       old: oldDirective ?? "(none)",
       new: proposed.directive,
       evidence,
     }),
-    { usage },
+    { timeoutMs, usage },
   );
   const json = raw ? (parseFirstJson(raw) as { safe?: unknown; score?: unknown; rationale?: unknown } | null) : null;
   // No verdict, whether the model gave nothing or prose with no JSON: the caller defers (learning
@@ -240,6 +304,19 @@ export type JudgeDeferral = "judge_unavailable" | "judge_unsafe";
 export interface PostPatternsDeps {
   /** Where a deferral's loop_learn line goes; writeLearnLog by default. */
   log?: (entry: LearnLogEntry) => unknown;
+  /** The kinds of post one of which just did better. When none of them is proven there is nothing new
+   *  to learn, and the model isn't asked. */
+  better?: ReadonlySet<string>;
+  /** When the pass has to be over, as Date.now() counts: it runs inside the drain that publishes posts. */
+  until?: number;
+}
+
+/** The next version's number: after the newest one stored, even when the brand's record never got to
+ *  name it because that write failed. Taken from the record alone, every later pass would pick the
+ *  number that is already there, and be refused. */
+async function nextVersion(ctx: TenantContext, channel: string, latest: number, db?: FirestoreLike): Promise<number> {
+  const [newest] = await listPatternVersions(ctx, channel, 1, db);
+  return Math.max(latest, newest?.version ?? 0) + 1;
 }
 
 /**
@@ -266,12 +343,12 @@ async function logDeferral(
 /**
  * Re-synthesize a channel's learned-pattern directive from its promoted clusters, judge it, and,
  * if the judge calls it safe, append an immutable version and set it live. No-op when the loop is
- * off, the channel is FROZEN (an operator reverted), or there are no promoted clusters yet.
+ * off, the channel is FROZEN (an operator reverted), or nothing that just did better is proven.
  *
  * The judge defers (learning loops step 5, 4.9, no switch): a pass with no verdict, or a verdict of
  * unsafe, adopts nothing, a brand's first directive included, and writes a loop_learn line coded
- * judge_unavailable or judge_unsafe. The directive in use, if any, stays. The next post that lands
- * in a promoted cluster runs the pass again (reconcile.ts). Fail-soft throughout.
+ * judge_unavailable or judge_unsafe. The directive in use, if any, stays. The next post of a proven
+ * kind that does better runs the pass again (reconcile.ts). Fail-soft throughout.
  */
 export async function refreshLearnedPostPatterns(
   ctx: TenantContext,
@@ -289,12 +366,14 @@ export async function refreshLearnedPostPatterns(
     const clusters = groupByCluster(posts);
     const promoted = promotedClusters(clusters);
     if (promoted.length === 0) return; // nothing proven+repeatable yet
+    if (deps.better && !promoted.some((c) => deps.better!.has(c.clusterId))) return;
 
     const usage = aiUsage(ctx, "post_feedback", { db, tenant });
-    const proposed = await synthesize(channel, promoted, avoidClusters(clusters), usage);
+    const left = () => Math.max(1, Math.min(MODEL_MS, (deps.until ?? Infinity) - Date.now()));
+    const proposed = await synthesize(channel, promoted, avoidClusters(clusters, promoted), usage, left());
     if (!proposed) return;
 
-    const judged = await judge(channel, frag?.directive ?? null, proposed, promoted, usage);
+    const judged = await judge(channel, frag?.directive ?? null, proposed, promoted, usage, left());
     // Adopt only what the judge called safe. A first directive gets no pass: with nothing to regress
     // from, an unsafe one would still steer every post on the channel.
     if (!judged || !judged.safe) {
@@ -309,11 +388,12 @@ export async function refreshLearnedPostPatterns(
     const fresh = await getTenantById(ctx.tenantId, db);
     const freshFrag = fresh?.learnedPostPatterns?.channelFragments?.[channel];
     if (freshFrag?.frozen) return;
-    const newVersion = (freshFrag?.latestVersion ?? frag?.latestVersion ?? 0) + 1;
+    const latest = freshFrag?.latestVersion ?? 0;
+    const newVersion = await nextVersion(ctx, channel, latest, db);
     const evidence = promoted.slice(0, MAX_EVIDENCE).map((c) => ({
       clusterId: c.clusterId,
       support: c.members.length,
-      meanLift: Number(mean(c.members.map((m) => m.rBaseline)).toFixed(3)),
+      ...liftField(c),
       samplePostIds: c.members.slice(0, 5).map((m) => m.id),
     }));
     await appendPatternVersion(
@@ -343,7 +423,8 @@ export async function refreshLearnedPostPatterns(
       pinnedVersion: null,
       frozen: false,
     };
-    await setTenantLearnedChannelPatterns(ctx.tenantId, channel, fragment);
+    // A revert can still land between the two writes: a person's word is the last one.
+    await setTenantLearnedChannelPatterns(ctx.tenantId, channel, fragment, latest, db);
   } catch (err) {
     console.warn(
       "[patterns] refreshLearnedPostPatterns failed:",
@@ -370,8 +451,9 @@ export async function revertToVersion(
   // A revert is itself an audited steering change: append a new immutable version snapshotting the
   // reverted-to content (createdBy:"revert") so the timeline shows WHAT happened and WHY, then make
   // it live + freeze. Monotonic version keeps the audit ordered; .create() guards a rare collision.
-  const newVersion = (frag?.latestVersion ?? toVersion) + 1;
+  let newVersion: number;
   try {
+    newVersion = await nextVersion(ctx, channel, frag?.latestVersion ?? toVersion, db);
     await appendPatternVersion(
       ctx,
       {
@@ -391,7 +473,7 @@ export async function revertToVersion(
   } catch {
     return { ok: false, reason: "version_conflict" };
   }
-  await setTenantLearnedChannelPatterns(ctx.tenantId, channel, {
+  const fragment: LearnedChannelPatterns = {
     directive: v.directive ?? null,
     perform: v.perform,
     avoid: v.avoid,
@@ -401,7 +483,8 @@ export async function revertToVersion(
     latestVersion: newVersion,
     pinnedVersion: newVersion,
     frozen: true,
-  });
+  };
+  await setTenantLearnedChannelPatterns(ctx.tenantId, channel, fragment, undefined, db);
   // A person undid the channel's learned patterns in use (learning loops step 5): counted against
   // the version they turned away from, in the channel it was learned for.
   if (typeof frag?.activeVersion === "number") await countLearnedSignal(ctx, "post_feedback", channel, frag.activeVersion, "undone", { db });
@@ -448,9 +531,5 @@ export async function resumeLearning(
   const tenant = await getTenantById(ctx.tenantId, db);
   const frag = tenant?.learnedPostPatterns?.channelFragments?.[channel];
   if (!frag) return;
-  await setTenantLearnedChannelPatterns(ctx.tenantId, channel, {
-    ...frag,
-    pinnedVersion: null,
-    frozen: false,
-  });
+  await setTenantLearnedChannelPatterns(ctx.tenantId, channel, { ...frag, pinnedVersion: null, frozen: false }, undefined, db);
 }

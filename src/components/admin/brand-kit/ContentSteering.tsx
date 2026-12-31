@@ -11,9 +11,11 @@ const CHANNEL_LABEL: Record<string, string> = {
   instagram: "Instagram",
 };
 
-function pct(n: number): string {
-  const v = Math.round(n * 100);
-  return `${v >= 0 ? "+" : ""}${v}%`;
+/** How many posts of a kind there are, and how much more engagement for each view they typically got than
+ *  the brand's usual (left out when its usual post gets none). */
+function proof(support: number, lift: number | undefined): string {
+  const posts = `${support} post${support === 1 ? "" : "s"}`;
+  return lift === undefined ? posts : `${posts} · ${Math.round(lift * 100)}% above your usual rate`;
 }
 
 function fmtDate(iso: string): string {
@@ -61,9 +63,9 @@ export function ContentSteering({ initialChannels }: { initialChannels: ChannelS
     return (
       <div className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
         <Sparkles size={22} className="mx-auto mb-2 text-neutral-400" />
-        Nothing learned yet. Once your published posts accumulate enough proven, repeatable
-        performance, the AI will start steering new posts — and every change will show up here with
-        its reasoning and the posts behind it.
+        Nothing learned yet. The AI starts steering new posts once a kind of post has clearly done
+        better than your usual, at least three times. Every change shows up here with its reasons and
+        the posts behind it.
       </div>
     );
   }
@@ -97,7 +99,7 @@ function ChannelCard({
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{CHANNEL_LABEL[state.channel] ?? state.channel}</h2>
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-            v{state.activeVersion} · {state.sampleCount} proven posts
+            v{state.activeVersion} · from {state.sampleCount} post{state.sampleCount === 1 ? "" : "s"}
           </span>
         </div>
         {state.frozen ? (
@@ -142,7 +144,7 @@ function ChannelCard({
                     <li key={i} className="flex items-start justify-between gap-2 text-sm">
                       <span>{r.text}</span>
                       <span className="shrink-0 text-[11px] text-neutral-400">
-                        {r.support} · {pct(r.meanLift)}
+                        {proof(r.support, r.meanLift)}
                       </span>
                     </li>
                   ))}
@@ -233,7 +235,7 @@ function VersionTimeline({
                       key={i}
                       className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
                     >
-                      {e.support} posts · {pct(e.meanLift)}
+                      {proof(e.support, e.meanLift)}
                     </span>
                   ))}
                 </div>

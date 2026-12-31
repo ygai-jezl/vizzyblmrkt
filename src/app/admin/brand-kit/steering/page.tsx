@@ -38,9 +38,9 @@ export default async function ContentSteeringPage() {
         </Link>
         <h1 className="mt-1 text-lg font-semibold">{isNavV2Phase3Enabled() ? "What's working" : "Content Steering"}</h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          How your post performance is teaching the AI what works. Each channel below shows the
-          current learned guidance, why it changed, and the proven posts behind it — and lets you
-          roll back to any earlier version.
+          How your posts&apos; results are teaching the AI what works, by how much people did for each
+          view. Each channel below shows what it learned, why that changed and the posts behind it, and
+          lets you go back to an earlier version.
         </p>
       </div>
       <ContentSteering initialChannels={channels} />

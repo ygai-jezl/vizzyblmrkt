@@ -12,7 +12,8 @@ import { LearnedPatternRuleSchema } from "./tenant";
 export const PatternEvidenceSchema = z.object({
   clusterId: z.string().max(CLUSTER_ID_CHARS),
   support: z.number().int().nonnegative(),
-  meanLift: z.number(),
+  /** As in LearnedPatternRuleSchema. */
+  meanLift: z.number().optional(),
   samplePostIds: z.array(z.string().max(200)).max(5).default([]),
 });
 

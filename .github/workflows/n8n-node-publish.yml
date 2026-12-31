@@ -1,0 +1,86 @@
+name: Publish the n8n node to npm
+
+# STAGES sdk/n8n as @yougrowai/n8n-nodes-yougrow when a tag like `n8n-node-v0.1.1` is pushed. Uses npm
+# trusted publishing (OIDC): npm trusts THIS workflow in THIS repo, so no npm token exists anywhere,
+# and every version gets a provenance attestation linking it to the commit it was built from. n8n
+# lists only nodes published this way.
+#
+# Staged, not published: the version only goes live when a maintainer approves it on npm with 2FA
+# (npmjs.com → the package → Staged, or `npm stage approve <id>`).
+#
+# One-off setup. npm trusts a workflow only for a package it already has:
+#   1. Someone who can publish for yougrowai on npm, with 2FA on, stages the first version from their own
+#      computer, in sdk/n8n with npm 11.15.0 or later: `npm login`, then
+#      `npm ci --ignore-scripts && npm run build && npm stage publish`, and approves it on npm. Until then npm
+#      shows everyone an empty 0.0.0-stage. This version has no provenance, so it isn't the one to send n8n.
+#   2. Get the next version onto main, ready to tag: npm drops step 3's setting after 2 days with no release.
+#   3. npmjs.com → @yougrowai/n8n-nodes-yougrow → Settings → Trusted publisher:
+#      GitHub Actions · owner ygai-jezl · repo vizzyblmrkt · workflow n8n-node-publish.yml · environment npm
+#      Allowed actions: stage only. Leave "publish directly" OFF.
+#   4. Release that next version, as below, and send n8n that one.
+#   5. On GitHub, let only maintainers push n8n-node-v* and sdk-node-v* tags, and let the npm environment take
+#      only those: a tag runs this file as it is on the tagged commit.
+#
+# Release: bump "version" in sdk/n8n/package.json (and `npm install --package-lock-only` there) on dev, promote
+# to main, wait for the "n8n node" check to go green on that commit, then
+#   git tag n8n-node-v<version> <main commit> && git push <remote> n8n-node-v<version>
+# and approve the staged version on npm.
+
+on:
+  push:
+    tags: ["n8n-node-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Our repository only: forks and our private mirror never try to publish.
+    if: github.repository == 'ygai-jezl/vizzyblmrkt'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this workflow: nothing else can publish
+    defaults:
+      run:
+        working-directory: sdk/n8n
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Only released code (the tag must be on main)
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Tag matches the package version
+        run: |
+          v="$(node -p "require('./package.json').version")"
+          if [ "n8n-node-v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match sdk/n8n/package.json version $v"; exit 1
+          fi
+
+      # No dependency cache in a publishing job: nothing from other runs goes into the package.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+
+      - name: npm 11 with trusted publishing and staging
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      # n8n's own scan isn't here: it comes through npx, outside our lock file. The "n8n node" check runs it.
+      - name: Lint and tests
+        run: npm run lint && npm test
+
+      - name: Package contents
+        run: npm pack --dry-run
+
+      - name: Stage for approval on npm
+        run: npm stage publish

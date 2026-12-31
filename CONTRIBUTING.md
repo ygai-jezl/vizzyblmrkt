@@ -89,7 +89,8 @@ Don't open a public issue. Follow [SECURITY.md](SECURITY.md).
 
 The app is AGPL-3.0 ([LICENSE](LICENSE)). Enterprise code in `src/ee` is under the
 YouGrow Enterprise Licence ([src/ee/LICENSE](src/ee/LICENSE)), and the Node SDK in
-`sdk/node` is MIT. [LICENSING.md](LICENSING.md) maps every part, fonts included.
+`sdk/node` and the n8n node in `sdk/n8n` are MIT. [LICENSING.md](LICENSING.md) maps every
+part, fonts included.
 
 Outside contributions need a contributor licence agreement (CLA). The agreements are
 drafts under legal review. Until they are final, and the founder IP assignment they rest

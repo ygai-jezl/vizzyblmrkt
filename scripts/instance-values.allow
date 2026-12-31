@@ -12,6 +12,7 @@ agents/root_agent/tests/**                # agent tests: example data, never rea
 # The product and its public site
 src/lib/site/content.json                 # marketing site content: the public site describes the hosted service
 sdk/node/**                               # the published Node SDK: its default origin is the hosted service, overridable
+sdk/n8n/**                                # the published n8n node: its default address is the hosted service, overridable
 
 # Vendor connectors
 src/lib/connectors/manifests/vizzybl.ts   # a vendor connector's own API host

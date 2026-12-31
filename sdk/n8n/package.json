@@ -1,0 +1,58 @@
+{
+  "name": "@yougrowai/n8n-nodes-yougrow",
+  "version": "0.1.0",
+  "description": "n8n node for YouGrow: send your product's users to YouGrow, which emails them the welcome, getting started and nudges.",
+  "license": "MIT",
+  "author": {
+    "name": "YouGrow.AI Limited",
+    "email": "learn@yougrow.ai"
+  },
+  "homepage": "https://yougrow.ai/developers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ygai-jezl/vizzyblmrkt.git",
+    "directory": "sdk/n8n"
+  },
+  "keywords": [
+    "n8n-community-node-package",
+    "yougrow",
+    "lifecycle-email",
+    "onboarding"
+  ],
+  "files": [
+    "dist",
+    "!dist/*.tsbuildinfo"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "strict": true,
+    "credentials": [
+      "dist/credentials/YouGrowApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/YouGrow/YouGrow.node.js"
+    ]
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "n8n-node build",
+    "dev": "n8n-node dev",
+    "lint": "n8n-node lint",
+    "lint:fix": "n8n-node lint --fix",
+    "scan": "npx --yes @n8n/scan-community-package@1.9.0 .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@n8n/node-cli": "1.7.4",
+    "@types/luxon": "3.7.1",
+    "eslint": "9.32.0",
+    "luxon": "3.7.2",
+    "prettier": "3.6.2",
+    "typescript": "5.9.2"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  }
+}

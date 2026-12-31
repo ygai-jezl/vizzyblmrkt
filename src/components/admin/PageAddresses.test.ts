@@ -20,12 +20,23 @@ const base: PageAddressView = {
 
 describe("addressLine", () => {
   it("gives the step to take before the first check", () => {
-    expect(addressLine(base)).toBe("Put this tag in the head of the home page at https://fernhill.base44.app, publish, then check.");
+    expect(addressLine(base)).toBe(
+      "Put this tag in the head of the home page at https://fernhill.base44.app, publish, then check. If the home page sends visitors to another page, put the tag in the head of every page.",
+    );
   });
 
   it("says what the last check found while it waits", () => {
     expect(addressLine({ ...base, lastResult: "not_in_head" })).toBe(PAGE_ADDRESS_WORDS.results.not_in_head);
     expect(addressLine({ ...base, lastResult: "unreachable" })).toBe(PAGE_ADDRESS_WORDS.results.unreachable);
+  });
+
+  it("says what to do when the address sends visitors on: another page of its own, or the brand's own domain", () => {
+    for (const line of [PAGE_ADDRESS_WORDS.results.missing, PAGE_ADDRESS_WORDS.dropped.tag_gone]) {
+      expect(line).toContain("If the home page sends visitors to another page, put the tag in the head of every page.");
+    }
+    for (const line of [PAGE_ADDRESS_WORDS.results.unreachable, PAGE_ADDRESS_WORDS.dropped.unreachable]) {
+      expect(line).toContain("If it sends visitors to your own domain, verify that domain instead.");
+    }
   });
 
   it("says a proven address takes sign-ups, and to leave the tag in place", () => {

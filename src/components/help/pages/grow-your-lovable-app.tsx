@@ -87,7 +87,7 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         </li>
         <li>
           <strong>{CW.prompt.title}</strong>: press <strong>Copy prompt</strong>, and paste the prompt into your app&apos;s chat in
-          Lovable. It holds no secret.
+          Lovable. It holds no secret. {CW.prompt.note}
         </li>
         <li>
           <strong>{CW.secret.title}</strong>: Lovable opens a form in the chat for <C>{LOVABLE_SECRET}</C>. Press{" "}
@@ -118,10 +118,14 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
       <P>
         The secret stays hidden until you press <strong>{CW.secret.show}</strong>, and stays on the step until your first sign in
         arrives. If the step says <strong>{CW.publish.wrongTitle}</strong>, a call used a different secret, most often because Lovable
-        has an old or mistyped one: copy it again, replace <C>{LOVABLE_SECRET}</C> in Lovable&apos;s <strong>Secrets</strong>, publish,
-        then sign in again. The key id and YouGrow&apos;s address are already in the prompt, and under <strong>{CW.details}</strong>:
-        your app sends the key id with its secret on every call, so YouGrow knows which product the call is for. What the AI reads is
-        in <Open href="/developers/lovable">Apps built with Lovable</Open>.
+        has an old or mistyped one. Copy it again. In Lovable&apos;s <strong>Secrets</strong>, press <strong>Add secret</strong> and
+        save it as <C>{LOVABLE_SECRET}</C>: there&apos;s no edit button, and saving the same name replaces the value. Publish, then
+        sign in again.
+      </P>
+      <P>
+        The key id and YouGrow&apos;s address are already in the prompt, and under <strong>{CW.details}</strong>: your app sends the key
+        id with its secret on every call, so YouGrow knows which product the call is for. What the AI reads is in{" "}
+        <Open href="/developers/lovable">Apps built with Lovable</Open>.
       </P>
 
       <H2 id="panel">{PW.title}</H2>
@@ -135,8 +139,9 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           <C>{LOVABLE_SECRET}</C>. Beside it, when a call last used it, or that a call used a different secret.
         </li>
         <li>
-          <strong>{PW.secret.makeNew}</strong> makes a new one and shows it once. Replace <C>{LOVABLE_SECRET}</C> in Lovable&apos;s{" "}
-          <strong>Secrets</strong> with it, then publish. {PW.secret.oldWorks}
+          <strong>{PW.secret.makeNew}</strong> makes a new one and shows it once. In Lovable&apos;s <strong>Secrets</strong>, press{" "}
+          <strong>Add secret</strong> and save it as <C>{LOVABLE_SECRET}</C>, which replaces the value there. Then publish.{" "}
+          {PW.secret.oldWorks}
         </li>
       </UL>
       <P>
@@ -316,8 +321,12 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           {tagAddresses ? (
             <>
               <P>
-                A page takes real sign ups only on an address you&apos;ve proven. You can&apos;t add DNS records to a{" "}
-                <C>lovable.app</C> address, so prove it with a tag instead:
+                A page takes real sign ups only on an address you&apos;ve proven. Is your own domain connected to the app in Lovable?
+                Then verify that domain (<Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>). Once it&apos;s the
+                primary domain in Lovable, your <C>lovable.app</C> address sends visitors on to it and needs no tag.
+              </P>
+              <P>
+                Do visitors use your <C>lovable.app</C> address? You can&apos;t add DNS records to it, so prove it with a tag instead:
               </P>
               <Steps>
                 <li>
@@ -325,8 +334,9 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
                   <C>yourapp.lovable.app</C>, and press <strong>{PAGE_ADDRESS_WORDS.add}</strong>.
                 </li>
                 <li>
-                  Press <strong>{PAGE_ADDRESS_WORDS.copyTag}</strong>, then ask Lovable&apos;s AI to put that tag in the head of the
-                  app&apos;s home page, and publish.
+                  Press <strong>{PAGE_ADDRESS_WORDS.copyTag}</strong>, then ask Lovable&apos;s AI to put that tag in the head of every
+                  page, beside the script, and publish. YouGrow looks for it on the page your app&apos;s address sends, and an app that
+                  sends visitors straight to its sign in page has no home page of its own to put it on.
                 </li>
                 <li>
                   Press <strong>{PAGE_ADDRESS_WORDS.check}</strong>. Once it says <strong>{PAGE_ADDRESS_WORDS.states.proven}</strong>,
@@ -335,9 +345,8 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
               </Steps>
               <P>
                 Leave the tag in place: it is checked once a week (
-                <Open href="/help/waitlist-on-any-page#address">Pages on an address you can&apos;t add DNS records to</Open>). With
-                your own domain connected to the app in Lovable, you can verify that instead (
-                <Open href="/help/waitlist-on-any-page#domain">Verify your domain</Open>).
+                <Open href="/help/waitlist-on-any-page#address">Pages on an address you can&apos;t add DNS records to</Open>).
+                If you connect your own domain to the app later, verify that domain too.
               </P>
             </>
           ) : (
@@ -383,9 +392,9 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           [
             CW.publish.wrongTitle,
             <>
-              A call used this product&apos;s key id with a different secret. If it was your app, copy the secret again, replace{" "}
-              {LOVABLE_SECRET} in Lovable&apos;s Secrets, publish, then sign in again. Closed the window? Press {PW.secret.makeNew} on
-              the Integration guide.
+              A call used this product&apos;s key id with a different secret. If it was your app, copy the secret again. In
+              Lovable, open More → Secrets, press Add secret and save it as {LOVABLE_SECRET}, which replaces the value there. Publish,
+              then sign in again. Closed the window? Press {PW.secret.makeNew} on the Integration guide.
             </>,
           ],
           [

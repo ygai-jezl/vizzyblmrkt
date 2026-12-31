@@ -94,7 +94,7 @@ describe("Connect your Lovable app", () => {
   it("goes in Lovable's order: the prompt, then the secret, then the live check, in Lovable's words only", () => {
     const html = renderToStaticMarkup(createElement(BuilderSteps, { ...STEPS, guideUrl: "/developers/lovable", logo: true }));
     const shown = text(html);
-    const at = [LOVABLE_WORDS.stepsTitle, C.prompt.title, LOVABLE_WORDS.copyTitle, C.secret.title, C.publish.title].map((t) => shown.indexOf(t));
+    const at = [LOVABLE_WORDS.stepsTitle, C.prompt.title, C.prompt.note, LOVABLE_WORDS.copyTitle, C.secret.title, C.publish.title].map((t) => shown.indexOf(t));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(shown).toContain(`${LOVABLE_WORDS.stepsTitle} ${BETA_LABEL}`);
@@ -123,7 +123,7 @@ describe("Connect your Lovable app", () => {
     const made = renderToStaticMarkup(createElement(BuilderSecretStep, { ...props, shown: true, made: true }));
     expect(made).toContain(SECRET);
     expect(text(made)).toContain(C.secret.madeNew);
-    expect(C.secret.madeNew).toContain("then publish");
+    expect(C.secret.madeNew).toContain("Then publish.");
   });
 
   it("says waiting, connected, or that a different secret came, with what to do next", () => {
@@ -137,7 +137,9 @@ describe("Connect your Lovable app", () => {
     expect(render("connected")).toContain("Not published yet? Publish now: your live app sends people only after that.");
     const wrong = render("wrong_secret");
     expect(wrong).toContain(C.publish.wrongTitle);
-    expect(wrong).toContain(`replace ${LOVABLE_SECRET} in Lovable's Secrets, publish, then sign in again`);
+    expect(wrong).toContain(
+      `In Lovable, open More → Secrets, press Add secret and save it as ${LOVABLE_SECRET}, which replaces the value there. Publish, then sign in again.`,
+    );
     expect(wrong).toContain(`${C.publish.copyAgain} ${C.secret.makeNew}`);
   });
 

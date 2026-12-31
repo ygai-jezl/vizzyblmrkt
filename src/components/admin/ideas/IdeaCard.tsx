@@ -10,6 +10,7 @@ import { useWords } from "../nav/WordsProvider";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Chip, chipToneClass } from "../people/Chip";
+import { IdeaOffer } from "./IdeaOffer";
 
 /**
  * A launch's idea on its Overview (LAUNCH_IDEAS_ENABLED): the status (saved on click, with who set
@@ -20,6 +21,9 @@ import { Chip, chipToneClass } from "../people/Chip";
  * While the idea is Launched, an admin hands it off to the product it became, and can pick again to
  * change it; the line stays when the status moves on. It links to the product only while connected
  * products are on (LIFECYCLE_ENABLED).
+ *
+ * With `says` (IDEA_OFFER_ENABLED) what the idea is comes before the hypothesis: five lines in the
+ * founder's own words (IdeaOffer).
  */
 
 const CLOSING: readonly IdeaStatus[] = ["parked", "killed"];
@@ -38,6 +42,8 @@ export interface IdeaCardProps {
   handoff?: HandoffChoices | null;
   /** Link the hand-off to its product's page (LIFECYCLE_ENABLED). */
   productLinks?: boolean;
+  /** What it is, in five lines (IDEA_OFFER_ENABLED): its name in what we write, and what stands in for who it's for. Null: off. */
+  says?: { name: string; standIn: string } | null;
 }
 
 interface IdeaReply {
@@ -62,7 +68,7 @@ export function handoffPick(choices: HandoffChoices | null, ...wanted: Array<str
   return wanted.find(listed) ?? (listed(choices?.defaultId) ? choices!.defaultId! : (options[0]?.id ?? ""));
 }
 
-export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerId, names, handoff = null, productLinks = false }: IdeaCardProps) {
+export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerId, names, handoff = null, productLinks = false, says = null }: IdeaCardProps) {
   const router = useRouter();
   const { ideas } = useWords();
   const [idea, setIdea] = useState<Idea>(initial);
@@ -196,6 +202,10 @@ export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerI
         </div>
       ) : null}
       {closed ? <Banner tone="info">Waitlist closed. Nobody new can join and its emails are paused. It&apos;s under Archived on the list now.</Banner> : null}
+
+      {says ? (
+        <IdeaOffer offer={idea.offer} name={says.name} standIn={says.standIn} canEdit={canEdit} onSave={async (offer) => (await patch({ offer }))?.idea?.offer ?? null} />
+      ) : null}
 
       <TextPart
         label="Hypothesis"

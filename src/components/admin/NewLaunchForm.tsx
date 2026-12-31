@@ -10,10 +10,14 @@ import {
 } from "@/lib/admin/campaignSettings";
 import { IDEA_LIMITS, type RequiredContactDetail } from "@/lib/types/campaign";
 import { ideaMessages } from "@/lib/ideas/words";
+import { EMPTY_FORM, type OfferForm } from "@/lib/ideas/offerForm";
 import { ideaWord } from "@/lib/nav/terms";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { useWords } from "./nav/WordsProvider";
 import { startsConfirming } from "@/lib/consent/confirmByRegion";
+import { Banner } from "./connect/ui";
+import { IdeaLines, readyToSave } from "./ideas/IdeaLines";
+import { WhatAreYouMaking } from "./ideas/WhatAreYouMaking";
 
 const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EITHER"];
 
@@ -26,6 +30,9 @@ const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EIT
  * hypothesis, saved by a second call once the launch exists. If that call fails the
  * launch is made all the same: the form stays, with the text kept, and says so.
  *
+ * With `offer` (IDEA_OFFER_ENABLED, admins only) it asks What are you making? too, and the lines go in
+ * the same second call. A sentence nobody pressed the button on is kept as What it is.
+ *
  * With the words on (useWords().ideas) it names an idea instead. "Launch name is required." and
  * its idea twin are written out, since the help page quotes them.
  *
@@ -36,11 +43,13 @@ const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EIT
  */
 export function NewLaunchForm({
   hypothesis: withHypothesis = false,
+  offer: withOffer = false,
   initialName = "",
   workTask = null,
   confirmWhy = null,
 }: {
   hypothesis?: boolean;
+  offer?: boolean;
   initialName?: string;
   workTask?: { ref: number; brandId: string } | null;
   /**
@@ -57,6 +66,10 @@ export function NewLaunchForm({
   const [madeId, setMadeId] = useState<string | null>(null);
   const [linkFailed, setLinkFailed] = useState(false);
   const [hypothesisFailed, setHypothesisFailed] = useState(false);
+  const [sentence, setSentence] = useState("");
+  // The idea's five lines, once they show.
+  const [lines, setLines] = useState<OfferForm | null>(null);
+  const [notRead, setNotRead] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [slug, setSlug] = useState("");
   const [contact, setContact] = useState<RequiredContactDetail>("EMAIL");
@@ -116,11 +129,13 @@ export function NewLaunchForm({
     // Work's task is linked to the launch it became; the launch stands either way.
     const linked = await linkTask(id);
     if (!linked) setLinkFailed(true);
-    if (withHypothesis && hypothesis.trim()) {
+    const said = withOffer ? (lines ?? (sentence.trim() ? { ...EMPTY_FORM, what: sentence.trim() } : null)) : null;
+    const offer = said ? (await readyToSave(said, name.trim())).change : null;
+    if ((withHypothesis && hypothesis.trim()) || offer) {
       const saved = await fetch(`/api/admin/campaigns/${encodeURIComponent(id)}/idea`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ hypothesis }),
+        body: JSON.stringify({ ...(withHypothesis && hypothesis.trim() ? { hypothesis } : {}), ...(offer ? { offer } : {}) }),
       }).then((r) => r.ok, () => false);
       if (!saved) {
         setHypothesisFailed(true);
@@ -174,6 +189,25 @@ export function NewLaunchForm({
           className={inputClass}
         />
       </Field>
+
+      {withOffer ? (
+        <div className="space-y-3">
+          <WhatAreYouMaking
+            sentence={sentence}
+            onSentence={setSentence}
+            form={lines ?? EMPTY_FORM}
+            name={name}
+            disabled={madeId !== null || busy}
+            open={lines !== null}
+            onForm={(next, why) => {
+              setLines(next);
+              setNotRead(why);
+            }}
+          />
+          {notRead ? <Banner tone="err">{notRead}</Banner> : null}
+          {lines ? <IdeaLines form={lines} name={name} disabled={madeId !== null || busy} onChange={setLines} /> : null}
+        </div>
+      ) : null}
 
       {withHypothesis ? (
         <label className="block space-y-1">
@@ -268,7 +302,7 @@ export function NewLaunchForm({
 
       {madeId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          <p>{linkFailed ? (ideas ? WORK_COPY.ideaLinkFailed : WORK_COPY.launchLinkFailed) : ideaMessages(ideas).hypothesisNotSaved}</p>
+          <p>{linkFailed ? (ideas ? WORK_COPY.ideaLinkFailed : WORK_COPY.launchLinkFailed) : withOffer ? ideaMessages(ideas).restNotSaved : ideaMessages(ideas).hypothesisNotSaved}</p>
           <div className="flex flex-wrap items-center gap-2">
             {linkFailed ? (
               <button

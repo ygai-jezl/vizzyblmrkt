@@ -78,3 +78,44 @@ export function thenLine(steps: NonNullable<IdeaOffer["then"]>): string {
 export function oneLine(text: string): string {
   return text.replace(/[\s\u0085]+/g, " ").trim();
 }
+
+/**
+ * What the screens say around the lines. Written out here as whole sentences, so a help page can quote
+ * them and the help test still finds them.
+ */
+export const OFFER_COPY = {
+  ask: "What are you making?",
+  askHint: "One sentence, in your own words. It can be an app, something you can hold, a service or an event.",
+  askEg: "Biscuits for dogs, baked with peas and oats, for owners whose dogs can't eat meat. £12 a box.",
+  read: "Fill in the lines with Vizzy",
+  reading: "Reading…",
+  readHint: "Vizzy sorts your words into five lines, and you change them. It never adds a price or a number you didn't give.",
+  byHand: "Fill them in myself",
+  notRead: "Vizzy couldn't read that just now. Fill in the lines yourself, or try again.",
+  used: "Vizzy has read 30 for your brand today, the most in a day. Fill in the lines yourself, or try again tomorrow.",
+  run: "Closest to",
+  runNone: "None of these",
+  runHint: "It only picks the words we start with.",
+  notSaid: "Not said yet.",
+  teamOnly: "Only your team sees this.",
+  yesNeedsNumber: "Add a number, or this line isn't saved.",
+  thenHint: "The steps after your waitlist. Only your team sees them. YouGrow doesn't count them for you yet.",
+  addStep: "Add a step",
+  proofAsk: "What proves it?",
+  proofHave: "We can prove it",
+  proofEg: "We're certified, by…",
+  proofNone: "Nothing yet. Leave the word out for now",
+  proofBlank: "Say what proves it, or the word stays out of what we write.",
+  proofInName: "It's in the idea's name, so it still shows there.",
+  proofWhy: "Some words need proof by law, and the law differs by country. Vizzy picks them out to help, so check any you're not sure of. This isn't legal advice.",
+  takeOff: "Take it off the list",
+  leftOut: "No proof yet, so what we write leaves it out.",
+  unchecked: "Vizzy hasn't checked these words for claims that need proof, such as organic.",
+  checkNow: "Check them now",
+  settingsMoved: "Who it's for, and how many people would be a yes, are on this idea's Overview now.",
+} as const;
+
+/** Why Vizzy couldn't read, from the route's error. */
+export function readErrorText(error: unknown): string {
+  return error === "drafts_used" ? OFFER_COPY.used : OFFER_COPY.notRead;
+}

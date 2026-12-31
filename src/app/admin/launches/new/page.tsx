@@ -1,6 +1,6 @@
 import { NewLaunchForm } from "@/components/admin/NewLaunchForm";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkEnabled } from "@/lib/work/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 
@@ -15,7 +15,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * New launch. Any member can create one; with LAUNCH_IDEAS_ENABLED an admin can also give it a
- * hypothesis here (setting an idea is for admins only, so a member's create never half fails).
+ * hypothesis here (setting an idea is for admins only, so a member's create never half fails), and
+ * with IDEA_OFFER_ENABLED say what it is under What are you making?
  * With the words on (isIdeaWordsEnabled()) it is New idea; the form reads the words itself.
  * Work's Make it an idea opens it as ?name=<the task's title>&task=<its ref>: while WORK_ENABLED the
  * name is filled in and the task is linked to the idea once it is made (in this brand). With Work
@@ -39,6 +40,7 @@ export default async function NewLaunchPage({ searchParams }: { searchParams?: P
       </div>
       <NewLaunchForm
         hypothesis={isIdeasEnabled() && ctx.role === "admin"}
+        offer={isIdeaOfferEnabled() && ctx.role === "admin"}
         initialName={work.name}
         workTask={work.ref !== null ? { ref: work.ref, brandId: ctx.tenantId } : null}
         confirmWhy={confirmWhy(ctx)}

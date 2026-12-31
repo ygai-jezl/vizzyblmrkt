@@ -192,8 +192,9 @@ export async function deleteWorkspaceAsset(
   const bucketName = process.env.EMAIL_ASSET_BUCKET;
   if (!bucketName) return;
   try {
-    await getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename)).delete();
-  } catch {
-    /* best-effort */
+    await getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename)).delete({ ignoreNotFound: true });
+  } catch (err) {
+    // Best effort, but said: nothing points at the file any more, and it can show a customer's name.
+    console.error(`[workspaceAsset] couldn't delete ${filename}, which nothing uses any more:`, err);
   }
 }

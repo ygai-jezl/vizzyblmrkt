@@ -23,8 +23,8 @@ export const OWN_POST_WORDS = {
 /** Brand › Screenshots, and wherever a screenshot is added for a slide. */
 export const SCREENSHOT_WORDS = {
   intro:
-    "Screens of your product, or photos of what you sell, for your carousels and for image styles such as Product noir. PNG or JPG. Only people in your brand can open the ones you add now. Crop out customer names, emails and private numbers first.",
-  empty: "Add screens of your product, or photos of what you sell (PNG or JPG). Your carousels and Product noir images are made from them. Crop out customer names, emails and private numbers first.",
+    "Screens of your product, or photos of what you sell, for your carousels and for image styles such as Product noir. PNG or JPG. Only people in your brand can open the ones you add now, and image styles only show those you say they may. Crop out customer names, emails and private numbers first.",
+  empty: "Add screens of your product, or photos of what you sell (PNG or JPG). Your carousels are made from them, and image styles such as Product noir can show them. Crop out customer names, emails and private numbers first.",
   edit: "Edit details",
   name: "Name",
   shows: "What it shows",
@@ -33,6 +33,11 @@ export const SCREENSHOT_WORDS = {
   madeUp: "Its names and numbers are made up",
   madeUpHint: "Every slide that shows it will say so.",
   madeUpMark: "Made-up data",
+  inImages: "Images such as Product noir may show it",
+  inImagesHint: "They show all of it, with nothing covered. Leave this off when it has a customer's details on it.",
+  inImagesMark: "Images may show it",
+  /** When somebody makes an image in a style that shows a screenshot, and every one there is private. */
+  noneForImages: (style: string) => `${style} is built from screens of your product, and yours are only for your carousels so far. In Brand › Screenshots, tick "Images such as Product noir may show it" on one. Or add another here, or make it without one.`,
   openLink: "Anyone with its link can open this one. To keep it private, add it again and delete this one.",
   save: "Save",
   cancel: "Cancel",
@@ -55,6 +60,8 @@ export const EDITOR_WORDS = {
   make: "Make a carousel",
   open: "Open the carousel",
   cardNotSaved: "Couldn't save your changes, so the carousel stays closed. Try again.",
+  /** On the canvas, when somebody approves a post whose slides changed after the page was opened. */
+  slidesChanged: "Saved, but not approved: this post's slides changed after you opened this page. Open the carousel to look at them, then approve the post again.",
 
   back: "← Back to the post",
   name: "The carousel's name",

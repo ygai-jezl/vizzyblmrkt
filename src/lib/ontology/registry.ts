@@ -1410,7 +1410,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         brandPath("deleteContentPlan", WORKSPACE_CONTENT),
         brandPath("removePlanPage", "src/lib/content/blog/pageActions.ts"),
-        brandPath("forgetCarouselFiles", "src/lib/carousel/keptFiles.ts", "its post is taken off the canvas, or the whole plan is deleted: the files made of a carousel"),
+        brandPath("forgetCarouselFiles", "src/lib/carousel/keptFiles.ts", "its post is taken off the canvas, or its plan or its programme is deleted: the files made of a carousel"),
       ],
     },
     export: { none: NOT_PERSONAL },

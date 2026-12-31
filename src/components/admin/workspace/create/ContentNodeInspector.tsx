@@ -742,6 +742,7 @@ function SocialImageControls({
       for (const file of files) {
         const fd = new FormData();
         fd.append("category", "screenshot");
+        fd.append("inImages", "true"); // It's added for this image.
         fd.append("file", file);
         const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: fd });
         if (res.ok) saved += 1;

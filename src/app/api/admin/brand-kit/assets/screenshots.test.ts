@@ -96,11 +96,32 @@ describe("a new screenshot", () => {
     expect([await status(signedIn(asset)), await status(anyone(asset))]).toEqual([200, 404]);
   });
 
-  it("is still what Product noir images are made from", async () => {
+  it("is only shown by an image, which anyone can see, once somebody says it may be", async () => {
     const image = async () => (await renderStyleImage({ ctx: member(), tenant: null, template: "product_noir", size: "square", headline: "Hi" }))!.note;
-    expect(await image()).toBe("no_screenshot");
-    await added();
-    expect(await image()).not.toBe("no_screenshot");
+    const shown = async (asset: BrandAsset) => {
+      bucket.reads = [];
+      return [await image(), bucket.reads.some((key) => key.endsWith(asset.filename))];
+    };
+    const asset = await added(PNG, { inImages: "yes" });
+    expect(asset.inImages).toBeUndefined();
+    expect(await shown(asset)).toEqual(["no_screenshot", false]);
+    expect((await change(asset, { inImages: true }))[0]).toBe(200);
+    expect(await shown(asset)).toEqual(["bundled_font", true]);
+    // The newest that may be shown, not the newest.
+    const newer = await added();
+    expect((await shown(newer))[1]).toBe(false);
+    expect(await shown(asset)).toEqual(["bundled_font", true]);
+    const newest = await added(PNG, { inImages: "true" });
+    expect((await shown(newest))[1]).toBe(true);
+    expect((await change(newest, { inImages: false }))[0]).toBe(200);
+    expect((await shown(newest))[1]).toBe(false);
+  });
+
+  it("leaves no file behind when it can't be listed, as nobody could see or delete that", async () => {
+    const db = store.db as FakeFirestore;
+    db.createFails = (collection) => collection === "brand_assets";
+    expect(await add()).toMatchObject({ status: 502, error: "record_failed" });
+    expect(bucket.files.size).toBe(0);
   });
 
   it("leaves icons and graphics as they were", async () => {
@@ -125,14 +146,15 @@ describe("what a screenshot says about itself", () => {
 
   it("can't be anything but words and a yes or no", async () => {
     const asset = await added();
-    for (const wrong of [{ shows: 7 }, { madeUp: "yes" }, { shows: "x".repeat(201) }, {}, null, { title: "People", madeUp: 1 }, { private: false }]) expect((await change(asset, wrong))[0], JSON.stringify(wrong)).toBe(400);
+    for (const wrong of [{ shows: 7 }, { madeUp: "yes" }, { shows: "x".repeat(201) }, {}, null, { title: "People", madeUp: 1 }, { inImages: "true" }, { private: false }]) expect((await change(asset, wrong))[0], JSON.stringify(wrong)).toBe(400);
     expect((await change(asset, { title: " " }))[1]).toMatchObject({ message: "Name can't be empty." });
   });
 
   it("is only for a brand that may make carousels", async () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    // Its screenshots are as they always were, so its images can go on showing them.
     const asset = await added(PNG, { shows: "People" });
-    expect([asset.private, asset.shows]).toEqual([true, undefined]);
+    expect([asset.private, asset.shows, await status(anyone(asset))]).toEqual([undefined, undefined, 200]);
     expect((await change(asset, { shows: "People" }))[0]).toBe(400);
     expect((await change(asset, { title: "People" }))[0]).toBe(200);
   });

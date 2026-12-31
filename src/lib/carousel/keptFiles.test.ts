@@ -3,7 +3,9 @@ import type { ContentPlan } from "@/lib/types/contentPlan";
 
 const store = vi.hoisted(() => ({ deleteWorkspaceAsset: vi.fn(async (_tenant: string, _workspace: string, _name: string) => {}) }));
 vi.mock("@/lib/workspace/assetStore", () => store);
-const { deleteCarouselFiles, forgetCarouselFiles } = await import("./keptFiles");
+const plans = vi.hoisted(() => ({ pageContentPlans: vi.fn() }));
+vi.mock("@/lib/tenant/workspaceContent", () => plans);
+const { deleteCarouselFiles, forgetCarouselFiles, forgetWorkspaceCarouselFiles } = await import("./keptFiles");
 
 const ctx = { tenantId: "ten_A", region: "us" as const, source: "idtoken" as const };
 const files = (name: string) => ({ key: "k", pdf: `${name}.pdf`, slides: [`${name}-1.png`, `${name}-2.png`] });
@@ -26,4 +28,18 @@ it("deletes those of the posts that are gone, and leaves the others", async () =
   store.deleteWorkspaceAsset.mockClear();
   await forgetCarouselFiles(ctx, { workspaceId: "ws_1", before, after: null });
   expect(deleted()).toHaveLength(6);
+});
+
+it("deletes those of every post in a programme, however many plans it has", async () => {
+  plans.pageContentPlans.mockResolvedValueOnce({ plans: [plan({ id: "one", carouselFiles: files("a") })], next: "p1" }).mockResolvedValueOnce({ plans: [plan({ id: "two", carouselFiles: files("b") })], next: null });
+  await forgetWorkspaceCarouselFiles(ctx, "ws_1");
+  expect(plans.pageContentPlans.mock.calls.map(([, workspace, { after }]) => [workspace, after])).toEqual([["ws_1", null], ["ws_1", "p1"]]);
+  expect(deleted()).toHaveLength(6);
+});
+
+it("says so, and stops nothing, when the plans of a programme can't be read", async () => {
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  plans.pageContentPlans.mockRejectedValue(new Error("unavailable"));
+  await expect(forgetWorkspaceCarouselFiles(ctx, "ws_1")).resolves.toBeUndefined();
+  expect(said).toHaveBeenCalledTimes(1);
 });

@@ -32,13 +32,20 @@ export function ScreenshotFactsFields({ value, onChange }: { value: ScreenshotFa
           {W.showsHint}
         </p>
       </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={value.madeUp} onChange={(e) => onChange({ ...value, madeUp: e.target.checked })} className="mt-0.5 h-4 w-4 accent-purple-600" />
-        <span>
-          {W.madeUp}
-          <span className="block text-xs text-neutral-500 dark:text-neutral-400">{W.madeUpHint}</span>
-        </span>
-      </label>
+      <Tick label={W.madeUp} hint={W.madeUpHint} checked={value.madeUp} onChange={(madeUp) => onChange({ ...value, madeUp })} />
     </>
+  );
+}
+
+/** A box to tick, with what it does under it. */
+export function Tick({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 accent-purple-600" />
+      <span>
+        {label}
+        <span className="block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>
+      </span>
+    </label>
   );
 }

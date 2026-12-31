@@ -31,7 +31,7 @@ import { sanitizeEbookHtmlCapped, reconcileChapterImages } from "@/lib/content/c
 import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
 import { withNotForPiece, type PieceSkills } from "@/lib/types/brandSkill";
-import { CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
+import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 
 /**
  * Tenant-layer access for a workspace's Content OS subcollections:
@@ -494,7 +494,8 @@ export async function getContentPlan(
  * fields (matched by id) onto the incoming graph before writing — making updateContentPlanNode the
  * single writer of those fields. Vizzy's draft (`aiDraft`), the node's stamps (`made`,
  * `imageMade`, learning loops step 5) and its `carousel` with its files are server-owned the same way:
- * a Save keeps the stored ones and can never set, change or clear them. */
+ * a Save keeps the stored ones and can never set, change or clear them. Only a post that isn't stored
+ * any more comes back with the slides it's sent with. The files of a post it takes away are deleted. */
 export async function updateContentPlan(
   ctx: TenantContext,
   workspaceId: string,
@@ -524,7 +525,7 @@ export async function updateContentPlan(
   // read and the write can't be lost (and neither can this write clobber it) — the read+merge+write
   // is atomic, mirroring updateContentPlanNode.
   const incoming = patch.graph;
-  await database.runTransaction(async (tx) => {
+  const saved = await database.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
     const owned = current?.success
@@ -589,15 +590,21 @@ export async function updateContentPlan(
         const keep = owned.get(n.id);
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
-        if (!keep) return withoutCarousel(withoutSkills(withoutStamps(withoutAiDraft(n))));
+        // A post somebody else took off the canvas comes back with its slides. Their files went with it.
+        if (!keep) return withoutCarouselFiles(withoutSkills(withoutStamps(withoutAiDraft(n))));
         const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
-        const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
+        const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) || approvesOtherSlides(n, { status, carousel: keep.carousel }) ? { status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
         return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures });
       }),
     };
     tx.update(ref, { ...fields, ...strategy, graph, updatedAt: new Date().toISOString() });
+    return { before: current?.data ?? null, after: { graph } };
   });
+  if (saved.before?.graph.nodes.some((n) => n.carouselFiles)) {
+    const { forgetCarouselFiles } = await import("@/lib/carousel/keptFiles");
+    await forgetCarouselFiles(ctx, { workspaceId, before: saved.before, after: saved.after });
+  }
 }
 
 /**
@@ -646,12 +653,20 @@ function withoutSkills<N extends { skills?: unknown }>(node: N): N {
   return rest as N;
 }
 
-/** The node without its `carousel` and the files made of it (written only by saveCarousel and keepCarouselFiles, never by a Save or a create). */
+/** The node without its `carousel` and the files made of it (written only by saveCarousel and keepCarouselFiles, never by a create, nor by a Save of a post that is stored). */
 function withoutCarousel<N extends { carousel?: unknown; carouselFiles?: unknown }>(node: N): N {
   if (!("carousel" in node) && !("carouselFiles" in node)) return node;
   const { carousel: _drop, carouselFiles: _files, ...rest } = node;
   void _drop;
   void _files;
+  return rest as N;
+}
+
+/** The node with its slides, and without the files made of them. */
+function withoutCarouselFiles<N extends { carouselFiles?: unknown }>(node: N): N {
+  if (!("carouselFiles" in node)) return node;
+  const { carouselFiles: _drop, ...rest } = node;
+  void _drop;
   return rest as N;
 }
 

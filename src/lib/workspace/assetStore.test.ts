@@ -70,6 +70,15 @@ describe("a carousel's PDF in the workspace's private storage", () => {
     expect(gcs.kept.size).toBe(0);
   });
 
+  it("is said by its name when it can't be deleted, since nothing points at it any more", async () => {
+    const name = await kept();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    gcs.file.mockReturnValueOnce({ delete: () => Promise.reject(new Error("unavailable")) } as never);
+    await deleteWorkspaceAsset("ten_acme", "ws1", name);
+    expect(said).toHaveBeenCalledWith(expect.stringContaining(name), expect.any(Error));
+    said.mockRestore();
+  });
+
   it("can't be opened by another brand, or by a name that leaves the folder", async () => {
     const name = await kept();
     expect(await readWorkspaceAsset("ten_other", "ws1", name)).toBeNull();

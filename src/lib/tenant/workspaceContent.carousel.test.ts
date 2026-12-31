@@ -53,9 +53,31 @@ describe("a carousel through every other save of its workflow", () => {
 
   it("stays as stored when a canvas Save leaves it out, changes it or makes one up", async () => {
     seed({ ...node, carousel: SAVED }, { ...node, id: "n2" }, { ...node, id: "n3", carousel: SAVED });
-    const sent = [{ ...node, body: "My words." }, { ...node, id: "n2", carousel: SAVED }, { ...node, id: "n3", carousel: { ...SAVED, version: 8, slides: [] } }, { ...node, id: "n4", carousel: SAVED }];
+    const sent = [{ ...node, body: "My words." }, { ...node, id: "n2", carousel: SAVED }, { ...node, id: "n3", carousel: { ...SAVED, version: 8, slides: [] } }];
     await updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: sent, edges: [] }) }, db);
-    expect(nodes().map((n) => [n.body, n.carousel])).toEqual([["My words.", SAVED], ["Words.", undefined], ["Words.", SAVED], ["Words.", undefined]]);
+    expect(nodes().map((n) => [n.body, n.carousel])).toEqual([["My words.", SAVED], ["Words.", undefined], ["Words.", SAVED]]);
+  });
+
+  it("comes back with a post somebody else took off the canvas, without the files that went with it", async () => {
+    seed({ ...node, id: "n2" });
+    await updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: [{ ...node, carousel: SAVED, carouselFiles: FILES }, { ...node, id: "n2" }], edges: [] }) }, db);
+    expect(nodes().map((n) => [n.id, n.carousel, n.carouselFiles])).toEqual([[node.id, SAVED, undefined], ["n2", undefined, undefined]]);
+  });
+
+  it("isn't approved by a canvas that was opened before its slides changed", async () => {
+    const approve = async (seen: object) => {
+      await updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: [{ ...node, status: "approved", ...seen }], edges: [] }) }, db);
+      return nodes()[0]!.status;
+    };
+    const older = { ...SAVED, version: SAVED.version - 1 };
+    seed({ ...node, status: "generated", carousel: SAVED });
+    expect([await approve({ carousel: older }), await approve({})]).toEqual(["generated", "generated"]);
+    expect(await approve({ carousel: SAVED })).toBe("approved");
+    // One that is approved already stays so, whatever the canvas has seen.
+    expect(await approve({ carousel: older })).toBe("approved");
+    // And a post without slides is approved as ever.
+    seed({ ...node, status: "generated" });
+    expect(await approve({})).toBe("approved");
   });
 
   it("isn't taken from whoever makes a workflow", async () => {

@@ -1228,7 +1228,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
   - `removePlanPage` in `src/lib/content/blog/pageActions.ts`, on removing the record
-  - `forgetCarouselFiles` in `src/lib/carousel/keptFiles.ts`, on removing the record (its post is taken off the canvas, or the whole plan is deleted: the files made of a carousel)
+  - `forgetCarouselFiles` in `src/lib/carousel/keptFiles.ts`, on removing the record (its post is taken off the canvas, or its plan or its programme is deleted: the files made of a carousel)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.

@@ -119,8 +119,9 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
   const base = `/admin/workspace/${plan.workspaceId}/create/${plan.id}`;
   const out: SearchSource[] = [];
   const nodes = plan.graph?.nodes ?? [];
-  const hubKind = HUB_KIND[plan.topology?.hubChannel ?? ""] ?? "newsletter";
   const hub = nodes.find((n) => n.type === "hub");
+  // One made as a post and moved to another channel is what that channel says.
+  const hubKind = HUB_KIND[plan.topology?.hubChannel ?? ""] ?? HUB_KIND[hub?.channel ?? ""] ?? "newsletter";
   if (hubKind === "ebook") {
     const draft = plan.ebookDraft;
     const chapters = (draft?.chapters ?? []).map((c) => `<h2>${c.title}</h2>${c.bodyHtml ?? ""}`).join("\n");

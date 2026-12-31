@@ -10,11 +10,11 @@ import { isLibraryAsset, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ChangeSchema = z.object({ title: z.string().optional(), shows: z.string().trim().max(SCREENSHOT_SHOWS_MAX).optional(), madeUp: z.boolean().optional() });
+const ChangeSchema = z.object({ title: z.string().optional(), shows: z.string().trim().max(SCREENSHOT_SHOWS_MAX).optional(), madeUp: z.boolean().optional(), inImages: z.boolean().optional() });
 
 /**
  * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. A brand that may make carousels
- * can also say what a screenshot shows, and whether its data is made up. The Brand libraries only:
+ * can also say what a screenshot shows, whether its data is made up and whether images may show it. The Brand libraries only:
  * an email header image (`category: "header"`) belongs to Email style and an idea page picture
  * (`page`) to the page editor, so each answers 404 here, as it does to DELETE.
  */

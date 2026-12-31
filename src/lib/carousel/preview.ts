@@ -3,6 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { loadSlideBrand } from "./brand";
 import { adviceOn, type Advice } from "./checks";
 import { altOf, openCovered, type OpenPicture, type Picture } from "./crop";
+import { lookInTurn } from "./draw/queue";
 import { layOut, type BrandTrouble, type SlideBrand } from "./layout";
 import type { Tone } from "./look";
 import { measuredPictures } from "./pictures";
@@ -33,7 +34,7 @@ export interface CarouselPreview {
 /** A carousel's slides as they look right now, saved or not. `only`: the ids of the ones to look at. */
 export async function previewCarousel(ctx: TenantContext, words: CarouselWords, only?: readonly string[]): Promise<CarouselPreview> {
   const brand = await loadSlideBrand(ctx, await getTenantById(ctx.tenantId), words.slides.flatMap(wordsOn));
-  return { slides: await lookAt(words, brand, measuredPictures(ctx), only), ...(only ? {} : { logos: logosOf(brand), brand: brand.trouble ?? [] }) };
+  return { slides: await lookInTurn(() => lookAt(words, brand, measuredPictures(ctx), only)), ...(only ? {} : { logos: logosOf(brand), brand: brand.trouble ?? [] }) };
 }
 
 /** Lays slides out without painting them. */

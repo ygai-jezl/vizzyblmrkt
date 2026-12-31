@@ -1,7 +1,7 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CAROUSEL_LIMITS as L, type CarouselSlide } from "@/lib/carousel/types";
+import { CAROUSEL_LIMITS as L, type Carousel, type CarouselSlide } from "@/lib/carousel/types";
 import { CHECK_WORDS, CHOOSE_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS } from "@/lib/carousel/words";
 import { CarouselCard } from "./CarouselCard";
 import { CarouselEditor } from "./CarouselEditor";
@@ -58,13 +58,13 @@ describe("the carousel editor", () => {
 });
 
 describe("the card on a LinkedIn post", () => {
-  const card = (node: ComponentProps<typeof CarouselCard>["node"]) => renderToStaticMarkup(createElement(CarouselCard, { node, onOpen: () => {} }));
+  const card = (carousel?: Carousel | null, channel = "linkedin") => renderToStaticMarkup(createElement(CarouselCard, { node: { channel, carousel }, onOpen: () => {} }));
   it("offers a first carousel, or opens the one it has", () => {
     const started = { version: 3, title: "", slides: slides(2) };
-    expect([W.make, W.open].map((name) => !!button(card({ carousel: started }), name))).toEqual([false, true]);
-    expect(card({ carousel: started }).replaceAll("&#x27;", "'")).toContain(`${W.cardHas(2)} ${W.cardPosting}`);
-    expect(card({})).not.toContain("schedule");
-    for (const none of [{}, { carousel: null }, { carousel: { ...started, slides: [] } }]) expect([W.make, W.open].map((name) => !!button(card(none), name))).toEqual([true, false]);
+    expect([W.make, W.open].map((name) => !!button(card(started), name))).toEqual([false, true]);
+    expect(card(started).replaceAll("&#x27;", "'")).toContain(`${W.cardHas(2)} ${W.cardPosting}`);
+    expect(card()).not.toContain("schedule");
+    for (const none of [card(), card(null), card({ ...started, slides: [] }), card(started, "x")]) expect([W.make, W.open].map((name) => !!button(none, name))).toEqual([true, false]);
   });
 });
 

@@ -24,6 +24,7 @@ vi.mock("firebase-admin/storage", async () => (await import("@/lib/carousel/test
 const { POST: preview } = await import("./preview/route");
 const { POST: files } = await import("./files/route");
 const { PUT: save } = await import("./route");
+const { updateContentPlan } = await import("@/lib/tenant/workspaceContent");
 
 const T = "2026-12-01T09:00:00.000Z";
 const member = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_member", role: "member" };
@@ -166,11 +167,27 @@ describe("the files of a carousel", () => {
     expect([kept(), node().carouselFiles]).toEqual([[], undefined]);
   });
 
-  it("are the same for two people who ask at once", async () => {
+  it("are drawn once for two people who ask at once", async () => {
     await saved();
+    const stored = vi.spyOn(bucket.files, "set");
     const [mine, hers] = await Promise.all([made(), made()]);
     expect(mine).toEqual(hers);
+    expect([mine[0], stored.mock.calls.length, kept().length]).toEqual([200, 3, 3]);
+    // Not remembered after that: a font may have changed.
+    expect(await made()).toEqual(mine);
+  });
+
+  it("go with a post that a save takes off the canvas, and only with it", async () => {
+    await saved();
+    await made();
+    const graph = async (...ids: string[]) => {
+      const now = ContentPlanSchema.parse(plans().raw("workspaces/ws_1/content_plans", "plan_1")).graph;
+      await updateContentPlan(member as never, "ws_1", "plan_1", { graph: { ...now, nodes: now.nodes.filter((n) => ids.includes(n.id)) } });
+    };
+    await graph("hub");
     expect(kept()).toHaveLength(3);
+    await graph("x");
+    expect(kept()).toEqual([]);
   });
 
   it("stay when they were kept and only the answer was lost", async () => {
@@ -246,6 +263,13 @@ describe("both", () => {
     expect(await run()).toEqual([503, { error: "carousels_disabled" }]);
     const elsewhere = _name === "files" ? files : preview;
     expect((await elsewhere(ask("POST", {}, { "sec-fetch-site": "cross-site" }), at())).status).toBe(403);
+  });
+
+  it("let one brand ask for only so much at once, and say they're busy past that", async () => {
+    await saved(words({ id: "a", kind: "words", headline: "Hi" }));
+    const looks = await Promise.all(Array.from({ length: 12 }, () => both[0][1]()));
+    expect(looks.map(([status]) => status).sort()).toEqual([...Array(8).fill(200), ...Array(4).fill(429)]);
+    expect((await both[0][1]())[0]).toBe(200);
   });
 
   it("say they're busy when too many slides are waiting to be drawn", async () => {

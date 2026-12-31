@@ -228,8 +228,8 @@ export default function YourBrandHelp({
         <>
           <H2 id="screenshots">Keep your screenshots ready</H2>
           <P>
-            The same screenshots go on your <Open href="/help/make-a-carousel">carousels</Open>. A photo of what you sell belongs there too. For
-            each one, press <strong>{SCREENSHOT_WORDS.sayWhat}</strong>, or <strong>{SCREENSHOT_WORDS.edit}</strong> to change what it says.
+            If your brand can make <Open href="/help/make-a-carousel">carousels</Open>, the same screenshots go on them. A photo of what you sell
+            belongs there too. For each one, press <strong>{SCREENSHOT_WORDS.sayWhat}</strong>, or <strong>{SCREENSHOT_WORDS.edit}</strong> to change what it says.
           </P>
           <UL>
             <li>
@@ -237,6 +237,10 @@ export default function YourBrandHelp({
             </li>
             <li>
               <strong>{SCREENSHOT_WORDS.madeUp}</strong>: tick it, and every slide that shows the picture says so.
+            </li>
+            <li>
+              <strong>{SCREENSHOT_WORDS.inImages}</strong>: tick it only when anyone may see all of the picture. On a slide you can cover a name. An
+              image style shows everything.
             </li>
           </UL>
           <P>

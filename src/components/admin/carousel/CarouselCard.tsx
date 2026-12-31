@@ -6,7 +6,7 @@ import { carouselOf, type Carousel } from "@/lib/carousel/types";
 import { EDITOR_WORDS as W } from "@/lib/carousel/words";
 
 /** On a LinkedIn post: the way to its carousel, or to its first one. */
-export function CarouselCard({ node, onOpen, disabled }: { node: { carousel?: Carousel | null }; onOpen: () => void; disabled?: boolean }) {
+export function CarouselCard({ node, onOpen, disabled }: { node: { channel: string; carousel?: Carousel | null }; onOpen: () => void; disabled?: boolean }) {
   const slides = carouselOf(node)?.slides.length;
   return (
     <section className="mb-4 space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">

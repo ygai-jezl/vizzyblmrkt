@@ -171,8 +171,15 @@ export type CarouselFiles = z.infer<typeof CarouselFilesSchema>;
 export const CarouselWordsSchema = CarouselSchema.omit({ version: true });
 export type CarouselWords = z.infer<typeof CarouselWordsSchema>;
 
-/** The carousel a post has, if it has one. */
-export const carouselOf = (post: { carousel?: Carousel | null }): Carousel | null => (post.carousel?.slides.length ? post.carousel : null);
+/** The carousel a post has, if it has one. Moved to another channel it has none, until it comes back to LinkedIn. */
+export const carouselOf = (post: { channel: string; carousel?: Carousel | null }): Carousel | null => (post.channel === "linkedin" && post.carousel?.slides.length ? post.carousel : null);
+
+type Approval = { status: string; carousel?: Carousel | null };
+/**
+ * An approval from a canvas that was opened before somebody changed the post's slides: whoever gives
+ * it hasn't seen them, so the post still needs approving.
+ */
+export const approvesOtherSlides = (sent: Approval, stored: Approval): boolean => sent.status === "approved" && stored.status !== "approved" && (sent.carousel?.version ?? 0) !== (stored.carousel?.version ?? 0);
 
 /** A headline without the stars that mark its accent. */
 export const plainHeadline = (text: string) => text.replace(/\*([^*]+)\*/g, "$1");

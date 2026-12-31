@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
 import { mayMakeCarousels } from "@/lib/carousel/access";
-import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isAllowedScreenshotType, sniffImageMime } from "@/lib/workspace/assetStore";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
-import { folderOf, storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
+import { folderOf, removeBrandAssetBytes, storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
 import {
   recordBrandAsset,
   countBrandAssetsUpTo,
   MAX_ASSETS_PER_CATEGORY,
 } from "@/lib/admin/brandAssets";
-import { BrandAssetCategorySchema, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
+import { BrandAssetCategorySchema, SCREENSHOT_SHOWS_MAX, type BrandAsset } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 
@@ -26,9 +25,9 @@ export const dynamic = "force-dynamic";
  * magic-byte sniff inside storeBrandAsset, not the client. Raster-only so the bytes can be fed to
  * the image model as visual references.
  *
- * While CAROUSELS_ENABLED is on, a new screenshot is private to its brand, a slide must be able to
- * open it, and a brand that may make carousels can say what it shows (`shows`) and that its data is
- * made up (`madeUp`).
+ * A new screenshot of a brand that may make carousels is private to that brand, and a slide must be
+ * able to open it. Whoever adds it can say what it shows (`shows`), that its data is made up
+ * (`madeUp`) and that image styles may show it (`inImages`).
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -77,8 +76,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const carousels = screenshot && isCarouselsEnabled();
-  const kept = { category: category.data, ...(carousels ? { private: true } : {}) };
+  const carousels = screenshot && (await mayMakeCarousels(ctx));
+  const kept: Pick<BrandAsset, "category" | "private"> = { category: category.data, ...(carousels ? { private: true } : {}) };
   let bytes = Buffer.from(await file.arrayBuffer());
   let size: { width: number; height: number } | null = null;
   if (screenshot) {
@@ -129,7 +128,7 @@ export async function POST(req: Request) {
       { tenantId: ctx.tenantId, region: ctx.region },
       {
         ...kept,
-        ...(carousels && (await mayMakeCarousels(ctx)) ? factsOf(form!) : {}),
+        ...(carousels ? factsOf(form!) : {}),
         filename: stored.filename,
         mimeType: stored.mimeType,
         title,
@@ -139,6 +138,8 @@ export async function POST(req: Request) {
     );
   } catch (err) {
     console.warn("[brandKit] asset upload record failed:", err);
+    // Nobody could see or delete a private one that isn't listed.
+    if (kept.private) await removeBrandAssetBytes(ctx.tenantId, folderOf(kept), stored.filename);
     return NextResponse.json(
       { error: "record_failed", message: "Couldn't save the asset to your library — try again." },
       { status: 502 },
@@ -149,11 +150,12 @@ export async function POST(req: Request) {
 }
 
 /** What whoever adds a screenshot says about it. */
-function factsOf(form: FormData): { shows?: string; madeUp?: true } {
+function factsOf(form: FormData): Pick<BrandAsset, "shows" | "madeUp" | "inImages"> {
   const shows = form.get("shows");
   return {
     ...(typeof shows === "string" && shows.trim() ? { shows: shows.trim().slice(0, SCREENSHOT_SHOWS_MAX) } : {}),
     ...(form.get("madeUp") === "true" ? { madeUp: true } : {}),
+    ...(form.get("inImages") === "true" ? { inImages: true } : {}),
   };
 }
 

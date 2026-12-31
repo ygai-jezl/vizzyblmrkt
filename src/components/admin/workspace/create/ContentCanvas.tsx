@@ -1119,7 +1119,7 @@ export function ContentCanvas({
     const ok = await save();
     patchNode(id, { busy: false });
     if (ok) {
-      setMsg("Approved & saved.");
+      setMsg(slidesChangedRef.current.includes(id) ? EDITOR_WORDS.slidesChanged : "Approved & saved.");
     } else {
       updateCn(id, { status: prevStatus });
       setMsg("Approve failed to save — check your connection and retry.");
@@ -1249,6 +1249,7 @@ export function ContentCanvas({
   // any save — brief pipeline, toolbar Save, generate — persists the latest committed graph
   // and can't clobber a concurrently-written brief/body. `nodesOverride` still lets the
   // layout editor persist a just-computed list.
+  const slidesChangedRef = useRef<string[]>([]);
   async function save(nodesOverride?: Node[], edgesOverride?: Edge[]): Promise<boolean> {
     // A refresh Apply in flight changes the copy on the server: wait for it, so this save sends the applied copy.
     while (applyingRef.current) await applyingRef.current.catch(() => undefined);
@@ -1277,7 +1278,13 @@ export function ContentCanvas({
     });
     if (!res.ok) return false;
     // The server kept a refresh Apply's copy over the older one this page sent (keepAppliedCopy): take it.
-    const data = (await res.json().catch(() => null)) as { plan?: ContentPlan; kept?: string[] } | null;
+    const data = (await res.json().catch(() => null)) as { plan?: ContentPlan; kept?: string[]; slidesChanged?: string[] } | null;
+    // A post's slides changed after this page was opened, so its approval didn't count: show them.
+    slidesChangedRef.current = data?.slidesChanged ?? [];
+    for (const id of slidesChangedRef.current) {
+      const node = data?.plan?.graph.nodes.find((n) => n.id === id);
+      if (node) updateCn(id, { carousel: node.carousel, status: node.status });
+    }
     for (const id of data?.kept ?? []) {
       const node = data?.plan?.graph.nodes.find((n) => n.id === id);
       if (node) patchNode(id, { cn: node });
@@ -1291,7 +1298,7 @@ export function ContentCanvas({
     setMsg(null);
     const ok = await save();
     setBusy(false);
-    setMsg(ok ? "Saved." : "Save failed.");
+    setMsg(ok ? (slidesChangedRef.current.length ? EDITOR_WORDS.slidesChanged : "Saved.") : "Save failed.");
   }
 
   /** To a post's carousel, once what's on the canvas is saved: it opens on a page of its own. */

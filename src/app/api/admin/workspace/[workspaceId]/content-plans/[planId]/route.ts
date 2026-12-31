@@ -8,6 +8,7 @@ import { forgetPlanExamples, forgetRemovedExamples, keepApprovedExamples } from 
 import { AUTOPILOT_RUNNING, autopilotHolds } from "@/lib/autopilot/planLock";
 import { closeDraftRows, draftDoneWith } from "@/lib/autopilot/answers";
 import { forgetCarouselFiles } from "@/lib/carousel/keptFiles";
+import { approvesOtherSlides } from "@/lib/carousel/types";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
@@ -133,14 +134,14 @@ export async function PUT(req: Request, { params }: RouteParams) {
   await keepApprovedExamples(ctx, { workspaceId, before: plan, after: updated });
   // A piece this save took off the canvas takes its example with it, even one kept before the switch went off.
   await forgetRemovedExamples(ctx, { workspaceId, before: plan, after: updated });
-  // And the files made of its carousel (CAROUSELS_ENABLED).
-  if (updated) await forgetCarouselFiles(ctx, { workspaceId, before: plan, after: updated });
   // Approved or archived: an autopilot draft's question rows in Review close.
   if (updated?.autopilot && !draftDoneWith(plan) && draftDoneWith(updated)) await closeDraftRows(ctx, updated);
   // A plan an agent drafted: kept when this save approves a piece, dismissed when it archives the plan (agent record).
   if (updated) await closePlanDraft(ctx, workspaceId, plan, updated);
   indexPlanAfterSave(ctx, updated);
-  return NextResponse.json({ plan: updated, ...(kept.length ? { kept } : {}) });
+  // Posts this save approved with slides somebody has changed since: they still need approving, and the page takes the new slides.
+  const slidesChanged = (rest.graph?.nodes ?? []).filter((sent) => updated?.graph.nodes.some((now) => now.id === sent.id && approvesOtherSlides(sent, now))).map((n) => n.id);
+  return NextResponse.json({ plan: updated, ...(kept.length ? { kept } : {}), ...(slidesChanged.length ? { slidesChanged } : {}) });
 }
 
 /** Delete a plan. */

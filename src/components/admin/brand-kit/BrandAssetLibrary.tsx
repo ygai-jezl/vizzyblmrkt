@@ -15,7 +15,7 @@ import type { BrandAsset, BrandAssetCategory } from "@/lib/types/brandAsset";
 import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetUrl } from "@/lib/content/brandKit";
 import { Modal } from "@/components/admin/email/Modal";
-import { ScreenshotFactsFields } from "./ScreenshotFacts";
+import { ScreenshotFactsFields, Tick } from "./ScreenshotFacts";
 
 type View = "grid" | "list";
 
@@ -257,7 +257,7 @@ export function BrandAssetLibrary({
 }
 
 /** What somebody changes of an asset: its name, and for a screenshot what a slide needs to know. */
-type AssetChange = Partial<Pick<BrandAsset, "title" | "shows" | "madeUp">>;
+type AssetChange = Partial<Pick<BrandAsset, "title" | "shows" | "madeUp" | "inImages">>;
 
 /** What a screenshot says about itself, under its name. */
 function AboutScreenshot({ asset, onEdit }: { asset: BrandAsset; onEdit: () => void }) {
@@ -274,6 +274,7 @@ function AboutScreenshot({ asset, onEdit }: { asset: BrandAsset; onEdit: () => v
       {asset.madeUp ? (
         <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">{SCREENSHOT_WORDS.madeUpMark}</span>
       ) : null}
+      {asset.private && asset.inImages ? <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.inImagesMark}</span> : null}
       {asset.private ? null : <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.openLink}</span>}
     </span>
   );
@@ -461,12 +462,13 @@ function RenameModal({
 }) {
   const [value, setValue] = useState(asset.title);
   const [facts, setFacts] = useState({ shows: asset.shows ?? "", madeUp: asset.madeUp ?? false });
+  const [inImages, setInImages] = useState(asset.inImages ?? false);
   return (
     <Modal open onClose={onClose} title={forCarousels ? SCREENSHOT_WORDS.edit : "Rename asset"}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ title: value.trim(), ...(forCarousels ? { shows: facts.shows.trim(), madeUp: facts.madeUp } : {}) });
+          onSave({ title: value.trim(), ...(forCarousels ? { shows: facts.shows.trim(), madeUp: facts.madeUp, ...(asset.private ? { inImages } : {}) } : {}) });
         }}
         className="space-y-4"
       >
@@ -479,6 +481,7 @@ function RenameModal({
           aria-label={SCREENSHOT_WORDS.name}
         />
         {forCarousels ? <ScreenshotFactsFields value={facts} onChange={setFacts} /> : null}
+        {forCarousels && asset.private ? <Tick label={SCREENSHOT_WORDS.inImages} hint={SCREENSHOT_WORDS.inImagesHint} checked={inImages} onChange={setInImages} /> : null}
         <div className="flex justify-end gap-2">
           <button
             type="button"

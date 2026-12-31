@@ -144,16 +144,14 @@ describe("the files made of a post's carousel", () => {
   const post = (id: string) => ({ id, type: "spoke", channel: "linkedin", status: "generated", body: "Post", carouselFiles: { key: "k", pdf: `${id}.pdf`, slides: [`${id}-1.png`, `${id}-2.png`] } });
   const deleted = () => (store.deleteWorkspaceAsset.mock.calls as unknown as string[][]).map((call) => call.join("/")).sort();
 
-  it("go with a post that is taken off the canvas, and only with it", async () => {
-    content.getContentPlan.mockResolvedValueOnce(plan([post("li_1"), post("li_2")])).mockResolvedValue(plan([post("li_2")]));
-    expect((await PUT(save({ graph: { nodes: [], edges: [] } }), params)).status).toBe(200);
-    expect(deleted()).toEqual(["ten_A/ws1/li_1-1.png", "ten_A/ws1/li_1-2.png", "ten_A/ws1/li_1.pdf"]);
-  });
-
-  it("stay when the save couldn't be read back", async () => {
-    content.getContentPlan.mockResolvedValueOnce(plan([post("li_1")])).mockResolvedValue(null);
-    await PUT(save({ name: "Week" }), params);
-    expect(store.deleteWorkspaceAsset).not.toHaveBeenCalled();
+  it("are the business of whoever saves the canvas, which only says which posts it couldn't approve", async () => {
+    const carousel = (version: number) => ({ version, title: "Bread", slides: [{ id: "a", kind: "words", headline: "Hi", points: [] }] });
+    const node = (id: string, status: string, version: number) => ({ ...post(id), role: "Post", position: { x: 0, y: 0 }, status, carousel: carousel(version) });
+    content.getContentPlan.mockResolvedValueOnce(plan([node("li_1", "generated", 2), node("li_2", "generated", 2)])).mockResolvedValue(plan([node("li_1", "generated", 2), node("li_2", "approved", 2)]));
+    const res = await PUT(save({ graph: { nodes: [node("li_1", "approved", 1), node("li_2", "approved", 2)], edges: [] } }), params);
+    expect(await res.json()).toMatchObject({ slidesChanged: ["li_1"] });
+    content.getContentPlan.mockResolvedValue(plan([node("li_2", "approved", 2)]));
+    expect(await (await PUT(save({ graph: { nodes: [node("li_2", "approved", 2)], edges: [] } }), params)).json()).not.toHaveProperty("slidesChanged");
   });
 
   it("go with the plan", async () => {

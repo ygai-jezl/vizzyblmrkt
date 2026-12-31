@@ -38,7 +38,9 @@ export const BASE44_WORDS = {
       body: "Publish so the live app has the secret. Each sign in sends that person here.",
       waiting: "Waiting for your first sign in. This checks every few seconds.",
       connectedTitle: "Your app is connected",
-      connected: (time: string) => `A sign in arrived at ${time}. The secret is hidden now: make a new one any time on the product's Integration guide.`,
+      /** A test in Base44's editor calls the function too, so this can show while the live app still sends no one. */
+      connected: (time: string) =>
+        `A sign in arrived at ${time}. Not published yet? Publish now: your live app sends people only after that. The secret is hidden now: make a new one any time on the product's Integration guide.`,
       wrongTitle: "The secret didn't match",
       wrong: (time: string) =>
         `A call at ${time} used this product's key id with a different secret. If that was your app, copy the secret again, replace ${BASE44_SECRET} in Base44's Secrets, publish, then sign in again.`,
@@ -89,6 +91,8 @@ export const BASE44_WORDS = {
       hide: "Hide the steps",
     },
     settings: "This product's app secret and Base44's AI key are on its Integration guide.",
+    /** The app erases people here before it deletes their account, so with the key gone the delete would stop. */
+    revoke: "First ask Base44's AI to take out the code that sends your users to YouGrow and erases them there, then publish. Without the key, no one can delete their account in your app.",
     openGuide: "Open the Integration guide",
   },
 

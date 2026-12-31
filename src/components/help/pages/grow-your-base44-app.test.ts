@@ -67,6 +67,23 @@ describe("Grow your Base44 app", () => {
     expect(text).not.toContain(P.ai.title);
   });
 
+  it("says who gets only the welcome, how to update an app that's connected, and what to do before revoking", () => {
+    const text = md(() => GrowYourBase44AppHelp());
+    expect(text).toContain("Someone who hasn't said yes to marketing email gets the welcome and nothing after it");
+    const update = text.slice(text.indexOf("## Update an app you've already connected"), text.indexOf("## When your app sends"));
+    expect(update).toContain(BASE44_WORDS.copyButton);
+    // Both reasons to: an app that already asks still deletes accounts in the old order.
+    expect(update).toContain("they may be getting the welcome and nothing after it");
+    expect(update).toContain("a call that failed could leave them in YouGrow");
+    expect(update).toContain("Publish the app in Base44");
+    // Deleting an account needs the key, so the code comes out first.
+    expect(text).toContain("it erases them in YouGrow first. If that doesn't work, their account stays");
+    expect(text).toContain("ask Base44's AI to take out the code that sends your users to YouGrow and erases them there, then publish");
+    expect(BASE44_WORDS.panel.revoke).toContain("ask Base44's AI to take out the code that sends your users to YouGrow and erases them there, then publish");
+    // The step can say connected after a try in the editor.
+    expect(text).toContain("your live app sends people only after that");
+  });
+
   it("explains the waitlist only while page components are on", () => {
     expect(md(() => GrowYourBase44AppHelp())).toContain("## Put your waitlist in your app");
     vi.stubEnv("SITES_COMPONENTS_ENABLED", "false");

@@ -21,8 +21,8 @@ export interface TestRule {
   parts: Buffer[];
 }
 
-/** A GSUB or GPOS table: for each script its features, each with the numbers of its rules in the list. A script can name its features many `times`. */
-export function rules(scripts: Record<string, Record<string, number[]>>, list: TestRule[], times = 1): Buffer {
+/** A GSUB or GPOS table: for each script its features, each with the numbers of its rules in the list. A rule can be written out by hand, and a script can name its features many `times`. */
+export function rules(scripts: Record<string, Record<string, number[]>>, list: (TestRule | Buffer)[], times = 1): Buffer {
   let feature = 0;
   const ofScripts = Object.entries(scripts).map(([tag, own]): [string, Buffer] => {
     const numbers = Object.keys(own).map(() => feature++);
@@ -30,7 +30,7 @@ export function rules(scripts: Record<string, Record<string, number[]>>, list: T
   });
   const features = Object.values(scripts).flatMap((own) => Object.entries(own));
   const ofFeatures = features.map(([tag, numbers]): [string, Buffer] => [tag, u16(0, numbers.length, ...numbers)]);
-  const ofRules = list.map(({ type, parts }) => pointing([type, 0, parts.length, ...each(parts)], ...parts));
+  const ofRules = list.map((rule) => (Buffer.isBuffer(rule) ? rule : pointing([rule.type, 0, rule.parts.length, ...each(rule.parts)], ...rule.parts)));
   return pointing([1, 0, null, null, null], tagged(ofScripts), tagged(ofFeatures), pointing([list.length, ...each(list)], ...ofRules));
 }
 

@@ -90,6 +90,14 @@ describe("words on a slide", () => {
     await expect(paintSlide(paper([{ kind: "words", font: "t", size: 20, x: 0, baseline: 50, pieces: split }]), { t: font }, 1)).rejects.toThrow("can't draw");
     await expect(words("Hello", `#fff"/><image href="x`)).rejects.toThrow("colours");
   });
+
+  it("won't draw one whose letters are so detailed that they would fill the server's memory", async () => {
+    const font = (length: number): SlideFont => ({ ascent: 1, descent: 0, width: () => 10, missing: () => [], paths: () => ["M0 0".padEnd(length, "Z")] });
+    const line: Mark = { kind: "words", font: "t", size: 20, x: 0, baseline: 50, pieces: [{ text: "a", color: "#000000" }] };
+    const drawn = (length: number, lines: number) => paintSlide(paper(Array.from({ length: lines }, () => line)), { t: font(length) }, 1);
+    await expect(drawn(2_100_000, 4)).rejects.toThrow("too detailed"); // all of its lines together
+    expect((await sharp(await drawn(1000, 4)).metadata()).width).toBe(200);
+  });
 });
 
 describe("a screen on a slide", () => {

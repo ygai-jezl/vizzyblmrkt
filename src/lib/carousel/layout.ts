@@ -24,6 +24,8 @@ export interface Logo {
 
 export interface SlideBrand {
   name: string;
+  /** The language its slides are written in, such as "en": how it writes numbers and capitals. */
+  language: string;
   fonts: Record<FontRole, SlideFont>;
   looks: Record<Tone, Look>;
   logos: Record<Tone, Logo | null>;
@@ -47,7 +49,7 @@ export const toneOf = (slide: CarouselSlide): Tone => slide.tone ?? TONES[slide.
 
 export function layOut(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, pictures: ReadonlyMap<string, Picture>): LaidOut {
   const tone = toneOf(slide);
-  const page: Page = { look: brand.looks[tone], logo: brand.logos[tone], name: brand.name, type: typesetter(brand.fonts), pictures, gone: new Set() };
+  const page: Page = { look: brand.looks[tone], logo: brand.logos[tone], name: brand.name, language: brand.language, type: typesetter(brand.fonts), pictures, gone: new Set() };
   const marks = [...heading(slide, place, page), ...body(slide, page)];
   const { ground, dots } = page.look;
   return { slide: { width: W, height: H, ground, ...(dots ? { dots } : {}), marks }, missing: [...page.type.missing], gone: [...page.gone] };
@@ -57,6 +59,7 @@ interface Page {
   look: Look;
   logo: Logo | null;
   name: string;
+  language: string;
   type: Typesetter;
   pictures: ReadonlyMap<string, Picture>;
   gone: Set<string>;
@@ -81,6 +84,9 @@ function body(slide: CarouselSlide, page: Page): Mark[] {
 
 // ── setting words ──────────────────────────────────────────────────────────────────────────────
 
+/** In capitals, as the language makes them. Georgian stays as it is: nearly every font lacks its capitals, and nobody misses them. */
+export const capitals = (text: string, language: string) => text.replace(/[^\p{Script=Georgian}]+/gu, (part) => part.toLocaleUpperCase(language));
+
 /** What `make` sets at its full size, or as much smaller as it takes to end by `limit`. */
 function fit<T extends { bottom: number }>(limit: number, make: (scale: number) => T): T {
   let made = make(1);
@@ -90,7 +96,8 @@ function fit<T extends { bottom: number }>(limit: number, make: (scale: number) 
 
 /** A headline: as large as it can be on so many lines, with its marked words in their own colour. */
 function headline(raw: string, { most, lines: limit, top, scale }: { most: number; lines: number; top: number; scale: number }, { look, type }: Page): Block {
-  const { text, marked } = readMarks(raw, type.lost(HEADLINE, raw.replaceAll("*", "")));
+  // Without its stars, but with a gap where they were: a letter and an accent they keep apart are drawn apart.
+  const { text, marked } = readMarks(raw, type.lost(HEADLINE, raw.replaceAll("*", " ")));
   if (!text) return { marks: [], bottom: top };
   const { lines, evenLines, widestWord } = type.measure(HEADLINE);
   let size = most * scale;
@@ -109,8 +116,8 @@ function headline(raw: string, { most, lines: limit, top, scale }: { most: numbe
       if (last?.color === color) last.text += letter;
       else pieces.push({ text: letter, color });
     }
-    // On a cover, a marked sentence of its own stands a little apart from the one before it.
-    if (size > 80 && marked[at] && i > 0 && /[.!?]$/.test(set[i - 1]!)) y += 14;
+    // In a large headline, a marked sentence of its own stands a little apart from the one before it.
+    if (size > 80 && marked[at] && i > 0 && /[.!?。！？]$/.test(set[i - 1]!)) y += 14;
     marks.push(type.line(HEADLINE, pieces, { size, top: y }));
     at += line.length;
     y += size * HEADLINE.leading;
@@ -136,6 +143,11 @@ function intro(slide: { headline: string; line?: string; note?: string }, { most
 
 /** The middle of the line they share. */
 const MIDDLE = 71;
+/** What a cover asks people to do. In a language that isn't here, its arrow says it alone. */
+export const SWIPE: Readonly<Record<string, string>> = {
+  en: "Swipe", es: "Desliza", fr: "Faites glisser", de: "Wischen", it: "Scorri", pt: "Deslize", nl: "Swipe", pl: "Przesuń", ro: "Glisează",
+  ru: "Листайте", uk: "Гортайте", tr: "Kaydır", vi: "Vuốt", id: "Geser", ja: "スワイプ", ko: "넘겨보세요", zh: "滑动",
+};
 /** A logo much wider than it is tall holds the brand's name, so the name isn't written beside it. */
 const saysItsName = (logo: Logo | null) => logo !== null && logo.width / logo.height >= 2.2;
 
@@ -154,10 +166,10 @@ function logoMarks(logo: Logo, x: number, middle: number, width: number, height:
 }
 
 /** Whose it is on the left, and on the right what the corner says. */
-function heading(slide: CarouselSlide, { number, of }: { number: number; of: number }, { look, logo, name, type }: Page): Mark[] {
+function heading(slide: CarouselSlide, { number, of }: { number: number; of: number }, { look, logo, name, language, type }: Page): Mark[] {
   const two = (n: number) => String(n).padStart(2, "0");
-  const swipe = type.measure(LABEL).font.missing("→").length ? "Swipe" : "Swipe →";
-  const says = (slide.corner ?? (of < 2 ? "" : slide.kind === "cover" ? swipe : `${two(number)} / ${two(of)}`)).toUpperCase();
+  const arrow = type.measure(LABEL).font.missing("→").length ? "" : " →";
+  const says = capitals(slide.corner ?? (of < 2 ? "" : slide.kind === "cover" ? `${SWIPE[language] ?? ""}${arrow}` : `${two(number)} / ${two(of)}`), language);
   const small = type.oneLineSize(LABEL, says, 21, COLUMN * 0.45);
   const corner = type.oneLine(LABEL, says, { size: small, top: MIDDLE - (small * LABEL.leading) / 2, x: W - MARGIN, anchor: "end", color: look.dim });
   const taken = type.measure(LABEL).width(type.drawable(LABEL, says), small);
@@ -225,7 +237,7 @@ function screens(slide: Extract<CarouselSlide, { kind: "screens" }>, page: Page)
 
 /** The space between two pictures. */
 const GAP = 40;
-/** A small part is never blown up more than this. */
+/** How much a small part is blown up here at most. On a cover and in a phone it always fills its place, however small it is. */
 const LARGEST = 2.35;
 /** The least that shows of a picture that runs off the bottom. */
 const LEAST = 240;
@@ -304,7 +316,7 @@ function words(slide: Extract<CarouselSlide, { kind: "words" }>, page: Page): Ma
 /** Where a slide with words at its foot has to end. */
 const ABOVE_FOOT = H - 124;
 
-/** The small words at the foot of a slide, both smaller when they don't fit on the line together. The last slide's are its signature: a little larger, with a dot. */
+/** The small words at the foot of a slide, each smaller when it's too long for its half. The last slide's are its signature: a little larger, with a dot. */
 function feet({ footLeft = "", footRight = "" }: { footLeft?: string; footRight?: string }, { look, type }: Page, signed = false): Mark[] {
   const width = (COLUMN - 40) / (footLeft && footRight ? 2 : 1);
   const [left, right] = [type.oneLineSize(CAPTION, footLeft, signed ? 24 : 20, width), type.oneLineSize(CAPTION, footRight, 20, width - 20)];
@@ -354,9 +366,9 @@ function numbers(slide: Numbers, page: Page): Mark[] {
 const LEAST_CHART = 350;
 
 /** Up to four numbers side by side, each as wide as it needs, with a line between two. */
-function figureRow(figures: Numbers["figures"], top: number, scale: number, { look, type }: Page): Block {
+function figureRow(figures: Numbers["figures"], top: number, scale: number, { look, language, type }: Page): Block {
   const [figure, label] = [type.measure(FIGURE), type.measure(LABEL)];
-  const cells = figures.map((f) => ({ value: type.drawable(FIGURE, f.value), counts: type.drawable(LABEL, f.label.toUpperCase()) }));
+  const cells = figures.map((f) => ({ value: type.drawable(FIGURE, f.value), counts: type.drawable(LABEL, capitals(f.label, language)) }));
   const gaps = cells.length - 1;
   /** Each number over its label, with the row `k` times its full size. */
   const set = (k: number) => {
@@ -387,7 +399,7 @@ function figureRow(figures: Numbers["figures"], top: number, scale: number, { lo
 }
 
 /** Numbers with no chart under them: larger, one or two to a row, each under a line. */
-function figureGrid(figures: Numbers["figures"], top: number, scale: number, { look, type }: Page): Block {
+function figureGrid(figures: Numbers["figures"], top: number, scale: number, { look, language, type }: Page): Block {
   const across = figures.length > 2 ? 2 : 1;
   const width = (COLUMN - 48 * (across - 1)) / across;
   const size = Math.min(...figures.map((f) => type.oneLineSize(FIGURE, f.value, (across === 2 ? 150 : figures.length === 2 ? 210 : 300) * scale, width)));
@@ -396,7 +408,7 @@ function figureGrid(figures: Numbers["figures"], top: number, scale: number, { l
   for (const [i, { value, label }] of figures.entries()) {
     if (i && i % across === 0) y = bottom + 56 * scale;
     const x = MARGIN + (i % across) * (width + 48);
-    const counts = type.block(LABEL, label.toUpperCase(), { size: 26 * scale, top: y + 30 * scale + size + 18 * scale, x, width, color: look.dim });
+    const counts = type.block(LABEL, capitals(label, language), { size: 26 * scale, top: y + 30 * scale + size + 18 * scale, x, width, color: look.dim });
     marks.push({ kind: "box", x, y, width, height: 2, fill: look.rule }, ...type.oneLine(FIGURE, value, { size, top: y + 30 * scale, x, width, color: look.ink }), ...counts.marks);
     bottom = Math.max(bottom, counts.bottom);
   }
@@ -404,10 +416,10 @@ function figureGrid(figures: Numbers["figures"], top: number, scale: number, { l
 }
 
 /** A bar chart from `top` to `bottom`: its title, each bar with its number above it, and its label below. */
-function bars(chart: NonNullable<Numbers["chart"]>, top: number, bottom: number, { look, type }: Page): Mark[] {
+function bars(chart: NonNullable<Numbers["chart"]>, top: number, bottom: number, { look, language, type }: Page): Mark[] {
   const slot = COLUMN / chart.bars.length;
-  const said = chart.bars.map((bar) => `${bar.display ?? bar.value.toLocaleString("en-GB")}${bar.partial ? "*" : ""}`);
-  const labels = chart.bars.map((bar) => bar.label.toUpperCase());
+  const said = chart.bars.map((bar) => `${bar.display || bar.value.toLocaleString(language)}${bar.partial ? "*" : ""}`);
+  const labels = chart.bars.map((bar) => capitals(bar.label, language));
   /** The size at which each of them fits its slot. */
   const shared = (style: Style, texts: string[], size: number) => Math.min(...texts.map((text) => type.oneLineSize(style, text, size, slot - 10)));
   const [number, label] = [shared(CAPTION, said, 22), shared(LABEL, labels, 20)];
@@ -417,7 +429,7 @@ function bars(chart: NonNullable<Numbers["chart"]>, top: number, bottom: number,
   const width = Math.min(64, slot * 0.6);
   const marks: Mark[] = [
     { kind: "box", x: MARGIN, y: top, width: COLUMN, height: 2, fill: look.ink },
-    ...type.oneLine(LABEL, chart.title.toUpperCase(), { size: 20, top: top + 22, color: look.dim }),
+    ...type.oneLine(LABEL, capitals(chart.title, language), { size: 20, top: top + 22, color: look.dim }),
   ];
   for (const [i, { value, partial }] of chart.bars.entries()) {
     const x = MARGIN + slot * (i + 0.5);

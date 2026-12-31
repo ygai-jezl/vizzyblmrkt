@@ -51,7 +51,7 @@ export const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024; // 8 MB
 /** A stored screenshot filename: `<uuid>.<ext>` — no path separators / traversal. */
 export const SCREENSHOT_FILENAME = /^[A-Za-z0-9-]+\.(png|jpe?g|webp)$/;
 
-/** A carousel's document: the longest, 20 slides, comes to about 20 MB. */
+/** A carousel's document. The longest, 20 slides full of photos, comes to 40 million bytes. */
 export const MAX_PDF_BYTES = 40 * 1024 * 1024;
 /** Its filename. Kept out of the pattern above, which logos and uploads share: they must never take a PDF. */
 const PDF_FILENAME = /^[A-Za-z0-9-]+\.pdf$/;

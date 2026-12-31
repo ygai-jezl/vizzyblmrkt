@@ -27,6 +27,7 @@ const colors = { palette: [{ hex: "#101014" }, { hex: "#ffffff" }, { hex: "#f3ea
 const looks = { dark: lookFor(colors, "dark"), light: lookFor(colors, "light") };
 const brandOf = (heading: SlideFont, body: SlideFont, logo: Logo | null = null, name = "Acme Bakery"): SlideBrand => ({
   name,
+  language: "en",
   fonts: { title: heading, figure: heading, headline: heading, name: heading, body, caption: body },
   looks,
   logos: { dark: logo, light: logo },
@@ -154,6 +155,11 @@ describe("the top of a slide", () => {
     expect(corner(words, { number: 1, of: 1 })).toEqual([]);
     expect(corner({ ...words, corner: "Day 1" })).toEqual(["DAY 1"]);
     expect(corner({ ...words, corner: "" })).toEqual([]);
+    // In the brand's own language, and with the arrow alone in one we have no word for.
+    const cover = { ...words, kind: "cover" };
+    const drawsAll = brandOf(letters(1), letters(1));
+    expect(["de", "fr", "tr", "sv"].map((language) => corner(cover, undefined, { ...drawsAll, language })[0])).toEqual(["WISCHEN →", "FAITES GLISSER →", "KAYDIR →", "→"]);
+    expect(corner(cover, undefined, { ...acme, language: "sv" })).toEqual([]);
   });
 
   it("writes the brand's name beside its logo, but not beside one wide enough to hold it", () => {
@@ -232,6 +238,26 @@ describe("a slide's words", () => {
     expect(laid.missing.sort()).toEqual(["日", "本", "🥐"]);
     expect(said(laid)).toEqual(expect.arrayContaining(["Fresh bread", "today"]));
     expect(lay({ kind: "words", headline: "Fresh bread" }).missing).toEqual([]);
+  });
+
+  it("keeps an accent apart from the letter before it when a star stands between them", () => {
+    // Without the star they would be read as one letter, and then not drawn as one.
+    const laid = lay({ kind: "words", headline: "A *cafe*\u0301 day" });
+    expect([text(every(laid, "words").find((m) => m.font === "headline")!), laid.missing]).toEqual(["A cafe day", ["\u0301"]]);
+    expect(lay({ kind: "words", headline: "A *cafe\u0301* day" }).missing).toEqual([]);
+  });
+
+  it("ends a line of Japanese after a word, and never leaves one alone at the end", () => {
+    const any: SlideFont = { ...letters(1), missing: () => [] };
+    const japanese = { ...brandOf(any, any), language: "ja" };
+    const body = (line: string) => every(lay({ kind: "words", headline: "毎朝", line }, japanese), "words").filter((m) => m.font === "body").map(text);
+    // 29 letters fit on a line, so all but the last word would go on the first.
+    expect(body("毎朝四時に起きて、焼きたてのパンを近所の皆さまにお届けします。")).toEqual(["毎朝四時に起きて、焼きたてのパンを", "近所の皆さまにお届けします。"]);
+    // With two words left for the last line, it stays as it falls.
+    expect(body("毎朝四時に起きて、焼きたてのパンを近所の皆さまにいつもの笑顔でお届けします。")).toEqual(["毎朝四時に起きて、焼きたてのパンを近所の皆さまにいつもの", "笑顔でお届けします。"]);
+    // A full stop of its own ends a sentence there, so a marked one after it stands apart.
+    const gap = (of: string) => every(lay({ kind: "cover", headline: of }, japanese), "words").filter((m) => m.font === "headline").map((m) => m.baseline).reduce((a, b) => b - a);
+    expect(gap("毎朝。\n*毎日*") - gap("毎朝。\n毎日")).toBeCloseTo(14);
   });
 
   it("numbers its points, and breaks their lines itself", () => {
@@ -348,7 +374,19 @@ describe("a slide of numbers", () => {
   });
 
   it("writes a bar's number the way the person wants it", () => {
-    expect(said(numbers({ chart: { title: "Sales", bars: [{ label: "Jan", value: 4200, display: "£4.2k" }, bars[1]] } }))).toContain("£4.2k");
+    const shown = (display: string) => said(numbers({ chart: { title: "Sales", bars: [{ label: "Jan", value: 4200, display }, bars[1]] } }));
+    expect(shown("£4.2k")).toContain("£4.2k");
+    expect(shown("")).toContain("4,200"); // cleared, so it goes back to the number
+  });
+
+  it("writes numbers and capitals as the brand's language does", () => {
+    const wide = brandOf(letters(0.5), letters(0.5));
+    const written = (language: string, label: string) => said(lay({ kind: "numbers", title: "Day 1", figures: [{ value: "9", label }], chart: { title: label, bars } }, { ...wide, language }));
+    expect(written("de", "Straße")).toEqual(expect.arrayContaining(["STRASSE", "1.200"]));
+    expect(written("tr", "istanbul")).toContain("İSTANBUL");
+    expect(written("en", "istanbul")).toContain("ISTANBUL");
+    // Georgian has capitals, but hardly a font draws them.
+    expect(written("en", "Day მარტი 1")).toContain("DAY მარტი 1");
   });
 
   it("makes figures larger when there is no chart, two to a row once there are three", () => {

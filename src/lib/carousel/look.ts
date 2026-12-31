@@ -31,11 +31,15 @@ export type Tone = "dark" | "light";
 const HEX = /^#[0-9a-f]{6}$/i;
 /** How far apart a colour's red, green and blue are: 0 for a grey. */
 const strength = (hex: string) => Math.max(...rgb(hex)) - Math.min(...rgb(hex));
-/** The strongest a light ground may be: a cream or a pale pink, never a bright yellow. */
+/** The strongest a light ground may be: a cream or a pale pink, never a bright yellow. Above it, a colour can stand out from the words round it. */
 const TINT = 60;
 /** Up to here a colour reads as black, white or grey. */
 const PLAIN = 12;
-export const isColorful = (hex: string) => HEX.test(hex) && strength(hex) > PLAIN;
+/** The brand's most likely accent: its first strong colour, or its first with any colour in it. The near blacks many sites use have a hint of blue, and are no accent. */
+export function firstAccent(palette: PaletteColor[]): string | null {
+  const colors = palette.map((color) => color.hex).filter((hex) => HEX.test(hex));
+  return colors.find((hex) => strength(hex) > TINT) ?? colors.find((hex) => strength(hex) > PLAIN) ?? null;
+}
 
 export function lookFor(brand: { palette: PaletteColor[]; accent: string }, tone: Tone): Look {
   const colors = brand.palette.filter((c) => HEX.test(c.hex));
@@ -58,6 +62,8 @@ export function lookFor(brand: { palette: PaletteColor[]; accent: string }, tone
 
   const accent = readable(brand.accent, ground);
   const soft = faded(ink, ground, 7.5);
+  // Some inks are only just dark enough themselves. The words that step back from one still have to be seen to.
+  const back = faded(ink, ground, Math.max(4.5, Math.min(7.5, contrastBetween(ink, ground) / 1.7)));
   return {
     ground,
     ink,
@@ -65,7 +71,8 @@ export function lookFor(brand: { palette: PaletteColor[]; accent: string }, tone
     dim: faded(ink, ground, 4.6),
     rule: faded(ink, ground, 1.35),
     accent,
-    headline: strength(accent) > PLAIN ? { marked: accent, rest: ink } : { marked: ink, rest: soft },
+    // An accent that is as good as the ink, as when a brand's one dark blue is both, would mark nothing.
+    headline: strength(accent) > PLAIN && contrastBetween(accent, ink) >= 1.5 ? { marked: accent, rest: ink } : { marked: ink, rest: back },
     stripe: mixHex(ink, ground, 0.22),
     ...(strength(ground) <= PLAIN ? { dots: dark ? { color: "#ffffff", opacity: 0.05 } : { color: "#000000", opacity: 0.07 } } : {}),
     ...(dark ? { glow: { color: accent, opacity: 0.13 } } : {}),

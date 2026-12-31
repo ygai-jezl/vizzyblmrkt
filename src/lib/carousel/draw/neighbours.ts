@@ -8,8 +8,9 @@ import type { FontTables } from "@/lib/content/imageStyle/render/sfntInfo";
  * Only what doesn't depend on the rest of the line: swaps of one letter, joins of a few, and
  * spaces between two. Rules that look further round are left out.
  *
- * It is someone else's file, so every read counts towards a limit. A font that goes past it, or
- * whose rules are damaged, is drawn without them.
+ * It is someone else's file, so every number read from it counts towards one limit for as long as
+ * the font is open, and every rule and pair kept in memory towards another. A font that goes past
+ * either, or whose rules are damaged, is drawn without them.
  */
 export interface Neighbours {
   /** The same line with the font's own swaps and joins. `spaced` lines keep their letters apart, as browsers do. */
@@ -21,21 +22,20 @@ export interface Neighbours {
 /** Swaps a font needs to look as it was drawn, then joins that are on unless someone turns them off. */
 const ALWAYS = ["rvrn", "rclt", "rlig"];
 const UNSPACED = ["liga", "clig"];
-/** Numbers read from the file to answer one question. A long line in a font with many rules takes tens of thousands. */
-const MAX_READS = 2_000_000;
+/** Of the 200 fonts we tried, the longest carousel took 8 million in the one with the most rules. */
+const MAX_READS = 25_000_000;
+/** The same fonts keep 28 thousand at most. */
+const MAX_KEPT = 100_000;
 
 type Rule = { type: number; parts: number[] };
 
-/** Reads the file's numbers, and counts them. */
+/** Reads the file's numbers, and counts them. Whoever is about to keep some says how many. */
 class Table {
-  private reads = 0;
-  constructor(private readonly view: DataView) {}
-  again() {
-    this.reads = 0;
-  }
-  private count() {
-    if (++this.reads > MAX_READS) throw new Error("This font's rules take too long to read.");
-  }
+  constructor(
+    private readonly view: DataView,
+    private readonly count: () => void,
+    readonly keep: (more: number) => void,
+  ) {}
   u16(at: number): number {
     this.count();
     return this.view.getUint16(at);
@@ -55,9 +55,16 @@ class Table {
 }
 
 export function neighboursIn(tables: FontTables): Neighbours {
+  let [reads, kept] = [0, 0];
+  const count = () => {
+    if (++reads > MAX_READS) throw new Error("This font's rules take too long to read.");
+  };
+  const keep = (more: number) => {
+    if ((kept += more) > MAX_KEPT) throw new Error("This font has too many rules.");
+  };
   const [gsub, gpos, kern] = ["GSUB", "GPOS", "kern"].map((name) => {
     const view = tables.get(name);
-    return view ? new Table(view) : null;
+    return view ? new Table(view, count, keep) : null;
   });
   const swaps = new Map<string, Swap[]>();
   const pairs = new Map<string, Pair[]>();
@@ -87,7 +94,6 @@ export function neighboursIn(tables: FontTables): Neighbours {
   /** The answer, or `without` from the first time the file can't give one. */
   const ask = <T>(answer: () => T, without: T): T => {
     if (off) return without;
-    for (const table of [gsub, gpos, kern]) table?.again();
     try {
       return answer();
     } catch {
@@ -150,6 +156,7 @@ function rulesFor(t: Table, script: string, features: string[], extension: numbe
 
   return [...numbers].sort((a, b) => a - b).map((n) => {
     const rule = ruleList + t.u16(ruleList + 2 + n * 2);
+    t.keep(1 + t.u16(rule + 4));
     let type = t.u16(rule);
     const extended = type === extension;
     const parts: number[] = [];
@@ -272,6 +279,7 @@ function oldPairs(t: Table): Pair {
     const plain = apple ? how === 0 : (how & 0xff07) === 1; // across the line, and pairs one by one
     const start = at + (apple ? 8 : 6);
     if (plain) {
+      t.keep(t.u16(start));
       for (let k = 0; k < t.u16(start); k++) {
         const pair = start + 8 + k * 6;
         found.set(t.u32(pair), t.i16(pair + 4));

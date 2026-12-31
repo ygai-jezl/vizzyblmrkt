@@ -149,7 +149,13 @@ export type Carousel = z.infer<typeof CarouselSchema>;
 /** A headline without the stars that mark its accent. */
 export const plainHeadline = (text: string) => text.replace(/\*([^*]+)\*/g, "$1");
 
-/** Every word on a slide in the order it reads, for the PDF's search and for agents. */
+/** The parts of pictures a slide shows. */
+export function cutsOn(slide: CarouselSlide): Cut[] {
+  if (slide.kind === "screens") return slide.cuts;
+  return (slide.kind === "cover" || slide.kind === "phone") && slide.cut ? [slide.cut] : [];
+}
+
+/** Every word on a slide in the order it reads, to find its letters in a font, and for search and agents. */
 export function wordsOn(slide: CarouselSlide): string[] {
   const said = (() => {
     switch (slide.kind) {
@@ -159,7 +165,7 @@ export function wordsOn(slide: CarouselSlide): string[] {
           slide.line,
           ...slide.figures.map((f) => `${f.value} ${f.label}`),
           slide.chart?.title,
-          ...(slide.chart?.bars.map((b) => `${b.label} ${b.display ?? b.value}`) ?? []),
+          ...(slide.chart?.bars.map((b) => `${b.label} ${b.display || b.value}`) ?? []),
           slide.footLeft,
           slide.footRight,
         ];

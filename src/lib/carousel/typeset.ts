@@ -79,10 +79,10 @@ export function typesetter(fonts: Record<FontRole, SlideFont>) {
   const block = (style: Style, text: string | undefined, { size, top, color, width = COLUMN, ...at }: At): Block => {
     const clean = drawable(style, text ?? "");
     if (!clean) return { marks: [], bottom: top };
-    const { lines, evenLines } = measure(style);
+    const { lines, evenLines, words } = measure(style);
     let set = lines(clean, size, width);
     // One word alone on the last line looks left behind.
-    if (set.length > 1 && !/\s/.test(set[set.length - 1]!)) set = evenLines(clean, size, width);
+    if (set.length > 1 && words(set[set.length - 1]!).length < 2) set = evenLines(clean, size, width);
     const height = style.leading * size;
     return {
       marks: set.flatMap((text, i) => (text ? [line(style, [{ text, color }], { ...at, size, top: top + i * height })] : [])),

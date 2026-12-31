@@ -18,15 +18,19 @@ vi.mock("@/lib/admin/brandLogos", () => logos);
 const files = vi.hoisted(() => ({ readBrandLogo: vi.fn() }));
 vi.mock("@/lib/tenant/brandLogo", () => files);
 const { loadSlideBrand, slideAccent } = await import("./brand");
+const { DrawingBusyError, inTurn } = await import("./draw/queue");
 
 const ctx = { tenantId: "ten_A", region: "us" as const, source: "system" as const };
 const tenant = (more: object = {}) => ({ id: "ten_A", tenantName: "Bake", ...more }) as Tenant;
 const styles = (named: Record<string, string>) => ({ brandTypography: { styles: Object.entries(named).map(([role, fontFamily]) => ({ id: role, name: role, role, fontFamily })) } });
 const bundledFont = (name: string) => readFileSync(join(process.cwd(), "public/email-fonts", `${name}.v1.woff`));
 const upload = (more: Partial<BrandFont>): BrandFont => ({ id: "f", tenantId: "ten_A", family: "Lora", filename: "a.woff", mimeType: "font/woff", title: "Lora", byteSize: 1, weight: 700, italic: false, inspectedAt: "t", createdAt: "t", ...more });
-const square = outline([[0, 0, true], [0, 1000, true], [1000, 1000, true], [1000, 0, true]]);
+/** A shape with so many corners. */
+const shape = (corners: number) => outline(Array.from({ length: corners }, (_, i) => [i < corners / 2 ? 0 : 1000, i, true]));
+/** What the layout can write by itself in English. */
+const OWN = "SWIPE →0123456789/.,*";
 /** A font whose every letter is so many thousandths of the size wide. */
-const wide = (advance: number, characters: string) => fontFile("TrueType", [...characters].map((character) => ({ character, advance, outline: square })));
+const wide = (advance: number, characters: string, corners = 4) => fontFile("TrueType", [...characters].map((character) => ({ character, advance, outline: shape(corners) })));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,6 +56,25 @@ describe("the fonts slides are set in", () => {
     rows.listBrandFonts.mockResolvedValue([]);
   });
 
+  it("are read once and opened once when one file does for all of them", async () => {
+    rows.listBrandFonts.mockResolvedValueOnce([upload({})]);
+    store.readBrandFont.mockResolvedValue({ bytes: wide(600, `${OWN}BAKTbakeit`) });
+    const { fonts } = await loadSlideBrand(ctx, tenant(), ["Bake it"]);
+    expect(store.readBrandFont.mock.calls).toEqual([["ten_A", "a.woff"]]);
+    expect([...new Set(Object.values(fonts))].map((font) => font.width("Bake", 100))).toEqual([240]);
+  });
+
+  it("keep a very ornate one for headlines, and set small words in the next", async () => {
+    google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 700) : null));
+    const chalk = tenant(styles({ title: "Chalk", body: "Chalk" }));
+    const { fonts } = await loadSlideBrand(ctx, chalk, ["Bake"]);
+    const plain = (await loadSlideBrand(ctx, null, ["Bake"])).fonts.body;
+    expect([fonts.headline.width("Bake", 100), fonts.body.width("Bake", 100)]).toEqual([240, plain.width("Bake", 100)]);
+    // One with four hundred corners a letter does for both.
+    google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 400) : null));
+    expect((await loadSlideBrand(ctx, chalk, ["Bake"])).fonts.body.width("Bake", 100)).toBe(240);
+  });
+
   it("are the ones YouGrow ships when the brand has none, or its file can't be drawn with", async () => {
     const plain = await loadSlideBrand(ctx, null, ["Bake it"]);
     expect(plain.name).toBe("Your brand");
@@ -68,7 +91,7 @@ describe("the fonts slides are set in", () => {
 
   it("fetches spare letters only when the words need some, and uses them for those alone", async () => {
     // The brand's font has everything the layout writes by itself, so only the words can need more.
-    const own = wide(600, "BSWIPEAKTbakeitł →0123456789/,*");
+    const own = wide(600, `${OWN}BAKTbakeitł`);
     const inter = wide(900, "ŁłódźÓDŹ");
     google.googleFontTtf.mockImplementation(async (family) => (family === "Inter" ? inter : own));
     const acme = tenant(styles({ title: "Unbounded", body: "Unbounded" }));
@@ -86,6 +109,31 @@ describe("the fonts slides are set in", () => {
     google.googleFontTtf.mockClear();
     expect((await loadSlideBrand(ctx, { ...acme, tenantName: "Łódź" }, ["Bake it"])).fonts.name.missing("Łódź")).toEqual([]);
   });
+
+  it("fetches one for each mark the layout writes by itself, too", async () => {
+    for (const mark of "→0/.,*") {
+      google.googleFontTtf.mockClear();
+      google.googleFontTtf.mockImplementation(async (family) => (family === "Inter" ? null : wide(600, `${OWN}BAKTbakeit`.replace(mark, ""))));
+      await loadSlideBrand(ctx, tenant(styles({ title: "Unbounded", body: "Unbounded" })), ["Bake it"]);
+      expect(google.googleFontTtf.mock.calls.some(([family]) => family === "Inter"), mark).toBe(true);
+    }
+  });
+
+  it("have the capitals of the brand's own language, and what a cover says in it", async () => {
+    vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
+    const lacked = async (defaultLocale: string, own: string) => {
+      google.googleFontTtf.mockClear();
+      google.googleFontTtf.mockImplementation(async (family) => (family === "Inter" ? null : wide(600, own)));
+      const { language } = await loadSlideBrand(ctx, tenant({ ...styles({ title: "Unbounded", body: "Unbounded" }), defaultLocale }), ["Bake it"]);
+      return [language, google.googleFontTtf.mock.calls.some(([family]) => family === "Inter")];
+    };
+    const english = `${OWN}BAKTbakeit`;
+    expect(await lacked("en-GB", english)).toEqual(["en", false]);
+    expect(await lacked("tr", `${english}YDR`)).toEqual(["tr", true]); // a Turkish i is İ in capitals
+    expect(await lacked("tr", `${english}YDRİ`)).toEqual(["tr", false]);
+    expect(await lacked("de", english)).toEqual(["de", true]); // WISCHEN
+    expect(await lacked("de", `${english}CHN`)).toEqual(["de", false]);
+  });
 });
 
 describe("the colours and the logo slides use", () => {
@@ -94,7 +142,9 @@ describe("the colours and the logo slides use", () => {
   it("pick the first colour with some colour in it, unless the brand has chosen", () => {
     expect(slideAccent(tenant({ brandKit: { palette } }))).toBe("#e4572e");
     expect(slideAccent(tenant({ brandKit: { palette }, imageStyle: { accentHex: "#101014" } }))).toBe("#101014");
-    expect(slideAccent(tenant({ brandKit: { palette: [{ hex: "#1f3b2d" }, ...palette] } }))).toBe("#1f3b2d");
+    // A dark green has some, and a strong orange after it has more.
+    expect(slideAccent(tenant({ brandKit: { palette: [{ hex: "#1f3b2d" }, ...palette] } }))).toBe("#e4572e");
+    expect(slideAccent(tenant({ brandKit: { palette: [...palette.slice(0, 2), { hex: "#1f3b2d" }] } }))).toBe("#1f3b2d");
     expect(slideAccent(tenant({ brandKit: { palette: palette.slice(0, 2) } }))).toBe("#101014");
   });
 
@@ -118,5 +168,14 @@ describe("the colours and the logo slides use", () => {
     files.readBrandLogo.mockClear();
     await loadSlideBrand(ctx, tenant({ imageStyle: { logoOnSocial: false } }), ["Hi"]);
     expect(files.readBrandLogo).not.toHaveBeenCalled();
+  });
+
+  it("say they are busy when too many are waiting, and never leave the logo out for it", async () => {
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    files.readBrandLogo.mockResolvedValue({ bytes: Buffer.from("not a picture"), contentType: "image/png" });
+    const turns = Array.from({ length: 40 }, () => inTurn(() => new Promise((done) => setTimeout(done, 1))));
+    await expect(loadSlideBrand(ctx, tenant(), ["Hi"])).rejects.toBeInstanceOf(DrawingBusyError);
+    await Promise.all(turns);
+    expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos.dark).toBeNull();
   });
 });

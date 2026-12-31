@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { luminance, rgb } from "@/lib/content/imageStyle/render/templates/shared";
 import { contrastBetween } from "@/lib/raise/docs/theme";
-import { lookFor, type Look, type Tone } from "./look";
+import { firstAccent, lookFor, type Look, type Tone } from "./look";
 
 const palette = (...hexes: string[]) => hexes.map((hex) => ({ hex }));
 /** How far apart two colours are in their most different channel, out of 255. */
@@ -39,10 +39,11 @@ describe("a slide's colours, from the brand's own", () => {
     ["mid greys", ["#777777", "#888888"], "#777777"],
     ["pale pink and wine", ["#ffe8dc", "#4a0d23"], "#4a0d23"],
     ["a navy", ["#0a1f44"], "#0a1f44"],
+    ["a blue only just dark enough", ["#0000cc", "#d0d0d0"], "#0000cc"],
     ["a damaged colour", ["red", "#12", "#12345678"], "#5B4FE6"],
   ];
   it.each(brands.flatMap(([name, hexes, accent]) => (["dark", "light"] as Tone[]).map((tone) => [name, tone, hexes, accent] as const)))(
-    "%s, %s: every word can be read",
+    "%s, %s: every word can be read, and a marked one looks different",
     (_, tone, hexes, accent) => {
       const look = lookFor({ palette: palette(...hexes), accent }, tone);
       const on = (part: "ink" | "soft" | "dim" | "rule" | "accent") => contrastBetween(look[part], look.ground);
@@ -52,6 +53,9 @@ describe("a slide's colours, from the brand's own", () => {
       expect(on("accent")).toBeGreaterThanOrEqual(4.5);
       expect(on("rule")).toBeGreaterThan(1.2);
       expect(on("rule")).toBeLessThan(1.5);
+      const { marked, rest } = look.headline;
+      expect(contrastBetween(marked, rest)).toBeGreaterThanOrEqual(1.5);
+      expect(contrastBetween(rest, look.ground)).toBeGreaterThanOrEqual(4.5);
       expect(luminance(look.ground) < 0.05).toBe(tone === "dark");
       expect(JSON.stringify(look).match(/#[^"]*/g)!.every((hex) => /^#[0-9a-f]{6}$/i.test(hex))).toBe(true);
     },
@@ -65,6 +69,20 @@ describe("a slide's colours, from the brand's own", () => {
     expect(hint.headline).toEqual({ marked: hint.ink, rest: hint.soft });
     expect(hint.accent).toMatch(/^#(..)\1\1$/);
     expect(lookFor(studio, "dark").headline).toEqual({ marked: "#f5b945", rest: "#ffffff" });
+  });
+
+  it("an accent that is as good as the ink marks nothing, so the rest steps back there too", () => {
+    const navy = lookFor({ palette: palette("#0a1f44", "#dfe7ee"), accent: "#0a1f44" }, "light");
+    expect([navy.ink, navy.accent]).toEqual(["#0a1f44", "#0a1f44"]);
+    expect(navy.headline).toEqual({ marked: "#0a1f44", rest: navy.soft });
+  });
+
+  it("the accent of a brand that hasn't chosen one is its first strong colour, else its first with any colour", () => {
+    const first = (...hexes: string[]) => firstAccent(palette(...hexes));
+    expect(first("#111827", "#ffffff", "#f97316", "#2563eb")).toBe("#f97316"); // not the near black before it
+    expect(first("#ffffff", "#0a1f44", "#111827")).toBe("#0a1f44");
+    expect(first("red", "#12", "#2563eb")).toBe("#2563eb");
+    expect([first(), first("#101014", "#ffffff", "#8a8a90")]).toEqual([null, null]);
   });
 
   it("a bright yellow or a plain white is never a light slide's ground", () => {

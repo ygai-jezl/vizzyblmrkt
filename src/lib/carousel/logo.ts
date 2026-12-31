@@ -1,6 +1,8 @@
 import sharp from "sharp";
 import { rgb } from "@/lib/content/imageStyle/render/templates/shared";
 import { contrastBetween } from "@/lib/raise/docs/theme";
+import { openImage } from "./draw/images";
+import { inTurn } from "./draw/queue";
 import type { Logo } from "./layout";
 import type { Look } from "./look";
 
@@ -10,59 +12,67 @@ import type { Look } from "./look";
  * one in a single colour is drawn in the colour of the words, and any other stands on a plate.
  */
 
+/** A logo's file, opened and without its empty margins. */
+export interface OpenLogo extends Logo {
+  /** The colour its file has behind it. Null when that is see-through, or the logo fills its file. */
+  behind: string | null;
+  colors: Share[];
+}
+
 /** A slide shows one at most 420 by 158, drawn at twice its size. */
 const LARGEST = { width: 900, height: 400 };
 /** The least contrast at which a shape can be made out. */
 const SHOWS = 2;
-/** How much of a logo has to show. */
-const ENOUGH = 0.8;
+/** How much of a logo has to show. Less, and what doesn't may be the brand's name beside a large shape. */
+const ENOUGH = 0.95;
+/** How much of one has to be about the same colour for it to be redrawn in another. A thin white letter on a black tile is a thirtieth of it. */
+const ONE_COLOR = 0.99;
 /** Colours no further apart than this, of 255, are one colour. */
 const SAME = 40;
 const WHITE = "#ffffff";
 const NEAR_BLACK = "#17171a";
 
-/** Null when the file can't be opened, or has nothing in it. The slide then gives the brand's name alone. */
-export async function logoOn(file: Uint8Array, look: Pick<Look, "ground" | "ink">): Promise<Logo | null> {
-  try {
-    const whole = await sharp(file, { limitInputPixels: 50_000_000 })
-      .autoOrient()
-      .resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true })
-      .toColorspace("srgb")
-      .ensureAlpha()
-      .png()
-      .toBuffer();
-    // Without its empty margins, whether they are see-through or a plain colour.
-    const trimmed = await sharp(whole).trim({ threshold: 12 }).toBuffer().catch(() => whole);
-    const { data: image, info } = await sharp(trimmed)
-      .resize({ ...LARGEST, fit: "inside", withoutEnlargement: true })
-      .png()
-      .toBuffer({ resolveWithObject: true });
-    const logo: Logo = { image, width: info.width, height: info.height };
+/** Opens a logo when its turn comes, as a slide does: a large one takes as much memory. Null when the file can't be opened, or has nothing in it. The slide then gives the brand's name alone. */
+export const openLogo = (file: Uint8Array): Promise<OpenLogo | null> => inTurn(() => open(file).catch(() => null));
 
-    const colors = await colorsOf(image);
-    if (!colors.length) return null;
-    const shows = (ground: string) => sum(colors.filter((c) => contrastBetween(c.hex, ground) >= SHOWS));
-    const background = await backgroundOf(whole);
-    if (background) return contrastBetween(background, look.ground) < 1.05 ? logo : { ...logo, plate: background };
-    if (shows(look.ground) >= ENOUGH) return logo;
-    if (inOneColor(colors)) return { ...logo, image: await redrawn(image, look.ink) };
-    return { ...logo, plate: shows(WHITE) >= shows(NEAR_BLACK) ? WHITE : NEAR_BLACK };
-  } catch {
-    return null;
-  }
+async function open(file: Uint8Array): Promise<OpenLogo | null> {
+  const whole = await (await openImage(file))
+    .resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true })
+    .toColorspace("srgb")
+    .ensureAlpha()
+    .png()
+    .toBuffer();
+  const margin = await marginOf(whole);
+  const trimmed = margin ? await sharp(whole).trim({ threshold: 12 }).toBuffer().catch(() => whole) : whole;
+  const { data: image, info } = await sharp(trimmed)
+    .resize({ ...LARGEST, fit: "inside", withoutEnlargement: true })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+  const colors = await colorsOf(image);
+  return colors.length ? { image, width: info.width, height: info.height, behind: margin?.color ?? null, colors } : null;
+}
+
+/** The logo as it should look on one ground. */
+export async function logoOn({ behind, colors, ...logo }: OpenLogo, look: Pick<Look, "ground" | "ink">): Promise<Logo> {
+  const shows = (ground: string) => sum(colors.filter((c) => contrastBetween(c.hex, ground) >= SHOWS));
+  if (behind) return contrastBetween(behind, look.ground) < 1.05 ? logo : { ...logo, plate: behind };
+  if (shows(look.ground) >= ENOUGH) return logo;
+  if (inOneColor(colors)) return { ...logo, image: await redrawn(logo.image, look.ink) };
+  return { ...logo, plate: shows(WHITE) >= shows(NEAR_BLACK) ? WHITE : NEAR_BLACK };
 }
 
 /** A small copy's pixels, as red, green, blue and how solid each is. */
 const pixels = async (image: Uint8Array) =>
   sharp(image).resize({ width: 240, height: 240, fit: "inside", withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
 
-/** The colour a logo's file has behind it, or null when it is see-through there or the corners differ. */
-async function backgroundOf(image: Uint8Array): Promise<string | null> {
+/** The margin a logo's file has round it, by its four corners: a plain colour, or null when it's see-through. Null for all of it when they differ, as on a flag: then the logo fills its file, and trimming would cut some of it off. */
+async function marginOf(image: Uint8Array): Promise<{ color: string | null } | null> {
   const { data, info } = await pixels(image);
   const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
   const corners = [at(0, 0), at(info.width - 1, 0), at(0, info.height - 1), at(info.width - 1, info.height - 1)];
+  if (corners.every((c) => c[3]! < 10)) return { color: null };
   if (corners.some((c) => c[3]! < 250 || c.some((v, i) => Math.abs(v - corners[0]![i]!) > 12))) return null;
-  return hex(corners[0]!);
+  return { color: hex(corners[0]!) };
 }
 
 interface Share {
@@ -89,7 +99,7 @@ async function colorsOf(image: Uint8Array): Promise<Share[]> {
 /** Whether nearly all of it is about the same colour. The edges of letters are always a mix. */
 function inOneColor(colors: Share[]): boolean {
   const main = colors.reduce((a, b) => (b.share > a.share ? b : a));
-  return sum(colors.filter((c) => rgb(c.hex).every((v, i) => Math.abs(v - rgb(main.hex)[i]!) <= SAME))) >= 0.95;
+  return sum(colors.filter((c) => rgb(c.hex).every((v, i) => Math.abs(v - rgb(main.hex)[i]!) <= SAME))) >= ONE_COLOR;
 }
 
 /** The same shape in another colour. */

@@ -16,6 +16,8 @@ function extent(d: string) {
 }
 
 const square = outline([[0, 0, true], [0, 100, true], [100, 100, true], [100, 0, true]]);
+/** So many different characters, none of them Latin. */
+const characters = (count: number) => Array.from({ length: count }, (_, i) => String.fromCodePoint(0x4e00 + i));
 
 describe("a brand's font file, opened for drawing", () => {
   const families = ["inter", "lora", "montserrat", "nunito", "playfair-display", "poppins"];
@@ -97,6 +99,12 @@ describe("a brand's font file, opened for drawing", () => {
     expect(openFont(spaced)!.missing("a\u00a0a")).toEqual([]);
   });
 
+  it("says how many lines and curves its most detailed letter takes", () => {
+    const [a, b] = [square, composite([{ letter: 1, x: 0, y: 0 }, { letter: 1, x: 200, y: 0 }])];
+    const font = openFont(fontFile("TrueType", [{ character: "a", advance: 600, outline: a }, { character: "b", advance: 600, outline: b }]))!;
+    expect(["", "a", "aba", "a 日"].map((text) => font.detail(text))).toEqual([0, 6, 12, 6]);
+  });
+
   it("gives null for anything that isn't a font it can draw with", () => {
     expect(openFont(Buffer.from("not a font at all, just some text"))).toBeNull();
     expect(openFont(Buffer.alloc(0))).toBeNull();
@@ -161,6 +169,19 @@ describe("TrueType letters", () => {
     const { font } = draw(square, back, dust, hollow, times(4, 3), times(5, 3), times(4, 4), times(5, 4));
     expect(font.missing("abefgh")).toEqual(["b", "f", "h"]);
   });
+
+  it("adds up what all its letters take, each part once more at every level that holds it", () => {
+    // 9,000 points, half of them bends, in one letter inside another, six deep. None is too detailed by itself.
+    const dense = outline(Array.from({ length: 9000 }, (_, i) => [i % 100, i % 7, i % 2 === 0]));
+    const holds = (letter: number) => composite([{ letter, x: 0, y: 0 }]);
+    const outlines = [dense, ...[1, 2, 3, 4, 5].map(holds), ...Array.from({ length: 480 }, () => holds(6))];
+    const all = characters(outlines.length);
+    const font = openFont(fontFile("TrueType", outlines.map((o, i) => ({ character: all[i]!, advance: 600, outline: o }))))!;
+    const missing = font.missing(all.join(""));
+    expect(missing.length).toBeGreaterThan(50);
+    expect(missing.length).toBeLessThan(200);
+    expect(missing).toEqual(all.slice(-missing.length)); // those asked for last
+  }, 20_000);
 
   it("gives up on a letter that holds itself, or far too many others, and still draws the rest", () => {
     const { font } = draw(square, composite([{ letter: 2, x: 0, y: 0 }]));
@@ -236,6 +257,23 @@ describe("CFF letters", () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(draw(program({ bytes: [15] }))).toBe("can't");
   });
+
+  it("adds up what its letters take, and counts one again each time it is drawn", () => {
+    // About 92,000 steps to draw one short line. The limit is on all of them together.
+    const calls = (piece: number) => program(...Array.from({ length: 31 }, () => [piece - 107, "callsubr"] as const).flat(), "return");
+    const long = program(0, "hmoveto", 10, "hlineto", -107, "callsubr", "endchar");
+    const all = characters(300);
+    const open = () => openFont(fontFile("CFF", all.map((character) => ({ character, advance: 600, outline: long })), { local: [calls(1), calls(2), calls(3), program("return")] }))!;
+    const missing = open().missing(all.join(""));
+    expect(missing.length).toBeGreaterThan(10);
+    expect(missing.length).toBeLessThan(60);
+    expect(missing).toEqual(all.slice(-missing.length));
+    const font = open();
+    expect(font.paths([all[0]!], UNITS, 0, 0)[0]).toBe("M0 0L10 0Z");
+    expect(() => {
+      for (let n = 0; n < 300; n++) font.paths([all[0]!], UNITS, 0, 0);
+    }).toThrow("too long to read");
+  }, 20_000);
 
   it("gives up on a letter with thousands of lines, and one put together the way old fonts did it", () => {
     const lines = (n: number) => program(0, "hmoveto", ...Array.from({ length: n }, () => [1, "hlineto"] as const).flat(), "endchar");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAROUSEL_LIMITS as L, CarouselSchema, SlideSchema, wordsOn } from "./types";
+import { CAROUSEL_LIMITS as L, CarouselSchema, cutsOn, SlideSchema, wordsOn } from "./types";
 
 const cut = { picture: "shot", area: { x: 0, y: 0, width: 100, height: 50 } };
 const words = (slide: object) => wordsOn(SlideSchema.parse({ id: "s", ...slide }));
@@ -17,12 +17,19 @@ describe("a carousel as data", () => {
         corner: "At the bakery",
         line: "So far",
         figures: [{ value: "436", label: "Loaves\nbaked", source: "The till" }],
-        chart: { title: "A month", bars: [{ label: "Jan", value: 5 }, { label: "Feb", value: 4200, display: "£4.2k" }] },
+        chart: { title: "A month", bars: [{ label: "Jan", value: 5, display: "" }, { label: "Feb", value: 4200, display: "£4.2k" }] },
         footLeft: "acme.example",
         footRight: "1 Feb",
       }),
     ).toEqual(["At the bakery", "Day 1", "So far", "436 Loaves baked", "A month", "Jan 5", "Feb £4.2k", "acme.example", "1 Feb"]);
     expect(words({ kind: "close", headline: "Hi", line: "a", ask: "b", more: { title: "c", line: "d" }, footLeft: "e", footRight: "f" })).toEqual(["Hi", "a", "b", "c", "d", "e", "f"]);
+  });
+
+  it("gives the parts of pictures a slide shows, whatever its kind", () => {
+    const shown = (slide: object) => cutsOn(SlideSchema.parse({ id: "s", headline: "Hi", title: "Hi", ...slide })).length;
+    expect(["cover", "phone"].map((kind) => shown({ kind, cut }))).toEqual([1, 1]);
+    expect(shown({ kind: "screens", cuts: [cut, cut] })).toBe(2);
+    expect(["cover", "words", "numbers", "close"].map((kind) => shown({ kind }))).toEqual([0, 0, 0, 0]);
   });
 
   it("refuses what no slide can show", () => {

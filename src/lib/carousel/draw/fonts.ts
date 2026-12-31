@@ -1,6 +1,6 @@
 import { glyphLookup, readTables } from "@/lib/content/imageStyle/render/sfntInfo";
 import { neighboursIn } from "./neighbours";
-import { outlineReader, type Segment } from "./outlines";
+import { outlineReader } from "./outlines";
 
 /**
  * A brand's font file, opened for drawing slides. It gives the shapes of the letters, and the same
@@ -23,6 +23,11 @@ export interface SlideFont {
   /** The characters this font can't draw as they should look. */
   missing(text: string): string[];
 }
+/** One file's font, before any other stands behind it. */
+export interface FontFile extends SlideFont {
+  /** How many lines and curves the most detailed of a text's letters takes. Most fonts need fewer than a hundred, and one that looks like chalk more than a thousand. */
+  detail(text: string): number;
+}
 
 /**
  * Scripts that read right when each letter is drawn after the last. In the others letters join,
@@ -42,7 +47,7 @@ const SCRIPTS: [tag: string, letters: RegExp][] = [
 ];
 
 /** Null when the file isn't a font we can draw with. */
-export function openFont(bytes: Uint8Array): SlideFont | null {
+export function openFont(bytes: Uint8Array): FontFile | null {
   try {
     return readFont(bytes);
   } catch {
@@ -50,7 +55,7 @@ export function openFont(bytes: Uint8Array): SlideFont | null {
   }
 }
 
-function readFont(bytes: Uint8Array): SlideFont | null {
+function readFont(bytes: Uint8Array): FontFile | null {
   const tables = readTables(bytes);
   const [head, hhea, hmtx, cmap] = ["head", "hhea", "hmtx", "cmap"].map((name) => tables?.get(name));
   if (!tables || !head || !hhea || !hmtx || !cmap) return null;
@@ -70,20 +75,21 @@ function readFont(bytes: Uint8Array): SlideFont | null {
     descent = -os2.getInt16(70);
   }
 
-  const shapes = new Map<number, Segment[] | null>();
-  /** Null for a glyph with nothing to draw or that can't be read (one bad letter doesn't lose the font), and for 0, the box that stands for a letter a font lacks. */
-  const shapeOf = (glyph: number): Segment[] | null => {
-    let shape = shapes.get(glyph);
-    if (shape === undefined) {
+  // Only the size of a shape is kept. The shapes of a few hundred letters in an ornate font would fill
+  // the server's memory, and reading one again takes a few millionths of a second.
+  const sizes = new Map<number, number>();
+  /** How many lines and curves draw a glyph: none for one with nothing to draw or that can't be read (one bad letter doesn't lose the font), and for 0, the box that stands for a letter a font lacks. */
+  const sizeOf = (glyph: number): number => {
+    let size = sizes.get(glyph);
+    if (size === undefined) {
       try {
-        shape = glyph === 0 ? null : outlineOf(glyph);
+        size = glyph === 0 ? 0 : outlineOf(glyph).length;
       } catch {
-        shape = null;
+        size = 0;
       }
-      if (!shape?.length) shape = null;
-      shapes.set(glyph, shape);
+      sizes.set(glyph, size);
     }
-    return shape;
+    return size;
   };
 
   const found = new Map<string, number | null>();
@@ -94,7 +100,7 @@ function readFont(bytes: Uint8Array): SlideFont | null {
       try {
         const space = SPACE.test(character);
         const own = glyphOf(character.codePointAt(0)!) || (space ? glyphOf(0x20) : 0);
-        glyph = space || (LETTER_BY_LETTER.test(character) && shapeOf(own)) ? own : null;
+        glyph = space || (LETTER_BY_LETTER.test(character) && sizeOf(own)) ? own : null;
       } catch {
         glyph = null;
       }
@@ -113,7 +119,7 @@ function readFont(bytes: Uint8Array): SlideFont | null {
     const line = pieces.map((text) => {
       const own = characters(text).map((c) => glyphFor(c) ?? 0);
       const settled = neighbours.settle(own, script, spaced);
-      const drawable = settled.every((glyph) => own.includes(glyph) || shapeOf(glyph));
+      const drawable = settled.every((glyph) => own.includes(glyph) || sizeOf(glyph));
       return (drawable ? settled : own).map((glyph) => {
         if (before !== null) at += advanceOf(before) + neighbours.space(before, glyph, script);
         before = glyph;
@@ -133,18 +139,18 @@ function readFont(bytes: Uint8Array): SlideFont | null {
     paths: (pieces, size, x, baseline, tracking = 0) => {
       const scale = size / unitsPerEm;
       let letters = 0;
-      return set(pieces, tracking !== 0).line.map((glyphs) => {
-        let d = "";
-        for (const { glyph, at } of glyphs) {
-          const pen = x + at * scale + letters++ * tracking * size;
-          for (const [command, ...point] of shapeOf(glyph) ?? []) {
-            d += command + point.map((n, i) => (i % 2 ? place(baseline - n * scale) : place(pen + n * scale))).join(" ");
-          }
-        }
-        return d;
-      });
+      return set(pieces, tracking !== 0).line.map((glyphs) =>
+        glyphs
+          .map(({ glyph, at }) => {
+            const pen = x + at * scale + letters++ * tracking * size;
+            const shape = sizeOf(glyph) ? outlineOf(glyph) : [];
+            return shape.map(([command, ...point]) => command + point.map((n, i) => (i % 2 ? place(baseline - n * scale) : place(pen + n * scale))).join(" ")).join("");
+          })
+          .join(""),
+      );
     },
     missing: (text) => [...new Set(characters(text).filter((c) => glyphFor(c) === null))],
+    detail: (text) => characters(text).reduce((most, c) => Math.max(most, sizeOf(glyphFor(c) ?? 0)), 0),
   };
 }
 

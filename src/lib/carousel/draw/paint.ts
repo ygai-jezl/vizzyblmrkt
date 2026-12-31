@@ -1,5 +1,6 @@
 import sharp, { type OverlayOptions } from "sharp";
 import type { SlideFont } from "./fonts";
+import { openImage } from "./images";
 
 /**
  * Draws one slide from a list of marks whose places are already worked out. sharp paints all of
@@ -58,8 +59,8 @@ interface Picture {
   runsOff?: { right: boolean; bottom: boolean };
 }
 
-/** A page 17,000 pixels long at twice its size. Some kinds of file are read whole, at up to 4 bytes a pixel, so more could fill the server's memory. */
-const MAX_IMAGE_PIXELS = 50_000_000;
+/** The most a slide's words may take, written out as shapes. The fullest slide takes about 600,000 characters, and 2 million with a headline that looks like chalk. */
+const MAX_SHAPES = 8_000_000;
 
 // The server has about one core, shared with everyone it is answering: one thread a picture, and
 // nothing kept from one picture to the next.
@@ -70,6 +71,7 @@ sharp.cache(false);
 export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>, scale = 2): Promise<Buffer> {
   const layers: OverlayOptions[] = [];
   let shapes: string[] = slide.dots ? [dots(slide, slide.dots)] : [];
+  let written = 0;
   const finishShapes = () => {
     if (shapes.length) layers.push({ input: svg(slide, scale, shapes.join("")), left: 0, top: 0 });
     shapes = [];
@@ -86,7 +88,11 @@ export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>,
       shapes.push(ringLine(mark));
     } else if (mark.kind === "box") shapes.push(box(mark));
     else if (mark.kind === "bar") shapes.push(bar(mark));
-    else if (mark.kind === "words") shapes.push(words(mark, fonts));
+    else if (mark.kind === "words") {
+      const line = words(mark, fonts);
+      if ((written += line.length) > MAX_SHAPES) throw new Error("This slide's letters are too detailed to draw.");
+      shapes.push(line);
+    }
   }
   finishShapes();
   return sharp(await ground(slide, scale)).composite(layers).removeAlpha().png({ compressionLevel: 6 }).toBuffer();
@@ -228,8 +234,7 @@ async function picture(m: Picture, slide: Slide, scale: number): Promise<Overlay
   const mask =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${from.left} ${from.top} ${width} ${height}">${m.fade ? fade : ""}` +
     `<rect width="${full.width + (m.runsOff?.right ? round : 0)}" height="${full.height + (m.runsOff?.bottom ? round : 0)}" rx="${round}" fill="${m.fade ? "url(#fade)" : "#fff"}"/></svg>`;
-  // A phone keeps a photo as its sensor saw it, with a note of which way up it goes.
-  const whole = sharp(m.image, { limitInputPixels: MAX_IMAGE_PIXELS, autoOrient: true });
+  const whole = await openImage(m.image);
   const input = await (m.cut ? whole.extract(m.cut) : whole)
     .resize(full.width, full.height, { fit: "fill" })
     .extract({ ...from, width, height })

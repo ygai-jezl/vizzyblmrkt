@@ -1,9 +1,13 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { logoOn } from "./logo";
+import { logoOn as onGround, openLogo } from "./logo";
 
 const dark = { ground: "#0b0b0c", ink: "#ffffff" };
 const light = { ground: "#f3ead9", ink: "#101014" };
+const logoOn = async (file: Uint8Array, look: { ground: string; ink: string }) => {
+  const logo = await openLogo(file);
+  return logo && onGround(logo, look);
+};
 /** Shapes in a 400 by 200 file. */
 const svg = (shapes: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">${shapes}</svg>`);
 const png = (shapes: string) => sharp(svg(shapes)).png().toBuffer();
@@ -51,9 +55,35 @@ describe("a logo on a slide", () => {
     expect((await logoOn(await png(`<rect width="400" height="200" fill="#e4572e"/>${mark("#ffffff")}`), dark))!.plate).toBe("#e4572e");
   });
 
+  it("isn't trimmed when it fills its file, as a flag does", async () => {
+    const stripes = ["#0055a4", "#ffffff", "#ef4135"].map((c, i) => `<rect x="${i * 134}" width="134" height="200" fill="${c}"/>`).join("");
+    const logo = (await logoOn(await png(stripes), dark))!;
+    expect([logo.width, logo.height, logo.plate]).toEqual([400, 200, undefined]);
+    const { data } = await sharp(logo.image).raw().toBuffer({ resolveWithObject: true });
+    expect([...data.subarray(0, 4)]).toEqual([0x00, 0x55, 0xa4, 255]);
+  });
+
+  it("stands on a plate when a small part of it wouldn't show, such as the name beside a large shape", async () => {
+    const disc = `<circle cx="100" cy="100" r="90" fill="#e4572e"/>`;
+    expect((await logoOn(await png(`${disc}<rect x="220" y="90" width="150" height="14" fill="#101014"/>`), dark))!.plate).toBe("#ffffff");
+    // A speck of black in it is no name.
+    expect((await logoOn(await png(`${disc}<rect x="220" y="90" width="30" height="14" fill="#101014"/>`), dark))!.plate).toBeUndefined();
+  });
+
+  it("isn't redrawn in one colour when that would lose a thin letter in it", async () => {
+    const tile = `<rect x="100" width="200" height="200" rx="40" fill="#101014"/><rect x="190" y="40" width="10" height="120" fill="#ffffff"/>`;
+    const logo = (await logoOn(await png(tile), dark))!;
+    expect(logo.plate).toBe("#ffffff");
+    const { data, info } = await sharp(logo.image).raw().toBuffer({ resolveWithObject: true });
+    const at = (x: number) => data[(Math.round(info.height / 2) * info.width + Math.round(x * info.width)) * 4]!;
+    expect([at(0.475), at(0.25)]).toEqual([255, 0x10]);
+  });
+
   it("has no plate when its own shape is a tile with round corners", async () => {
     const logo = (await logoOn(await png(`<rect x="100" width="200" height="200" rx="40" fill="#e4572e"/>${mark("#ffffff")}`), dark))!;
     expect([logo.width, logo.height, logo.plate]).toEqual([200, 200, undefined]);
+    // Its corners can be so slightly round that they are only faint.
+    expect((await logoOn(await png(`<rect width="400" height="200" rx="3" fill="#e4572e"/>${mark("#ffffff")}`), dark))!.plate).toBeUndefined();
   });
 
   it("comes out no larger than a slide needs, and never stretched", async () => {

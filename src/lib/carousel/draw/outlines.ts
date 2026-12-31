@@ -6,8 +6,9 @@ import type { FontTables } from "@/lib/content/imageStyle/render/sfntInfo";
  * A TrueType file keeps them in `glyf`: points, with curves that have one control point. An
  * OpenType one keeps them in `CFF `: small programs that draw curves with two. Brands upload both.
  *
- * A font file is someone else's data. DataView checks every read, and what one letter may ask for
- * is capped, so a broken or hostile file throws here: it can't hang the server or fill its memory.
+ * A font file is someone else's data. DataView checks every read, and there is a limit to what one
+ * letter may ask for and to what all of them may take together. Past either, reading throws, so a
+ * broken or hostile file can't hang the server or fill its memory.
  */
 
 /** A piece of a letter's outline, in the font's own units, with y going up. */
@@ -18,6 +19,8 @@ export type Segment =
   | readonly ["Z"];
 
 export type OutlineReader = (glyph: number) => Segment[];
+/** Counts work towards what the whole font may take. */
+type Did = (more: number) => void;
 
 /** An ornate letter has several hundred. */
 const MAX_SEGMENTS = 5_000;
@@ -28,6 +31,8 @@ const MAX_DEPTH = 6;
 const MAX_PARTS = 64;
 /** Instructions and numbers in one CFF letter, with the shared pieces it calls. */
 const MAX_STEPS = 100_000;
+/** Numbers read and points placed for all the letters ever asked of one font, a letter again each time it is drawn. Of the 200 fonts we tried, the longest carousel took 12 million in the most detailed one. */
+const MAX_WORK = 25_000_000;
 const MAX_CALLS = 10;
 /** Bytes in one of a CFF font's lists of settings, and how many groups its letters can be in: one byte says which. */
 const MAX_SETTINGS = 4_096;
@@ -35,7 +40,11 @@ const MAX_GROUPS = 256;
 
 /** How to read the letters of this font, or null when it holds none we can draw. */
 export function outlineReader(tables: FontTables): OutlineReader | null {
-  const read = trueTypeReader(tables) ?? cffReader(tables);
+  let work = 0;
+  const did: Did = (more) => {
+    if ((work += more) > MAX_WORK) throw new Error("This font takes too long to read.");
+  };
+  const read = trueTypeReader(tables, did) ?? cffReader(tables, did);
   if (!read) return null;
   return (glyph) => {
     const segments = read(glyph);
@@ -59,7 +68,7 @@ interface Budget {
   points: number;
 }
 
-function trueTypeReader(tables: FontTables): OutlineReader | null {
+function trueTypeReader(tables: FontTables, did: Did): OutlineReader | null {
   const glyf = tables.get("glyf");
   const loca = tables.get("loca");
   const head = tables.get("head");
@@ -75,7 +84,7 @@ function trueTypeReader(tables: FontTables): OutlineReader | null {
     const count = glyf.getInt16(at);
     const leftEdge = glyf.getInt16(at + 2);
     let pen = leftEdge - (roomBefore(glyph) ?? leftEdge);
-    if (count >= 0) return { contours: simpleGlyph(glyf, at + 10, count, budget), pen };
+    if (count >= 0) return { contours: simpleGlyph(glyf, at + 10, count, budget, did), pen };
 
     // A letter made of others, each moved into place.
     if (depth >= MAX_DEPTH) throw new Error("A letter in this font is nested too deep.");
@@ -106,19 +115,25 @@ function trueTypeReader(tables: FontTables): OutlineReader | null {
       if (flags & 0x0008) a = d = fraction();
       else if (flags & 0x0040) [a, d] = [fraction(), fraction()];
       else if (flags & 0x0080) [a, b, c, d] = [fraction(), fraction(), fraction(), fraction()];
-      const inner = read(child, depth + 1, budget);
-      if (flags & 0x0200) pen = inner.pen; // the whole letter stands where this part does
-      const part = inner.contours.map((points) => points.map((p) => ({ x: a * p.x + c * p.y, y: b * p.x + d * p.y, on: p.on })));
+      const { contours: part, pen: its } = read(child, depth + 1, budget);
+      did(part.reduce((points, contour) => points + contour.length, 1)); // placed again at every level
+      if (flags & 0x0200) pen = its; // the whole letter stands where this part does
+      for (const points of part) for (const p of points) [p.x, p.y] = [a * p.x + c * p.y, b * p.x + d * p.y];
 
       let [dx, dy] = [first, second];
       if (!offsets) {
         // Two point numbers instead of a distance: the part moves until they meet.
-        const to = contours.flat()[first];
-        const from = part.flat()[second];
+        const [to, from] = [contours.flat()[first], part.flat()[second]];
         if (!to || !from) throw new Error("A letter in this font joins at a point it doesn't have.");
         [dx, dy] = [to.x - from.x, to.y - from.y];
       }
-      for (const points of part) contours.push(points.map((p) => ({ x: p.x + dx, y: p.y + dy, on: p.on })));
+      for (const points of part) {
+        for (const p of points) {
+          p.x += dx;
+          p.y += dy;
+        }
+        contours.push(points);
+      }
       more = (flags & 0x0020) !== 0;
     }
     return { contours, pen };
@@ -144,8 +159,9 @@ function sideBearings(tables: FontTables): (glyph: number) => number | null {
   };
 }
 
-function simpleGlyph(v: DataView, start: number, count: number, budget: Budget): Point[][] {
+function simpleGlyph(v: DataView, start: number, count: number, budget: Budget, did: Did): Point[][] {
   const spend = (points: number) => {
+    did(points);
     if ((budget.points -= points) < 0) throw new Error("A letter in this font is too detailed to draw.");
   };
   spend(count);
@@ -294,7 +310,7 @@ const CID_NAMES = 1230;
 const CID_PARTS = 1236;
 const CID_PART_OF = 1237;
 
-function cffReader(tables: FontTables): OutlineReader | null {
+function cffReader(tables: FontTables, did: Did): OutlineReader | null {
   const v = tables.get("CFF ");
   if (!v) return null;
   const names = byteList(v, v.getUint8(2));
@@ -325,7 +341,7 @@ function cffReader(tables: FontTables): OutlineReader | null {
     const own = piecesOf(top);
     localFor = () => own;
   }
-  return (glyph) => drawProgram(v, letters.range(glyph), localFor(glyph), shared);
+  return (glyph) => drawProgram(v, letters.range(glyph), localFor(glyph), shared, did);
 }
 
 function letterGroups(v: DataView, at: number): (glyph: number) => number {
@@ -334,13 +350,19 @@ function letterGroups(v: DataView, at: number): (glyph: number) => number {
   if (format !== 3) throw new Error("This font's groups of letters can't be read.");
   const ranges = v.getUint16(at + 1);
   return (glyph) => {
-    for (let i = ranges - 1; i >= 0; i--) if (v.getUint16(at + 3 + i * 3) <= glyph) return v.getUint8(at + 5 + i * 3);
-    return 0;
+    // The last range that starts at this letter or before it. They are in order, so by halves.
+    let [low, high] = [0, ranges - 1];
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (v.getUint16(at + 3 + middle * 3) <= glyph) low = middle;
+      else high = middle - 1;
+    }
+    return v.getUint8(at + 5 + low * 3);
   };
 }
 
 /** Runs one letter's drawing program (Type 2 charstring). Every distance is from where the pen is. */
-function drawProgram(v: DataView, range: readonly [number, number], local: ByteList | null, shared: ByteList): Segment[] {
+function drawProgram(v: DataView, range: readonly [number, number], local: ByteList | null, shared: ByteList, did: Did): Segment[] {
   const out: Segment[] = [];
   const stack: number[] = [];
   let [x, y] = [0, 0];
@@ -513,7 +535,11 @@ function drawProgram(v: DataView, range: readonly [number, number], local: ByteL
     return false;
   };
 
-  run(range, 0);
+  try {
+    run(range, 0);
+  } finally {
+    did(steps);
+  }
   close();
   return out;
 }

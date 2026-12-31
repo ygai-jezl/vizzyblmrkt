@@ -56,6 +56,35 @@ describe("measuring words for a slide", () => {
     expect(evenLines("a Donaudampfschiff", 20, 100)).toEqual(["a", "Donaudampf", "schiff"]);
   });
 
+  it.each([
+    // Endings and particles stay with their word, punctuation with what it ends, and a number with what it counts.
+    ["毎朝四時に起きて、焼きたてのパンをお届けします。", "毎朝 | 四時に | 起きて、 | 焼きたての | パンを | お届けします。"],
+    ["三か月で3.5倍になった理由を", "三か月で | 3.5倍になった | 理由を"],
+    ["受付は2026/12/31まで…", "受付は | 2026/12/31まで…"],
+    ["はい、そうです。", "はい、 | そうです。"],
+    ["¥12.50起，满100元", "¥12.50起， | 满 | 100元"],
+    ["Every loaf 焼きたて", "Every | loaf | 焼きたて"],
+    ["mother-in-law's 10\u00a0km", "mother-in-law's | 10\u00a0km"],
+  ])("knows where a line may end in %s", (text, pieces) => {
+    const { words } = ruler(even);
+    expect(words(text).join(" | ")).toBe(pieces);
+    // Every line ends after one of them, and none of the text is lost.
+    for (const letters of [15, 18]) {
+      const left = words(text);
+      for (const line of lines(text, letters).map((l) => l.replaceAll(" ", ""))) {
+        let said = "";
+        while (said.length < line.length) said += left.shift();
+        expect(said).toBe(line);
+      }
+      expect(left).toEqual([]);
+    }
+  });
+
+  it("puts a space between two lines' words only where the text has one", () => {
+    expect(lines("焼きたてのパンを毎朝", 20)).toEqual(["焼きたてのパンを毎朝"]);
+    expect(lines("Acme 焼きたて bread", 20)).toEqual(["Acme 焼きたて bread"]);
+  });
+
   it("counts the space between letters", () => {
     const loose = ruler(even, 0.5);
     expect(loose.width("abc", 20)).toBe(50);

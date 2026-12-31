@@ -9,10 +9,12 @@ export interface Ruler {
   readonly tracking: number;
   /** One line's width, in pixels. */
   width(text: string, size: number): number;
-  /** The text in lines no wider than `max`, broken at its spaces. A word too wide for a line of its own is broken too. */
+  /** The text in lines no wider than `max`, broken between its words. A word too wide for a line of its own is broken too. */
   lines(text: string, size: number, max: number): string[];
   /** As many lines, as close to the same width as they can be. */
   evenLines(text: string, size: number, max: number): string[];
+  /** The pieces a line may end after. */
+  words(text: string): string[];
   /** Its widest word. One wider than a line has to be broken. */
   widestWord(text: string, size: number): number;
 }
@@ -21,6 +23,42 @@ export interface Ruler {
 const SPACES = /[^\S\u00a0\u202f]+/u;
 /** Where a word that has to be broken reads best: a hyphen, or the parts of an address. */
 const JOINTS = ["-", "/", "_", ".", "@"];
+
+/** Chinese and Japanese put no spaces between words, so there a line may end after most of them. A dictionary knows the words. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const DICTIONARY = new Intl.Segmenter("ja", { granularity: "word" });
+/** The same scripts with their punctuation and wide letters. */
+const EAST_ASIAN = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f\\uff00-\\uffef";
+/** What stays on the line of the letter before it: punctuation that ends something, and the small letters that lengthen a sound. */
+const HOLDS_BACK = /^[\p{Pe}\p{Pf}!%,.:;?、。，．・：；？！％‥…ー々ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ~～/／-]/u;
+/** What stays with the letter after it: an opening bracket, a currency, a number and what it counts, and the お of politeness. */
+const HOLDS_ON = /[\p{Ps}\p{Pi}\p{Sc}\d０-９〇一二三四五六七八九十百千万億][かヶ]?$|^[おご]$/u;
+/** Two words of any other script with no space between them, as in an address. */
+const ONE_WORD = new RegExp(`^[^${EAST_ASIAN}]{2}$`, "u");
+/** Japanese endings and particles belong to the word before them: up to so many letters, and never past a pause. */
+const ENDING = /^(?![おご]$)\p{Script=Hiragana}/u;
+const ENDINGS = 8;
+const PAUSE = /[、。，．！？!?…]$/u;
+
+/** A piece of text no line should break inside. `spaced` when a space comes before it. */
+interface Word {
+  text: string;
+  spaced: boolean;
+}
+
+function wordsOf(text: string): Word[] {
+  return text.split(SPACES).filter(Boolean).flatMap((part): Word[] => {
+    if (!UNSPACED.test(part)) return [{ text: part, spaced: true }];
+    const words: string[] = [];
+    for (const { segment } of DICTIONARY.segment(part)) {
+      const before = words[words.length - 1];
+      const ending = before && ENDING.test(segment) && !PAUSE.test(before) && /\p{Script=Hiragana}*$/u.exec(before)![0].length + segment.length <= ENDINGS;
+      if (before && (HOLDS_BACK.test(segment) || HOLDS_ON.test(before) || ONE_WORD.test(before.slice(-1) + segment[0]) || ending)) words[words.length - 1] = before + segment;
+      else words.push(segment);
+    }
+    return words.map((word, i) => ({ text: word, spaced: i === 0 }));
+  });
+}
 
 /** `tracking` is the extra space between letters, as a share of the size. */
 export function ruler(font: SlideFont, tracking = 0): Ruler {
@@ -48,15 +86,14 @@ export function ruler(font: SlideFont, tracking = 0): Ruler {
     return [...out, rest.join("")];
   };
 
-  const words = (text: string) => text.split(SPACES).filter(Boolean);
-  const widestWord = (text: string, size: number) => Math.max(0, ...words(text).map((word) => width(word, size)));
+  const widestWord = (text: string, size: number) => Math.max(0, ...wordsOf(text).map((word) => width(word.text, size)));
 
   const lines = (text: string, size: number, max: number): string[] =>
     text.split("\n").flatMap((paragraph) => {
       const out: string[] = [];
       let line = "";
-      for (const word of words(paragraph)) {
-        const longer = line ? `${line} ${word}` : word;
+      for (const { text: word, spaced } of wordsOf(paragraph)) {
+        const longer = line + (line && spaced ? " " : "") + word;
         if (width(longer, size) <= max) {
           line = longer;
           continue;
@@ -81,5 +118,5 @@ export function ruler(font: SlideFont, tracking = 0): Ruler {
     return lines(text, size, wide);
   };
 
-  return { font, tracking, width, lines, evenLines, widestWord };
+  return { font, tracking, width, lines, evenLines, words: (text) => wordsOf(text).map((word) => word.text), widestWord };
 }

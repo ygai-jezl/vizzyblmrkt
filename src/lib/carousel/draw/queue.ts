@@ -1,6 +1,7 @@
 /**
- * Slides take turns. One needs about a second of the server's only processor and up to 60 MB, while
- * the server is answering everyone else, so it draws one at a time whoever asked for it.
+ * Slides take turns. One needs about a second of the server's only processor, and 60 MB, or up to
+ * 200 with a large photo or very ornate letters. The server is answering everyone else meanwhile, so
+ * it draws one at a time, whoever asked for it.
  */
 
 /** Two of the longest carousels. */

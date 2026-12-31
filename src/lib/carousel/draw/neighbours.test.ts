@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join as path } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openFont } from "./fonts";
-import { fontFile, outline, UNITS, type TestFile } from "./testing/fontFile";
+import { fontFile, outline, u16, u32, UNITS, type TestFile } from "./testing/fontFile";
 import { elsewhere, groupRanges, groups, join, letterRanges, letters, oldPairs, pairGroups, pairs, rules, swapBy, swapFor } from "./testing/fontRules";
 
 // Every letter is 100 wide. Each is a line of its own height, so a path says which letters it holds and where.
@@ -111,5 +111,29 @@ describe("rules that are broken, or would take minutes to read", () => {
     for (let n = 0; n < 20; n++) expect(drawn(font, "ABAC fi")).toBe("A0 B100 A200 C300 f500 i600");
     expect(font.width("ABAC fi", UNITS)).toBeCloseTo(700, 6);
     expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("adds up everything it is asked for as long as the font is open", () => {
+    // Eight thousand joins to look through at each f, and then the one that fits.
+    const joins = [...Array.from({ length: 8000 }, () => ({ then: [900], make: 900 })), { then: [i!], make: plus! }];
+    const font = open({ GSUB: rules({ latn: { liga: [0] } }, [{ type: 4, parts: [join(letters(f!), [joins])] }]) });
+    expect(drawn(font, "fi")).toBe("+0");
+    const started = Date.now();
+    for (let n = 0; n < 400; n++) font.width("f".repeat(50), UNITS);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(drawn(font, "fi")).toBe("f0 i100");
+  });
+
+  it("keeps only so many of them, however few bytes they take", () => {
+    // One rule in 60,000 parts, all of them the same few bytes. Each script that names it keeps them again.
+    const many = Buffer.concat([u16(2, 0, 60_000), Buffer.alloc(120_000)]);
+    const font = open({ GPOS: rules({ latn: { kern: [0, 1] }, cyrl: { kern: [0, 1] } }, [...closer, many]) });
+    expect(drawn(font, "AB")).toBe("A0 B70");
+    expect(drawn(font, "жж")).toBe("ж0 ж100");
+    expect(drawn(font, "AB")).toBe("A0 B100");
+    // The older kind, with one pair written 60,000 times in each table.
+    const table = Buffer.concat([u32(16 + 360_000), u16(0, 0, 60_000, 0, 0, 0), Buffer.alloc(360_000, u16(A!, B!, -30))]);
+    const old = (tables: number) => open({ kern: Buffer.concat([u32(0x00010000, tables), ...Array<Buffer>(tables).fill(table)]) });
+    expect([drawn(old(1), "AB"), drawn(old(2), "AB")]).toEqual(["A0 B70", "A0 B100"]);
   });
 });

@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { INERT } from "@/components/sites/blocks/inert";
+import { usePhoneShell } from "./PhoneShell";
 import { useShell } from "./ShellProvider";
 import { panelCanShow } from "./vizzyPanelSize";
 
@@ -16,7 +18,9 @@ const useShowEffect = typeof window === "undefined" ? useEffect : useLayoutEffec
  * page is lost. The window scrolls the page, and a hidden page leaves nothing to scroll, so the
  * scroll is kept while it shows and put back when it shows again on the same page (a new page
  * starts at its top, as any page does). The panel measures its room from this column. Outside the
- * shell, or with the switch off, it is the plain column it always was.
+ * shell, or with the switch off, it is the plain column it always was. While the menu, Vizzy or How
+ * to covers it on a phone (PHONE_LAYOUT_ENABLED), nothing in it can be pressed or tabbed to, nor
+ * can a dialog of its own stay on top of what covers it.
  */
 export function ShellPageColumn({ children }: { children: ReactNode }) {
   const shell = useShell();
@@ -46,9 +50,12 @@ export function ShellPageColumn({ children }: { children: ReactNode }) {
     if (samePage) window.scrollTo(0, scrollY.current);
   }, [full, pathname]);
 
-  if (!sized) return <div className={COLUMN}>{children}</div>;
+  const covered = !!usePhoneShell()?.covered;
+  const behind = covered ? INERT : undefined;
+  const column = covered ? `${COLUMN} isolate` : COLUMN;
+  if (!sized) return <div className={column} {...behind}>{children}</div>;
   return (
-    <div data-yg-page-column="" className={full ? `${COLUMN} hidden` : COLUMN}>
+    <div data-yg-page-column="" className={full ? `${column} hidden` : column} {...behind}>
       {children}
     </div>
   );

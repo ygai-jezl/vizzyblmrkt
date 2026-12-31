@@ -329,6 +329,16 @@ describe("get_page_results", () => {
     expect(await tool(fern, "get_page_results", { idea: "spring" })).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
     expect((await tool(lumen, "get_page_results", { idea: "spring", days: 14 })).refused).toContain("days:");
   });
+
+  it("knows the brand's own pages by the sites it proved, on its list or not", async () => {
+    vi.stubEnv("SITES_PAGES_ENABLED", "true");
+    const joined = (id: string, referrerUrl: string) =>
+      w.us.seed("signups", id, { tenantId: LUMEN_US, campaignId: "spring", status: "verified_active", isSpam: false, createdAt: new Date().toISOString(), referrerUrl });
+    joined("s1", "https://notes.lumen.example/pricing");
+    joined("s2", "https://elsewhere.example/a/post");
+    const r = await tool(lumen, "get_page_results", { idea: "spring" });
+    expect(Object.fromEntries(r.pages.map((p: Body) => [p.url ?? p.kind, p.pageSignups]))).toEqual({ hosted: 1, "https://notes.lumen.example/offline": 0, other: 1 });
+  });
 });
 
 describe("search_brand", () => {

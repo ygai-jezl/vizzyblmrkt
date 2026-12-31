@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentType, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type MouseEvent } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { BookOpen, Check, ExternalLink, Lock, TriangleAlert, X } from "lucide-react";
+import { followsLink, PHONE_COVER, useCloseOnLeave, useCover, usePhoneShell } from "@/components/admin/nav/PhoneShell";
 import { useShell } from "@/components/admin/nav/ShellProvider";
+import { panelCanShow } from "@/components/admin/nav/vizzyPanelSize";
 import { helpPage, type HelpBodyProps } from "@/lib/help/pages";
 import { parseHelpPath } from "@/lib/help/places";
 import { HELP_LOADERS } from "./loaders";
@@ -29,7 +32,7 @@ const slugOf = (path: string | undefined) => (path ? (parseHelpPath(path)?.slug 
  * getting to know a new brand are server switches too, so they come this way. What is learned and
  * kept comes as one object (src/lib/help/learning.ts).
  */
-export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<HelpBodyProps> {
+export function drawerBodyProps(shell: ReturnType<typeof useShell>, phoneLayout = false): Required<HelpBodyProps> {
   const learning = shell?.learning;
   return {
     people: shell?.people ?? false,
@@ -65,6 +68,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     sitesFullEditor: shell?.sitesFullEditor ?? false,
     sitesCanvas: shell?.sitesCanvas ?? false,
     vizzySizes: shell?.vizzySizes ?? false,
+    phoneLayout,
     timeline: shell?.timeline ?? false,
     vizzyFields: shell?.vizzyFields ?? false,
     vizzyTextFields: shell?.vizzyTextFields ?? false,
@@ -152,13 +156,16 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
  * The How to drawer: a help page beside the page you're on, so you can follow
  * the steps while you do them. It stays open as you move around the app. Above
  * the page, the setup steps it covers and where your brand is on each. Links to
- * other help pages open here; links into the app go there.
+ * other help pages open here; links into the app go there. On a phone
+ * (PHONE_LAYOUT_ENABLED) it opens over the page, so a link into the app closes it.
  */
 export function HowToDrawer() {
   const [path, setPath] = useState<string | null>(null);
   const [body, setBody] = useState<{ slug: string; Component: ComponentType<HelpBodyProps> } | null>(null);
   // The drawer renders in the browser, where server switches read off: it says what the shell says.
-  const bodyProps = drawerBodyProps(useShell());
+  const phone = usePhoneShell();
+  const shell = useShell();
+  const bodyProps = drawerBodyProps(shell, phone !== null);
   const [steps, setSteps] = useState<GuideStep[] | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -167,6 +174,23 @@ export function HowToDrawer() {
   const parsed = path ? parseHelpPath(path) : null;
   const slug = parsed?.slug ?? null;
   const anchor = parsed?.anchor ?? null;
+
+  const close = useCallback(() => setPath(null), []);
+  const open = slug !== null;
+  useCover(open);
+  useCloseOnLeave(open, close);
+  const pathname = usePathname() ?? "/admin";
+  const narrow = !!phone?.narrow;
+  // There is room for one of them over the page: Vizzy opened with its keys takes over.
+  const under = narrow && !!shell?.vizzyOpen && panelCanShow(pathname);
+  useEffect(() => {
+    if (under) close();
+  }, [under, close]);
+  // Over the page, it takes the focus from what it covers, as the menu and Vizzy do.
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open && narrow) closeButton.current?.focus({ preventScroll: true });
+  }, [open, narrow]);
 
   useEffect(() => {
     if (slug === null) return;
@@ -241,10 +265,17 @@ export function HowToDrawer() {
     }
   };
 
+  // On a phone, a link into the app from here goes to the page underneath: close, so it's in view.
+  const onClick = (e: MouseEvent<HTMLElement>) => {
+    const href = (e.target as HTMLElement).closest("a")?.getAttribute("href");
+    if (followsLink(e) && href && !parseHelpPath(href) && !href.startsWith("/developers")) close();
+  };
+
   return (
     <aside
       aria-label="How to"
-      className="sticky top-0 flex h-screen w-[420px] max-w-full shrink-0 flex-col border-l border-shell-line bg-shell-side text-shell-ink"
+      onClick={narrow ? onClick : undefined}
+      className={`sticky top-0 flex h-screen w-[420px] max-w-full shrink-0 flex-col border-l border-shell-line bg-shell-side text-shell-ink${phone ? ` ${PHONE_COVER}` : ""}`}
     >
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-shell-line px-4">
         <BookOpen size={16} aria-hidden className="shrink-0 text-shell-accent" />
@@ -260,10 +291,11 @@ export function HowToDrawer() {
           <ExternalLink size={12} aria-hidden />
         </a>
         <button
+          ref={closeButton}
           type="button"
           onClick={() => setPath(null)}
           aria-label="Close How to"
-          className="grid h-8 w-8 place-items-center rounded-md text-shell-muted hover:bg-shell-hover hover:text-shell-ink"
+          className={`grid h-8 w-8 place-items-center rounded-md text-shell-muted hover:bg-shell-hover hover:text-shell-ink${phone ? " max-md:h-10 max-md:w-10" : ""}`}
         >
           <X size={16} aria-hidden />
         </button>

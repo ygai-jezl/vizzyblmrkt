@@ -56,6 +56,7 @@ const m = vi.hoisted(() => ({
   /** Their own unsubscribe from everything stands (F2). */
   stopped: false,
   readConsentInputs: vi.fn(),
+  creditReferral: vi.fn(),
   /** What people agree to, as the settings log holds it (F3). */
   wording: null as unknown,
 }));
@@ -65,7 +66,7 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
     ...actual,
     resolveTenantForRequest: m.resolveTenantForRequest,
     forTenant: () => ({ campaigns: { getById: async () => m.campaign ?? CAMPAIGN }, signups: { delete: m.deleteSignup, update: m.updateSignup } }),
-    creditReferral: vi.fn(),
+    creditReferral: m.creditReferral,
     getTenantById: vi.fn(async () => m.tenant),
     readSetting: vi.fn(async () => m.wording),
   };
@@ -234,6 +235,46 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, with n
     m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null }), totalSignups: 12 });
     expect((await post({ email: "maya@example.com" })).status).toBe(201);
     expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: where somebody came from", () => {
+  const keptOf = async (referrerUrl: string) => {
+    m.createSignup.mockClear();
+    expect((await post({ email: "maya@example.com", referrerUrl })).status).toBe(201);
+    return (m.createSignup.mock.calls[0]![2] as { referrerUrl?: string }).referrerUrl;
+  };
+
+  it("keeps a page's path only on one of the brand's verified domains, and never its query", async () => {
+    m.tenant = { ...TENANT, allowedOrigins: ["https://fernlane.example", "https://waitlist.example.com"] };
+    expect(await keptOf("https://fernlane.example/suppers/may?email=sam@example.com#top")).toBe("https://fernlane.example/suppers/may");
+    // Somebody's details in the path of a site nobody verified, and of another address of the same site.
+    expect(await keptOf("https://elsewhere.example/members/sam@example.com/invite?token=1")).toBe("https://elsewhere.example/");
+    expect(await keptOf("https://www.fernlane.example/members/sam")).toBe("https://www.fernlane.example/");
+    // YouGrow's own page is no page of the brand's.
+    expect(await keptOf("https://waitlist.example.com/waitlist/camp_1/fr?ref=K7M2P9QXA")).toBe("https://waitlist.example.com/");
+    expect(await keptOf("https://www.google.com/")).toBe("https://www.google.com/");
+    expect(await keptOf("android-app://com.google.android.gm/")).toBe("android-app://com.google.android.gm/");
+    expect(await keptOf("somewhere")).toBeUndefined();
+  });
+
+  it("keeps the site alone when the brand can't be read", async () => {
+    m.tenant = null;
+    expect(await keptOf("https://fernlane.example/suppers/may")).toBe("https://fernlane.example/");
+  });
+});
+
+describe("POST /api/waitlist/[campaignId]/signup: the friend somebody came by", () => {
+  it("credits the friend the sign-up kept, and nobody for a code it didn't", async () => {
+    const joined = (over: Record<string, unknown>) => m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ status: "verified_active", verificationToken: null, ...over }), totalSignups: 12 });
+    joined({ referredBySignupToken: "K7M2P9QXA" });
+    await post({ email: "maya@example.com", referredBySignupToken: "K7M2P9QXA" });
+    expect(m.creditReferral).toHaveBeenCalledTimes(1);
+    expect(m.creditReferral.mock.calls[0]!.slice(1, 4)).toEqual(["camp_1", "K7M2P9QXA", "ref_1"]);
+    m.creditReferral.mockClear();
+    joined({ referredBySignupToken: null });
+    await post({ email: "maya@example.com", referredBySignupToken: "producthunt" });
+    expect(m.creditReferral).not.toHaveBeenCalled();
   });
 });
 

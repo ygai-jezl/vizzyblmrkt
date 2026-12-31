@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin, pageAddress, pageOrigins } from "./origins";
+import { isLocalOrigin, isVerifiedOrigin, keptAddress, normaliseOrigin, pageAddress, pageOrigins } from "./origins";
 
 describe("normaliseOrigin", () => {
   it("takes an origin exactly as a browser sends it", () => {
@@ -31,6 +31,30 @@ describe("isVerifiedOrigin", () => {
     for (const o of ["http://shop.example.com", "https://evil-shop.example.com", "https://shop.example.com.evil.test", "https://www.example.org", "*"]) {
       expect(isVerifiedOrigin(o, allowed), o).toBe(false);
     }
+  });
+});
+
+describe("keptAddress", () => {
+  const own = ["https://fernlane.example", "http://shop.fernlane.example:8080"];
+  it("keeps the path on the brand's own domains, never what follows it", () => {
+    expect(keptAddress("https://fernlane.example/suppers/may?email=sam@example.com#top", own)).toBe("https://fernlane.example/suppers/may");
+    expect(keptAddress("http://shop.fernlane.example:8080/join", own)).toBe("http://shop.fernlane.example:8080/join");
+    expect(keptAddress("https://fernlane.example", own)).toBe("https://fernlane.example/");
+  });
+
+  it("keeps the site alone anywhere else, however close its address", () => {
+    for (const [sent, kept] of [
+      ["https://elsewhere.example/members/sam@example.com?x=1", "https://elsewhere.example/"],
+      ["https://www.fernlane.example/members/sam", "https://www.fernlane.example/"],
+      ["http://fernlane.example/members/sam", "http://fernlane.example/"],
+      ["https://fernlane.example:8443/members/sam", "https://fernlane.example:8443/"],
+      ["https://sam:secret@elsewhere.example/a", "https://elsewhere.example/"],
+      ["android-app://com.google.android.gm/members/sam", "android-app://com.google.android.gm/"],
+    ]) expect(keptAddress(sent!, own), sent).toBe(kept);
+  });
+
+  it("keeps nothing of what isn't an address", () => {
+    for (const odd of ["somewhere", "", "mailto:sam@example.com", "javascript:alert(1)", "about:blank"]) expect(keptAddress(odd, own), odd).toBeNull();
   });
 });
 

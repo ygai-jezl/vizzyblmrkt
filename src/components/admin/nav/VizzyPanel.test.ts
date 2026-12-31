@@ -74,7 +74,6 @@ describe("the Ask Vizzy panel's sizes", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
     // The room is measured from the window's right edge.
     Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1440 });
-    // jsdom draws nothing, so it can't scroll the thread to its end.
     Element.prototype.scrollIntoView = vi.fn();
     // The page column starts at the sidebar's right; the panel ends at the window's right.
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
@@ -105,6 +104,13 @@ describe("the Ask Vizzy panel's sizes", () => {
     expect(edge()).toBeNull();
     expect([...panel().querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Close Vizzy"]);
     expect(host!.querySelector("[data-thread]")?.getAttribute("data-thread")).toBe("compact");
+  });
+
+  it("brings the end of a conversation into view in its own box, never by moving the page behind it", async () => {
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1234);
+    await render(true);
+    expect(host!.querySelector("[data-thread]")!.parentElement!.scrollTop).toBe(1234);
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("opens as a side panel at the kept width, with the edge and Split screen", async () => {

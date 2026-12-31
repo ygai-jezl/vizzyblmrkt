@@ -174,12 +174,17 @@ export type CarouselWords = z.infer<typeof CarouselWordsSchema>;
 /** The carousel a post has, if it has one. Moved to another channel it has none, until it comes back to LinkedIn. */
 export const carouselOf = (post: { channel: string; carousel?: Carousel | null }): Carousel | null => (post.channel === "linkedin" && post.carousel?.slides.length ? post.carousel : null);
 
-type Approval = { status: string; carousel?: Carousel | null };
+type Approval = { status: string; channel: string; carousel?: Carousel | null };
 /**
- * An approval from a canvas that was opened before somebody changed the post's slides: whoever gives
- * it hasn't seen them, so the post still needs approving.
+ * An approval by somebody who hasn't seen the post's slides as they are kept, so it still needs one:
+ * its canvas was opened before they changed, or the post comes back to LinkedIn with them. On any
+ * other channel they don't show, and nothing goes out with them.
  */
-export const approvesOtherSlides = (sent: Approval, stored: Approval): boolean => sent.status === "approved" && stored.status !== "approved" && (sent.carousel?.version ?? 0) !== (stored.carousel?.version ?? 0);
+export function approvesOtherSlides(sent: Approval, stored: Approval): boolean {
+  if (sent.status !== "approved" || sent.channel !== "linkedin") return false;
+  if (stored.channel !== "linkedin") return Boolean(stored.carousel?.slides.length);
+  return stored.status !== "approved" && (sent.carousel?.version ?? 0) !== (stored.carousel?.version ?? 0);
+}
 
 /** A headline without the stars that mark its accent. */
 export const plainHeadline = (text: string) => text.replace(/\*([^*]+)\*/g, "$1");

@@ -28,7 +28,8 @@ export const dynamic = "force-dynamic";
  * A new screenshot of a brand that may make carousels is private to that brand, and a slide must be
  * able to open it. Whoever adds it can say what it shows (`shows`), that its data is made up
  * (`madeUp`) and that image styles may show it (`inImages`). The browser that captured a screen says
- * how sharp it was (`density`).
+ * how sharp its own is (`density`). A page that tells people it stays private says so (`private`), and
+ * when it can't, as when the brand couldn't be read or its grant has gone, nothing is stored.
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -78,10 +79,13 @@ export async function POST(req: Request) {
   }
 
   const carousels = screenshot && (await mayMakeCarousels(ctx));
+  if (screenshot && !carousels && form!.get("private") === "true") {
+    return NextResponse.json({ error: "not_private", message: SCREENSHOT_WORDS.notPrivate }, { status: 409 });
+  }
   const kept: Pick<BrandAsset, "category" | "private"> = { category: category.data, ...(carousels ? { private: true } : {}) };
   let bytes = Buffer.from(await file.arrayBuffer());
   let size: { width: number; height: number } | null = null;
-  let density: number | undefined;
+  let sharpness: Pick<BrandAsset, "density" | "densityGuessed"> = {};
   if (screenshot) {
     // Trust the SNIFFED type, not the declared one; store without metadata (EXIF, text chunks,
     // XMP) since product screens can carry more than they show; record the pixel size.
@@ -92,7 +96,9 @@ export async function POST(req: Request) {
     if (carousels) {
       const upright = await turnedUpright(bytes);
       if ("error" in upright) return NextResponse.json(upright, { status: upright.error === "busy" ? 429 : 400 });
-      [bytes, density] = [upright.bytes, densityOf(form!) ?? upright.density];
+      bytes = upright.bytes;
+      const captured = densityOf(form!);
+      sharpness = captured ? { density: captured, densityGuessed: true } : upright.density ? { density: upright.density } : {};
     }
     const stripped = stripImageMetadata(bytes);
     if (stripped) bytes = Buffer.from(stripped);
@@ -131,7 +137,7 @@ export async function POST(req: Request) {
       {
         ...kept,
         ...(carousels ? factsOf(form!) : {}),
-        ...(density ? { density } : {}),
+        ...sharpness,
         filename: stored.filename,
         mimeType: stored.mimeType,
         title,

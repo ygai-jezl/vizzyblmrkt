@@ -14,7 +14,8 @@ const ChangeSchema = z.object({ title: z.string().optional(), shows: z.string().
 
 /**
  * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. A brand that may make carousels
- * can also say what a screenshot shows, whether its data is made up and whether images may show it. The Brand libraries only:
+ * can also say what a screenshot shows, whether its data is made up and whether images may show it.
+ * Taking that last one back is for every brand. The Brand libraries only:
  * an email header image (`category: "header"`) belongs to Email style and an idea page picture
  * (`page`) to the page editor, so each answers 404 here, as it does to DELETE.
  */
@@ -41,7 +42,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!existing || !isLibraryAsset(existing.category)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  if (aboutIt && !(existing.category === "screenshot" && (await mayMakeCarousels(ctx)))) {
+  const onlyTakesBack = Object.entries(facts).every(([fact, value]) => fact === "inImages" && value === false);
+  if (aboutIt && !(existing.category === "screenshot" && (onlyTakesBack || (await mayMakeCarousels(ctx))))) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
   const asset = await updateBrandAsset(ctx, id, { ...(title ? { title } : {}), ...facts });

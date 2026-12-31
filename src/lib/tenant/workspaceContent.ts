@@ -552,6 +552,7 @@ export async function updateContentPlan(
                   fromOutline: n.blog?.fromOutline,
                   ownFigures: n.blog?.ownFigures,
                   status: n.status,
+                  channel: n.channel,
                   body: n.body,
                   made: n.made,
                   imageMade: n.imageMade,
@@ -579,6 +580,7 @@ export async function updateContentPlan(
             fromOutline: BlogArticleMeta["fromOutline"];
             ownFigures: BlogArticleMeta["ownFigures"];
             status: ContentNode["status"];
+            channel: ContentNode["channel"];
             body: string;
             made: ContentNode["made"];
             imageMade: ContentNode["imageMade"];
@@ -592,8 +594,8 @@ export async function updateContentPlan(
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
         // A post somebody else took off the canvas comes back with its slides. Their files went with it.
         if (!keep) return withoutCarouselFiles(withoutSkills(withoutStamps(withoutAiDraft(n))));
-        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
-        const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) || approvesOtherSlides(n, { status, carousel: keep.carousel }) ? { status } : {}) }));
+        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, channel, body, made, imageMade, ...distribution } = keep;
+        const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}), ...(approvesOtherSlides(n, { status, channel, carousel: keep.carousel }) ? { status: status === "approved" ? ("generated" as const) : status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
         return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures });
       }),

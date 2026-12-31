@@ -68,6 +68,10 @@ describe("choosing what a slide shows of a picture", () => {
     expect(wide(shown({}, { large: true }))).toBe("max(calc((100dvh - 22rem) * 0.24), min(100%, 864px))");
     size = { width: 1170, height: 2532 };
     expect(wide(shown({}, { large: true }))).toContain("min(100%, 390px)");
+    // A finger moves what's on the picture, so it couldn't scroll to the rest of it.
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(wide(shown({}, { large: true }))).toBe(`calc((100dvh - 22rem) * ${1170 / 2532})`);
+    vi.unstubAllGlobals();
   });
 
   it("waits for a picture that is loading, and says when one can't be opened", () => {

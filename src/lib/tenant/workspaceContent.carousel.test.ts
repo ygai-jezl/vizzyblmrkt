@@ -80,6 +80,21 @@ describe("a carousel through every other save of its workflow", () => {
     expect(await approve({})).toBe("approved");
   });
 
+  it("isn't approved on another channel, where nobody sees it, and needs a look when it comes back", async () => {
+    const saveAs = async (more: object) => {
+      await updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: [{ ...node, ...more }], edges: [] }) }, db);
+      return [nodes()[0]!.channel, nodes()[0]!.status];
+    };
+    seed({ ...node, status: "generated", carousel: SAVED });
+    // Its words are what goes out on X, so an old canvas may approve those.
+    expect(await saveAs({ channel: "x", status: "approved" })).toEqual(["x", "approved"]);
+    expect(await saveAs({ status: "approved", carousel: SAVED })).toEqual(["linkedin", "generated"]);
+    expect(await saveAs({ status: "approved", carousel: SAVED })).toEqual(["linkedin", "approved"]);
+    // With no slides left there is nothing to look at.
+    seed({ ...node, channel: "x", status: "approved", carousel: { ...SAVED, slides: [] } });
+    expect(await saveAs({ status: "approved" })).toEqual(["linkedin", "approved"]);
+  });
+
   it("isn't taken from whoever makes a workflow", async () => {
     const made = await createContentPlan(A, "ws_1", planOf([{ ...node, carousel: SAVED, carouselFiles: FILES }]), db);
     expect(made.graph.nodes[0]).not.toHaveProperty("carousel");

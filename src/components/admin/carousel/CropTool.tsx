@@ -14,6 +14,8 @@ import { usePictureSize } from "./pictureSize";
 const LEAST = { cut: 24, box: 6 };
 /** Up close, a page is never smaller than this next to its own size, nor than a phone. A long one scrolls instead. */
 const READABLE = { scale: 0.6, width: 390 };
+/** A finger on the picture moves its boxes, so it can't scroll it too: there, all of the picture has to fit. */
+const canScroll = () => typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches;
 /** The window without a dialog's title and buttons. */
 const ROOM = "100dvh - 22rem";
 
@@ -48,6 +50,7 @@ export function CropTool({ cut, covers, covering, roomToCover, alt, onChange, on
   const size = usePictureSize(cut.picture);
   const picture = useRef<HTMLImageElement>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
   /** The box in somebody's hand. A last move and letting go can both come before the page is drawn again, so the hand itself says where it is. */
   const inHand = useRef<Held | null>(null);
   /** The same box as it shows, until what they let go of has moved to its gap. */
@@ -104,10 +107,11 @@ export function CropTool({ cut, covers, covering, roomToCover, alt, onChange, on
   const setPart = (area: Area, typing?: string) => onChange((cut) => ({ ...cut, area, ...(cut.ring ? { ring: fitBox(cut.ring, area) } : {}) }), typing);
   const setCover = (i: number, area: Area, typing?: string) => onCovers((covers) => covers.map((cover, k) => (k === i ? area : cover)), typing);
   /** As tall as there is room for, or as wide as it takes to read it. */
-  const wide = large && size ? `max(calc((${ROOM}) * ${size.width / size.height}), min(100%, ${Math.round(Math.max(READABLE.width, (size.width / page) * READABLE.scale))}px))` : undefined;
+  const fits = `calc((${ROOM}) * ${whole.width / whole.height})`;
+  const wide = !large || !size ? undefined : canScroll() ? `max(${fits}, min(100%, ${Math.round(Math.max(READABLE.width, (size.width / page) * READABLE.scale))}px))` : fits;
 
   const tool = (
-    <div style={{ width: wide }} className={`relative max-w-full select-none ${large ? "mx-auto" : "inline-block align-top"}`}>
+    <div ref={tools} tabIndex={-1} style={{ width: wide }} className={`relative max-w-full select-none outline-none ${large ? "mx-auto" : "inline-block align-top"}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- one of the brand's own pictures, from its signed in address. */}
       <img ref={picture} src={src} alt={alt} draggable={false} style={wide ? { aspectRatio: `${whole.width} / ${whole.height}` } : undefined} className={`block max-w-full rounded-md border border-neutral-200 dark:border-neutral-800 ${large ? "w-full" : "max-h-80"}`} />
       {size ? (
@@ -139,7 +143,10 @@ export function CropTool({ cut, covers, covering, roomToCover, alt, onChange, on
                   aria-label={W.uncover(i + 1)}
                   title={W.uncover(i + 1)}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => onCovers((covers) => covers.filter((_, k) => k !== i))}
+                  onClick={() => {
+                    onCovers((covers) => covers.filter((_, k) => k !== i));
+                    tools.current?.focus({ preventScroll: true }); // This button goes with its cover.
+                  }}
                   className="absolute -right-2.5 -top-6 rounded-full border border-neutral-300 bg-white p-0.5 text-neutral-900 hover:bg-neutral-100"
                 >
                   <X size={12} />

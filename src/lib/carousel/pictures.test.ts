@@ -42,6 +42,11 @@ describe("a brand's pictures, opened for its slides", () => {
       const { density, guessed } = (await pictures(ctx)("p"))!;
       expect([density, guessed]).toEqual([1, undefined]);
     }
+    // A captured one goes by the screen the browser was on, which may not be the one it took.
+    rows.getBrandAsset.mockResolvedValue(row({ density: 1, densityGuessed: true }));
+    for (const pictures of [brandPictures, measuredPictures]) {
+      expect(await pictures(ctx)("p")).toMatchObject({ density: 1, guessed: true });
+    }
   });
 
   it("have the size they are seen at, when the file is on its side", async () => {

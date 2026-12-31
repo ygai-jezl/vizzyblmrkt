@@ -65,6 +65,8 @@ export const BrandAssetSchema = z.object({
   inImages: z.boolean().optional(),
   /** A screenshot's: how many of its pixels across make one of the page's, when its file or the browser that took it said so. */
   density: z.number().min(1).max(4).optional(),
+  /** The browser only knows the screen it was on itself, and what it took may have been on another one. */
+  densityGuessed: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type BrandAsset = z.infer<typeof BrandAssetSchema>;

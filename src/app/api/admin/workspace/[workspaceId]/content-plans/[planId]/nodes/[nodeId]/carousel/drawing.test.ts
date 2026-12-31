@@ -112,6 +112,19 @@ describe("how a carousel looks while somebody writes it", () => {
     expect((await look({ carousel: words() }))[1]).toMatchObject({ logos: {}, brand: ["logo"] });
   });
 
+  it("waits for its own slow picture, and nobody else's", async () => {
+    // One from before screenshots were private is opened to see how large it is.
+    plans().seed("brand_assets", "old", { id: "old", tenantId: "ten_A", category: "screenshot", filename: "old.png", mimeType: "image/png", title: "old", byteSize: 1, createdAt: T });
+    bucket.files.set("brand/ten_A/screenshots/old.png", bucket.files.get("brand/ten_A/private-screenshots/people.png")!);
+    let opened = () => {};
+    bucket.onRead = () => new Promise<void>((done) => (opened = done));
+    const slow = look({ carousel: words(screens("old")) });
+    expect((await look({ carousel: words({ id: "a", kind: "words", headline: "Hi", points: [] }) }))[0]).toBe(200);
+    expect(bucket.reads).toEqual(["brand/ten_A/screenshots/old.png"]);
+    opened();
+    expect((await slow)[0]).toBe(200);
+  });
+
   it("takes words that aren't finished, and refuses what isn't a carousel", async () => {
     expect((await look({ carousel: { title: "", slides: [] } }))[1]).toEqual({ slides: [], logos: {}, brand: [] });
     expect(await look({ carousel: words({ id: "a", kind: "poster" }) })).toMatchObject([400, { error: "invalid_input" }]);

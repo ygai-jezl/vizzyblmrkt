@@ -139,7 +139,7 @@ function AddScreenshot({ file, density, onAdded, onCancel }: { file: File; /** H
     setAdding(true);
     setProblem(null);
     const form = new FormData();
-    for (const [name, value] of [["file", file], ["category", "screenshot"], ["shows", facts.shows], ["madeUp", String(facts.madeUp)]] as const) form.append(name, value);
+    for (const [name, value] of [["file", file], ["category", "screenshot"], ["private", "true"], ["shows", facts.shows], ["madeUp", String(facts.madeUp)]] as const) form.append(name, value);
     if (density) form.append("density", String(density));
     const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: form }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { asset?: BrandAsset; message?: string } | null;

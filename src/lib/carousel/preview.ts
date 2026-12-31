@@ -36,10 +36,10 @@ export interface CarouselPreview {
 /** A carousel's slides as they look right now, saved or not. `only`: the ids of the ones to look at. */
 export async function previewCarousel(ctx: TenantContext, words: CarouselWords, only?: readonly string[]): Promise<CarouselPreview> {
   const brand = await loadSlideBrand(ctx, await getTenantById(ctx.tenantId), words.slides.flatMap(wordsOn));
-  return { slides: await lookInTurn(() => lookAt(words, brand, measuredPictures(ctx), only)), ...(only ? {} : { logos: logosOf(brand), brand: brand.trouble ?? [] }) };
+  return { slides: await lookAt(words, brand, measuredPictures(ctx), only), ...(only ? {} : { logos: logosOf(brand), brand: brand.trouble ?? [] }) };
 }
 
-/** Lays slides out without painting them. */
+/** Lays slides out without painting them. Their pictures are read first, so a slow one holds up nobody else's turn. */
 export async function lookAt({ slides, covers }: CarouselWords, brand: SlideBrand, open: OpenPicture, only?: readonly string[]): Promise<SlidePreview[]> {
   const images = new Map<Uint8Array, ViewImage>();
   for (const tone of ["dark", "light"] as const) {
@@ -47,22 +47,22 @@ export async function lookAt({ slides, covers }: CarouselWords, brand: SlideBran
     if (logo) images.set(logo.image, { logo: tone, width: logo.width, height: logo.height });
   }
   const covered = openCovered(open, { covers });
+  const wanted = [...slides.entries()].filter(([, slide]) => !only || only.includes(slide.id));
   const opened = new Map<string, Picture | null>();
-  const looks: SlidePreview[] = [];
-  for (const [index, slide] of slides.entries()) {
-    if (only && !only.includes(slide.id)) continue;
+  for (const { picture: id } of wanted.flatMap(([, slide]) => cutsOn(slide))) {
+    if (!opened.has(id)) opened.set(id, await covered(id));
+  }
+  return lookInTurn(async () => wanted.map(([index, slide]) => {
     const pictures = new Map<string, Picture>();
     for (const { picture: id } of cutsOn(slide)) {
-      if (!opened.has(id)) opened.set(id, await covered(id));
       const picture = opened.get(id);
       if (!picture) continue;
       pictures.set(id, picture);
       images.set(picture.image, { picture: id, width: picture.width, height: picture.height });
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: slides.length }, brand, pictures);
-    looks.push({ id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone, advice: adviceOn(slide, marks.marks, pictures), ...([...pictures.values()].some(({ guessed }) => guessed) ? { guessed: true } : {}) });
-  }
-  return looks;
+    return { id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone, advice: adviceOn(slide, marks.marks, pictures), ...([...pictures.values()].some(({ guessed }) => guessed) ? { guessed: true } : {}) };
+  }));
 }
 
 function logosOf({ logos }: SlideBrand): Partial<Record<Tone, string>> {

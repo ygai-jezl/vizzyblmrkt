@@ -30,7 +30,11 @@ describe("Brand › Screenshots", () => {
     expect(text(page([]))).toContain("Product noir images are built from them.");
   });
 
+  it("still says which private ones images may show, in a brand that may no longer make carousels", () => {
+    expect(text(page([row({ private: true, inImages: true, shows: "Five" })]))).toBe("|Add screenshot|people.png|Image • 2 kB|Images may show it|");
+  });
+
   it("says who can see the ones added now, before there are any", () => {
-    expect(text(page([], { forCarousels: true }))).toContain("Your carousels and Product noir images are made from them.");
+    expect(text(page([], { forCarousels: true }))).toContain("Your carousels are made from them, and image styles such as Product noir can show them.");
   });
 });

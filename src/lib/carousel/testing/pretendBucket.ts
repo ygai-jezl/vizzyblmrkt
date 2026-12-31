@@ -10,11 +10,13 @@ export const bucket = {
   fails: null as "save" | "delete" | null,
   /** What happens while the next file is on its way in. */
   onSave: null as (() => Promise<unknown>) | null,
+  /** What happens while the next file is on its way out. */
+  onRead: null as (() => Promise<unknown>) | null,
   /** Every file read, by its key, in order. */
   reads: [] as string[],
   empty() {
     bucket.files.clear();
-    bucket.fails = bucket.onSave = null;
+    bucket.fails = bucket.onSave = bucket.onRead = null;
     bucket.reads = [];
   },
   /** The names of the files whose key starts like this. */
@@ -36,6 +38,9 @@ export const storage = {
         },
         download: async () => {
           bucket.reads.push(key);
+          const meanwhile = bucket.onRead;
+          bucket.onRead = null;
+          await meanwhile?.();
           return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(new Error("No such object"));
         },
         delete: async () => (bucket.fails === "delete" ? unavailable() : void bucket.files.delete(key)),

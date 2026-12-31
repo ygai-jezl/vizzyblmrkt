@@ -168,7 +168,8 @@ export function useCarouselSaver(url: string, version: number, onLeft: () => voi
   }, [saving.atRisk]);
 
   // Going to another page of the app doesn't unload this one. A save on its way still arrives then, and these two wouldn't.
-  const stuck = saving.status === "failed" || saving.status === "conflict";
+  // The last answer counts, also while somebody types on after a save that failed.
+  const stuck = saving.status === "conflict" || saving.why !== undefined;
   useEffect(() => {
     if (!stuck) return;
     const ask = (e: MouseEvent) => {

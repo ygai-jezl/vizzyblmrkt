@@ -48,6 +48,10 @@ function formatRelative(iso: string): string {
   return iso.slice(0, 10);
 }
 
+/** Images may show a private screenshot, and somebody can always take that back, also in a brand that may no longer make carousels. */
+const maybeInImages = (asset: BrandAsset) => Boolean(asset.private && asset.inImages);
+const detailsLabel = (asset: BrandAsset, forCarousels: boolean) => (forCarousels || maybeInImages(asset) ? SCREENSHOT_WORDS.edit : "Rename");
+
 const NOUN: Record<BrandAssetCategory, string> = { icon: "icon", graphic: "graphic", screenshot: "screenshot" };
 
 /**
@@ -89,6 +93,7 @@ export function BrandAssetLibrary({
         const fd = new FormData();
         fd.append("file", file);
         fd.append("category", category);
+        if (forCarousels) fd.append("private", "true"); // As this page says.
         const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: fd });
         const data = (await res.json().catch(() => ({}))) as { asset?: BrandAsset; message?: string };
         if (!res.ok || !data.asset) {
@@ -116,7 +121,7 @@ export function BrandAssetLibrary({
       setRows((prev) => prev.map((a) => (a.id === id ? { ...a, ...change } : a)));
       setRenameFor(null);
     } catch {
-      setError(forCarousels ? SCREENSHOT_WORDS.notSaved : `Couldn't rename the ${noun} — try again.`);
+      setError(forCarousels || "inImages" in change ? SCREENSHOT_WORDS.notSaved : `Couldn't rename the ${noun} — try again.`);
     }
   }
 
@@ -219,7 +224,7 @@ export function BrandAssetLibrary({
                       <AssetThumb asset={asset} className="h-8 w-8 shrink-0 rounded" />
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{asset.title}</span>
-                        {forCarousels ? <AboutScreenshot asset={asset} onEdit={() => setRenameFor(asset)} /> : null}
+                        <AboutScreenshot asset={asset} forCarousels={forCarousels} onEdit={() => setRenameFor(asset)} />
                       </span>
                     </div>
                   </td>
@@ -229,7 +234,7 @@ export function BrandAssetLibrary({
                   </td>
                   <td className="px-3 py-2 text-right">
                     <AssetMenu
-                      renameLabel={forCarousels ? SCREENSHOT_WORDS.edit : "Rename"}
+                      renameLabel={detailsLabel(asset, forCarousels)}
                       open={openMenuId === asset.id}
                       onToggle={() => setOpenMenuId((cur) => (cur === asset.id ? null : asset.id))}
                       onClose={() => setOpenMenuId(null)}
@@ -260,8 +265,10 @@ export function BrandAssetLibrary({
 type AssetChange = Partial<Pick<BrandAsset, "title" | "shows" | "madeUp" | "inImages">>;
 
 /** What a screenshot says about itself, under its name. */
-function AboutScreenshot({ asset, onEdit }: { asset: BrandAsset; onEdit: () => void }) {
+function AboutScreenshot({ asset, forCarousels, onEdit }: { asset: BrandAsset; forCarousels: boolean; onEdit: () => void }) {
   const quiet = "text-xs text-neutral-500 dark:text-neutral-400";
+  const inImages = maybeInImages(asset) ? <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.inImagesMark}</span> : null;
+  if (!forCarousels) return inImages;
   return (
     <span className="block space-y-1">
       {asset.shows ? (
@@ -274,7 +281,7 @@ function AboutScreenshot({ asset, onEdit }: { asset: BrandAsset; onEdit: () => v
       {asset.madeUp ? (
         <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">{SCREENSHOT_WORDS.madeUpMark}</span>
       ) : null}
-      {asset.private && asset.inImages ? <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.inImagesMark}</span> : null}
+      {inImages}
       {asset.private ? null : <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.openLink}</span>}
     </span>
   );
@@ -332,7 +339,7 @@ function AssetGridCard({
         <AssetThumb asset={asset} className="h-full w-full" />
         <div className="absolute right-1.5 top-1.5">
           <AssetMenu
-            renameLabel={forCarousels ? SCREENSHOT_WORDS.edit : "Rename"}
+            renameLabel={detailsLabel(asset, forCarousels)}
             open={menuOpen}
             onToggle={onToggleMenu}
             onClose={onCloseMenu}
@@ -346,7 +353,7 @@ function AssetGridCard({
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
           Image • {formatBytes(asset.byteSize)}
         </p>
-        {forCarousels ? <AboutScreenshot asset={asset} onEdit={onRename} /> : null}
+        <AboutScreenshot asset={asset} forCarousels={forCarousels} onEdit={onRename} />
       </div>
     </div>
   );
@@ -463,12 +470,18 @@ function RenameModal({
   const [value, setValue] = useState(asset.title);
   const [facts, setFacts] = useState({ shows: asset.shows ?? "", madeUp: asset.madeUp ?? false });
   const [inImages, setInImages] = useState(asset.inImages ?? false);
+  const asksImages = asset.private && (forCarousels || maybeInImages(asset));
   return (
-    <Modal open onClose={onClose} title={forCarousels ? SCREENSHOT_WORDS.edit : "Rename asset"}>
+    <Modal open onClose={onClose} title={forCarousels || asksImages ? SCREENSHOT_WORDS.edit : "Rename asset"}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ title: value.trim(), ...(forCarousels ? { shows: facts.shows.trim(), madeUp: facts.madeUp, ...(asset.private ? { inImages } : {}) } : {}) });
+          onSave({
+            title: value.trim(),
+            ...(forCarousels ? { shows: facts.shows.trim(), madeUp: facts.madeUp } : {}),
+            // A brand that may no longer make carousels can only take the tick off.
+            ...(asksImages && (forCarousels || !inImages) ? { inImages } : {}),
+          });
         }}
         className="space-y-4"
       >
@@ -481,7 +494,7 @@ function RenameModal({
           aria-label={SCREENSHOT_WORDS.name}
         />
         {forCarousels ? <ScreenshotFactsFields value={facts} onChange={setFacts} /> : null}
-        {forCarousels && asset.private ? <Tick label={SCREENSHOT_WORDS.inImages} hint={SCREENSHOT_WORDS.inImagesHint} checked={inImages} onChange={setInImages} /> : null}
+        {asksImages ? <Tick label={SCREENSHOT_WORDS.inImages} hint={SCREENSHOT_WORDS.inImagesHint} checked={inImages} onChange={setInImages} /> : null}
         <div className="flex justify-end gap-2">
           <button
             type="button"

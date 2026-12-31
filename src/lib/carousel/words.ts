@@ -43,6 +43,8 @@ export const SCREENSHOT_WORDS = {
   cancel: "Cancel",
   notSaved: "Couldn't save that. Try again.",
   busy: "Lots of slides are being drawn right now. Try again in a minute.",
+  /** Its brand couldn't be read just now, or may no longer make carousels. */
+  notPrivate: "That picture wasn't added, because it couldn't be kept private. Reload the page and try again.",
   cantOpen: "That picture is too large for a slide, or damaged. Save it again as an ordinary PNG or JPG and add that.",
 } as const;
 
@@ -60,8 +62,8 @@ export const EDITOR_WORDS = {
   make: "Make a carousel",
   open: "Open the carousel",
   cardNotSaved: "Couldn't save your changes, so the carousel stays closed. Try again.",
-  /** On the canvas, when somebody approves a post whose slides changed after the page was opened. */
-  slidesChanged: "Saved, but not approved: this post's slides changed after you opened this page. Open the carousel to look at them, then approve the post again.",
+  /** On the canvas, when somebody approves a post whose slides changed after the page was opened, or that comes back to LinkedIn in the same save. */
+  slidesChanged: "Saved, but not approved: this post has slides you haven't seen as they are now. Open the carousel to look at them, then approve the post again.",
 
   back: "← Back to the post",
   name: "The carousel's name",

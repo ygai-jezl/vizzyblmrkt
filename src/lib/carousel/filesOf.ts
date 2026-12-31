@@ -4,7 +4,6 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, keepCarouselFiles } from "@/lib/tenant/workspaceContent";
 import { loadSlideBrand } from "./brand";
 import { unfinished, type LeftToDo } from "./checks";
-import { lookInTurn } from "./draw/queue";
 import { makeCarouselFiles, PicturesGoneError } from "./files";
 import { deleteCarouselFiles } from "./keptFiles";
 import type { SlideBrand } from "./layout";
@@ -38,7 +37,7 @@ export async function filesOf(ctx: TenantContext, post: { workspaceId: string; p
   if (left) return { ok: false, error: "unfinished", left };
 
   const brand = await loadSlideBrand(ctx, await getTenantById(ctx.tenantId), carousel.slides.flatMap(wordsOn));
-  const looks = await lookInTurn(() => lookAt(carousel, brand, measuredPictures(ctx)));
+  const looks = await lookAt(carousel, brand, measuredPictures(ctx));
   const gone = looks.flatMap((look, i) => (look.gone.length ? [i + 1] : []));
   if (gone.length) throw new PicturesGoneError(gone);
   const key = keyOf(carousel, brand, looks);

@@ -96,6 +96,28 @@ describe("a new screenshot", () => {
     expect([await status(signedIn(asset)), await status(anyone(asset))]).toEqual([200, 404]);
   });
 
+  it("isn't added at all when the page said it stays private and it can't", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    const db = store.db as FakeFirestore;
+    const refused = { status: 409, error: "not_private", message: expect.stringContaining("Reload the page") };
+    const none = () => expect([bucket.files.size, db.cols.get("brand_assets")?.size ?? 0]).toEqual([0, 0]);
+    // Its grant has gone since the page was opened.
+    expect(await add(PNG, { private: "true" })).toMatchObject(refused);
+    none();
+    // It has one, and its record can't be read just now.
+    seedBrand(db, "ten_A", { grantedFeatures: ["carousels"] });
+    db.getFails = (collection) => collection === "tenants";
+    expect(await add(PNG, { private: "true" })).toMatchObject(refused);
+    none();
+    db.getFails = undefined;
+    expect((await add(PNG, { private: "true" })).asset?.private).toBe(true);
+    vi.stubEnv("CAROUSELS_ENABLED", "false");
+    expect(await add(PNG, { private: "true" })).toMatchObject(refused);
+    // Nobody was told a graphic is private, and a page that says nothing adds one as ever.
+    expect((await add(PNG, { private: "true" }, "image/png", "graphic")).status).toBe(200);
+    expect((await add()).asset?.private).toBeUndefined();
+  });
+
   it("is only shown by an image, which anyone can see, once somebody says it may be", async () => {
     const image = async () => (await renderStyleImage({ ctx: member(), tenant: null, template: "product_noir", size: "square", headline: "Hi" }))!.note;
     const shown = async (asset: BrandAsset) => {
@@ -117,9 +139,17 @@ describe("a new screenshot", () => {
     expect((await shown(newest))[1]).toBe(false);
   });
 
+  it("can be kept out of images again after the switch goes off, and nothing else about it changed", async () => {
+    const asset = await added(PNG, { inImages: "true" });
+    vi.stubEnv("CAROUSELS_ENABLED", "false");
+    for (const more of [{ inImages: true }, { inImages: false, shows: "People" }, { madeUp: false }]) expect((await change(asset, more))[0], JSON.stringify(more)).toBe(400);
+    expect(await change(asset, { title: "People", inImages: false })).toEqual([200, { asset: { ...asset, title: "People", inImages: false } }]);
+  });
+
   it("keeps how sharp its screen was, from the browser that captured it or from its own file", async () => {
     const mac = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#33aa77" } }).withMetadata({ density: 144 }).png().toBuffer();
-    expect([(await added(PNG, { density: "1.25" })).density, (await added(mac)).density, (await added(mac, { density: "1" })).density]).toEqual([1.25, 2, 1]);
+    const sharpness = async (...how: Parameters<typeof added>) => (({ density, densityGuessed }) => [density, densityGuessed])(await added(...how));
+    expect([await sharpness(PNG, { density: "1.25" }), await sharpness(mac), await sharpness(mac, { density: "1" })]).toEqual([[1.25, true], [2, undefined], [1, true]]);
     for (const density of ["", "0", "9", "sharp"]) expect((await added(PNG, { density })).density).toBeUndefined();
   });
 

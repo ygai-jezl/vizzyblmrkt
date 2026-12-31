@@ -3,7 +3,7 @@ import { act, createElement, StrictMode, type ComponentProps, type ReactNode } f
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAROUSEL_LIMITS as L, type Area, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
-import { CAPTURE_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, KIND_WORDS } from "@/lib/carousel/words";
+import { CAPTURE_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 
 // Somebody at work in the carousel editor: what is slow, what is quick, and leaving. A browser's
 // pictures and boxes are made up here, as jsdom has none. How it all looks is for a real browser.
@@ -113,6 +113,24 @@ describe("a picture that takes a moment", () => {
     expect(await saved()).toMatchObject({ headline: "Typed after closing", cuts: [{ picture: "people" }] });
   });
 
+  it("is kept private when it's new, as the dialog says, or not added", async () => {
+    const [others, sent] = [fetch, vi.fn()];
+    vi.stubGlobal("fetch", async (url: string, how: RequestInit) => {
+      if (!url.endsWith("/upload")) return others(url, how);
+      sent(Object.fromEntries((how.body as FormData).entries()));
+      return Response.json({ error: "not_private", message: SCREENSHOT_WORDS.notPrivate }, { status: 409 });
+    });
+    Object.assign(URL, { createObjectURL: () => "blob:till", revokeObjectURL: () => {} });
+    await open([screens()]);
+    await press(FIELD_WORDS.change);
+    const file = dialog()!.querySelector<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(file, "files", { value: [new File(["x"], "till.png", { type: "image/png" })] });
+    await act(async () => void file.dispatchEvent(new Event("change", { bubbles: true })));
+    await press(CHOOSE_WORDS.keep);
+    expect(sent.mock.calls).toMatchObject([[{ category: "screenshot", private: "true" }]]);
+    expect(dialog()!.textContent).toContain(SCREENSHOT_WORDS.notPrivate);
+  });
+
   it("leaves what was written while a side was still finding its gap", async () => {
     await open([screens()]);
     await drag(grip(`${CROP_WORDS.part}: ${CROP_WORDS.sides.right}`), [[40, 0]]);
@@ -168,7 +186,11 @@ describe("a box in somebody's hand", () => {
     await open([screens()], { start: { title: "Bread", slides: [screens()], covers } });
     await press(CROP_WORDS.coverNames);
     expect([document.body.textContent!.includes(CROP_WORDS.coversFull), document.querySelector(".cursor-crosshair")]).toEqual([true, null]);
+    const third = button(CROP_WORDS.uncover(3))!;
+    third.focus();
     await press(CROP_WORDS.uncover(3));
+    // The keyboard stays by the picture: its button went, or is another cover's now.
+    expect(document.activeElement!.querySelector("img")).not.toBeNull();
     await saved();
     expect(kept!.carousel.covers).toHaveLength(L.covers - 1);
   });
@@ -211,6 +233,20 @@ describe("leaving", () => {
       expect(await follow()).toBe(true);
     }
     expect([ask.mock.calls.length, new Set(ask.mock.calls.flat())]).toEqual([4, new Set([W.leave])]);
+  });
+
+  it("still asks when somebody typed on after the save that failed, until one arrives", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const ok = save;
+    await open([second]);
+    save = () => Promise.reject(new Error("offline"));
+    await write(FIELD_WORDS.headline, "A whole new line");
+    await slow(1_000);
+    await write(FIELD_WORDS.headline, "A whole new line.");
+    expect([await follow(), ask.mock.calls.length]).toEqual([false, 1]);
+    save = ok;
+    await slow(1_000);
+    expect([kept!.carousel.slides[0], await follow(), ask.mock.calls.length]).toEqual([expect.objectContaining({ headline: "A whole new line." }), true, 1]);
   });
 
   it("tells the page they go back to, once the last change is in", async () => {

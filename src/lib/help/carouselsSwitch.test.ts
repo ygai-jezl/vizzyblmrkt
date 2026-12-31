@@ -3,7 +3,7 @@ import { HELP_BODIES } from "@/components/help/bodies";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { KINDS } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS } from "@/lib/carousel/types";
-import { CHECK_WORDS, CROP_WORDS, EDITOR_WORDS, FILE_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { CROP_WORDS, EDITOR_WORDS, FILE_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpLlmsTxt } from "./agentFiles";
@@ -33,7 +33,7 @@ describe("the carousel help switch", () => {
   it("names what the screens show, and is honest that YouGrow doesn't post one yet", () => {
     const page = text("make-a-carousel");
     for (const kind of KINDS) expect(page).toContain(KIND_WORDS[kind].name);
-    for (const words of [EDITOR_WORDS.make, CROP_WORDS.coverNames, CHECK_WORDS.good, FILE_WORDS.pdf, `up to ${CAROUSEL_LIMITS.slides} slides`, "only its words go out", "Anyone on your team"]) expect(page).toContain(words);
+    for (const words of [EDITOR_WORDS.make, CROP_WORDS.coverNames, "it reads on a phone, and whether anything on it is cut off", "**should** read on a phone", FILE_WORDS.pdf, `up to ${CAROUSEL_LIMITS.slides} slides`, "only its words go out", "Anyone on your team"]) expect(page).toContain(words);
     for (const line of page.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
   });
 

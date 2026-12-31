@@ -17,9 +17,9 @@ export default async function InsightsMarketPage() {
   if (!isInsightsHubEnabled() || !isHashtagLeaderboardEnabled()) notFound();
   const ctx = await requireAdminContext();
   const [leaderboard, trends] = await Promise.all([
-    getHashtagLeaderboard(ctx).catch((err): HashtagLeaderboardEntry[] => {
+    getHashtagLeaderboard(ctx).catch((err): HashtagLeaderboardEntry[] | null => {
       console.error("[insights/market] leaderboard failed (index building?)", err);
-      return [];
+      return null;
     }),
     readTrendingTopicsRaw(ctx)
       .then((doc): TrendingTopic[] => doc?.topics ?? [])

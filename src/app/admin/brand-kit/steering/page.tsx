@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isContentSteeringEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { isPostPatternsInjectEnabled } from "@/lib/distribute/feedback/patterns";
 import { getSteeringState, type ChannelSteeringState } from "@/lib/distribute/feedback/steeringState";
 import { ContentSteering } from "@/components/admin/brand-kit/ContentSteering";
 
@@ -19,7 +20,7 @@ export default async function ContentSteeringPage() {
   const ctx = await requireAdminContext();
   if (!isContentSteeringEnabled()) notFound();
 
-  let channels: ChannelSteeringState[] = [];
+  let channels: ChannelSteeringState[] | null = null;
   try {
     channels = await getSteeringState(ctx);
   } catch (err) {
@@ -38,12 +39,13 @@ export default async function ContentSteeringPage() {
         </Link>
         <h1 className="mt-1 text-lg font-semibold">{isNavV2Phase3Enabled() ? "What's working" : "Content Steering"}</h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          How your post performance is teaching the AI what works. Each channel below shows the
-          current learned guidance, why it changed, and the proven posts behind it — and lets you
-          roll back to any earlier version.
+          How your posts&apos; results are teaching the AI what works. A kind of post is set beside your
+          other posts from around the same time, by how much people did for each view. Each channel below
+          shows what it learned, why that changed and how many posts are behind it, and lets you go back to
+          an earlier version.
         </p>
       </div>
-      <ContentSteering initialChannels={channels} />
+      <ContentSteering initialChannels={channels} inUse={isPostPatternsInjectEnabled()} />
     </div>
   );
 }

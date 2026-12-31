@@ -719,9 +719,11 @@ export default function WriteAndScheduleHelp({
         <P>
           Two days after a LinkedIn company page or X post goes out, its card shows <strong>Results</strong>: impressions or
           views, reactions or likes, comments, reposts and, on LinkedIn, clicks. YouGrow reads them again each day until the
-          post is a week old, then says how it did against your usual. Posts with at least 200 impressions and 5 actions that
-          beat your usual become examples Vizzy follows when it drafts. A post whose numbers were read late, such as one that
-          was out while your brand was stopped, isn&apos;t compared. Posts from a personal LinkedIn profile have no results.
+          post is a week old, then says whether its engagement rate, how much people did for each view, was above, about or
+          below your usual. A post seen at least 200 times that clearly beat your usual, with 5 actions or more, becomes an
+          example Vizzy follows when it drafts, unless it repeats an earlier post and does no better. A post whose numbers
+          were read late, such as one that was out while your brand was stopped, isn&apos;t compared. Posts from a personal
+          LinkedIn profile have no results.
         </P>
       ) : null}
 
@@ -1167,7 +1169,7 @@ export default function WriteAndScheduleHelp({
             ? ([
                 [
                   "Too few views to learn from",
-                  "The post's numbers still show. Vizzy only learns from posts with at least 200 impressions and 5 actions.",
+                  "The post's numbers still show. Vizzy only learns from posts that have been seen at least 200 times.",
                 ],
                 [
                   "No results for posts from a personal profile.",

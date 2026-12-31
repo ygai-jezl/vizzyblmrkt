@@ -527,8 +527,9 @@ export const LearnedPatternRuleSchema = z.object({
   text: z.string().max(200),
   /** How many distinct posts support this move. */
   support: z.number().int().nonnegative().default(0),
-  /** Mean baseline-relative lift of the supporting posts (reward units, ~−1..1). */
-  meanLift: z.number().default(0),
+  /** How much more engagement per view the supporting posts typically got than the brand's other
+   *  posts: 0.38 is 38% more. Left out when its usual post gets none, so there is no share to give. */
+  meanLift: z.number().optional(),
 });
 export const LearnedChannelPatternsSchema = z.object({
   /** The abstract directive injected into generation (null = nothing learned yet). */

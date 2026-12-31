@@ -11,10 +11,17 @@ const CHANNEL_LABEL: Record<string, string> = {
   instagram: "Instagram",
 };
 
-function pct(n: number): string {
-  const v = Math.round(n * 100);
-  return `${v >= 0 ? "+" : ""}${v}%`;
+/** How many posts of a kind there are, and how much more engagement for each view they typically got than
+ *  the brand's other posts from around the same time, as the page says (left out when its usual post gets none). */
+function proof(support: number, lift: number | undefined): string {
+  const posts = `${support} post${support === 1 ? "" : "s"}`;
+  return lift === undefined ? posts : `${posts} · ${Math.round(lift * 100)}% more per view`;
 }
+
+/** While POST_PATTERNS_INJECT_ENABLED is off. Examples have a switch of their own. */
+const NOT_IN_USE = "New posts don't follow this guidance yet. They may still be written with your best posts as examples.";
+const NOT_DONE = "That didn't go through. Reload the page and try again.";
+const NOT_SHOWN = "That's done. Reload the page to see it.";
 
 function fmtDate(iso: string): string {
   const t = Date.parse(iso);
@@ -22,16 +29,23 @@ function fmtDate(iso: string): string {
   return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function ContentSteering({ initialChannels }: { initialChannels: ChannelSteeringState[] }) {
+/** `initialChannels` is null when they couldn't be read. `inUse`: new posts are written with what was
+ *  learned (POST_PATTERNS_INJECT_ENABLED). */
+export function ContentSteering({ initialChannels, inUse }: { initialChannels: ChannelSteeringState[] | null; inUse: boolean }) {
   const [channels, setChannels] = useState(initialChannels);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function refresh() {
-    const res = await fetch("/api/admin/brand-kit/steering", { cache: "no-store" });
-    if (res.ok) {
+  /** Show it as it is now. False when that couldn't be read. */
+  async function refresh(): Promise<boolean> {
+    try {
+      const res = await fetch("/api/admin/brand-kit/steering", { cache: "no-store" });
+      if (!res.ok) return false;
       const data = (await res.json()) as { channels: ChannelSteeringState[] };
       setChannels(data.channels);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -44,39 +58,48 @@ export function ContentSteering({ initialChannels }: { initialChannels: ChannelS
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: string } | null;
-        setError(j?.error ?? "action_failed");
-      } else {
-        await refresh();
-      }
+      if (!res.ok) setError(NOT_DONE);
+      else if (!(await refresh())) setError(NOT_SHOWN);
     } catch {
-      setError("network_error");
+      setError(NOT_DONE);
     } finally {
       setBusy(null);
     }
   }
 
+  if (!channels) {
+    return (
+      <div role="alert" className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+        What YouGrow learned from your posts couldn&apos;t be read just now. Reload the page to try again.
+      </div>
+    );
+  }
   if (channels.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
         <Sparkles size={22} className="mx-auto mb-2 text-neutral-400" />
-        Nothing learned yet. Once your published posts accumulate enough proven, repeatable
-        performance, the AI will start steering new posts — and every change will show up here with
-        its reasoning and the posts behind it.
+        Nothing learned yet. YouGrow calls a kind of post proven when it keeps doing better than your other
+        posts from around the same time: more engagement for each view and no less in all, three times or
+        more, a week or more apart, and by more than luck would explain. It then writes guidance for new posts
+        and shows it here, with its reasons and how many posts are behind it.{inUse ? null : ` ${NOT_IN_USE}`}
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {inUse ? null : (
+        <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+          {NOT_IN_USE}
+        </p>
+      )}
       {error && (
         <div className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950 dark:text-red-300">
           {error}
         </div>
       )}
       {channels.map((c) => (
-        <ChannelCard key={c.channel} state={c} busy={busy} onAct={act} />
+        <ChannelCard key={c.channel} state={c} inUse={inUse} busy={busy} onAct={act} />
       ))}
     </div>
   );
@@ -84,10 +107,12 @@ export function ContentSteering({ initialChannels }: { initialChannels: ChannelS
 
 function ChannelCard({
   state,
+  inUse,
   busy,
   onAct,
 }: {
   state: ChannelSteeringState;
+  inUse: boolean;
   busy: string | null;
   onAct: (channel: string, body: Record<string, unknown>, key: string) => void;
 }) {
@@ -97,7 +122,7 @@ function ChannelCard({
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold">{CHANNEL_LABEL[state.channel] ?? state.channel}</h2>
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-            v{state.activeVersion} · {state.sampleCount} proven posts
+            v{state.activeVersion} · from {state.sampleCount} post{state.sampleCount === 1 ? "" : "s"}
           </span>
         </div>
         {state.frozen ? (
@@ -142,7 +167,7 @@ function ChannelCard({
                     <li key={i} className="flex items-start justify-between gap-2 text-sm">
                       <span>{r.text}</span>
                       <span className="shrink-0 text-[11px] text-neutral-400">
-                        {r.support} · {pct(r.meanLift)}
+                        {proof(r.support, r.meanLift)}
                       </span>
                     </li>
                   ))}
@@ -166,7 +191,7 @@ function ChannelCard({
           </div>
         )}
 
-        <VersionTimeline state={state} busy={busy} onAct={onAct} />
+        <VersionTimeline state={state} inUse={inUse} busy={busy} onAct={onAct} />
       </div>
     </section>
   );
@@ -174,13 +199,22 @@ function ChannelCard({
 
 function VersionTimeline({
   state,
+  inUse,
   busy,
   onAct,
 }: {
   state: ChannelSteeringState;
+  inUse: boolean;
   busy: string | null;
   onAct: (channel: string, body: Record<string, unknown>, key: string) => void;
 }) {
+  if (!state.versions) {
+    return (
+      <p role="alert" className="text-xs text-neutral-500 dark:text-neutral-400">
+        Its versions couldn&apos;t be read just now. Reload the page to try again.
+      </p>
+    );
+  }
   if (state.versions.length === 0) return null;
   return (
     <div>
@@ -205,7 +239,7 @@ function VersionTimeline({
                   <span className="font-medium">v{v.version}</span>
                   {isActive && (
                     <span className="rounded-full bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium text-white dark:bg-neutral-100 dark:text-neutral-900">
-                      Live
+                      {inUse ? "Live" : "Current"}
                     </span>
                   )}
                   {v.createdBy === "revert" && (
@@ -233,7 +267,7 @@ function VersionTimeline({
                       key={i}
                       className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400"
                     >
-                      {e.support} posts · {pct(e.meanLift)}
+                      {proof(e.support, e.meanLift)}
                     </span>
                   ))}
                 </div>

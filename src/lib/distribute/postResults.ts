@@ -1,6 +1,6 @@
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import type { MetricRaw, PostPerformance } from "@/lib/types/postPerformance";
-import { EXEMPLAR_MIN, MIN_ACTIONS, REACH_FLOOR, harvestable, passesFloors } from "./feedback/reward";
+import { MIN_HARD, REACH_FLOOR, R_PROMOTE, seenEnough } from "./feedback/reward";
 import { PERFORMANCE_WINDOW_MS } from "./feedback/harvest";
 
 /**
@@ -35,11 +35,12 @@ export const RESULT_COPY = {
   example: "Example for new drafts",
   exampleNote: "Vizzy shows itself this post as an example when it drafts new ones.",
   small: "Too few views to learn from",
-  smallNote: `Vizzy learns from a post once it has ${REACH_FLOOR} impressions and ${MIN_ACTIONS} actions.`,
+  smallNote: `Vizzy learns from a post once it has been seen ${REACH_FLOOR} times.`,
   stopped: "Stopped",
-  comparingSoon: "Compared with your usual once YouGrow has scored it.",
-  comparingCold: "Compared with your usual once 3 of your posts here have results.",
-  late: "Not compared with your usual, as YouGrow read its numbers late.",
+  comparingSoon: "Compared with your usual engagement rate once YouGrow has scored it.",
+  comparingCold: `Not compared with your usual engagement rate: fewer than ${MIN_HARD} of your other posts from around that time were seen ${REACH_FLOOR} times or more.`,
+  notCompared: "Not compared with your usual engagement rate.",
+  late: "Not compared with your usual engagement rate, as YouGrow read its numbers late.",
   checking: "Unusually high. YouGrow checks it again before using it as an example.",
 } as const;
 
@@ -100,18 +101,19 @@ function stoppedMessage(channel: string, lastError: string | null | undefined): 
 function verdictFor(record: PostPerformance): { tag: ResultTag | null; verdict: string | null } {
   const m = record.measurement;
   if (!m) return { tag: null, verdict: null };
-  if (!passesFloors(m.metrics)) return { tag: "small", verdict: RESULT_COPY.smallNote };
+  if (!seenEnough(m.metrics)) return { tag: "small", verdict: RESULT_COPY.smallNote };
   if (record.rewardStatus === "late") return { tag: null, verdict: RESULT_COPY.late };
+  if (record.rewardStatus === "settled") return { tag: null, verdict: RESULT_COPY.comparingSoon };
   const reward = record.reward;
-  if (record.rewardStatus !== "scored" || !reward) return { tag: null, verdict: RESULT_COPY.comparingSoon };
-  const name = CHANNEL_NAME[record.channel] ?? record.channel;
+  // One scored when the brand's own posts couldn't be read.
+  if (!reward || reward.usual === undefined) return { tag: null, verdict: RESULT_COPY.notCompared };
   if (reward.tier === "cold") return { tag: null, verdict: RESULT_COPY.comparingCold };
   if (reward.tier === "quarantined") return { tag: null, verdict: RESULT_COPY.checking };
-  if (reward.tier === "below") return { tag: null, verdict: `Below your usual for ${name}.` };
-  if (harvestable(reward.tier) && reward.R_final >= EXEMPLAR_MIN) {
-    return { tag: "example", verdict: `Above your usual for ${name}. ${RESULT_COPY.exampleNote}` };
-  }
-  return { tag: null, verdict: reward.z >= 1 ? `Above your usual for ${name}.` : `About your usual for ${name}.` };
+  // By its own numbers, not its tier: a repeat of a post that did better is "below" that one, and may
+  // still be above the brand's usual.
+  const against = reward.R_baseline >= R_PROMOTE ? "Above" : reward.R_baseline <= -R_PROMOTE ? "Below" : "About";
+  const verdict = `${against} your usual engagement rate for ${CHANNEL_NAME[record.channel] ?? record.channel}.`;
+  return reward.example ? { tag: "example", verdict: `${verdict} ${RESULT_COPY.exampleNote}` } : { tag: null, verdict };
 }
 
 /** Whether a LinkedIn post went out from a person, not a company page. */

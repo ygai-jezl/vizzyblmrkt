@@ -1247,21 +1247,29 @@ export async function clearTenantEmailStyleHeaderImage(
  * control-plane). A DOTTED per-channel field-path update so it touches ONLY that channel's
  * fragment — a concurrent synthesis on another channel, or a whole-tenant write, can't clobber
  * it, and it can't clobber brandKit/brandVoice. Firestore auto-creates the intermediate maps.
+ *
+ * `after` is the newest version the writer knew of (0 for none). When there is a newer one by now, as when
+ * a person went back to an earlier version meanwhile, nothing is written. Returns whether it was.
  */
 export async function setTenantLearnedChannelPatterns(
   id: string,
   channel: string,
   fragment: LearnedChannelPatterns,
-): Promise<void> {
-  const now = new Date().toISOString();
-  await getDb()
-    .collection("tenants")
-    .doc(id)
-    .update({
+  after?: number,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const stored = (await tx.get(ref)).data()?.learnedPostPatterns as { channelFragments?: Record<string, { latestVersion?: number }> } | undefined;
+    if (after !== undefined && (stored?.channelFragments?.[channel]?.latestVersion ?? 0) !== after) return false;
+    const now = new Date().toISOString();
+    tx.update(ref, {
       [`learnedPostPatterns.channelFragments.${channel}`]: { ...fragment, updatedAt: now },
       "learnedPostPatterns.updatedAt": now,
       updatedAt: now,
     });
+    return true;
+  });
 }
 
 /** Store/replace a tenant's encrypted git OAuth connection (control-plane). */

@@ -1,10 +1,9 @@
 "use client";
 
-import { useRef } from "react";
 import { Plus } from "lucide-react";
 import { Button, Toggle } from "@/components/admin/connect/ui";
-import { KINDS, tryKind, type SlideOf } from "@/lib/carousel/edit";
-import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type Cut, type Figure } from "@/lib/carousel/types";
+import { changeCuts, KINDS, tryKind, type SlideOf, type Tried } from "@/lib/carousel/edit";
+import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type Figure } from "@/lib/carousel/types";
 import { FIELD_WORDS as W, KIND_WORDS } from "@/lib/carousel/words";
 import { Amount, Choice, Item, Text } from "./fields";
 import type { Shelf } from "./pictures";
@@ -21,22 +20,25 @@ export function SlideFields({
   slide,
   onChange,
   shelf,
+  tried,
   alt,
 }: {
   slide: CarouselSlide;
-  onChange: (slide: CarouselSlide, typing?: string) => void;
+  /** Changes the slide from how it is by then, so a picture that took a moment to open can't bring old words back. */
+  onChange: (make: (slide: CarouselSlide) => CarouselSlide, typing?: string) => void;
   shelf: Shelf;
+  /** What each slide was before somebody looked at it as other kinds. It outlives a look at another slide. */
+  tried: Map<string, Tried>;
   /** What its pictures show, as Brand says it. */
   alt?: string;
 }) {
-  const change = (part: object, typing?: string) => onChange({ ...slide, ...part } as CarouselSlide, typing);
+  const change = (part: object, typing?: string) => onChange((now) => ({ ...now, ...part }) as CarouselSlide, typing);
   const cuts = cutsOn(slide);
   const madeUp = cuts.some((cut) => shelf.pictures?.find(({ id }) => id === cut.picture)?.madeUp);
-  const setCuts = (next: Cut[], typing?: string) => change(slide.kind === "screens" ? { cuts: next } : { cut: next[0] }, typing);
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <Kind slide={slide} onChange={onChange} />
+        <Kind slide={slide} tried={tried} onChange={(next) => onChange(() => next)} />
         <p className="text-xs text-neutral-500">{KIND_WORDS[slide.kind].about}</p>
       </div>
       {slide.kind === "numbers" ? (
@@ -48,7 +50,7 @@ export function SlideFields({
         </>
       )}
       {slide.kind === "cover" || slide.kind === "screens" || slide.kind === "phone" ? (
-        <SlidePictures kind={slide.kind} cuts={cuts} onChange={setCuts} shelf={shelf} />
+        <SlidePictures kind={slide.kind} cuts={cuts} onChange={(make, typing) => onChange((now) => changeCuts(now, make), typing)} shelf={shelf} />
       ) : null}
       {slide.kind === "words" ? <Points slide={slide} change={change} /> : null}
       {slide.kind === "close" ? <Close slide={slide} change={change} /> : null}
@@ -65,8 +67,7 @@ export function SlideFields({
   );
 }
 
-export function Kind({ slide, onChange }: { slide: CarouselSlide; onChange: (slide: CarouselSlide) => void }) {
-  const written = useRef({ slide, now: slide });
+export function Kind({ slide, tried, onChange }: { slide: CarouselSlide; tried: Map<string, Tried>; onChange: (slide: CarouselSlide) => void }) {
   return (
     <Choice
       hidden
@@ -74,8 +75,9 @@ export function Kind({ slide, onChange }: { slide: CarouselSlide; onChange: (sli
       options={KINDS.map((id) => ({ id, name: KIND_WORDS[id].name }))}
       value={slide.kind}
       onChange={(kind) => {
-        written.current = tryKind(written.current, slide, kind);
-        onChange(written.current.now);
+        const next = tryKind(tried.get(slide.id) ?? { slide, now: slide }, slide, kind);
+        tried.set(slide.id, next);
+        onChange(next.now);
       }}
     />
   );

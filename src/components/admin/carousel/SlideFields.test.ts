@@ -2,8 +2,8 @@ import { Children, createElement, isValidElement, type ReactElement, type ReactN
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Button, Toggle } from "@/components/admin/connect/ui";
-import { asKind, emptySlide, KINDS } from "@/lib/carousel/edit";
-import { SlideSchema, type CarouselSlide } from "@/lib/carousel/types";
+import { asKind, emptySlide, KINDS, type Tried } from "@/lib/carousel/edit";
+import { cutsOn, SlideSchema, type CarouselSlide, type Cut } from "@/lib/carousel/types";
 import { FIELD_WORDS as W, KIND_WORDS } from "@/lib/carousel/words";
 import { Amount, amountOf, Choice, Item, Text } from "./fields";
 import type { EditorPicture, Shelf } from "./pictures";
@@ -33,7 +33,8 @@ function at(slide: CarouselSlide, pictures: EditorPicture[] = []) {
     slide,
     /** What each change calls the text somebody typed in, for Undo. */
     typed: [] as (string | undefined)[],
-    parts: () => [...partsOf(createElement(SlideFields, { slide: it.slide, shelf: shelfOf(pictures), alt: "As Brand says", onChange: (next, typing) => ((it.slide = next), it.typed.push(typing)) }))],
+    tried: new Map<string, Tried>(),
+    parts: () => [...partsOf(createElement(SlideFields, { slide: it.slide, shelf: shelfOf(pictures), tried: it.tried, alt: "As Brand says", onChange: (make, typing) => ((it.slide = make(it.slide)), it.typed.push(typing)) }))],
     labels: () => it.parts().flatMap(({ props: { label } }) => label ?? []),
     fields: (label: string) => it.parts().filter(({ props }) => props.label === label),
     set: (label: string, value: unknown, nth = 0) => it.fields(label)[nth]!.props.onChange(value),
@@ -88,7 +89,7 @@ describe("the fields of a slide", () => {
   it("offer the six kinds, say what this one is for, and keep what the next one has a place for", () => {
     const it = at(FULL[1]!);
     for (const kind of KINDS) {
-      const html = renderToStaticMarkup(createElement(SlideFields, { slide: emptySlide(kind), shelf: shelfOf([]), onChange: () => {} }));
+      const html = renderToStaticMarkup(createElement(SlideFields, { slide: emptySlide(kind), shelf: shelfOf([]), tried: new Map(), onChange: () => {} }));
       expect(html).toContain(KIND_WORDS[kind].about);
       expect([...html.matchAll(/aria-pressed="(\w+)"[^>]*>([^<]*)/g)].slice(0, 6).map(([, on, name]) => [name, on])).toEqual(KINDS.map((id) => [KIND_WORDS[id].name, String(id === kind)]));
     }
@@ -97,11 +98,23 @@ describe("the fields of a slide", () => {
     expect(it.slide).toMatchObject({ id: "b", kind: "cover", headline: "Watch", cut });
   });
 
+  it("change the slide as it is by then, so a picture that took a moment brings no old words back", () => {
+    const it = at(FULL[1]!);
+    const late = it.parts().find((p) => p.type === SlidePictures)!.props as unknown as { onChange: (make: (cuts: Cut[]) => Cut[]) => void };
+    it.set(W.headline, "Written meanwhile");
+    late.onChange((cuts) => [...cuts, { picture: "till", area }]);
+    expect(it.slide).toMatchObject({ headline: "Written meanwhile", cuts: [cut, { picture: "till" }] });
+    // Nor does it put a picture on a slide that has no place for one any more.
+    it.slide = asKind(it.slide, "words");
+    late.onChange((cuts) => [...cuts, cut]);
+    expect(cutsOn(it.slide)).toEqual([]);
+  });
+
   it("put pictures where their kind keeps them", () => {
     const other = { picture: "till", area };
-    const choose = (slide: CarouselSlide, cuts: unknown[]) => {
+    const choose = (slide: CarouselSlide, cuts: Cut[]) => {
       const it = at(slide);
-      it.parts().find((p) => p.type === SlidePictures)!.props.onChange(cuts);
+      (it.parts().find((p) => p.type === SlidePictures)!.props.onChange as unknown as (make: () => Cut[]) => void)(() => cuts);
       return it.slide;
     };
     expect(choose(FULL[1]!, [cut, other])).toMatchObject({ cuts: [cut, other] });

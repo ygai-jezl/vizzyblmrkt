@@ -33,6 +33,7 @@ export default async function CarouselPage({ params, searchParams }: { params: P
       planId={planId}
       nodeId={node.id}
       start={saved ? wordsOf(saved) : firstWords(plan.name, node.body)}
+      saved={!!saved}
       version={node.carousel?.version ?? 0}
       approved={node.status === "approved"}
       body={node.body}

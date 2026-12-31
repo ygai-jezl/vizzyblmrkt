@@ -45,7 +45,7 @@ export function unfinished({ title, slides }: Pick<CarouselWords, "title" | "sli
 }
 
 /** Something that would make a slide better. */
-export type Advice = "to_fill_in" | "tiny_picture" | "soft_picture" | "tiny_words" | "say_made_up" | "say_what_it_shows";
+export type Advice = "to_fill_in" | "tiny_picture" | "soft_picture" | "low_ring" | "tiny_words" | "say_made_up" | "say_what_it_shows";
 
 /** Words that look left for somebody to replace. Only advice: a slide about templates means them. */
 const LEFT_TO_FILL = /\[(?:your|insert|add|name|number|link|date|company|brand|product)\b[^\]]*\]|\blorem ipsum\b/i;
@@ -65,9 +65,13 @@ export function adviceOn(slide: CarouselSlide, marks: Slide["marks"], pictures: 
   const advice = new Set<Advice>(wordsOn(slide).some(toFillIn) ? ["to_fill_in"] : []);
   for (const mark of marks) {
     if (mark.kind === "words" && mark.size < SMALLEST) advice.add("tiny_words");
-    const picture = mark.kind === "picture" && [...pictures.values()].find(({ image }) => image === mark.image);
-    if (!picture || mark.kind !== "picture" || !mark.cut) continue;
-    const zoom = mark.width / mark.cut.width;
+    if (mark.kind !== "picture" || !mark.cut) continue;
+    const { width, top } = mark.cut;
+    const [id, picture] = [...pictures].find(([, { image }]) => image === mark.image) ?? [];
+    if (!picture) continue;
+    // Its ring would have gone past the bottom of the slide, so what is above it was left out (placeCut).
+    if (cutsOn(slide).every((cut) => cut.picture !== id || cut.area.y < top)) advice.add("low_ring");
+    const zoom = mark.width / width;
     if (zoom > SHARP) advice.add("soft_picture");
     else if (zoom * picture.density < CLOSE_ENOUGH) advice.add("tiny_picture");
   }

@@ -63,6 +63,8 @@ export const BrandAssetSchema = z.object({
   private: z.boolean().optional(),
   /** A private screenshot's: an image style such as Product noir may show it. Those show it whole, with nothing covered, in images anyone can see. */
   inImages: z.boolean().optional(),
+  /** A screenshot's: how many of its pixels across make one of the page's, when its file or the browser that took it said so. */
+  density: z.number().min(1).max(4).optional(),
   createdAt: z.string(),
 });
 export type BrandAsset = z.infer<typeof BrandAssetSchema>;

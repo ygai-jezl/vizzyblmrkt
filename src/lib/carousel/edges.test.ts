@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Side } from "./boxes";
-import { cleanEdges, crossed, cutsThrough, greysWidth, type Greys } from "./edges";
+import { cleanEdges, cleanPlace, crossed, crossings, greysWidth, type Greys } from "./edges";
 import type { Area } from "./types";
 
 /** A laptop's screen of 1,440 by 900, two pixels to each of the page's: rows of words with a gap between every two, in two columns. */
@@ -64,7 +64,7 @@ describe("the edges of a crop", () => {
     // One solid block from 100 to 300, with no thin spaces to stop at.
     const block = { data: Uint8Array.from({ length: 400 * 60 }, (_, i) => (i % 400 >= 100 && i % 400 < 300 && Math.floor(i / 400) % 4 < 2 ? 30 : 250)), width: 400, height: 60 };
     const left = (x: number) => cleanEdges({ x, y: 0, width: 150, height: 60 }, block, { width: 400, height: 60 }, ["left"]).x;
-    expect([left(110), left(125)]).toEqual([97, 125]);
+    expect([left(110), left(118), left(125)]).toEqual([97, 118, 125]);
   });
 
   it("stay where they are when there is no gap near, as in a photo", () => {
@@ -77,6 +77,10 @@ describe("the edges of a crop", () => {
   it("stay at the picture's own edge, and never leave it", () => {
     const all = { x: 0, y: 0, ...screen };
     expect(clean(all)).toEqual(all);
+    // Words right up to the edge of the picture are no reason to leave it.
+    const full = { data: Uint8Array.from({ length: 400 * 60 }, (_, i) => (i % 400 < 10 && i % 8 < 5 && Math.floor(i / 400) % 13 < 9 ? 30 : 250)), width: 400, height: 60 };
+    const wide = { x: 0, y: 0, width: 200, height: 60 };
+    expect(cleanEdges(wide, full, { width: 400, height: 60 })).toEqual(wide);
     const near = clean({ x: 3, y: 3, width: screen.width - 5, height: screen.height - 5 });
     expect([near.x >= 0, near.y >= 0, near.x + near.width <= screen.width, near.y + near.height <= screen.height]).toEqual([true, true, true, true]);
   });
@@ -89,27 +93,64 @@ describe("the edges of a crop", () => {
   });
 });
 
-describe("a crop that cuts through something", () => {
-  const through = (area: Area, sides: Side[] = ["top", "bottom", "left", "right"]) => cutsThrough(area, greys, screen, sides);
-  it("is said of one that could have missed it, and only of the sides that show", () => {
+describe("a ring's edges", () => {
+  it("only move outwards, so it still goes round all it went round", () => {
+    // Both sides stand in a word, nearer to the gap inside than to the one outside.
+    const ring = { x: 345, y: 180, width: 360, height: 60 };
+    const [tidy, inwards] = [cleanEdges(ring, greys, screen, ["left", "right"], true), clean(ring, ["left", "right"])];
+    expect([inwards.x > ring.x, inwards.x + inwards.width < ring.x + ring.width]).toEqual([true, true]);
+    expect([tidy.x <= ring.x, tidy.x + tidy.width >= ring.x + ring.width]).toEqual([true, true]);
+  });
+});
+
+describe("a box moved as a whole", () => {
+  it("goes to where its sides miss the words, and keeps its size", () => {
+    // From gap to gap it is 400 across and 240 down, so there is a place for all four sides.
+    let [before, after, seed] = [0, 0, 11];
+    const some = (most: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % most;
+    for (let i = 0; i < 100; i++) {
+      const rough = { x: 200 + some(900), y: 150 + some(700), width: 400, height: 240 };
+      const tidy = cleanPlace(rough, greys, screen);
+      expect([tidy.width, tidy.height, Math.abs(tidy.x - rough.x) <= 32, Math.abs(tidy.y - rough.y) <= 32]).toEqual([400, 240, true, true]);
+      [before, after] = [before + cuts(rough), after + cuts(tidy)];
+    }
+    expect([before > 80, after]).toEqual([true, 0]);
+  });
+
+  it("stays at the picture's own edge, and where no place is better", () => {
+    const edge = { x: 0, y: 180, width: 345, height: 226 };
+    expect(cleanPlace(edge, greys, screen)).toEqual(edge);
+    let seed = 3;
+    const grain = { data: Uint8Array.from({ length: 400 * 300 }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256), width: 400, height: 300 };
+    const area = { x: 61, y: 47, width: 200, height: 120 };
+    expect(cleanPlace(area, grain, { width: 400, height: 300 })).toEqual(area);
+  });
+});
+
+describe("a side that runs through something", () => {
+  const through = (area: Area) => crossings(area, greys, screen);
+  it("is said to have a gap near when it has", () => {
     const tidy = { x: 280, y: 180, width: 400, height: 226 };
     // Between two letters of a word: the line itself runs into nothing.
     const rough = { ...tidy, width: 450 };
     expect(crossed(greys, true, 730, [180, 406])).toBe(0);
-    expect([through(tidy), through(rough), through(rough, ["top", "left", "bottom"]), through(rough, ["right"])]).toEqual([false, true, false, true]);
-    for (const area of [{ ...tidy, x: 320 }, { ...tidy, y: 204 }, { ...tidy, height: 185 }]) expect([through(area), through(clean(area))]).toEqual([true, false]);
+    expect([through(tidy), through(rough)]).toEqual([{}, { right: "could_miss" }]);
+    for (const [area, side] of [[{ ...tidy, x: 320 }, "left"], [{ ...tidy, y: 204 }, "top"], [{ ...tidy, height: 185 }, "bottom"]] as const) expect([through(area)[side], through(clean(area))[side]]).toEqual(["could_miss", undefined]);
   });
 
-  it("is never said of the picture's own edge, nor of a photo", () => {
-    expect(through({ x: 0, y: 0, ...screen })).toBe(false);
+  it("is said to have none in a photo, or in the middle of something large", () => {
     let seed = 3;
     const grain = Uint8Array.from({ length: 400 * 300 }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256);
-    expect(cutsThrough({ x: 61, y: 47, width: 200, height: 120 }, { data: grain, width: 400, height: 300 }, { width: 400, height: 300 }, ["top", "bottom", "left", "right"])).toBe(false);
+    const photo = { width: 400, height: 300 };
+    expect(crossings({ x: 61, y: 47, width: 200, height: 120 }, { data: grain, ...photo }, photo)).toEqual({ top: "no_gap", bottom: "no_gap", left: "no_gap", right: "no_gap" });
+    // The picture's own edge cuts nothing.
+    expect(crossings({ x: 0, y: 0, width: 200, height: 300 }, { data: grain, ...photo }, photo)).toEqual({ right: "no_gap" });
+    expect(through({ x: 0, y: 0, ...screen })).toEqual({});
   });
 
-  it("isn't said when a side stands right beside a word and through none", () => {
+  it("isn't one that stands right beside a word and through none", () => {
     // The last pixel before a word: moving would make it nicer, and nothing is cut.
     const beside = { x: 299, y: 180, width: 381, height: 226 };
-    expect([through(beside, ["left"]), crossed(greys, true, 299, [180, 406])]).toEqual([false, 0]);
+    expect([through(beside), crossed(greys, true, 299, [180, 406])]).toEqual([{}, 0]);
   });
 });

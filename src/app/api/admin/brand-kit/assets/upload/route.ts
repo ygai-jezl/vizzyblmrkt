@@ -27,7 +27,8 @@ export const dynamic = "force-dynamic";
  *
  * A new screenshot of a brand that may make carousels is private to that brand, and a slide must be
  * able to open it. Whoever adds it can say what it shows (`shows`), that its data is made up
- * (`madeUp`) and that image styles may show it (`inImages`).
+ * (`madeUp`) and that image styles may show it (`inImages`). The browser that captured a screen says
+ * how sharp it was (`density`).
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -80,6 +81,7 @@ export async function POST(req: Request) {
   const kept: Pick<BrandAsset, "category" | "private"> = { category: category.data, ...(carousels ? { private: true } : {}) };
   let bytes = Buffer.from(await file.arrayBuffer());
   let size: { width: number; height: number } | null = null;
+  let density: number | undefined;
   if (screenshot) {
     // Trust the SNIFFED type, not the declared one; store without metadata (EXIF, text chunks,
     // XMP) since product screens can carry more than they show; record the pixel size.
@@ -90,7 +92,7 @@ export async function POST(req: Request) {
     if (carousels) {
       const upright = await turnedUpright(bytes);
       if ("error" in upright) return NextResponse.json(upright, { status: upright.error === "busy" ? 429 : 400 });
-      bytes = upright.bytes;
+      [bytes, density] = [upright.bytes, densityOf(form!) ?? upright.density];
     }
     const stripped = stripImageMetadata(bytes);
     if (stripped) bytes = Buffer.from(stripped);
@@ -129,6 +131,7 @@ export async function POST(req: Request) {
       {
         ...kept,
         ...(carousels ? factsOf(form!) : {}),
+        ...(density ? { density } : {}),
         filename: stored.filename,
         mimeType: stored.mimeType,
         title,
@@ -159,11 +162,17 @@ function factsOf(form: FormData): Pick<BrandAsset, "shows" | "madeUp" | "inImage
   };
 }
 
+/** How many of a captured screen's pixels across make one of the page's, from the browser that took it. */
+function densityOf(form: FormData): number | undefined {
+  const density = Number(form.get("density"));
+  return density >= 1 && density <= 4 ? density : undefined;
+}
+
 /** The screenshot as a slide can show it. A phone's photo is often stored on its side, and the note to turn it goes with the rest of its metadata. */
-async function turnedUpright(bytes: Buffer): Promise<{ bytes: Buffer<ArrayBuffer> } | { error: string; message: string }> {
-  const [{ uprightFile }, { DrawingBusyError }] = await Promise.all([import("@/lib/carousel/draw/images"), import("@/lib/carousel/draw/queue")]);
+async function turnedUpright(bytes: Buffer): Promise<{ bytes: Buffer<ArrayBuffer>; density?: number } | { error: string; message: string }> {
+  const [{ densityIn, uprightFile }, { DrawingBusyError }] = await Promise.all([import("@/lib/carousel/draw/images"), import("@/lib/carousel/draw/queue")]);
   try {
-    return { bytes: Buffer.from(await uprightFile(bytes)) };
+    return { bytes: Buffer.from(await uprightFile(bytes)), density: densityIn(bytes) };
   } catch (err) {
     return err instanceof DrawingBusyError ? { error: "busy", message: SCREENSHOT_WORDS.busy } : { error: "cant_open", message: SCREENSHOT_WORDS.cantOpen };
   }

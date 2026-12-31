@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { askForScreen, canCapture, nameAt, pictureFrom, stopSharing } from "./capture";
+import { askForScreen, canCapture, nameAt, pictureFrom, screenDensity, stopSharing } from "./capture";
 
 const devices = (getDisplayMedia?: unknown) => vi.stubGlobal("navigator", { mediaDevices: getDisplayMedia ? { getDisplayMedia } : undefined });
 afterEach(() => vi.unstubAllGlobals());
@@ -12,6 +12,11 @@ describe("asking for a screen", () => {
     expect(canCapture()).toBe(true);
     vi.stubGlobal("navigator", undefined);
     expect(canCapture()).toBe(false);
+  });
+
+  it("knows how sharp the screen is, within what a picture may say", () => {
+    const at = (devicePixelRatio?: number) => (vi.stubGlobal("window", { devicePixelRatio }), screenDensity());
+    expect([at(2), at(1.25), at(0.9), at(6), at()]).toEqual([2, 1.25, 1, 4, 1]);
   });
 
   it("asks for a tab first, without sound, the pointer or this tab itself", async () => {

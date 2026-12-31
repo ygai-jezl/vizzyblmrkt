@@ -117,6 +117,12 @@ describe("a new screenshot", () => {
     expect((await shown(newest))[1]).toBe(false);
   });
 
+  it("keeps how sharp its screen was, from the browser that captured it or from its own file", async () => {
+    const mac = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#33aa77" } }).withMetadata({ density: 144 }).png().toBuffer();
+    expect([(await added(PNG, { density: "1.25" })).density, (await added(mac)).density, (await added(mac, { density: "1" })).density]).toEqual([1.25, 2, 1]);
+    for (const density of ["", "0", "9", "sharp"]) expect((await added(PNG, { density })).density).toBeUndefined();
+  });
+
   it("leaves no file behind when it can't be listed, as nobody could see or delete that", async () => {
     const db = store.db as FakeFirestore;
     db.createFails = (collection) => collection === "brand_assets";

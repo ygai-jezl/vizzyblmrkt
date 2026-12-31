@@ -50,6 +50,23 @@ function withoutNotes(png: Buffer): Buffer {
   return Buffer.concat(kept);
 }
 
+/**
+ * How many pixels across make one of the page's, when a screenshot says so: a Mac writes 144 dots an
+ * inch for a screen with two. The usual 72 and 96 say nothing, because any program writes those.
+ */
+export function densityIn(png: Buffer): number | undefined {
+  if (png.toString("latin1", 1, 4) !== "PNG") return undefined;
+  for (let at = 8; at + 21 <= png.length; at += 12 + png.readUInt32BE(at)) {
+    const part = png.toString("latin1", at + 4, at + 8);
+    if (part === "IDAT") return undefined;
+    if (part !== "pHYs") continue;
+    // Dots a metre, and a 1 that says it's metres.
+    const density = Math.round(png.readUInt32BE(at + 8) * 0.0254) / 72;
+    return png[at + 16] === 1 && (density === 2 || density === 3) ? density : undefined;
+  }
+  return undefined;
+}
+
 /** Opens a picture somebody uploaded, the right way up. Throws when it isn't a PNG, JPEG or WebP, or when the server hasn't the memory or the time for it. */
 export async function openImage(file: Uint8Array): Promise<Sharp> {
   const whole = Buffer.from(file.buffer, file.byteOffset, file.byteLength);

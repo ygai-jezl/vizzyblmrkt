@@ -29,8 +29,18 @@ describe("a brand's pictures, opened for its slides", () => {
   it("can be older screenshots and graphics, with nothing said about them", async () => {
     for (const category of ["screenshot", "graphic"] as const) {
       rows.getBrandAsset.mockResolvedValue(row({ category, shows: "", madeUp: false }));
-      expect(Object.keys((await brandPictures(ctx)("p"))!).sort()).toEqual(["density", "height", "image", "width"]);
+      expect(Object.keys((await brandPictures(ctx)("p"))!).sort()).toEqual(["density", "guessed", "height", "image", "width"]);
       expect(store.readBrandAsset).toHaveBeenLastCalledWith("ten_A", category, "f.png");
+    }
+  });
+
+  it("say how sharp their screen was, or that it's a guess from their size", async () => {
+    expect(await brandPictures(ctx)("p")).toMatchObject({ density: 2, guessed: true });
+    // An ordinary large screen, which its size alone takes for a sharp one.
+    rows.getBrandAsset.mockResolvedValue(row({ density: 1 }));
+    for (const pictures of [brandPictures, measuredPictures]) {
+      const { density, guessed } = (await pictures(ctx)("p"))!;
+      expect([density, guessed]).toEqual([1, undefined]);
     }
   });
 

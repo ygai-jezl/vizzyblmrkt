@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { ScreenshotFactsFields, type ScreenshotFacts } from "@/components/admin/brand-kit/ScreenshotFacts";
 import { Banner, Button, Tabs } from "@/components/admin/connect/ui";
@@ -30,12 +30,28 @@ export function PictureChooser({
 }) {
   const [screen, setScreen] = useState(started);
   const [kind, setKind] = useState<EditorPicture["kind"]>("screenshot");
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<{ file: File; density?: number } | null>(null);
   const [cantOpen, setCantOpen] = useState(false);
+  /** The one they pressed last, while it opens. */
+  const [opening, setOpening] = useState<string | null>(null);
+  const wanted = useRef<string | null>(null);
+  /** Once this is closed, whatever is still on its way isn't wanted any more. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const shown = pictures?.filter((picture) => picture.kind === kind);
 
   async function use(id: string) {
+    wanted.current = id;
+    setOpening(id);
+    setCantOpen(false);
     const size = await sizeOf(brandAssetFileUrl(id));
+    if (!here.current || wanted.current !== id) return;
+    setOpening(null);
     if (size) onPick(id, size);
     else setCantOpen(true);
   }
@@ -43,7 +59,7 @@ export function PictureChooser({
   if (screen && !file) {
     return (
       <Dialog onClose={onClose} title={CAPTURE_WORDS.open} wide>
-        <CaptureScreen screen={screen} onTaken={setFile} onAnother={setScreen} onCancel={() => setScreen(undefined)} />
+        <CaptureScreen screen={screen} onTaken={(taken, density) => setFile({ file: taken, density })} onAnother={setScreen} onCancel={() => setScreen(undefined)} />
       </Dialog>
     );
   }
@@ -51,13 +67,14 @@ export function PictureChooser({
     return (
       <Dialog onClose={onClose} title={W.add}>
         <AddScreenshot
-          file={file}
+          {...file}
           onCancel={() => {
             setScreen(undefined);
             setFile(null);
           }}
           onAdded={(asset) => {
             onAdded(editorPicture(asset));
+            if (!here.current) return;
             if (asset.width && asset.height) onPick(asset.id, { width: asset.width, height: asset.height });
             else void use(asset.id);
           }}
@@ -78,10 +95,10 @@ export function PictureChooser({
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {shown.map(({ id, title, shows, madeUp }) => (
               <li key={id}>
-                <button type="button" onClick={() => void use(id)} title={shows} className="w-full rounded-md border border-neutral-200 p-1.5 text-left hover:border-neutral-900 dark:border-neutral-800 dark:hover:border-white">
+                <button type="button" aria-busy={opening === id} onClick={() => void use(id)} title={shows} className="w-full rounded-md border border-neutral-200 p-1.5 text-left hover:border-neutral-900 dark:border-neutral-800 dark:hover:border-white">
                   {/* eslint-disable-next-line @next/next/no-img-element -- one of the brand's own pictures, from its signed in address. */}
                   <img src={brandAssetFileUrl(id)} alt="" loading="lazy" className="aspect-[4/3] w-full rounded bg-neutral-100 object-contain dark:bg-neutral-900" />
-                  <span className="mt-1.5 block truncate text-xs">{title}</span>
+                  <span className="mt-1.5 block truncate text-xs">{opening === id ? W.opening : title}</span>
                   {madeUp ? <span className="block text-[11px] text-neutral-500">{SCREENSHOT_WORDS.madeUpMark}</span> : null}
                 </button>
               </li>
@@ -96,7 +113,7 @@ export function PictureChooser({
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium focus-within:outline focus-within:outline-2 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:hover:bg-neutral-900">
             <ImagePlus size={14} />
             {W.add}
-            <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ? { file: e.target.files[0] } : null)} />
           </label>
           <CaptureButton onScreen={setScreen} />
           <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-500">{W.addHint}</p>
@@ -107,7 +124,7 @@ export function PictureChooser({
 }
 
 /** What it shows is asked here, while the person has it in front of them, and once for every slide. */
-function AddScreenshot({ file, onAdded, onCancel }: { file: File; onAdded: (asset: BrandAsset) => void; onCancel: () => void }) {
+function AddScreenshot({ file, density, onAdded, onCancel }: { file: File; /** How sharp the screen was, when it was captured here. */ density?: number; onAdded: (asset: BrandAsset) => void; onCancel: () => void }) {
   const [facts, setFacts] = useState<ScreenshotFacts>({ shows: "", madeUp: false });
   const [src, setSrc] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -123,6 +140,7 @@ function AddScreenshot({ file, onAdded, onCancel }: { file: File; onAdded: (asse
     setProblem(null);
     const form = new FormData();
     for (const [name, value] of [["file", file], ["category", "screenshot"], ["shows", facts.shows], ["madeUp", String(facts.madeUp)]] as const) form.append(name, value);
+    if (density) form.append("density", String(density));
     const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: form }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { asset?: BrandAsset; message?: string } | null;
     setAdding(false);

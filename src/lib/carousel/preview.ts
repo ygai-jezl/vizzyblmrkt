@@ -21,6 +21,8 @@ export interface SlidePreview {
   gone: string[];
   /** What would make it better. */
   advice: Advice[];
+  /** Nothing said how sharp one of its pictures' screens was, so whether its words are large enough isn't sure. */
+  guessed?: boolean;
 }
 
 export interface CarouselPreview {
@@ -58,7 +60,7 @@ export async function lookAt({ slides, covers }: CarouselWords, brand: SlideBran
       images.set(picture.image, { picture: id, width: picture.width, height: picture.height });
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: slides.length }, brand, pictures);
-    looks.push({ id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone, advice: adviceOn(slide, marks.marks, pictures) });
+    looks.push({ id: slide.id, view: viewOf(marks, brand.fonts, images), alt: altOf(slide, pictures), missing, gone, advice: adviceOn(slide, marks.marks, pictures), ...([...pictures.values()].some(({ guessed }) => guessed) ? { guessed: true } : {}) });
   }
   return looks;
 }

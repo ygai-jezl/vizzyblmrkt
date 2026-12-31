@@ -20,7 +20,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         Give a LinkedIn post slides people swipe through, with screens of your product or photos of what you sell. They&apos;re drawn in your
         brand&apos;s own colours and fonts.
       </Lead>
-      <Meta items={["About 20 minutes for your first one", "Anyone on your team", "No AI credits"]} />
+      <Meta items={["About 20 minutes for your first one", "Anyone on your team", "No AI credits for the slides"]} />
 
       <BeforeAndUnlocks
         before={
@@ -45,7 +45,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>
           Open your programme, then <strong>Drafts</strong>, and open a workflow that has a LinkedIn post. To start with the post itself, press{" "}
           <strong>+ New workflow</strong> and pick <strong>{OWN_POST}</strong> as the <strong>Hub channel</strong>. You get that one post and
-          nothing round it. Press <strong>{OWN_POST_WORDS.generate}</strong> to have it written.
+          nothing round it. Press <strong>{OWN_POST_WORDS.generate}</strong> to have it written, which uses AI credits.
         </li>
         <li>
           Click the post. Under <strong>{W.card}</strong>, press <strong>{W.make}</strong>.
@@ -130,9 +130,14 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>{CHECK_WORDS.advice.tiny_picture}</li>
         <li>{CHECK_WORDS.advice.tiny_words}</li>
         <li>{CHECK_WORDS.cutThrough}</li>
+        <li>{CHECK_WORDS.advice.low_ring}</li>
         <li>{CHECK_WORDS.advice.to_fill_in}</li>
       </UL>
-      <P>When a slide has none of these, it says &quot;{CHECK_WORDS.good}&quot;</P>
+      <P>
+        When a slide has none of these, it says that it reads on a phone, and whether anything on it is cut off. It says that it{" "}
+        <strong>should</strong> read on a phone when a picture&apos;s file doesn&apos;t say how sharp the screen was. Then look at the slide on
+        your own phone.
+      </P>
 
       <H2 id="post">Put it on LinkedIn</H2>
       <Steps>
@@ -168,7 +173,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
           [CHECK_WORDS.name, "Type a name at the top of the page, then download again."],
           [CHECK_WORDS.pictureGone, "Someone deleted it in Brand › Screenshots or Brand › Graphics, or its file is damaged. Press Change picture and pick another."],
           [CHECK_WORDS.advice.soft_picture, "Drag the blue box larger, or capture the screen again on a sharper one."],
-          [CHECK_WORDS.brand.logo, "Upload the logo again as a PNG or SVG, then refresh the page."],
+          [CHECK_WORDS.brand.logo, "Upload the logo again as a PNG, JPG or WebP, then refresh the page."],
           [W.changed, "Pick one. Undo brings the other back if you picked theirs."],
           [W.tooBig, "Make this carousel in a new workflow, or take a slide away."],
           [CAPTURE_WORDS.blocked, "On a Mac, open System Settings, Privacy & Security, Screen Recording, and allow your browser."],

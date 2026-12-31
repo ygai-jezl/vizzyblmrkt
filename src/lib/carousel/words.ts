@@ -80,6 +80,7 @@ export const EDITOR_WORDS = {
   tooBig: "There's no room for more in this workflow. Take a slide away, or make this carousel in a workflow of its own.",
   notYours: "This post isn't here any more, or you can't change it. Go back to the post to check.",
   tryAgain: "Try again",
+  leave: "Your last changes aren't saved. Leave without them?",
 
   slides: "Slides",
   slide: (n: number, of: number) => `Slide ${n} of ${of}`,
@@ -94,6 +95,7 @@ export const EDITOR_WORDS = {
 
   /** Why the slide on screen may not be the one just written. */
   behind: "Couldn't show your last change. Trying again.",
+  notShown: "Couldn't show your last change. Refresh this page to try again.",
   busy: "Lots of slides are being drawn right now. Yours will show in a moment.",
   font: "Your brand's font is too detailed to draw this slide. Choose another one in Brand › Fonts.",
 } as const;
@@ -114,6 +116,7 @@ export const CHECK_WORDS = {
   advice: {
     to_fill_in: "Something here in brackets looks left to fill in.",
     tiny_picture: "If this picture has words in it, they're too small to read on a phone. Crop it closer.",
+    low_ring: "The ring is far down this picture, so the slide leaves out what's above it. Move the top of the blue box closer to the ring.",
     soft_picture: "This part is small, so it looks blurred at this size. Show more of the picture, or use a sharper one.",
     tiny_words: "There are a lot of words here, so they come out too small for a phone. Say less, or make it two slides.",
     say_made_up: "This picture's data is made up, and your small note takes the place of the words that say so. Say it there.",
@@ -124,8 +127,9 @@ export const CHECK_WORDS = {
     small_words: "Your brand's font is too detailed for small words, so slides use another one for those.",
   },
   cutThrough: "An edge of this picture cuts through something. Pull that side a little and let go, and it moves to the nearest gap.",
-  good: "Reads on a phone. Nothing is cut off.",
-  goodMadeUp: "Reads on a phone. Nothing is cut off. Made-up data is labelled.",
+  /** With nothing left to do, only what has been checked: how sure its size is, and whether all of its pictures shows. */
+  good: ({ guessed, cut, madeUp }: { guessed?: boolean; cut: "nothing" | "past" | "through"; madeUp?: boolean }) =>
+    [guessed ? "Should read on a phone." : "Reads on a phone.", cut === "nothing" ? "Nothing is cut off." : cut === "past" ? "Its picture goes on past the edge of the slide." : "", madeUp ? "Made-up data is labelled." : ""].filter(Boolean).join(" "),
   slideLeft: "Not finished yet",
   name: "Give your carousel a name first. LinkedIn shows it.",
   slides: (numbers: readonly number[]) => (numbers.length > 1 ? `Slides ${listed(numbers)} aren't finished yet. Each one says what's left under Checks.` : `Slide ${numbers[0]} isn't finished yet. It says what's left under Checks.`),
@@ -245,6 +249,7 @@ export const CHOOSE_WORDS = {
   keep: "Add it and use it",
   adding: "Adding it…",
   cancel: "Cancel",
+  opening: "Opening…",
   cantOpen: "That picture can't be opened. Choose another.",
   cantList: "Couldn't open your pictures. Refresh this page to try again.",
   notAdded: "Couldn't add that picture. Try again.",

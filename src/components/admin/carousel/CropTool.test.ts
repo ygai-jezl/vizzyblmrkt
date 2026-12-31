@@ -13,7 +13,7 @@ const area: Area = { x: 288, y: 180, width: 1440, height: 900 };
 const ring: Area = { x: 576, y: 360, width: 288, height: 180 };
 const name: Area = { x: 1440, y: 900, width: 288, height: 90 };
 const shown = (cut: Partial<Cut> = {}, more: object = {}) =>
-  renderToStaticMarkup(createElement(CropTool, { cut: { picture: "people", area, ...cut }, covers: [], covering: false, alt: "The People page", onChange: () => {}, onCovers: () => {}, ...more }));
+  renderToStaticMarkup(createElement(CropTool, { cut: { picture: "people", area, ...cut }, covers: [], covering: false, roomToCover: true, alt: "The People page", onChange: () => {}, onCovers: () => {}, ...more }));
 /** What the keyboard can move, and where each is. */
 const sliders = (html: string) =>
   [...html.matchAll(/<span[^>]*role="slider"[^>]*>/g)].map(([tag]) => [/aria-label="([^"]*)"/.exec(tag)![1], /aria-orientation="(\w+)"/.exec(tag)![1], ...["min", "now", "max"].map((n) => Number(new RegExp(`aria-value${n}="(\\d+)"`).exec(tag)![1]))]);
@@ -52,6 +52,22 @@ describe("choosing what a slide shows of a picture", () => {
     expect(plain).not.toContain(W.uncover(1));
     expect(covering).toContain(`aria-label="${W.uncover(1)}"`);
     expect(sliders(covering).map(([label]) => label)).toEqual(["top", "bottom", "left", "right"].map((side) => `${W.cover(1)}: ${W.sides[side as "top"]}`));
+  });
+
+  it("still lets somebody move a cover or take it away when there's no room for another", () => {
+    const html = shown({}, { covers: [name], covering: true, roomToCover: false });
+    expect([html.includes(`aria-label="${W.uncover(1)}"`), sliders(html).length, html.includes("cursor-crosshair")]).toEqual([true, 4, false]);
+    expect(shown({}, { covers: [name], covering: true })).toContain("cursor-crosshair");
+  });
+
+  it("shows a long page wide enough to read when it's opened larger, and scrolls it", () => {
+    const wide = (html: string) => /style="width:([^"]*)"/.exec(html)?.[1];
+    expect(wide(shown())).toBeUndefined();
+    expect(wide(shown({}, { large: true }))).toBe("max(calc((100dvh - 22rem) * 1.6), min(100%, 864px))");
+    size = { width: 2880, height: 12000 };
+    expect(wide(shown({}, { large: true }))).toBe("max(calc((100dvh - 22rem) * 0.24), min(100%, 864px))");
+    size = { width: 1170, height: 2532 };
+    expect(wide(shown({}, { large: true }))).toContain("min(100%, 390px)");
   });
 
   it("waits for a picture that is loading, and says when one can't be opened", () => {

@@ -4,14 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { MonitorUp } from "lucide-react";
 import { Banner, Button } from "@/components/admin/connect/ui";
 import { CAPTURE_WORDS as W, CHOOSE_WORDS } from "@/lib/carousel/words";
-import { askForScreen, canCapture, pictureFrom, stopSharing, type NoScreen } from "./capture";
+import { askForScreen, canCapture, pictureFrom, screenDensity, stopSharing, type NoScreen } from "./capture";
 
 /** Starts a capture. Not there in a browser that can't. */
 export function CaptureButton({ onScreen }: { onScreen: (screen: MediaStream) => void }) {
   // Known only in the browser, so the page the server sends never has it.
   const [can, setCan] = useState(false);
   const [why, setWhy] = useState<NoScreen | null>(null);
-  useEffect(() => setCan(canCapture()), []);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    setCan(canCapture());
+    return () => {
+      here.current = false;
+    };
+  }, []);
   if (!can) return null;
   return (
     <>
@@ -19,6 +26,8 @@ export function CaptureButton({ onScreen }: { onScreen: (screen: MediaStream) =>
         onClick={async () => {
           const got = await askForScreen();
           if (typeof got === "string") return setWhy(got);
+          // Closed before they chose: nobody would see that it is shared.
+          if (!here.current) return stopSharing(got);
           setWhy(null);
           onScreen(got);
         }}
@@ -36,10 +45,13 @@ export function CaptureButton({ onScreen }: { onScreen: (screen: MediaStream) =>
 }
 
 /** The screen somebody chose, live, until they take its picture. Sharing stops with it. */
-export function CaptureScreen({ screen, onTaken, onAnother, onCancel }: { screen: MediaStream; onTaken: (picture: File) => void; onAnother: (screen: MediaStream) => void; onCancel: () => void }) {
+export function CaptureScreen({ screen, onTaken, onAnother, onCancel }: { screen: MediaStream; onTaken: (picture: File, density: number) => void; onAnother: (screen: MediaStream) => void; onCancel: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
+  /** The one on show. */
+  const live = useRef<MediaStream | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
+    live.current = screen;
     const [track] = screen.getVideoTracks();
     const ended = () => setProblem(W.stopped);
     track?.addEventListener("ended", ended);
@@ -47,13 +59,15 @@ export function CaptureScreen({ screen, onTaken, onAnother, onCancel }: { screen
     setProblem(null);
     return () => {
       track?.removeEventListener("ended", ended);
-      stopSharing(screen);
+      live.current = null;
+      // In a moment, because React in development takes this off the page and puts it straight back.
+      setTimeout(() => live.current !== screen && stopSharing(screen));
     };
   }, [screen]);
 
   async function take() {
     const picture = video.current && (await pictureFrom(video.current));
-    if (picture) onTaken(picture);
+    if (picture) onTaken(picture, screenDensity());
     else setProblem(W.failed);
   }
 
@@ -73,8 +87,9 @@ export function CaptureScreen({ screen, onTaken, onAnother, onCancel }: { screen
         <Button
           onClick={async () => {
             const got = await askForScreen();
-            if (typeof got !== "string") onAnother(got);
-            else if (got !== "no") setProblem(got === "blocked" ? W.blocked : W.failed);
+            if (typeof got === "string") return got === "no" ? undefined : setProblem(got === "blocked" ? W.blocked : W.failed);
+            if (!live.current) return stopSharing(got);
+            onAnother(got);
           }}
         >
           {W.another}

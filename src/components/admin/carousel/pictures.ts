@@ -18,7 +18,7 @@ export interface Shelf {
   covers: (picture: string) => Area[];
   /** There is room for another cover. */
   roomToCover: boolean;
-  onCovers: (picture: string, covers: Area[], typing?: string) => void;
+  onCovers: (picture: string, change: (covers: readonly Area[]) => readonly Area[], typing?: string) => void;
   /** Somebody just added one to Brand. */
   onAdded: (picture: EditorPicture) => void;
   /** Brand now says whether its data is made up. */

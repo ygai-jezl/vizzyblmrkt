@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSlide, asKind, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
+import { addSlide, asKind, changeCuts, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
 import { CAROUSEL_LIMITS, CarouselWordsSchema, SlideSchema, type CarouselSlide, type CarouselWords, type Cut } from "./types";
 
 const ids = (words: CarouselWords) => words.slides.map((slide) => slide.id).join("");
@@ -25,12 +25,29 @@ describe("slides", () => {
   it("change or go one at a time, and the others stay the very same", () => {
     const changed = changeSlide(abc, "b", (slide) => ({ ...slide, corner: "Hi" }));
     expect([changed.slides[0] === abc.slides[0], changed.slides[1]!.corner, abc.slides[1]!.corner, changed.slides[2] === abc.slides[2]]).toEqual([true, "Hi", undefined, true]);
+    // Nothing changed is no step for Undo.
+    expect([changeSlide(abc, "b", (slide) => slide), changeSlide(abc, "gone", (slide) => ({ ...slide, corner: "Hi" }))]).toEqual([abc, abc]);
+    expect(changeSlide(abc, "b", (slide) => slide)).toBe(abc);
     expect([ids(removeSlide(abc, "b")), ids(removeSlide(abc, "gone"))]).toEqual(["ac", "abc"]);
   });
 
   it("of every kind start empty, each with an id of its own", () => {
     for (const kind of KINDS) expect(SlideSchema.parse(emptySlide(kind))).toMatchObject({ kind, ...(kind === "numbers" ? { title: "" } : { headline: "" }) });
     expect(new Set(Array.from({ length: 50 }, () => emptySlide("words").id)).size).toBe(50);
+  });
+});
+
+describe("the pictures of a slide", () => {
+  const screens = SlideSchema.parse({ id: "s", kind: "screens", headline: "", cuts: [cut("one"), cut("two")] });
+  const cover = SlideSchema.parse({ id: "c", kind: "cover", headline: "", cut: cut("one") });
+  it("change where their kind keeps them, up to what it has room for", () => {
+    expect(changeCuts(screens, (cuts) => cuts.slice(1))).toEqual({ ...screens, cuts: [cut("two")] });
+    expect(changeCuts(cover, () => [cut("two"), cut("three")])).toEqual({ ...cover, cut: cut("two") });
+    expect(changeCuts(cover, () => [])).toEqual({ ...cover, cut: undefined });
+    expect(changeCuts(screens, (cuts) => [...cuts, cut("three"), cut("four")])).toMatchObject({ cuts: [{ picture: "one" }, { picture: "two" }, { picture: "three" }] });
+    for (const slide of [screens, cover]) expect(changeCuts(slide, (cuts) => cuts)).toBe(slide);
+    const words = emptySlide("words");
+    expect(changeCuts(words, () => [cut("one")])).toBe(words);
   });
 });
 

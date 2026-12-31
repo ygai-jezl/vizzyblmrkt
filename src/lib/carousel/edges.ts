@@ -1,4 +1,4 @@
-import type { Side } from "./boxes";
+import { moveBox, type Side } from "./boxes";
 import { densityOf } from "./crop";
 import type { Area } from "./types";
 
@@ -27,24 +27,32 @@ const BESIDE = 2;
 /** Up to here a line only crosses something straight, such as the side of a card. */
 const CLEAN = 2;
 
-/** The box with each of `sides` in the nearest gap. A side with none near stays where it is, as in a photo. */
-export function cleanEdges(area: Area, greys: Greys, picture: { width: number; height: number }, sides: readonly Side[] = ["top", "bottom", "left", "right"]): Area {
+const SIDES: readonly Side[] = ["top", "bottom", "left", "right"];
+const isUpright = (side: Side) => side === "left" || side === "right";
+
+/** Where a box's sides are in the greys, and how far one may move there. */
+function inGreys({ x, y, width, height }: Area, greys: Greys, picture: { width: number; height: number }) {
   const scale = greys.width / picture.width;
-  const reach = Math.round(REACH * densityOf(picture) * scale);
-  const at = {
-    left: Math.round(area.x * scale),
-    top: Math.round(area.y * scale),
-    right: Math.round((area.x + area.width) * scale),
-    bottom: Math.round((area.y + area.height) * scale),
-  };
+  const [left, top, right, bottom] = [x, y, x + width, y + height].map((n) => Math.round(n * scale)) as [number, number, number, number];
+  return { scale, reach: Math.round(REACH * densityOf(picture) * scale), at: { left, top, right, bottom } };
+}
+
+/**
+ * The box with each of `sides` in the nearest gap. A side with none near stays where it is, as in a
+ * photo, and so does one at the picture's own edge. `outwards`: no side comes closer in, so a ring
+ * still goes round all it went round.
+ */
+export function cleanEdges(area: Area, greys: Greys, picture: { width: number; height: number }, sides: readonly Side[] = SIDES, outwards = false): Area {
+  const { scale, reach, at } = inGreys(area, greys, picture);
   const start = { ...at };
   // Twice, so that each side is judged by where the others ended up.
   for (let pass = 0; pass < 2; pass++) {
     for (const side of sides) {
-      const upright = side === "left" || side === "right";
-      const [from, to] = upright ? [at.top, at.bottom] : [at.left, at.right];
-      const [least, most] = side === "left" ? [0, at.right - 1] : side === "top" ? [0, at.bottom - 1] : side === "right" ? [at.left + 1, greys.width] : [at.top + 1, greys.height];
-      at[side] = cleanest(greys, upright, start[side], reach, [least, most], [from, to]);
+      const upright = isUpright(side);
+      const was = start[side];
+      let [least, most] = side === "left" ? [0, at.right - 1] : side === "top" ? [0, at.bottom - 1] : side === "right" ? [at.left + 1, greys.width] : [at.top + 1, greys.height];
+      if (outwards) [least, most] = side === "left" || side === "top" ? [least, was] : [was, most];
+      at[side] = was + cleanest(greys, upright, [was], reach, [least - was, most - was], upright ? [at.top, at.bottom] : [at.left, at.right]);
     }
   }
   const back = (side: Side, whole: number, was: number) => (at[side] === start[side] ? was : Math.min(whole, Math.round(at[side] / scale)));
@@ -53,47 +61,67 @@ export function cleanEdges(area: Area, greys: Greys, picture: { width: number; h
   return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
 
-/** Whether one of the sides runs through something it could have missed by moving a little. In a photo nothing could, so it never does. */
-export function cutsThrough(area: Area, greys: Greys, picture: { width: number; height: number }, sides: readonly Side[]): boolean {
-  const clean = cleanEdges(area, greys, picture, sides);
-  const scale = greys.width / picture.width;
-  const [left, top, right, bottom] = [area.x, area.y, area.x + area.width, area.y + area.height].map((n) => Math.round(n * scale)) as [number, number, number, number];
-  const moved = { left: clean.x !== area.x, top: clean.y !== area.y, right: clean.x + clean.width !== area.x + area.width, bottom: clean.y + clean.height !== area.y + area.height };
-  const line = { left, top, right, bottom };
-  return sides.some((side) => {
-    if (!moved[side]) return false;
-    const upright = side === "left" || side === "right";
-    const runsInto = (beside: number) => crossed(greys, upright, line[side] + beside, upright ? [top, bottom] : [left, right]) > CLEAN;
-    const near = Array.from({ length: BESIDE }, (_, i) => i + 1);
-    // Between two letters it crosses nothing, and still leaves half a word.
-    return runsInto(0) || (near.some((n) => runsInto(-n)) && near.some(runsInto));
-  });
+/** The box moved as a whole to where its sides are in gaps, as far as they can be. It keeps its size, and a box at the picture's own edge stays there. */
+export function cleanPlace(area: Area, greys: Greys, picture: { width: number; height: number }): Area {
+  const { scale, reach, at } = inGreys(area, greys, picture);
+  let [x, y] = [0, 0];
+  // Twice, so that each way is judged by where the other ended up.
+  for (let pass = 0; pass < 2; pass++) {
+    if (at.left > 0 && at.right < greys.width) x = cleanest(greys, true, [at.left, at.right], reach, [-at.left, greys.width - at.right], [at.top + y, at.bottom + y]);
+    if (at.top > 0 && at.bottom < greys.height) y = cleanest(greys, false, [at.top, at.bottom], reach, [-at.top, greys.height - at.bottom], [at.left + x, at.right + x]);
+  }
+  return moveBox(area, x / scale, y / scale, picture);
 }
 
-/** The nearest gap to `at`, or `at` itself when there is none. */
-function cleanest(greys: Greys, upright: boolean, at: number, reach: number, [least, most]: [number, number], along: [number, number]): number {
+/** A side that runs through something: `could_miss` when a gap is near, and `no_gap` when none is, as in a photo. */
+export type Crossing = "could_miss" | "no_gap";
+
+/** The sides that run through something. */
+export function crossings(area: Area, greys: Greys, picture: { width: number; height: number }): Partial<Record<Side, Crossing>> {
+  const clean = cleanEdges(area, greys, picture);
+  const moved = { left: clean.x !== area.x, top: clean.y !== area.y, right: clean.x + clean.width !== area.x + area.width, bottom: clean.y + clean.height !== area.y + area.height };
+  const { at } = inGreys(area, greys, picture);
+  const found: Partial<Record<Side, Crossing>> = {};
+  for (const side of SIDES) {
+    const upright = isUpright(side);
+    const runsInto = (beside: number) => crossed(greys, upright, at[side] + beside, upright ? [at.top, at.bottom] : [at.left, at.right]) > CLEAN;
+    const near = Array.from({ length: BESIDE }, (_, i) => i + 1);
+    // Between two letters it crosses nothing, and still leaves half a word.
+    if (runsInto(0) || (near.some((n) => runsInto(-n)) && near.some(runsInto))) found[side] = moved[side] ? "could_miss" : "no_gap";
+  }
+  return found;
+}
+
+/** How far to move `lines` together for the nearest gaps: 0 when there are none. `least` and `most` are the furthest they can go. */
+function cleanest(greys: Greys, upright: boolean, lines: readonly number[], reach: number, [least, most]: [number, number], along: [number, number]): number {
   const known = new Map<number, number>();
   const crossedAt = (line: number) => known.get(line) ?? (known.set(line, crossed(greys, upright, line, along)), known.get(line)!);
-  /** The most that a line or those right beside it run into. */
+  const end = upright ? greys.width : greys.height;
+  /** The most that a line or those right beside it run into. Nothing is cut at the picture's own edge. */
   const near = (line: number) => {
     let most = 0;
-    for (let beside = line - BESIDE; beside <= line + BESIDE; beside++) most = Math.max(most, crossedAt(beside));
+    if (line > 0 && line < end) for (let beside = line - BESIDE; beside <= line + BESIDE; beside++) most = Math.max(most, crossedAt(beside));
     return most;
   };
-  let [pick, best] = [at, Infinity];
+  /** What it costs to cut there. With no real gap in reach, between two letters is still better than through one. */
+  const cost = (line: number) => {
+    const [gap, thin] = [near(line), crossedAt(line)];
+    return gap <= CLEAN ? gap * CROSSED : thin <= CLEAN ? THIN + thin * CROSSED : THROUGH;
+  };
+  let [pick, best] = [0, Infinity];
   for (let far = 0; far <= reach; far++) {
-    for (const line of far ? [at - far, at + far] : [at]) {
-      if (line < least || line > most) continue;
-      const [gap, thin] = [near(line), crossedAt(line)];
-      // With no real gap in reach, between two letters is still better than through one.
-      const score = gap <= CLEAN ? gap * CROSSED + far : thin <= CLEAN ? THIN + thin * CROSSED + far : Infinity;
-      if (score < best) [best, pick] = [score, line];
+    for (const by of far ? [-far, far] : [0]) {
+      if (by < least || by > most) continue;
+      const score = lines.reduce((sum, line) => sum + cost(line + by), far);
+      if (score < best) [best, pick] = [score, by];
     }
   }
   return pick;
 }
-/** More than any real gap can be worth. */
+/** More than any real gap can cost. */
 const THIN = 1_000;
+/** More than all of a box's sides between two letters. */
+const THROUGH = 10_000;
 /** A clean line this many steps away is worth as much as one that crosses something once less. */
 const CROSSED = 40;
 

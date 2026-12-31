@@ -71,6 +71,11 @@ describe("what would make a slide better", () => {
     expect(advice(slide({ kind: "phone", headline: "Look", cut: { picture: "people", area: { x: 0, y: 0, width: 1170, height: 2532 } } }), { width: 1170, height: 2532, density: 3 })).toEqual([]);
   });
 
+  it("is to come down to a ring that's so far down that the slide leaves out what's above it", () => {
+    const ringed = (y: number, height = 1800) => slide({ kind: "screens", headline: "Look", cuts: [{ picture: "people", area: { x: 0, y: 0, width: 900, height }, ring: { x: 100, y, width: 200, height: 60 } }] });
+    expect([advice(ringed(1700)), advice(ringed(100)), advice(ringed(400, 600))]).toEqual([["low_ring"], [], []]);
+  });
+
   it("is to say less when there is so much that it comes out small", () => {
     const most = slide({ kind: "words", headline: "Bread ".repeat(23), line: "Bread ".repeat(46), points: Array.from({ length: 5 }, () => "Bread ".repeat(23)), note: "Bread ".repeat(26) });
     const marks = layOut(most, { number: 1, of: 1 }, brand, new Map()).slide.marks;

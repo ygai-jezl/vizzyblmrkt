@@ -8,6 +8,7 @@ function* said(value: unknown): Generator<string> {
   else if (value === words.FILE_WORDS.picturesGone) yield words.FILE_WORDS.picturesGone([2, 4, 5]);
   else if (value === words.CHECK_WORDS.slides) yield words.CHECK_WORDS.slides([2, 4, 5]);
   else if (value === words.saysLeft) yield words.saysLeft({ name: true, slides: [2] });
+  else if (value === words.CHECK_WORDS.good) for (const cut of ["nothing", "past", "through"] as const) yield words.CHECK_WORDS.good({ cut, guessed: cut === "past", madeUp: cut === "through" });
   else if (typeof value === "function") yield (value as (...given: unknown[]) => string)(2, 3, "People");
   else if (value && typeof value === "object") for (const v of Object.values(value)) yield* said(v);
 }

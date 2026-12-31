@@ -332,7 +332,8 @@ export function ContentCanvas({
   // refreshed snapshot into canvas state — body/brief/status/subject/layout are left
   // untouched so an unsaved edit is never clobbered — and routes through applyNodes so a
   // concurrent save() reads the merged value (nodesRef discipline). Node identity is
-  // preserved when nothing changed, so a node mid-drag stays put.
+  // preserved when nothing changed, so a node mid-drag stays put. A post's carousel is the
+  // server's too, as its own page saves it: newer slides come in, and take back an approval.
   useEffect(() => {
     const byId = new Map(initial.graph.nodes.map((n) => [n.id, n] as const));
     applyNodes((nds) =>
@@ -340,11 +341,13 @@ export function ContentCanvas({
         const fresh = byId.get(n.id);
         if (!fresh) return n;
         const cur = (n.data as ContentNodeData).cn;
+        const newSlides = (fresh.carousel?.version ?? 0) > (cur.carousel?.version ?? 0);
         if (
+          !newSlides &&
           (cur.distributionStatus ?? null) === (fresh.distributionStatus ?? null) &&
           (cur.scheduledAt ?? null) === (fresh.scheduledAt ?? null)
         ) {
-          return n; // no distribution change → keep identity
+          return n; // nothing of the server's changed → keep identity
         }
         return {
           ...n,
@@ -354,6 +357,7 @@ export function ContentCanvas({
               ...cur,
               distributionStatus: fresh.distributionStatus ?? null,
               scheduledAt: fresh.scheduledAt ?? null,
+              ...(newSlides ? { carousel: fresh.carousel, ...(cur.status === "approved" ? { status: fresh.status } : {}) } : {}),
             },
           },
         };

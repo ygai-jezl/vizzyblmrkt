@@ -32,10 +32,10 @@ async function pictureAsset(ctx: TenantContext, id: string): Promise<BrandAsset 
   return asset && isLibraryAsset(asset.category) ? asset : null;
 }
 
-const pictureOf = ({ shows, madeUp }: BrandAsset, image: Uint8Array, size: Size): Picture => ({
+const pictureOf = ({ shows, madeUp, density }: BrandAsset, image: Uint8Array, size: Size): Picture => ({
   image,
   ...size,
-  density: densityOf(size),
+  ...(density ? { density } : { density: densityOf(size), guessed: true }),
   ...(shows ? { shows } : {}),
   ...(madeUp ? { madeUp: true } : {}),
 });

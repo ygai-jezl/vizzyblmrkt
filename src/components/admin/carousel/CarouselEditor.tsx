@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Copy, Download, Eye, Plus, Redo2, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Banner, Button } from "@/components/admin/connect/ui";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey } from "@/components/sites/editor/undo";
-import { addSlide, changeSlide, coverPicture, coversOf, emptySlide, moveSlide, newId, removeSlide, wordsOf } from "@/lib/carousel/edit";
+import { addSlide, changeSlide, coverPicture, coversOf, emptySlide, moveSlide, newId, removeSlide, wordsOf, type Tried } from "@/lib/carousel/edit";
 import { unfinished, unfinishedOn } from "@/lib/carousel/checks";
 import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
 import { CHECK_WORDS, EDITOR_WORDS as W, FILE_WORDS, saysLeft } from "@/lib/carousel/words";
@@ -21,7 +22,8 @@ import { makeFiles, type Files } from "./takeFiles";
 
 /** What's wrong with the last save, by the server's name for it. Anything else is worth trying again. */
 const NOT_SAVED: Record<string, string> = { too_big: W.tooBig, not_found: W.notYours, not_linkedin: W.notYours, not_included: W.notYours, unauthorized: W.notYours };
-const NOT_SHOWN: Record<string, string> = { busy: W.busy, font_too_detailed: W.font };
+/** Why a slide doesn't show, by the server's name for it. The looker only asks again for the first two. */
+const NOT_SHOWN: Record<string, string> = { busy: W.busy, no_answer: W.behind, font_too_detailed: W.font };
 
 /**
  * A LinkedIn post's carousel, to make by hand: its slides on the left, the one being worked on in
@@ -34,17 +36,20 @@ export function CarouselEditor({
   planId,
   nodeId,
   start,
+  saved,
   version,
   approved,
   body,
-  pictures: kept,
+  pictures: listed,
 }: {
   workspaceId: string;
   planId: string;
   nodeId: string;
   /** What the post has, or what its first carousel starts from. */
   start: CarouselWords;
-  /** The saved version, 0 when there is none. */
+  /** The post has it. Otherwise it is only where a first one starts. */
+  saved: boolean;
+  /** The saved version, 0 when there was never one. */
   version: number;
   approved: boolean;
   /** The post's own words. */
@@ -58,10 +63,15 @@ export function CarouselEditor({
   const latest = useRef(history);
   const words = history.present;
   const [selected, setSelected] = useState(start.slides[0]?.id);
-  const [pictures, setPictures] = useState(kept);
+  const [pictures, setPictures] = useState(listed);
   const [open, setOpen] = useState<"preview" | "download" | null>(null);
   const [tookTheirs, setTookTheirs] = useState(false);
-  const { saving, saver } = useCarouselSaver(api, version);
+  const router = useRouter();
+  // The canvas was drawn before this carousel changed, and Back would show it as it was.
+  const { saving, saver } = useCarouselSaver(api, version, () => router.refresh());
+  /** What's on screen is on the post, or was. */
+  const kept = saved || saving.version !== version;
+  const tried = useRef(new Map<string, Tried>()).current;
   const looks = useLooks(`${api}/preview`, words, pictures);
 
   const count = words.slides.length;
@@ -85,7 +95,7 @@ export function CarouselEditor({
     pictures,
     covers: (picture) => coversOf(words, picture),
     roomToCover: (words.covers?.length ?? 0) < L.covers,
-    onCovers: (picture, covers, typing) => change((now) => coverPicture(now, picture, covers), typing),
+    onCovers: (picture, make, typing) => change((now) => coverPicture(now, picture, make(coversOf(now, picture))), typing),
     onAdded: (picture) => setPictures((all) => all && [picture, ...all]),
     onMadeUp: (id, madeUp) => setPictures((all) => all && all.map((picture) => (picture.id === id ? { ...picture, madeUp } : picture))),
   };
@@ -123,10 +133,10 @@ export function CarouselEditor({
     const left = unfinished(latest.current.present);
     if (left) return saysLeft(left);
     // Nothing was changed yet, so what it starts from isn't saved either.
-    if (!saving.version && saving.status === "saved") saver.edited(latest.current.present);
-    const saved = await saver.now();
-    if (saved.status !== "saved") return FILE_WORDS.saveFirst;
-    const made = await makeFiles(`${api}/files`, saved.version);
+    if (!kept && saving.status === "saved") saver.edited(latest.current.present);
+    const last = await saver.now();
+    if (last.status !== "saved") return FILE_WORDS.saveFirst;
+    const made = await makeFiles(`${api}/files`, last.version);
     if ("files" in made) return made.files;
     if (made.theirs !== undefined) saver.somebodyElse(made.theirs);
     return made.say;
@@ -166,7 +176,7 @@ export function CarouselEditor({
           />
         </div>
         <span role="status" className="py-2 text-xs text-neutral-500">
-          {saving.status === "waiting" || saving.status === "saving" ? W.saving : saving.status !== "saved" ? "" : saving.version ? W.saved : W.notSavedYet}
+          {saving.status === "waiting" || saving.status === "saving" ? W.saving : saving.status !== "saved" ? "" : kept ? W.saved : W.notSavedYet}
         </span>
         <div className="flex">
           <Icon of={Undo2} label={W.undo} disabled={!canUndo(history)} onClick={() => step("undo")} />
@@ -197,7 +207,7 @@ export function CarouselEditor({
         <Notice tone="info" text={W.approved} />
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[86px_minmax(0,6fr)_minmax(0,7fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[86px_minmax(0,6fr)_minmax(0,7fr)]">
         <ol aria-label={W.slides} className="flex gap-2 overflow-x-auto p-1 lg:max-h-[calc(100dvh-8rem)] lg:flex-col lg:self-start lg:overflow-y-auto">
           {words.slides.map((each, i) => {
             const its = looks.slides.get(each.id);
@@ -243,7 +253,7 @@ export function CarouselEditor({
               </div>
               {looks.why ? (
                 <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
-                  {NOT_SHOWN[looks.why] ?? W.behind}
+                  {NOT_SHOWN[looks.why] ?? W.notShown}
                 </p>
               ) : null}
               <SlideChecks slide={slide} look={look} brand={looks.brand} madeUp={cutsOn(slide).some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp)} />
@@ -265,7 +275,8 @@ export function CarouselEditor({
             slide={slide}
             alt={look?.alt}
             shelf={shelf}
-            onChange={(next, typing) => change((now) => changeSlide(now, slide.id, () => next), typing && `${slide.id}.${typing}`)}
+            tried={tried}
+            onChange={(make, typing) => change((now) => changeSlide(now, slide.id, make), typing && `${slide.id}.${typing}`)}
           />
         ) : null}
       </div>

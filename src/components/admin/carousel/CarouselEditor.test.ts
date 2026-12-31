@@ -1,19 +1,21 @@
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CAROUSEL_LIMITS as L, type Carousel, type CarouselSlide } from "@/lib/carousel/types";
 import { CHECK_WORDS, CHOOSE_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS } from "@/lib/carousel/words";
 import { CarouselCard } from "./CarouselCard";
-import { CarouselEditor } from "./CarouselEditor";
 import { CarouselPreview } from "./CarouselPreview";
 import { PictureChooser } from "./PictureChooser";
 import type { EditorPicture } from "./pictures";
 
-/** The carousel editor as it opens, before anything is drawn. What it does from there is in saver, looker, edit and SlideFields. */
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+const { CarouselEditor } = await import("./CarouselEditor");
+
+/** The carousel editor as it opens, before anything is drawn. What it does from there is in editing.test.ts, saver, looker, edit and SlideFields. */
 
 const slides = (count: number): CarouselSlide[] => Array.from({ length: count }, (_, i) => ({ id: `s${i}`, kind: "words", headline: `Slide says ${i + 1}`, points: [] }));
 const editor = (props: Partial<ComponentProps<typeof CarouselEditor>> = {}) =>
-  renderToStaticMarkup(createElement(CarouselEditor, { workspaceId: "ws_1", planId: "plan_1", nodeId: "hub", start: { title: "Bread", slides: slides(3) }, version: 4, approved: false, body: "Words.", pictures: [], ...props }));
+  renderToStaticMarkup(createElement(CarouselEditor, { workspaceId: "ws_1", planId: "plan_1", nodeId: "hub", start: { title: "Bread", slides: slides(3) }, saved: true, version: 4, approved: false, body: "Words.", pictures: [], ...props }));
 /** The button people know by this name, by its label or its text. */
 const button = (html: string, name: string) => [...html.matchAll(/<button[^>]*>.*?<\/button>/g)].map(([b]) => b).find((b) => b.includes(`aria-label="${name}"`) || b.replace(/<[^>]+>/g, "") === name)!;
 const off = (html: string, name: string) => / disabled=""/.test(button(html, name));
@@ -31,7 +33,8 @@ describe("the carousel editor", () => {
   });
 
   it("says that a first carousel isn't saved yet, and that changing an approved one takes the approval back", () => {
-    expect(editor({ version: 0 })).toContain(W.notSavedYet);
+    // Version 5 is the one that took every slide away: what's on screen is a new start.
+    for (const version of [0, 5]) expect(editor({ version, saved: false })).toContain(W.notSavedYet);
     expect(editor({ approved: true })).toContain(W.approved);
     expect(editor()).not.toContain(W.approved);
   });

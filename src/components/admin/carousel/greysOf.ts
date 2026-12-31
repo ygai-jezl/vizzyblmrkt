@@ -1,4 +1,4 @@
-import { cleanEdges, cutsThrough, greysWidth, type Greys } from "@/lib/carousel/edges";
+import { cleanEdges, cleanPlace, crossings, greysWidth, type Crossing, type Greys } from "@/lib/carousel/edges";
 import type { Side, Size } from "@/lib/carousel/boxes";
 import type { Area } from "@/lib/carousel/types";
 
@@ -34,14 +34,15 @@ function greysFor(src: string, size: Size): Promise<Greys | null> {
   return greys;
 }
 
-/** The box with those sides moved to the nearest gap. The box itself when the picture can't be read. */
-export async function cleaned(src: string, size: Size, area: Area, sides: readonly Side[]): Promise<Area> {
+/** The box with those sides moved to the nearest gap, or all of it moved when it has none. The box itself when the picture can't be read. */
+export async function cleaned(src: string, size: Size, area: Area, sides: readonly Side[], outwards: boolean): Promise<Area> {
   const greys = await greysFor(src, size);
-  return greys ? cleanEdges(area, greys, size, sides) : area;
+  if (!greys) return area;
+  return sides.length ? cleanEdges(area, greys, size, sides, outwards) : cleanPlace(area, greys, size);
 }
 
-/** Whether one of those sides cuts through something it could miss. */
-export async function runsThrough(src: string, size: Size, area: Area, sides: readonly Side[]): Promise<boolean> {
+/** Which of its sides run through something. Null when the picture can't be read. */
+export async function crossingsOn(src: string, size: Size, area: Area): Promise<Partial<Record<Side, Crossing>> | null> {
   const greys = await greysFor(src, size);
-  return greys !== null && cutsThrough(area, greys, size, sides);
+  return greys && crossings(area, greys, size);
 }

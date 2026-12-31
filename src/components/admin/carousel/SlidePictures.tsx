@@ -15,15 +15,19 @@ import { Choice } from "./fields";
 import { PictureChooser } from "./PictureChooser";
 import type { Shelf } from "./pictures";
 
+/** Changes one cut from how it is by then. */
+type ChangeCut = (make: (cut: Cut) => Cut, typing?: string) => void;
+
 /** The pictures of a slide: which ones, and the part of each that shows. */
-export function SlidePictures({ kind, cuts, onChange, shelf }: { kind: SlideKind; cuts: readonly Cut[]; onChange: (cuts: Cut[], typing?: string) => void; shelf: Shelf }) {
+export function SlidePictures({ kind, cuts, onChange, shelf }: { kind: SlideKind; cuts: readonly Cut[]; onChange: (make: (cuts: readonly Cut[]) => readonly Cut[], typing?: string) => void; shelf: Shelf }) {
   /** The one somebody is choosing a picture for. One past the last is another. */
   const [choosing, setChoosing] = useState<{ at: number; screen?: MediaStream } | null>(null);
-  const put = (at: number, cut: Cut, typing?: string) => onChange(cuts.length > at ? cuts.map((c, i) => (i === at ? cut : c)) : [...cuts, cut], typing);
+  /** Not when another picture has taken its place meanwhile. */
+  const changeAt = (at: number, { picture }: Cut): ChangeCut => (make, typing) => onChange((now) => (now[at]?.picture === picture ? now.map((cut, i) => (i === at ? make(cut) : cut)) : now), typing);
   return (
-    <div className="space-y-5">
+    <div data-home tabIndex={-1} className="space-y-5 outline-none">
       {cuts.map((cut, i) => (
-        <OnePicture key={i} kind={kind} cut={cut} at={i} of={cuts.length} shelf={shelf} onChange={(next, typing) => put(i, next, typing)} onChoose={(screen) => setChoosing({ at: i, screen })} onTakeOff={() => onChange(cuts.filter((_, k) => k !== i))} />
+        <OnePicture key={i} kind={kind} cut={cut} at={i} of={cuts.length} shelf={shelf} onChange={changeAt(i, cut)} onChoose={(screen) => setChoosing({ at: i, screen })} onTakeOff={() => onChange((now) => now.filter((_, k) => k !== i))} />
       ))}
       {cuts.length < (kind === "screens" ? L.cuts : 1) ? (
         <div className="flex flex-wrap gap-2">
@@ -41,7 +45,8 @@ export function SlidePictures({ kind, cuts, onChange, shelf }: { kind: SlideKind
           onAdded={shelf.onAdded}
           onClose={() => setChoosing(null)}
           onPick={(id, size) => {
-            put(choosing.at, firstCut(id, size, kind));
+            const chosen = firstCut(id, size, kind);
+            onChange((now) => (now.length > choosing.at ? now.map((cut, i) => (i === choosing.at ? chosen : cut)) : [...now, chosen]));
             setChoosing(null);
           }}
         />
@@ -65,7 +70,7 @@ function OnePicture({
   at: number;
   of: number;
   shelf: Shelf;
-  onChange: (cut: Cut, typing?: string) => void;
+  onChange: ChangeCut;
   onChoose: (screen?: MediaStream) => void;
   onTakeOff: () => void;
 }) {
@@ -74,18 +79,18 @@ function OnePicture({
   const picture = shelf.pictures?.find(({ id }) => id === cut.picture);
   const covers = shelf.covers(cut.picture);
   const tool = (big: boolean) => (
-    <CropTool cut={cut} covers={covers} covering={covering && shelf.roomToCover} alt={picture?.shows ?? ""} large={big} onChange={onChange} onCovers={(next, typing) => shelf.onCovers(cut.picture, next, typing)} />
+    <CropTool cut={cut} covers={covers} covering={covering} roomToCover={shelf.roomToCover} alt={picture?.shows ?? ""} large={big} onChange={onChange} onCovers={(make, typing) => shelf.onCovers(cut.picture, make, typing)} />
   );
   const controls = (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Toggle label={CROP_WORDS.ringOne} checked={!!cut.ring} onChange={(on) => onChange({ ...cut, ring: on ? middleOf(cut.area, { width: 0.4, height: 0.3 }) : undefined })} />
+        <Toggle label={CROP_WORDS.ringOne} checked={!!cut.ring} onChange={(on) => onChange((now) => ({ ...now, ring: on ? middleOf(now.area, { width: 0.4, height: 0.3 }) : undefined }))} />
         <Button aria-pressed={covering} onClick={() => setCovering(!covering)}>
           <EyeOff size={14} />
           {covering ? CROP_WORDS.coversDone : CROP_WORDS.coverNames}
         </Button>
         {covering ? (
-          <Button disabled={!shelf.roomToCover} onClick={() => shelf.onCovers(cut.picture, [...covers, middleOf(cut.area, { width: 0.2, height: 0.08 })])}>
+          <Button disabled={!shelf.roomToCover} onClick={() => shelf.onCovers(cut.picture, (now) => [...now, middleOf(cut.area, { width: 0.2, height: 0.08 })])}>
             <Plus size={14} />
             {CROP_WORDS.addCover}
           </Button>
@@ -96,7 +101,7 @@ function OnePicture({
   );
   return (
     <section aria-label={W.picture(at + 1, of, "")} className="space-y-2">
-      <p className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.picture(at + 1, of, picture?.title ?? "")}</p>
+      <p className="break-words text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.picture(at + 1, of, picture?.title ?? "")}</p>
       {tool(false)}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => onChoose()}>
@@ -112,19 +117,19 @@ function OnePicture({
       </div>
       {controls}
       {picture?.kind === "screenshot" ? <MadeUp id={picture.id} on={picture.madeUp ?? false} onChange={(on) => shelf.onMadeUp(picture.id, on)} /> : null}
-      <Toggle label={W.fade} checked={cut.fade ?? false} onChange={(fade) => onChange({ ...cut, fade: fade || undefined })} />
+      <Toggle label={W.fade} checked={cut.fade ?? false} onChange={(fade) => onChange((now) => ({ ...now, fade: fade || undefined }))} />
       {kind === "screens" ? (
         <Choice
           label={W.side}
           options={[{ id: "usual", name: W.usual }, { id: "left", name: W.left }, { id: "right", name: W.right }]}
           value={cut.side ?? "usual"}
-          onChange={(side) => onChange({ ...cut, side: side === "usual" ? undefined : side })}
+          onChange={(side) => onChange((now) => ({ ...now, side: side === "usual" ? undefined : side }))}
         />
       ) : null}
       {large ? (
         <Dialog onClose={() => setLarge(false)} title={CROP_WORDS.title} wide>
           <div className="space-y-4">
-            <div className="text-center">{tool(true)}</div>
+            {tool(true)}
             {controls}
             <Button tone="primary" onClick={() => setLarge(false)}>
               {CROP_WORDS.done}

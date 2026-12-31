@@ -33,8 +33,20 @@ export function firstWords(title: string, body: string): CarouselWords {
   return { title: title.trim().slice(0, L.title), slides: [{ id: newId(), kind: "cover", headline: shortened(hook, L.headline) }] };
 }
 
+/** The slide changed from how it is now, which a picture that took a moment to open may not have seen. */
 export function changeSlide(words: CarouselWords, id: string, change: (slide: CarouselSlide) => CarouselSlide): CarouselWords {
-  return { ...words, slides: words.slides.map((slide) => (slide.id === id ? change(slide) : slide)) };
+  const slide = words.slides.find((each) => each.id === id);
+  const next = slide && change(slide);
+  return !next || next === slide ? words : { ...words, slides: words.slides.map((each) => (each === slide ? next : each)) };
+}
+
+/** The pictures of a slide changed, wherever its kind keeps them. */
+export function changeCuts(slide: CarouselSlide, change: (cuts: readonly Cut[]) => readonly Cut[]): CarouselSlide {
+  const cuts = cutsOn(slide);
+  const next = change(cuts);
+  if (next === cuts) return slide;
+  if (slide.kind === "screens") return { ...slide, cuts: next.slice(0, L.cuts) };
+  return slide.kind === "cover" || slide.kind === "phone" ? { ...slide, cut: next[0] } : slide;
 }
 
 /** Puts a slide after another, or first when there is none. */

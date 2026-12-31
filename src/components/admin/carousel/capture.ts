@@ -20,6 +20,9 @@ export async function askForScreen(): Promise<MediaStream | NoScreen> {
 
 export const stopSharing = (stream: MediaStream): void => stream.getTracks().forEach((track) => track.stop());
 
+/** How many of a screen's pixels across make one of the page's, by the screen this page is on. */
+export const screenDensity = (): number => Math.min(4, Math.max(1, window.devicePixelRatio || 1));
+
 /** What Brand takes for one picture. */
 const MOST = 8_000_000;
 

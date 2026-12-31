@@ -18,7 +18,7 @@ const post = { id: "hub", type: "hub", channel: "linkedin", role: "LinkedIn post
 const plan = (id: string, tenantId = "ten_A") =>
   ContentPlanSchema.parse({
     id, tenantId, workspaceId: "ws_1", name: "The early start", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "linkedin" },
-    graph: { nodes: [post, { ...post, id: "made", status: "approved", carousel: CAROUSEL }, { ...post, id: "x", channel: "x" }], edges: [] }, createdAt: T, updatedAt: T,
+    graph: { nodes: [post, { ...post, id: "made", status: "approved", carousel: CAROUSEL }, { ...post, id: "emptied", carousel: { version: 5, title: "", slides: [] } }, { ...post, id: "x", channel: "x" }], edges: [] }, createdAt: T, updatedAt: T,
   });
 const open = async ({ post = "hub", planId = "plan_1", workspaceId = "ws_1" }: { post?: string; planId?: string; workspaceId?: string } = {}) =>
   (await Page({ params: Promise.resolve({ workspaceId, planId }), searchParams: Promise.resolve({ post }) })).props;
@@ -46,14 +46,19 @@ describe("the page a carousel is made on", () => {
     const { start, ...rest } = await open();
     expect(start).toEqual({ title: "The early start", slides: [{ id: expect.any(String), kind: "cover", headline: "We start at four." }] });
     expect(rest).toEqual({
-      workspaceId: "ws_1", planId: "plan_1", nodeId: "hub", version: 0, approved: false, body: post.body,
+      workspaceId: "ws_1", planId: "plan_1", nodeId: "hub", saved: false, version: 0, approved: false, body: post.body,
       pictures: [{ id: "people", title: "The people", kind: "screenshot", shows: "Five new sign-ups", madeUp: true }, { id: "loaf", title: "The loaf", kind: "graphic" }],
     });
   });
 
   it("goes on from the one it has, and says whether the post is approved", async () => {
-    const { start, version, approved } = await open({ post: "made" });
-    expect([start, version, approved]).toEqual([{ title: CAROUSEL.title, slides: CAROUSEL.slides }, 4, true]);
+    const { start, saved, version, approved } = await open({ post: "made" });
+    expect([start, saved, version, approved]).toEqual([{ title: CAROUSEL.title, slides: CAROUSEL.slides }, true, 4, true]);
+  });
+
+  it("starts again after every slide was taken away, over the version that did it", async () => {
+    const { start, saved, version } = await open({ post: "emptied" });
+    expect([start.slides, saved, version]).toEqual([[expect.objectContaining({ kind: "cover", headline: "We start at four." })], false, 5]);
   });
 
   it("isn't there while the feature is off, for a post of another kind, or for anything that isn't the brand's", async () => {

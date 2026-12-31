@@ -2,7 +2,7 @@ import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, betaLine, readsTitleOf } from "@/components/admin/connectors/words";
-import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled, isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled, isGa4ActionsEnabled, isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
 import { CUTOFF_WORDS } from "@/lib/connectors/signals/cutoffWords";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
@@ -227,7 +227,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * a suggestion is kept with its numbers (isPicksKeptEnabled), and `resultsKept` whether what each
  * article got from Google is added up before its days go (isRuleResultsKeptEnabled), and
  * `signalCutoffs` whether a brand may move how big a number a suggestion needs
- * (isSignalCutoffLearningEnabled).
+ * (isSignalCutoffLearningEnabled). `brandResult` and `siteActions` are whether a brand picks one number,
+ * and whether that can be something done on its site (isBrandResultEnabled, isGa4ActionsEnabled).
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -245,6 +246,7 @@ export default function ConnectedDataHelp({
   resultsKept = isRuleResultsKeptEnabled(),
   signalCutoffs = isSignalCutoffLearningEnabled(),
   brandResult = isBrandResultEnabled(),
+  siteActions = isGa4ActionsEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
@@ -316,6 +318,13 @@ export default function ConnectedDataHelp({
               <li>
                 Your payments taken, week by week, when you pick them as the one number you want more of. YouGrow reads each week&apos;s by
                 itself and keeps its total until you disconnect Stripe (<Open href="/help/see-what-moved">See what moved</Open>).
+              </li>
+            ) : null}
+            {siteActions && brandResult ? (
+              <li>
+                How often one thing is done on your site, such as a booking or an order, week by week, when you pick it as the one number you
+                want more of. YouGrow asks Google Analytics about each week by itself and keeps its total until you disconnect it (
+                <Open href="/help/see-what-moved">See what moved</Open>).
               </li>
             ) : null}
             {chartmogul ? (

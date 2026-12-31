@@ -15,9 +15,11 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Only what the site marks as a key event can be picked. A site sends dozens of events, and marking is how its owner says which ones matter.
 - How often is every time the event happened, and not Google's own count of key events. That one starts on the day somebody marks it, and a brand that marks its bookings today should still see last week's.
 - Google is asked live: when an admin picks, and then once a week for the number and for what brought it. The plan was to collect it each day beside the totals. A week is counted once, from the Wednesday, when Google has finished with its days, so a daily copy would keep every action and page of a site for 90 days and tell nobody anything more.
+- What brought it is the tag on the link its visit began with, else the article that visit began on. An email's tag counts as a post's does here, as a newsletter's readers and a journey's people place orders too. While Google can't say, the week waits as it does for the number, twice at most, and is then kept with its number alone.
+- A week with none is a 0, and says when the last one before it was, in the three months a read goes back: a site that stopped sending an action looks like a quiet week.
 - Vizzy's own reads of a connection leave this stream out, as they have no way to name an action. Vizzy gets the weeks that were kept, like the card.
 
-**Consequences.** It is what Google Analytics saw. Somebody who turns its cookies down is never in it, so it can be lower than the orders in the shop's own list. The seven days are the property's own, as a payment tool's are.
+**Consequences.** It is what Google Analytics saw. Somebody who turns its cookies down may not be in it, so it can be lower than the orders in the shop's own list. The seven days are the property's own, as a payment tool's are. Google gives the first page of a visit as a path with no site in front of it, so when two of a brand's articles have the same path on two sites, neither gets the count.
 
 ---
 

@@ -130,4 +130,36 @@ describe("the See what moved help switch", { timeout: 30_000 }, () => {
     // The drawer can't read a server switch, so it is told.
     expect(text("see-what-moved", { linkTags: true })).toContain(LINK_TAGS_WORDS.toggle);
   });
+
+  it("tells of something done on their site only where this copy reads it, and how to get it into the list", async () => {
+    const GA = "Google Analytics 4";
+    const site = { CONNECTORS_ENABLED: "true", CONNECTOR_GA4_ENABLED: "true", CONNECTOR_GA4_ACTIONS_ENABLED: "true" };
+    const missing = "Is what you want missing from your site's list? In Google Analytics, open **Admin** and press **Events** under **Data display**.";
+    const weekly = "YouGrow asks Google Analytics about each week by itself and keeps its total until you disconnect it";
+    const on = await load(true, site);
+    for (const page of [on.text("see-what-moved"), on.text("see-what-moved", { siteActions: true })]) {
+      expect(page).toContain(`Choose **${words.signups}**, **${words.payments}**, **${words.site}** or **${words.app}**.`);
+      expect(page).toContain(missing);
+      expect(page).toContain(`**${words.site}**: it was done in a visit that began with a tagged link you posted or sent, or on your article.`);
+      expect(page).toContain(`For sign-ups and your site, tick **${LINK_TAGS_WORDS.toggle}**`);
+      for (const said of [words.nothingMarked(GA), words.inexact(GA), words.notTraced(GA)]) expect(page).toContain(said);
+      expect([...dashesIn(page), ...aiTellsIn(page)]).toEqual([]);
+    }
+    expect(on.text("connected-data")).toContain(`${weekly} ([See what moved](${ORIGIN}/help/see-what-moved.md)).`);
+    vi.unstubAllEnvs();
+    // With no tagged links only an article can bring it.
+    const untagged = (await load(true, { ...site, LINK_TAGS_ENABLED: "" })).text("see-what-moved");
+    expect(untagged).toContain(`**${words.site}**: it was done in a visit that began on your article. Posts and emails have no count.`);
+    expect(untagged).toContain("For sign-ups and your site, only an article can show who it brought.");
+    expect(untagged).not.toMatch(/tagged/i);
+    vi.unstubAllEnvs();
+    // Its own switch does nothing without Google Analytics, nor without a number to pick.
+    for (const [number, also] of [[true, {}], [true, { ...site, CONNECTOR_GA4_ENABLED: "" }], [false, site]] as const) {
+      const { text } = await load(number, also);
+      if (number) expect(text("see-what-moved")).toContain(`Choose **${words.signups}**, **${words.payments}** or **${words.app}**.`);
+      if (number) for (const never of [words.site, GA, missing]) expect(text("see-what-moved")).not.toContain(never);
+      expect(text("connected-data")).not.toContain(weekly);
+      vi.unstubAllEnvs();
+    }
+  });
 });

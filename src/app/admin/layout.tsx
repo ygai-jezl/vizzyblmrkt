@@ -44,7 +44,7 @@ import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
-import { isAiAnswersPlanningEnabled, isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isAiAnswersPlanningEnabled, isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled, isGa4ActionsEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
@@ -273,6 +273,7 @@ export default async function AdminLayout({
               consentWording={isConsentWordingEnabled()}
               linkTags={isLinkTagsEnabled()}
               brandResult={brandResult}
+              siteActions={isGa4ActionsEnabled()}
               deckLooks={isRaiseDeckLooksEnabled()}
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}

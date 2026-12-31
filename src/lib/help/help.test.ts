@@ -481,8 +481,9 @@ function isAppMessage(message: string): boolean {
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
-  // One number's line for an action an app has never sent, built with a made-up name.
-  if (message === RESULT_WORDS.neverSent("Your app")) return true;
+  // One number's lines, built with a made-up app and day, and the tool that sees a site.
+  const [GA, W] = ["Google Analytics 4", RESULT_WORDS];
+  if ([W.neverSent("Your app"), W.nothingMarked(GA), W.lastOne("Tuesday 9 February", GA), W.inexact(GA), W.notTraced(GA)].includes(message)) return true;
   // The rules card's line when a read of the recorded chats failed, built with a made-up day.
   if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.

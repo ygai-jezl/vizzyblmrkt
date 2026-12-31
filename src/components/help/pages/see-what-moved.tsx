@@ -1,6 +1,8 @@
+import type { ReactNode } from "react";
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isBrandStrategyUiEnabled } from "@/lib/brandStrategy/flags";
+import { isGa4ActionsEnabled } from "@/lib/connectors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
@@ -13,9 +15,14 @@ import { RESULT_WORDS as W } from "@/lib/results/words";
  * See what moved (Work task 82, BRAND_RESULT_ENABLED, src/lib/help/pages.ts): pick the one number, read
  * its week on Insights, what counts as coming from something, a week with no number, and where else the
  * number shows. The screens' own words come from src/lib/results/words.ts. With link tags on (`linkTags`,
- * LINK_TAGS_ENABLED) it says to tick them, since a post is matched to a sign-up by its tag.
+ * LINK_TAGS_ENABLED) it says to tick them, since a post is matched to a sign-up by its tag. With
+ * something on the brand's site to pick too (`siteActions`, CONNECTOR_GA4_ACTIONS_ENABLED) it says how
+ * to get it into the list, and what counts as bringing it.
  */
-export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+/** The tool that sees a brand's site, as every screen names it. */
+const GA = "Google Analytics 4";
+
+export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteActions = isGa4ActionsEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   // The quarter's goal is on the Strategy tab, where this copy has one.
   const strategy = isBrandStrategyUiEnabled();
   return (
@@ -35,6 +42,12 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
               For payments, the tool that takes them connected on <Open href="/admin/account/connections">Settings › Connections</Open>, and
               shared with your team and Vizzy
             </li>
+            {siteActions ? (
+              <li>
+                For something on your site, such as a booking or an order, {GA} connected and shared the same way, with that action marked
+                there as a key event
+              </li>
+            ) : null}
             <li>
               For something in your app, your app connected with its actions (
               <Open href="/help/connect-your-product">Connect your product</Open>)
@@ -56,9 +69,15 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           Open <Open href="/admin/analytics">Insights › Overview</Open>. At the top it asks <strong>{W.pickTitle}</strong>
         </li>
         <li>
-          Choose <strong>{W.signups}</strong>, <strong>{W.payments}</strong> or <strong>{W.app}</strong>. For your app, say which action
-          counts, such as a booking or a first order. With more than one account at a payments tool, say which: one you made only to try
-          it, such as a Stripe sandbox, is in the list by its own name.
+          Choose <strong>{W.signups}</strong>, <strong>{W.payments}</strong>
+          {siteActions ? (
+            <>
+              , <strong>{W.site}</strong>
+            </>
+          ) : null}{" "}
+          or <strong>{W.app}</strong>.{siteActions ? <> For your site, the list is what it marks as a key event in {GA}.</> : null} For your
+          app, say which action counts, such as a booking or a first order. With more than one account at a payments tool, say which: one
+          you made only to try it, such as a Stripe sandbox, is in the list by its own name.
         </li>
         <li>Look at what it came to last week, beside it. If you see a number there, YouGrow can count it.</li>
         {linkTags ? (
@@ -75,6 +94,14 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         A choice that can&apos;t be counted yet has a link that says what to do: <strong>{W.connect}</strong>, <strong>{W.share}</strong>,{" "}
         <strong>{W.fix}</strong> or <strong>{W.setUp}</strong>. One you don&apos;t see isn&apos;t offered on your copy of YouGrow.
       </P>
+      {siteActions ? (
+        <P>
+          Is what you want missing from your site&apos;s list? In Google Analytics, open <strong>Admin</strong> and press{" "}
+          <strong>Events</strong> under <strong>Data display</strong>. Find it on the <strong>Recent events</strong> tab and press the star
+          next to it, which takes the Editor role there. Then reload the page in YouGrow. The times it happened before you marked it count
+          too.
+        </P>
+      ) : null}
       <P>
         To pick another, an admin presses <strong>{W.change}</strong>. YouGrow counts the newest week it can for it, usually within the hour.
         The number you had keeps its weeks, so they are there if you go back to it.
@@ -89,6 +116,7 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         <li>
           <strong>Your number</strong>, and how far it is from the week before. A sign-up you delete before the week shows isn&apos;t in it.
           One you delete later still is. An action counts each time your app sends it, so your team&apos;s own tests of it are in there too.
+          {siteActions ? <> On your site it counts each time Google Analytics saw it, so someone who turned its cookies down may not be in it.</> : null}
         </li>
         <li>
           <strong>The last {WEEKS_SHOWN} weeks</strong>, a bar for each. Point at a bar to see its number, or press{" "}
@@ -127,6 +155,20 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           often they did it. The journey needs <strong>Track clicks</strong> on, in its Settings. Your app can&apos;t say which post or
           newsletter brought them, so those have no count.
         </li>
+        {siteActions ? (
+          <li>
+            <strong>{W.site}</strong>:{" "}
+            {linkTags ? (
+              <>
+                it was done in a visit that began with a tagged link you posted or sent, or on your article. Here a link in a newsletter or a
+                journey email counts as one in a post does.
+              </>
+            ) : (
+              <>it was done in a visit that began on your article. Posts and emails have no count.</>
+            )}{" "}
+            Each time it was done in that visit counts.
+          </li>
+        ) : null}
         <li>
           <strong>{W.payments}</strong>: none can be matched. A payments tool doesn&apos;t say what brought a payment.
         </li>
@@ -156,10 +198,17 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
         An action your app has never sent has no number either, because a 0 would say nobody did it. Its first week starts on the day the
         first one arrives. If your brand was stopped for some of a week, that week has no number for sign-ups or for something in your
         app: nobody could sign up then and what your app sent was refused, so a count would be too low.
+        {siteActions ? (
+          <>
+            {" "}
+            For something on your site a week with none is a 0, and the card says when the last one was: a site that has stopped sending them
+            looks the same as a quiet week.
+          </>
+        ) : null}
       </P>
       <P>
-        If you stop your team or Vizzy reading a payments tool, no new week is counted, and the weeks you have stay for everyone to see. If you
-        disconnect it, they are deleted with everything else YouGrow kept from it. Connected again, it counts as new, and so does an app:
+        If you stop your team or Vizzy reading the tool your number comes from, no new week is counted, and the weeks you have stay for
+        everyone to see. If you disconnect it, they are deleted with everything else YouGrow kept from it. Connected again, it counts as new, and so does an app:
         press <strong>{W.change}</strong> and pick your number again.
       </P>
 
@@ -193,6 +242,20 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
               ).
             </>,
           ],
+          ...(siteActions
+            ? ([
+                [W.nothingMarked(GA), <>Mark it there as above. Until then you can pick one of the others.</>],
+                [
+                  W.lastOne("Tuesday 9 February", GA),
+                  <>
+                    Do it once yourself on your site, and look for it in the Realtime report in Google Analytics. If it isn&apos;t there, whoever
+                    looks after your site can put it back.
+                  </>,
+                ],
+                [W.inexact(GA), <>Google worked it out from part of your visits, or left some out to protect people. Take it as about right.</>],
+                [W.notTraced(GA), <>Your number is right. Only what brought them is missing, for that week alone.</>],
+              ] as Array<[string, ReactNode]>)
+            : []),
           [W.notOffered, <>The tool or the action was changed while you were choosing. Reload the page and pick again.</>],
           [W.member, <>Ask an admin of your brand to pick or change it.</>],
           [
@@ -201,10 +264,11 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
               Your number is right. They may have come another way, or later.{" "}
               {linkTags ? (
                 <>
-                  For sign-ups, tick <strong>{LINK_TAGS_WORDS.toggle}</strong> if it isn&apos;t ticked, so new posts can show who they brought.
+                  For sign-ups{siteActions ? " and your site" : null}, tick <strong>{LINK_TAGS_WORDS.toggle}</strong> if it isn&apos;t ticked, so
+                  new posts can show who they brought.
                 </>
               ) : (
-                <>For sign-ups, only an article can show who it brought.</>
+                <>For sign-ups{siteActions ? " and your site" : null}, only an article can show who it brought.</>
               )}{" "}
               For something in your app, turn on <strong>Track clicks</strong> in the Settings of the journeys you send.
             </>,

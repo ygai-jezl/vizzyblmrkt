@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seedSite, SITE_CONNECTION, siteCatalog } from "@/lib/connectors/testing/siteActions";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog } from "@/lib/connectors/testing/stripeMonths";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { getTenantById } from "@/lib/tenant";
@@ -8,7 +9,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { numberKey, ResultNumberSchema, sameNumber, type ResultNumber } from "@/lib/types/brandResult";
 import { isBrandResultEnabled } from "./flags";
 import { optionFor, pickable, resultOptions } from "./options";
-import { BOOKINGS, KILN, NO_EVENTS, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, KILN, NO_EVENTS, ORDERS, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { RESULT_WORDS as W } from "./words";
 
@@ -51,6 +52,8 @@ describe("what a brand can pick", () => {
     expect(o).toEqual({
       signups: { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow" },
       payments: { state: "not_connected", could: [{ tool: "Stripe", href: "/admin/account/connections/stripe" }] },
+      // No tool this copy offers sees what people do on a site.
+      site: null,
       app: { state: "no_product", href: "/admin/products" },
     });
     expect(pickable(o)).toEqual([o.signups]);
@@ -210,6 +213,47 @@ describe("what a brand can pick", () => {
     ];
     for (const n of never) expect(optionFor(o, numberKey(n)), JSON.stringify(n)).toBeNull();
     for (const key of ["", "payments", "event|pcn_club", "Waitlist sign-ups"]) expect(optionFor(o, key), key).toBeNull();
+  });
+});
+
+describe("what people do on the site", () => {
+  const GA = "Google Analytics 4";
+  const both = () => ({ db, catalog: () => [...stripeCatalog(), ...siteCatalog()] });
+  const site = async () => (await resultOptions(KILN, both())).site;
+  const own = (id: string, more: Record<string, unknown>) => db.seed("data_connections", id, { ...db.raw("data_connections", id)!, ...more });
+
+  it("asks for the tool that sees it, then names its account, and lists none of it until somebody asks", async () => {
+    expect(await site()).toEqual({ state: "not_connected", could: [{ tool: GA, href: "/admin/account/connections/google-analytics" }] });
+    await seedSite(KILN, db);
+    await seedStripe(KILN, db);
+    const o = await resultOptions(KILN, both());
+    expect(o.site).toEqual({ state: "ready", tool: GA, accounts: [{ connectionId: SITE_CONNECTION, source: GA }] });
+    expect(o.payments).toMatchObject({ state: "ready", tool: "Stripe" });
+    expect(pickable(o).map((x) => x.number.kind)).toEqual(["signups", "payments"]);
+    // So a save can't take one from here: what is marked now is asked of the tool.
+    expect(optionFor(o, numberKey(ORDERS.number))).toBeNull();
+  });
+
+  it("says what is in the way while the tool can't be read, as for payments", async () => {
+    await seedSite(KILN, db);
+    const href = `/admin/account/connections/connected?c=${SITE_CONNECTION}`;
+    const { grants, health } = db.raw("data_connections", SITE_CONNECTION)!;
+    own(SITE_CONNECTION, { grants: [{ to: "members", can: "read" }] });
+    expect(await site()).toEqual({ state: "not_shared", tool: GA, href });
+    own(SITE_CONNECTION, { grants, health: { ...(health as object), state: "broken" } });
+    expect(await site()).toMatchObject({ state: "failed", tool: GA, href });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const o = await resultOptions(KILN, { ...both(), db: failingFirestore(db, { collections: ["data_connections"] }) });
+    expect([o.site, o.payments]).toEqual([{ state: "unread" }, { state: "unread" }]);
+    // A list this copy doesn't have isn't one that couldn't be read.
+    expect((await resultOptions(KILN, { db: failingFirestore(db, { collections: ["data_connections"] }), catalog: siteCatalog })).payments).toBeNull();
+  });
+
+  it("names each of two sites by whose it is", async () => {
+    await seedSite(KILN, db, SITE_CONNECTION, { label: "Kiln shop" });
+    await seedSite(KILN, db, "dcn_madeupsitebbbbbbbbbb", { label: "Kiln blog" });
+    const found = await site();
+    expect(found?.state === "ready" && [found.tool, ...found.accounts.map((a) => a.source).sort()]).toEqual([GA, `${GA} for Kiln blog`, `${GA} for Kiln shop`]);
   });
 });
 

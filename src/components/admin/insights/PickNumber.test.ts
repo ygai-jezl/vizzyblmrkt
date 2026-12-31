@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultOption, ResultOptions } from "@/lib/results/options";
+import type { AccountActions } from "@/lib/results/siteActions";
 import { RESULT_WORDS as W } from "@/lib/results/words";
 
 /** What do you want more of?, clicked through: what can be picked, what each came to, and what each refusal says. */
@@ -19,12 +20,22 @@ const PAYMENTS: ResultOption = { number: { kind: "payments", connectionId: "dcn_
 const action = (event: string, name: string, connectionId = "pcn_club", source = "Kiln Club"): ResultOption => ({ number: { kind: "event", connectionId, event }, name, source });
 const BOOKED = action("workshop.booked", "Workshop bookings");
 const JOINED = action("member.joined", "member.joined");
-const NONE: ResultOptions = { signups: SIGNUPS, payments: { state: "not_connected", could: [{ tool: "Stripe", href: "/connect/stripe" }] }, app: { state: "no_product", href: "/admin/products" } };
-const ALL: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [PAYMENTS] }, app: { state: "ready", options: [BOOKED, JOINED] } };
+const NONE: ResultOptions = { signups: SIGNUPS, payments: { state: "not_connected", could: [{ tool: "Stripe", href: "/connect/stripe" }] }, site: null, app: { state: "no_product", href: "/admin/products" } };
+const ALL: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [PAYMENTS] }, site: null, app: { state: "ready", options: [BOOKED, JOINED] } };
 const SANDBOX: ResultOption = { ...PAYMENTS, number: { kind: "payments", connectionId: "dcn_sandbox" }, source: "Stripe for Kiln sandbox" };
 const REAL: ResultOption = { ...PAYMENTS, source: "Stripe for Harbour Kiln Pottery" };
 /** The same tool connected twice. */
-const TWO: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [SANDBOX, REAL] }, app: null };
+const TWO: ResultOptions = { signups: SIGNUPS, payments: { state: "ready", tool: "Stripe", options: [SANDBOX, REAL] }, site: null, app: null };
+const GA = "Google Analytics 4";
+const SHOP = { connectionId: "dcn_shop", source: GA };
+/** Whose site is seen, before anybody asks what it marks. */
+const SITE: ResultOptions = { ...ALL, site: { state: "ready", tool: GA, accounts: [SHOP] } };
+/** What an account marks, with what each came to last week. */
+const marks = (account: { connectionId: string; source: string }, ...actions: Array<[action: string, name: string, said: string]>): AccountActions => ({
+  ...account,
+  actions: actions.map(([name, label, was]) => ({ number: { kind: "action", connectionId: account.connectionId, action: name }, name: label, source: account.source, said: was })),
+});
+const ORDERS = marks(SHOP, ["order_placed", "Order placed", "14 last week"], ["purchase", "Purchase", "0 last week"]);
 
 let root: Root;
 let host: HTMLDivElement;
@@ -33,6 +44,8 @@ let sent: unknown[];
 /** What the server says of last week, by key, and of a save. */
 let said: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
 let saved: () => Response | Promise<Response>;
+/** What it says the site marks. */
+let siteList: (init?: RequestInit) => Response | Promise<Response>;
 
 const rows = () => [...host.querySelectorAll("label")].map((l) => ({ words: [...l.querySelectorAll("span span")].map((s) => s.textContent), radio: l.querySelector("input")!, beside: l.parentElement! }));
 const row = (name: string) => rows().find((r) => r.words[0] === name)!;
@@ -59,6 +72,7 @@ beforeEach(() => {
   sent = [];
   said = {};
   saved = () => Response.json({});
+  siteList = () => Response.json({ accounts: [ORDERS] });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -66,7 +80,12 @@ beforeEach(() => {
         sent.push([url, JSON.parse(String(init.body))]);
         return saved();
       }
-      const key = new URL(url, "http://localhost").searchParams.get("number")!;
+      const query = new URL(url, "http://localhost").searchParams;
+      if (query.get("actions") === "1") {
+        asked.push("the site");
+        return siteList(init);
+      }
+      const key = query.get("number")!;
       asked.push(key);
       return said[key]!(init);
     }),
@@ -100,6 +119,9 @@ describe("what there is to pick", () => {
     ["tools that couldn't be looked up", { ...NONE, payments: { state: "unread" }, app: null }, "Payments taken", W.notChecked, []],
     ["an app that has named no actions", { ...NONE, payments: null, app: { state: "no_events", product: "Kiln Club", href: "/k" } }, "Something in your app", "Kiln Club is connected, but hasn't named any actions yet", [["Set it up", "/k"]]],
     ["an app that couldn't be looked up", { ...NONE, payments: null, app: { state: "unread" } }, "Something in your app", W.notChecked, []],
+    ["a tool for their site that isn't connected", { ...NONE, payments: null, site: { state: "not_connected", could: [{ tool: GA, href: "/g" }] }, app: null }, W.site, "Such as a booking or an order, from Google Analytics 4", [["Connect", "/g"]]],
+    ["a tool for their site that isn't shared", { ...NONE, payments: null, site: { state: "not_shared", tool: GA, href: "/g" }, app: null }, W.site, "Google Analytics 4 isn't shared with your team and Vizzy yet", [["Share it", "/g"]]],
+    ["a tool for their site that couldn't be looked up", { ...NONE, payments: null, site: { state: "unread" }, app: null }, W.site, W.notChecked, []],
   ])("says so for %s", async (_name, options, name, hint, to) => {
     await mount(options);
     expect(row(name).words).toEqual([name, hint]);
@@ -108,7 +130,7 @@ describe("what there is to pick", () => {
   });
 
   it("leaves out what this copy of YouGrow doesn't have", async () => {
-    await mount({ signups: SIGNUPS, payments: null, app: null });
+    await mount({ signups: SIGNUPS, payments: null, site: null, app: null });
     expect(rows().map((r) => r.words[0])).toEqual(["Waitlist sign-ups"]);
   });
 
@@ -299,6 +321,144 @@ describe("picking one", () => {
     expect(payments!.textContent).toBe(W.countingLast);
     await act(async () => answer(Response.json({ said: "£700 last week" })));
     expect([payments!.textContent, places()[1] === payments, action!.textContent]).toEqual(["£700 last week", true, ""]);
+  });
+});
+
+describe("something on their site", () => {
+  const here = () => row(W.site);
+  const beside = () => here().beside.textContent!;
+  const offered = () => [...here().beside.querySelectorAll("option")].map((o) => [o.value, o.textContent]);
+
+  it("is looked up once its row is taken, and never when the page opens", async () => {
+    let answer!: (r: Response) => void;
+    siteList = () => new Promise((resolve) => (answer = resolve));
+    await mount(SITE);
+    expect(rows().map((r) => r.words[0])).toEqual([W.signups, W.payments, W.site, W.app]);
+    expect([here().words[1], beside().includes(W.siteLooking(GA)), asked]).toEqual(["Such as a booking or an order, from Google Analytics 4", false, []]);
+    await choose(W.site);
+    expect([beside().includes("Checking what's marked in Google Analytics 4"), use()!.disabled, asked]).toEqual([true, true, ["the site"]]);
+    await act(async () => answer(Response.json({ accounts: [ORDERS] })));
+    expect(beside()).not.toContain(W.siteLooking(GA));
+    // They say which: a site marks things nobody wants more of.
+    expect([offered(), use()!.disabled]).toEqual([[["", W.siteChoose], ["action|dcn_shop|order_placed", "Order placed"], ["action|dcn_shop|purchase", "Purchase"]], true]);
+    expect(beside()).toContain("Not here? Mark it as a key event in Google Analytics 4, then reload this page.");
+  });
+
+  it("says what each came to without asking again, and is saved by its key", async () => {
+    await mount({ ...SITE, app: null });
+    await choose(W.site);
+    await chooseAction("action|dcn_shop|purchase");
+    expect(beside()).toContain("0 last week");
+    await chooseAction("action|dcn_shop|order_placed");
+    expect(beside()).toContain("14 last week");
+    expect(asked).toEqual(["the site"]);
+    await press();
+    expect(sent).toEqual([["/api/admin/insights/result", { number: "action|dcn_shop|order_placed" }]]);
+  });
+
+  it("is looked up once, also when they go to another row before it is in", async () => {
+    let answer!: (r: Response) => void;
+    let gone = false;
+    siteList = (init) => new Promise((resolve) => ((answer = resolve), init!.signal!.addEventListener("abort", () => (gone = true))));
+    await mount(SITE);
+    await choose(W.site);
+    await choose(W.signups);
+    expect([gone, beside().includes(W.siteLooking(GA))]).toEqual([false, false]);
+    await act(async () => answer(Response.json({ accounts: [ORDERS] })));
+    // Its row says nothing of it while they are at another.
+    expect([row(W.signups).radio.checked, beside().includes("Not here?")]).toEqual([true, false]);
+    await choose(W.site);
+    expect([asked, offered().length]).toEqual([["the site"], 3]);
+  });
+
+  it("is let go of when they leave the page", async () => {
+    let gone = false;
+    siteList = (init) => new Promise(() => init!.signal!.addEventListener("abort", () => (gone = true)));
+    await mount(SITE);
+    await choose(W.site);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(gone).toBe(true);
+  });
+
+  it("just takes the only one there is", async () => {
+    siteList = () => Response.json({ accounts: [marks(SHOP, ["purchase", "Purchase", "0 last week"])] });
+    await mount({ ...SITE, app: null });
+    await choose(W.site);
+    expect([here().words[1], host.querySelector("select"), use()!.disabled]).toEqual(["Purchase, from Google Analytics 4", null, false]);
+    expect(beside()).toContain("0 last week");
+    expect(beside()).toContain("Not here?");
+  });
+
+  it("says what to do when nothing is marked", async () => {
+    siteList = () => Response.json({ accounts: [marks(SHOP)] });
+    await mount(SITE);
+    await choose(W.site);
+    expect(beside()).toContain("Nothing is marked as a key event in Google Analytics 4 yet. Mark a booking or an order there, then reload this page.");
+    expect([beside().includes("Not here?"), use()!.disabled]).toEqual([false, true]);
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["the app says no", () => Response.json({ error: "unread" }, { status: 503 })],
+    ["nothing answers", () => Promise.reject(new Error("offline"))],
+    ["the answer isn't one", () => new Response("<html>", { status: 200 })],
+  ])("says it couldn't be checked when %s, and never that nothing is marked", async (_name, answer) => {
+    siteList = answer;
+    await mount(SITE);
+    await choose(W.site);
+    expect(beside()).toContain(W.notChecked);
+    expect([beside().includes("Nothing is marked"), use()!.disabled]).toEqual([false, true]);
+  });
+
+  it("keeps two sites' actions apart, and says of one that can't be read why, with where to put it right", async () => {
+    const [shop, blog] = [{ connectionId: "dcn_shop", source: `${GA} for Kiln shop` }, { connectionId: "dcn_blog", source: `${GA} for Kiln blog` }];
+    siteList = () => Response.json({ accounts: [marks(shop, ["order_placed", "Order placed", "14 last week"]), marks(blog, ["order_placed", "Order placed", "2 last week"])] });
+    await mount({ ...SITE, site: { state: "ready", tool: GA, accounts: [shop, blog] }, app: null });
+    await choose(W.site);
+    expect([...host.querySelectorAll("optgroup")].map((g) => [g.label, g.querySelector("option")!.value])).toEqual([[shop.source, "action|dcn_shop|order_placed"], [blog.source, "action|dcn_blog|order_placed"]]);
+    await chooseAction("action|dcn_blog|order_placed");
+    expect(beside()).toContain("2 last week");
+
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    siteList = () => Response.json({ accounts: [{ ...marks(shop), problem: { said: "Google Analytics 4 for Kiln shop has been paused since 2 November.", href: "/s" } }, marks(blog, ["order_placed", "Order placed", "2 last week"])] });
+    await mount({ ...SITE, site: { state: "ready", tool: GA, accounts: [shop, blog] }, app: null });
+    await choose(W.site);
+    expect(here().words[1]).toBe("Order placed, from Google Analytics 4 for Kiln blog");
+    expect(beside()).toContain("Google Analytics 4 for Kiln shop has been paused since 2 November.");
+    expect(links()).toEqual([["Check it", "/s"]]);
+  });
+
+  it("says why the only one can't be read, and nothing of what it marks", async () => {
+    siteList = () => Response.json({ accounts: [{ ...marks(SHOP), problem: { said: W.notChecked } }] });
+    await mount(SITE);
+    await choose(W.site);
+    expect(beside()).toContain(W.notChecked);
+    expect([beside().includes("Nothing is marked"), beside().includes("Not here?"), links().length, use()!.disabled]).toEqual([false, false, 0, true]);
+  });
+
+  it("asks for nothing on behalf of a member, who can pick none", async () => {
+    await mount(SITE, { isAdmin: false });
+    expect([here().radio.disabled, asked]).toEqual([true, []]);
+  });
+
+  it("starts at the one they have, once the list is in", async () => {
+    await mount({ ...SITE, app: null }, { picked: "action|dcn_shop|purchase" });
+    expect([here().radio.checked, host.querySelector("select")!.value, use()!.disabled, asked]).toEqual([true, "action|dcn_shop|purchase", false, ["the site"]]);
+    expect(beside()).toContain("0 last week");
+    // Another they choose goes before it.
+    await chooseAction("action|dcn_shop|order_placed");
+    expect(host.querySelector("select")!.value).toBe("action|dcn_shop|order_placed");
+  });
+
+  it("starts at none when the one they have isn't marked any more, or its account is gone", async () => {
+    await mount({ ...SITE, app: null }, { picked: "action|dcn_shop|tour_booked" });
+    expect([here().radio.checked, host.querySelector("select")!.value, use()!.disabled]).toEqual([true, "", true]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount({ ...SITE, app: null }, { picked: "action|dcn_gone|order_placed" });
+    expect([rows().some((r) => r.radio.checked), use()!.disabled]).toEqual([false, true]);
+    expect(links()).toContainEqual([W.keep, "/admin/analytics"]);
   });
 });
 

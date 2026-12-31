@@ -11,8 +11,16 @@ export const RESULT_WORDS = {
   app: "Something in your app",
   appHint: "Such as a booking or a first order",
   appChoose: "Choose an action",
-  /** The one action an app has named, where a product with several says only where they are from. */
-  oneAction: (name: string, product: string) => `${name}, from ${product}`,
+  site: "Something on your site",
+  siteHint: (tool: string) => `Such as a booking or an order, from ${tool}`,
+  siteChoose: "Choose what to count",
+  siteLooking: (tool: string) => `Checking what's marked in ${tool}`,
+  /** What Google Analytics calls something a site marks as worth counting. */
+  nothingMarked: (tool: string) => `Nothing is marked as a key event in ${tool} yet. Mark a booking or an order there, then reload this page.`,
+  /** Google Analytics marks purchases by itself, so there can be a list without what they are after. */
+  notListed: (tool: string) => `Not here? Mark it as a key event in ${tool}, then reload this page.`,
+  /** The one thing an app has named or a site marks, where several say only where they are from. */
+  oneAction: (name: string, source: string) => `${name}, from ${source}`,
   countedByUs: "Counted by YouGrow",
   from: (source: string) => `From ${source}`,
   /** One of several accounts with a tool, as Settings, Connections names it. */
@@ -30,6 +38,9 @@ export const RESULT_WORDS = {
   setUp: "Set it up",
   notChecked: "We couldn't check this just now. Reload the page to try again.",
   lastWeek: (said: string) => `${said} last week`,
+  /** Early in the week, for what a tool may still add to. */
+  soFar: (said: string) => `${said} so far`,
+  about: (n: string) => `About ${n}`,
   countingLast: "Counting last week",
   /** Early in the week a tool may still be on its last day. */
   lastNotIn: "Last week isn't all in yet",

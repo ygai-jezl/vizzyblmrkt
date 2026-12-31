@@ -86,10 +86,11 @@ export const STALE_WORDS = {
 } as const;
 
 /** Why Allow didn't work, as the screen says it. */
-export type AllowRefusal = "request_gone" | "sign_in_again" | "not_your_brand" | "connections_full_person" | "connections_full_organisation" | "too_many" | "invalid_input" | "no_organisation";
+export type AllowRefusal = "request_gone" | "builder_off" | "sign_in_again" | "not_your_brand" | "connections_full_person" | "connections_full_organisation" | "too_many" | "invalid_input" | "no_organisation";
 
 export const ALLOW_REFUSALS: Record<AllowRefusal, string> = {
   request_gone: "This sign in page was used or is older than 10 minutes. Go back to your app and connect it again.",
+  builder_off: "YouGrow doesn't take sign ins from this app now. Press Cancel to go back to it.",
   sign_in_again: "Your sign in has ended. Go back to your app and connect it again.",
   not_your_brand: "You can't connect an app to that brand. Pick one of yours.",
   connections_full_person: "You have 20 connected apps in this organisation. Disconnect one on Work keys, then try again.",

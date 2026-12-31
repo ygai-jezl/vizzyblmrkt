@@ -47,7 +47,8 @@ export function isBase44McpEnabled(): boolean {
  * key, and its Allow page has a tick for the products a brand built in Lovable. Ticked, the Sites server
  * has get_connect_kit, check_connection and propose_catalog for them. Needs Built with Lovable (the
  * connections these tools read), the Sites server (where they live) and apps signing in (how Lovable
- * connects). Off: Lovable signs in as any other app does, and one that had Products no longer opens it.
+ * connects). Off: a sign in that goes back to Lovable is refused (isForBuilderOff in src/lib/oauth/authorize.ts),
+ * and a connection that had Products no longer opens it.
  */
 export function isLovableMcpEnabled(): boolean {
   return process.env.LOVABLE_MCP_ENABLED === "true" && isLovableConnectEnabled() && isSitesMcpEnabled() && isMcpSignInEnabled();

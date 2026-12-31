@@ -27,7 +27,7 @@ import WorkKeysHelp from "./work-keys";
 const md = (body: () => unknown) => docToMarkdown(body() as Parameters<typeof docToMarkdown>[0], "https://app.example.com");
 /** What Lovable's AI needs to sign in, besides Built with Lovable, and then its own switch. */
 const SIGN_IN_ON = ["SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
-const aiOn = () => [...SIGN_IN_ON, "LOVABLE_MCP_ENABLED"].forEach((k) => vi.stubEnv(k, "true"));
+const aiOn = () => [...SIGN_IN_ON, "LIFECYCLE_ENABLED", "LOVABLE_MCP_ENABLED"].forEach((k) => vi.stubEnv(k, "true"));
 
 beforeEach(() => {
   for (const k of ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED"]) vi.stubEnv(k, "true");

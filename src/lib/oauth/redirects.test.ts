@@ -122,7 +122,7 @@ describe("the app builder a return address belongs to (Work task 85)", () => {
   });
 
   it("knows a builder's site by its host alone, and no look alike", () => {
-    for (const on of [LOVABLE_RETURN, "https://lovable.dev/x", "https://API.Lovable.dev/x"]) expect(builderSiteOfReturn(on), on).toBe(BUILDERS.lovable);
+    for (const on of [LOVABLE_RETURN, "https://lovable.dev/x", "https://API.Lovable.dev/x", LOVABLE_RETURN.replace("lovable.dev", "lovable.dev.")]) expect(builderSiteOfReturn(on), on).toBe(BUILDERS.lovable);
     for (const off of ["https://lovable.dev.example.test/x", "https://notlovable.dev/x", "https://fernhill.lovable.app/x", "https://example.test/lovable.dev", "http://localhost/x", ""]) expect(builderSiteOfReturn(off), off).toBeNull();
     // A builder whose AI signs in names both, and its address is on its site.
     for (const b of BUILDER_LIST) expect(b.signInReturn ? builderSiteOfReturn(b.signInReturn) : null, b.id).toBe(b.signInSite ? b : null);

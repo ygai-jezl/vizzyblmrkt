@@ -197,13 +197,13 @@ describe("the sign in that goes back to Lovable", () => {
     expect(live.map((k) => [k.id === old.id, keyPermissions(k), k.signIn!.builder])).toEqual([[false, products ? ["sites", "products"] : ["sites"], "lovable"]]);
   });
 
-  it.each(["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED"])("is refused for both servers while %s is off, however it names the server, and for a page left open", async (name) => {
+  it.each(["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED", "LIFECYCLE_ENABLED"])("is refused for both servers while %s is off, however it names the server, and for a page left open", async (name) => {
     const before = await open();
     vi.stubEnv(name, "");
     for (const server of ["sites", "work"] as const) {
       for (const byScope of [false, true]) await expect(open({ server, byScope }), server).rejects.toThrow('"page":"builder_off"');
     }
-    for (const over of [{ products: true }, { products: false }, {}]) expect(await allow(before, over)).toEqual({ ok: false, status: 400, error: "request_gone" });
+    for (const over of [{ products: true }, { products: false }, {}]) expect(await allow(before, over)).toEqual({ ok: false, status: 400, error: "builder_off" });
     expect(await connections()).toHaveLength(0);
     // Nothing was used up: once it's on again, the same page works.
     vi.stubEnv(name, "true");
@@ -221,7 +221,7 @@ describe("the sign in that goes back to Lovable", () => {
 
   it("is refused while the switch is off from anywhere on Lovable's site, whichever app asks", async () => {
     vi.stubEnv("LOVABLE_MCP_ENABLED", "");
-    for (const [i, back] of ["https://lovable.dev/oauth/callback", "https://api.lovable.dev/another/callback"].entries()) {
+    for (const [i, back] of ["https://lovable.dev/oauth/callback", "https://api.lovable.dev/another/callback", LOVABLE.replace("lovable.dev", "lovable.dev.")].entries()) {
       const client = registered({ clientId: `ygc_movedabcdefghijklm2${i + 2}`, redirectUris: [back] });
       await createRegisteredClient(client, w.control);
       await expect(open({ client, back }), back).rejects.toThrow('"page":"builder_off"');

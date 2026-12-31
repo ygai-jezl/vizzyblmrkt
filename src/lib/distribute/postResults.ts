@@ -39,6 +39,7 @@ export const RESULT_COPY = {
   stopped: "Stopped",
   comparingSoon: "Compared with your usual once YouGrow has scored it.",
   comparingCold: "Compared with your usual once 3 of your posts here have results.",
+  late: "Not compared with your usual, as YouGrow read its numbers late.",
   checking: "Unusually high. YouGrow checks it again before using it as an example.",
 } as const;
 
@@ -100,6 +101,7 @@ function verdictFor(record: PostPerformance): { tag: ResultTag | null; verdict: 
   const m = record.measurement;
   if (!m) return { tag: null, verdict: null };
   if (!passesFloors(m.metrics)) return { tag: "small", verdict: RESULT_COPY.smallNote };
+  if (record.rewardStatus === "late") return { tag: null, verdict: RESULT_COPY.late };
   const reward = record.reward;
   if (record.rewardStatus !== "scored" || !reward) return { tag: null, verdict: RESULT_COPY.comparingSoon };
   const name = CHANNEL_NAME[record.channel] ?? record.channel;

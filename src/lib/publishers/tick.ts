@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { isStoppedBrand, listAllTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
@@ -143,7 +143,7 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
   result.scanned = scan;
   const all = await (deps.listTenants ?? listAllTenants)();
   const granted = rotated(
-    all.filter((t) => tenantMayUse(t, "publishers")),
+    all.filter((t) => !isStoppedBrand(t) && tenantMayUse(t, "publishers")),
     clock(),
   );
   const grantedIds = new Set(granted.map((t) => t.id));
@@ -153,7 +153,7 @@ export async function runPublisherChecks(opts: { deadlineMs: number }, deps: Pub
     if (opts.deadlineMs - clock() < CLEAN_MIN_LEFT_MS) break;
     const ctx = ctxOf(t);
     try {
-      // A brand that lost the grant, or this copy's Publishers, is cleaned only when it has old days.
+      // A brand that is stopped, or lost the grant or this copy's Publishers, is cleaned only when it has old days.
       if (!grantedIds.has(t.id) && !(await cleanUpOverdue(ctx, clock(), deps))) continue;
       // Articles of publishers stopped while they couldn't be removed, whatever the reads' switch
       // says: first, and on their own, so a failure of the days' clean up never skips them.

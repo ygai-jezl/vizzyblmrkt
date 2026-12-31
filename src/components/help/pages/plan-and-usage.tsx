@@ -109,8 +109,8 @@ export default function PlanAndUsageHelp({
             : "Moving a brand never removes anyone or anything from it."}
         </li>
         <li>
-          Owners see every brand on the plan, with its data region, and the totals across them. A brand that is suspended
-          still counts, marked <strong>Suspended</strong>.
+          Owners see every brand on the plan, with its data region, and the totals across them. A brand that is stopped
+          still counts, marked <strong>Stopped</strong>.
         </li>
         <li>
           When the plan holds only your brand, everyone in it sees the <strong>Your organisation</strong> box too, because
@@ -135,7 +135,7 @@ export default function PlanAndUsageHelp({
       <Pairs
         head={["Line", "What it counts"]}
         rows={[
-          ["Brands", "Every brand on the plan, suspended ones too."],
+          ["Brands", "Every brand on the plan, stopped ones too."],
           ["Users", "Everyone added to any of the plan's brands, counted once however many brands they are in."],
           ["People", `Everyone in each brand's ${people ? "People list" : "Audience"}, added up across the plan's brands.`],
           [allowanceLabels(ideaWords).liveIdeas, `Each brand's ${w.many} that aren't archived. This one is per brand, not shared.`],

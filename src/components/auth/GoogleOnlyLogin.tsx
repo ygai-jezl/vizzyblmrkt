@@ -12,9 +12,10 @@ import { GoogleMark } from "./parts";
 
 /**
  * The sign-in page while password sign-in is unavailable: Google only, the same page and
- * behaviour as before password sign-in existed.
+ * behaviour as before password sign-in existed. `onBrandStopped`: the account's own brand is
+ * stopped, and LoginClient says so in this page's place.
  */
-export function GoogleOnlyLogin() {
+export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,6 +36,12 @@ export function GoogleOnlyLogin() {
       if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);
       if (result === "address_updated") {
         setError(AUTH_MESSAGES.googleAddressChanged);
+        setBusy(false);
+        return;
+      }
+      if (result === "brand_stopped") return onBrandStopped();
+      if (result === "brand_unreadable") {
+        setError(AUTH_MESSAGES.brandUnreadable);
         setBusy(false);
         return;
       }

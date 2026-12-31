@@ -186,7 +186,8 @@ export const MEANINGS = {
     grain: "one post",
     unit: "ratio",
     source: "the post's settled numbers, 7 days after publishing",
-    caveat: "Comments and shares count more than likes. Only posts 7 days old or more have it.",
+    caveat:
+      "Comments and shares count more than likes. Only posts 7 days old or more have it. A post marked readLate was read long after its 7 days, so its numbers had longer to grow: don't compare it with the others. A channel's rate leaves it out.",
     better: "higher",
     family: "result",
   },

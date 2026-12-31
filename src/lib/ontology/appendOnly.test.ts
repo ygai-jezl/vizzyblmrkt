@@ -36,6 +36,7 @@ const ALLOWED_CHANGES: Record<string, Record<string, string>> = {
     repointHistoryPage: "repoint personId and a person subject or target",
     writeRecordWithEvents: "updates the contact, company or campaign record, never an event",
     eraseHistory: "erase a person's, a product user's or a record's history",
+    eraseBrandHistory: "delete a whole brand's history with the brand",
   },
   [ACTIONS_WRITER]: {
     stageAgentTransition: "move an action's state, with its agent.* row in the same commit",

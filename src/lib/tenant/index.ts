@@ -24,7 +24,9 @@ export {
   getTenantsByMailchimpAudience,
   getTenantsForUser,
   getTenantMembership,
+  isStoppedBrand,
   listAllTenants,
+  listOpenTenants,
   sendingDomainHeldElsewhere,
   listDomainGrants,
 } from "./registry";
@@ -77,6 +79,7 @@ export {
   backfillTenantFavicon,
   changeMailchimpConfig,
   updateTenantConfig,
+  setBrandStopped,
   sealTenantMailchimpKey,
   updateTenantSenderConfig,
   addTenantMember,
@@ -105,9 +108,10 @@ export {
   ACTIVE_BRAND_DAYS,
 } from "./control";
 export type { DomainGrantAudit, SocialSubscription } from "./control";
+export { clockGap, googleNow } from "./serverClock";
 export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
 export type { AddPageTagClaimResult } from "./pageTags";
-export { siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
+export { siteAddressNamesOf, siteAddressOwner, takeSiteAddress, type TakeSiteAddress } from "./siteAddresses";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,
@@ -115,8 +119,10 @@ export {
   getOrganisation,
   organisationMembership,
   listOrganisations,
+  organisationsOwnedBy,
   ensureBrandOrganisation,
   attachBrandToOrganisation,
+  makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
   reusableOrganisationId,
   setOrganisationPlan,
@@ -151,11 +157,27 @@ export {
   writeAuditObject,
   auditObjectPath,
   auditEntryId,
+  ideasInAudit,
 } from "./audit";
-export type { AuditEntry, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
+export type { AuditEntry, BrandDeletionAudit, FieldEraseAudit, LaunchDeletionAudit, LaunchDeletionCounts } from "./audit";
 export { gcsAuditSink } from "./auditSink";
 export type { AuditObjectSink } from "./auditSink";
-export { deleteLaunch } from "./launchDeletion";
+export {
+  beginBrandDeletion,
+  closeOrganisation,
+  countBrandKeys,
+  eraseBrandKeys,
+  eraseOrganisationTraces,
+  findDeletedBrand,
+  forgetBrandIn,
+  hasTranscripts,
+  organisationRows,
+  organisationsOfBrand,
+  removeBrandRecord,
+  wholeBrandRows,
+} from "./brandDeletion";
+export type { BrandKeys, BrandOrganisations, BrandRows, DeletedBrand, DeletionStart, OrganisationRows, RowsPlace } from "./brandDeletion";
+export { deleteLaunch, emitOutcome as writeAuditOutcome } from "./launchDeletion";
 export type { DeleteLaunchResult } from "./launchDeletion";
 export { setLaunchArchived } from "./launchArchive";
 export type { ArchiveAction, SetArchiveResult } from "./launchArchive";
@@ -165,6 +187,7 @@ export type { CreditReferralResult } from "./referral";
 export { verifySignupByToken } from "./verification";
 export type { VerifyResult } from "./verification";
 export {
+  ActiveBrandClosedError,
   TenantError,
   TenantNotFoundError,
   TenantIsolationError,
@@ -198,6 +221,7 @@ export {
   blankFieldEvents,
   countFieldEvents,
   eraseHistory,
+  eraseBrandHistory,
   repointHistoryPage,
 } from "./ontologyEvents";
 export type {
@@ -356,6 +380,9 @@ export {
   eraseOrganisationWork,
   repointBrandWork,
   countBrandWork,
+  reposOfWork,
+  sendAfterTasks,
+  whoseWorkIn,
   brandWorkHome,
   createSuggestedWorkTask,
   saveDraftedWorkLog,
@@ -424,11 +451,11 @@ export type { WorkSessionStores, WorkSessionRead, WorkSessionChange, NewWorkSess
 // Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
 export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, hasLiveWorkKeyIn, revokeWorkKey, touchWorkKey, reserveWorkKeyDay, addWorkKeyTranscriptBytes, noteWorkKeyHook } from "./workKeys";
 // Pages people built in their own editor (Work task 28): Cloud Storage in a deployment, a folder in npm run local.
-export { builtPageStoreOf, newBuiltDraftId } from "./builtPageStore";
+export { builtPageStoreOf, DRAFT_BUCKET_ENV, newBuiltDraftId } from "./builtPageStore";
 export type { BuiltPageOwner, BuiltPageStore, BuiltPageStores } from "./builtPageStore";
 export { livePageStoreOf, newLiveId, newPreviewId, randomName } from "./livePageStore";
 export type { LiveFile, LiveHost, LivePageStore, LivePageStores } from "./livePageStore";
-export { clearLivePage, clearPreview, clearPreviewsOf, keepAddress, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
+export { clearLivePage, clearPreview, clearPreviewsOf, hasLivePages, keepAddress, livePagesOf, previewName, previewsOf, rebuildAddress } from "./liveAddresses";
 export type { AddressUpkeep, LiveDeps } from "./liveAddresses";
 // Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
@@ -437,7 +464,7 @@ export type { WorkKeyRevoke, WorkKeyReservation } from "./workKeys";
 // Work's delivery line (ADR-0038): what this copy knows about itself, one control plane document per backend.
 export { DELIVERY_COPY, readDeliveryCopy, writeDeliveryCopy } from "./deliveryCopy";
 // How you ship (WORK_SHIP_PATH_ENABLED): one learned path per organisation and repo, beside its tasks, and the daily run's bookmark.
-export { WORK_SHIP_PATHS, workShipPathId, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
+export { WORK_SHIP_PATHS, workShipPathId, forgetWorkShipPaths, getWorkShipPath, listWorkShipPaths, writeWorkShipPath } from "./workShipPaths";
 export type { WorkShipPathRead } from "./workShipPaths";
 // Rules for a brand's coding agents (WORK_RULES_ENABLED): one document a rule, in the brand's region.
 export { WORK_RULES, listWorkRules, changeWorkRule } from "./workRules";

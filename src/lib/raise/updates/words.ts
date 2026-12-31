@@ -83,6 +83,16 @@ export const UPDATE_WORDS = {
   membersCantSend: "Only admins send updates.",
   sentReadOnly: (day: string, n: number) => `Sent ${day} to ${n} ${n === 1 ? "person" : "people"}. A sent update can't change.`,
   finishSending: "Finish sending",
+  /** Beside a sent update that couldn't go to `n` people while the brand was stopped. */
+  notSentStopped: (n: number) =>
+    n === 1
+      ? "1 person hasn't had it, because this brand was stopped when it was due. Finish sending sends it to them now, as it was written."
+      : `${n} people haven't had it, because this brand was stopped when it was due. Finish sending sends it to them now, as it was written.`,
+  /** The same for `n` people whose email a worker was on as the brand stopped, so it may have gone. */
+  maybeSentStopped: (n: number) =>
+    n === 1
+      ? "1 person may have it already: theirs was on its way as this brand was stopped. Finish sending sends it to them again, so they could get it twice."
+      : `${n} people may have it already: theirs were on their way as this brand was stopped. Finish sending sends it to them again, so they could get it twice.`,
   deleteDraft: "Delete draft",
   reload: "Reload",
   editsKept: "Your edits are still here: copy anything you want to keep, then choose Reload.",

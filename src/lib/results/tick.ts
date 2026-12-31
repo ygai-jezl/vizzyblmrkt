@@ -1,7 +1,6 @@
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
 import { listConnectors } from "@/lib/connectors/registry";
-import { eraseResultWeeks, forTenant, isRateLimited, readResultWeeks, writeResultWeek } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { eraseResultWeeks, forTenant, isRateLimited, listOpenTenants, readResultWeeks, writeResultWeek } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
@@ -156,7 +155,7 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
   const left = () => opts.deadlineMs - Date.now();
   const said = (err: unknown) => (err instanceof Error ? err.message.slice(0, 200) : "error");
 
-  const picked = (await (deps.listTenants ?? (() => listAllTenants(deps.db)))()).filter((b): b is Picked => Boolean(b.resultPick) && b.status !== "suspended");
+  const picked = (await listOpenTenants(deps.listTenants, deps.db)).filter((b): b is Picked => Boolean(b.resultPick));
   // Working out a zone's days takes a few milliseconds, and most brands share one.
   const ready = new Map<string, ResultWeek>();
   const lookFor = async (brand: Picked): Promise<Look | null> => {

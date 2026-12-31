@@ -4,7 +4,7 @@ import { rootOf, withRoot } from "@/lib/loops/made";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import type { Made } from "@/lib/types/loopStamp";
-import { claimLifecycleSend, forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
+import { claimLifecycleSend, forTenant, getTenantById, isStoppedBrand, listAllTenants, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ConsentBasis, ProductConnection } from "@/lib/types/productConnection";
@@ -68,7 +68,7 @@ import { decideSendVersion, type SendVersion } from "./decide";
 import { prepareDraft, prepareDueDrafts, type PrepareDeps, type PrepareResult } from "./prepare";
 import { runWaitlistTick } from "./waitlist/tick";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
-import { sweepPeople } from "@/lib/audience/personSweep";
+import { sweepPeople, syncOwedPeople } from "@/lib/audience/personSweep";
 import { repairPendingMoves } from "@/lib/ontology/moves";
 import { expireDueAgentActions } from "@/lib/ontology/agentActions";
 import { isWaitlistEngineEnabled } from "./waitlist/flags";
@@ -977,6 +977,43 @@ export async function drainLifecycleTenant(
   return { due: due.length, outcomes, deferred, webhooks, drafts };
 }
 
+/**
+ * What a stopped brand still owes people (src/lib/brands/stop.ts), in place of its turn: its app is
+ * told who unsubscribed, a person's record that couldn't follow an erase or a change does now, and
+ * details typed into a suggestion go when its time is up. No journey moves, nobody is enrolled and
+ * nothing is written for anyone. Each part runs even when one before it fails.
+ */
+async function settleStoppedBrand(ctx: TenantContext, deps: RunnerDeps, total: LifecycleTickResult, opts: { product: boolean; deadline: number }): Promise<void> {
+  const clock = deps.now ?? Date.now;
+  const part = async (what: string, work: () => Promise<void>) => {
+    if (clock() >= opts.deadline) return;
+    await work().catch((err: unknown) =>
+      console.warn(`[lifecycle] stopped brand ${ctx.tenantId} (${ctx.region}) ${what} failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
+    );
+  };
+  if (opts.product) {
+    await part("webhooks", async () => {
+      const w = await drainConnectionWebhooks(ctx, { db: deps.db, now: clock, deadlineAt: opts.deadline, send: deps.sendWebhook });
+      total.webhooks.delivered += w.delivered;
+      total.webhooks.failed += w.failed;
+      total.webhooks.expired += w.expired;
+    });
+  }
+  const { people } = total;
+  if (people) {
+    await part("person sync", async () => {
+      const p = await syncOwedPeople(ctx, { db: deps.db, now: clock, deadlineMs: opts.deadline });
+      people.synced += p.synced;
+      people.failed += p.failed;
+    });
+  }
+  if (total.expiredActions !== undefined) {
+    await part("agent action expiry", async () => {
+      total.expiredActions = (total.expiredActions ?? 0) + (await expireDueAgentActions(ctx, { db: deps.db, now: clock, deadlineMs: opts.deadline }));
+    });
+  }
+}
+
 export interface LifecycleTickResult {
   tenants: number;
   deferredTenants: number;
@@ -1001,7 +1038,8 @@ export interface LifecycleTickResult {
 /**
  * The scheduler's tick: every tenant, within the run budget — product journeys
  * (`product`, default on) and waitlist journeys (`waitlist`, default: the
- * WAITLIST_ENGINE_ENABLED switch), each in its own queue.
+ * WAITLIST_ENGINE_ENABLED switch), each in its own queue. A stopped brand's turn does
+ * only what it still owes people (settleStoppedBrand).
  */
 export async function runLifecycleTick(
   deps: RunnerDeps = {},
@@ -1036,6 +1074,10 @@ export async function runLifecycleTick(
       clock() + Math.max(MIN_TENANT_SLICE_MS, Math.floor((deadline - clock()) / (tenants.length - index))),
     );
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
+    if (isStoppedBrand(t)) {
+      await settleStoppedBrand(ctx, deps, total, { product, deadline: tenantDeadline });
+      continue;
+    }
     // Going live first, so the people it enrols can go out this tick. It gets at
     // most half the tenant's share; a big window resumes next tick.
     if (total.goLive) {

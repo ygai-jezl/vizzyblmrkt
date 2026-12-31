@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, listOpenTenants, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { pageAgentActions } from "@/lib/ontology/agentActions";
@@ -225,10 +225,10 @@ export async function runAgentRecordCatchUp(opts: { deadlineMs: number }, deps: 
   const result: CatchUpResult = { brands: 0, read: 0, closed: 0 };
   if (!isAgentRecordEnabled()) return result;
   const now = deps.now ?? Date.now;
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   for (const t of tenants) {
     if (opts.deadlineMs - now() < CATCH_UP.MIN_LEFT_MS) break;
-    if (t.status === "suspended" || !inSlot(t.id, now())) continue;
+    if (!inSlot(t.id, now())) continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       result.brands += 1;

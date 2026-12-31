@@ -20,11 +20,14 @@ export const LINK_CLASS =
 /** Safari's password generator reads this: make new passwords at least the minimum length. */
 const PASSWORD_RULES_ATTR: Record<string, string> = { passwordrules: `minlength: ${PASSWORD_MIN_LENGTH};` };
 
-/** The page frame: YouGrow, the screen's heading, an optional line under it, then the screen. */
-export function AuthCard({ title, lead, children }: { title: string; lead?: ReactNode; children: ReactNode }) {
+/**
+ * The page frame: YouGrow, the screen's heading, an optional line under it, then the screen. `headId`
+ * names the heading and its line, for a button that says them to a screen reader.
+ */
+export function AuthCard({ title, lead, headId, children }: { title: string; lead?: ReactNode; headId?: string; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-6">
-      <div className="space-y-1 text-center">
+      <div id={headId} className="space-y-1 text-center">
         <p className="text-sm font-medium uppercase tracking-widest text-neutral-500">{AUTH_LABELS.brand}</p>
         <h1 className="text-2xl font-semibold">{title}</h1>
         {lead ? <p className="pt-1 text-sm text-neutral-500 dark:text-neutral-400">{lead}</p> : null}

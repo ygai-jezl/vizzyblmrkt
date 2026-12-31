@@ -33,7 +33,7 @@ export interface RetroScopeBrand {
 /**
  * The scope for the home organisation, or null when the home brand isn't among its brands or is
  * suspended. `org` is the organisation's record, or null for a brand on its own (org_<brandId>).
- * The home brand comes first; suspended brands are left out.
+ * The home brand comes first; suspended brands are left out, with what is for them.
  */
 export function retroScope(home: { organisationId: string; brandId: string }, org: { name: string; brandIds: readonly string[] } | null, brands: readonly RetroScopeBrand[]): WorkScope | null {
   const homeBrand = brands.find((b) => b.id === home.brandId);
@@ -41,7 +41,7 @@ export function retroScope(home: { organisationId: string; brandId: string }, or
   if (org && !org.brandIds.includes(home.brandId)) return null;
   const asWork = (b: RetroScopeBrand): WorkBrand => ({ id: b.id, name: b.name, region: b.region, timeZone: zoneOf(b.timeZone), repos: [] });
   const session = asWork(homeBrand);
-  const others = brands.filter((b) => b.id !== home.brandId && !b.suspended && (!org || org.brandIds.includes(b.id))).map(asWork);
+  const others = brands.filter((b) => b.id !== home.brandId && (!org || org.brandIds.includes(b.id)));
   const ctx: TenantContext = { tenantId: homeBrand.id, region: homeBrand.region, source: "system", userId: RETRO_USER_ID };
   return {
     ctx,
@@ -54,7 +54,8 @@ export function retroScope(home: { organisationId: string; brandId: string }, or
     view: "organisation",
     oneBrand: org ? org.brandIds.length === 1 : true,
     session,
-    brands: [session, ...others],
+    brands: [session, ...others.filter((b) => !b.suspended).map(asWork)],
+    stoppedBrandIds: others.filter((b) => b.suspended).map((b) => b.id),
     canDelete: false,
     canImport: false,
     operator: true,

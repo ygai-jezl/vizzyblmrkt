@@ -210,10 +210,14 @@ async function processWaitlistWith(
   if (!leased) return "not_due";
   const run = openRun(repo.waitlistEnrolments, enrolmentId, { leaseId, nowMs, clock, label: `${ctx.tenantId}/${enrolmentId}` });
   const { log, stop, commit } = run;
-  /** Out of the queue until the journey is turned back on (released in batches then). */
+  /**
+   * Out of the queue until the journey is turned back on (released in batches then). Held since it
+   * came due: that is just now, or while the brand was stopped, and people held too long leave
+   * rather than get an email months late.
+   */
   const park = async (reason: WaitlistHeldReason): Promise<EnrolmentRunOutcome> => {
     log(reason);
-    return (await commit({ nextRunAt: null, failures: 0, heldReason: reason, heldAt: iso(nowMs) })) ? "held" : "lost_lease";
+    return (await commit({ nextRunAt: null, failures: 0, heldReason: reason, heldAt: leased.nextRunAt })) ? "held" : "lost_lease";
   };
 
   try {

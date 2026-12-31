@@ -26,7 +26,7 @@ import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
-import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, multiBrandOf, nowOf, seesBrand, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
@@ -202,8 +202,6 @@ async function namerFor(call: KeyToolCall, whos: ReadonlyArray<WorkWho | null | 
   const ids = [...people, ...whos.flatMap((w) => (w?.kind === "person" ? [w.id] : [])), ...Object.values(keys).map((k) => k.userId)];
   return { names: await namesFor(call.scope, ids, call.deps), keys, self: call.key.id };
 }
-
-const multiBrand = (scope: WorkScope) => scope.brands.length > 1;
 
 // --- Inputs ------------------------------------------------------------------------------------
 
@@ -391,7 +389,7 @@ async function listTasksTool(call: KeyToolCall, input: z.output<typeof ListInput
     organisation: workNameOf(scope),
     view: scope.view === "organisation" ? "every task in the organisation" : `${scope.session.name}'s tasks only`,
     tasks: gated.map(({ v, gate }) => ({
-      ...splitWords(v.task, taskLine(v, { multiBrand: multiBrand(scope), timeZone: tz, today, description: 200, names: n.names, plans: decisions.has(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() }), n),
+      ...splitWords(v.task, taskLine(v, { multiBrand: multiBrandOf(scope), timeZone: tz, today, description: 200, names: n.names, plans: decisions.has(v.task.id) ? planStatesOf(v.task, decisions.get(v.task.id)!) : null, ideaWords: isIdeaWordsEnabled() }), n),
       next: nextWords(gate, { name: nameOf(n), timeZone: zoneForTask(scope, v.task), rules: isWorkRulesEnabled() }),
     })),
     ...(candidates.length > head.length ? { more: "More tasks match than one answer gives. Narrow the filters to see the rest." } : {}),
@@ -468,7 +466,7 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
   );
   Object.assign(n.names, page.names);
   const lines = new Map(versions.rows.map((v) => [v.id, v.lines]));
-  const detail = taskDetail({ ...page, checkLine: page.checkLine ?? checkLineOf(scope, t) }, { multiBrand: multiBrand(scope), today, reads: reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check"), ideaWords: isIdeaWordsEnabled(), keys: n.keys });
+  const detail = taskDetail({ ...page, checkLine: page.checkLine ?? checkLineOf(scope, t) }, { multiBrand: multiBrandOf(scope), today, reads: reads.rows.filter((x): x is WorkLogRowOf<"check"> => x.kind === "check"), ideaWords: isIdeaWordsEnabled(), keys: n.keys });
   const { history: _history, ...rest } = detail;
   return done({
     task: splitWords(t, rest, n),
@@ -577,7 +575,7 @@ async function getLog(call: KeyToolCall, input: z.output<typeof LogInput>): Prom
     names: n.names,
     keys: n.keys,
     brandName: (id) => scope.brands.find((b) => b.id === id)?.name,
-    multiBrand: multiBrand(scope),
+    multiBrand: multiBrandOf(scope),
     checks: checked.map((t) => ({ task: `#${t.ref} ${t.title}`, line: checkLineOf(scope, t) ?? (t.check?.note || "A check is due.") })),
     ideaWords: isIdeaWordsEnabled(),
   });
@@ -610,7 +608,7 @@ async function listDecisions(call: KeyToolCall, input: z.output<typeof Decisions
     rows = [...(await listTaskDecisions(scope.organisationId, task.region, task.id, deps))].sort(decisionOrder);
   } else {
     const read = await listWorkLog(scope.organisationId, { from: new Date(now.getTime() - DECISION_DAYS * 24 * 60 * 60_000).toISOString(), to: new Date(now.getTime() + 1000).toISOString(), limit: DECISION_ROWS }, deps);
-    const seen = read.rows.filter((x): x is WorkLogRowOf<"decision"> => x.kind === "decision" && (scope.view === "organisation" || x.brandId === scope.session.id));
+    const seen = read.rows.filter((x): x is WorkLogRowOf<"decision"> => x.kind === "decision" && seesBrand(scope, x.brandId));
     // Newest first: the tasks of the newest decisions are the ones named, 50 at most.
     const all = [...new Set(seen.map((x) => `${x.region}:${x.taskId}`))];
     const ids = all.slice(0, KEY_LIST_MAX);

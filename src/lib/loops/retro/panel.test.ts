@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { appendRetroRow, RETRO_LOG_TOOL, retroRowId } from "@/lib/tenant";
 import { clearRetroHome, setRetroHome, updateRetroLane } from "@/lib/tenant/loopLane";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { LUMEN_US, NINA, ORG, SAM } from "@/lib/work/testing/fixtures";
 import { makeWorld, PEOPLE, T0, type World } from "@/lib/work/testing/world";
+import { mayPickRetroHome } from "./home";
 import { retroPanel, type RetroPanelView } from "./panel";
 import { retroEntry } from "./testing/entry";
 
@@ -81,6 +83,14 @@ describe("the weekly retro's panel", () => {
     expect(v.home).toBeNull();
     // Sam doesn't own Lumen: the same words, and the button can't be pressed.
     expect((await panel(PEOPLE.sam))!.pick?.can).toBe(false);
+  });
+
+  it("a stopped brand can't be picked, whoever asks from it", async () => {
+    const pick = () => mayPickRetroHome({ userId: NINA, tenantId: LUMEN_US, role: "admin" }, w.control);
+    await expect(pick()).resolves.toMatchObject({ ok: true, organisationId: ORG });
+    setStopped(w.control, LUMEN_US, true);
+    await expect(pick()).resolves.toEqual({ ok: false, why: "no_brand" });
+    expect((await panel())!.pick?.can).toBe(false);
   });
 
   it("with only the retro on, says counts across brands are off", async () => {

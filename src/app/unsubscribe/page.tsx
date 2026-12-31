@@ -57,7 +57,19 @@ export default async function UnsubscribePage({
   }
 
   const { claims } = verified;
-  const tenant = await getTenantById(claims.tenantId).catch(() => null);
+  // Null once the brand has been deleted. One that can't be read just now still gets the button, which says so.
+  const tenant = await getTenantById(claims.tenantId).catch(() => undefined);
+  if (tenant === null) {
+    return (
+      <Shell>
+        <h1 className="text-lg font-semibold text-neutral-900 dark:text-white">Email preferences</h1>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">
+          You won&rsquo;t get any more of these emails. The sender&rsquo;s account has been deleted, so there is nothing
+          left to unsubscribe from.
+        </p>
+      </Shell>
+    );
+  }
   const brand = resolveFooterBrand(tenant, null);
   const privacyUrl = resolvePrivacyUrl(tenant);
   const categoryLabel = verified.version === 2 ? verified.claims.categoryLabel : null;

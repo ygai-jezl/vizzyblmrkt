@@ -31,6 +31,33 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0062 · A brand can be stopped, and deleted a day later, by the people who run the copy (2026-12-28)
+
+**Context.** Once made, a brand could never be closed. Opening a copy to people who come by a link means some will leave, and somebody who asks for what they put in to be gone has to get that. What one brand has sits in about 170 places of the data map: the control plane, its region's database, four kinds of bucket, BigQuery, a search database, Vizzy's chats and memories at Google, and an organisation it may share. Its people's accounts are in Firebase Auth. Work task 81.
+
+**Decision.**
+- Two steps, a day apart. Stop closes a brand and keeps all of it, and Start again undoes it. Delete takes only a brand that has been stopped for a day, and has no way back. The day is time to change your mind, and for the answers to its last emails to come in. The copy's main brand can be neither.
+- Stopped is one state on the brand's own record, asked for where each way in begins: signing in, an app's key, a public page or form, a job, one of Vizzy's tools. What the brand owes people goes on: unsubscribe links, bounces, spam reports, erasing somebody, and a no to email that its app sends.
+- Stopping signs out the people whose own brand it is. Most who work in a brand have another of their own and are only switched to this one, so they stay signed in there. Their switch answers nothing while it names a closed brand, never their own brand in its place: a page left open would save what they type in the wrong one.
+- Start again sends nothing late. What came due meanwhile is marked not sent, with the reason, and running journeys come back paused, with everyone's place kept. Its app has to send every user's state again before one is turned on, since what it sent meanwhile was refused and a journey for people who went quiet would take in the busy ones. It sends them once more after, since a journey takes in only the new users it hears of while it is on, and only those who signed up within the hours its settings say.
+- One list says what becomes of each place: `src/lib/brands/deletePlan.ts`, with a line for every store in the ontology registry. It goes, or it stays and says why. A test fails while a store has no line, so a new feature can't be one that Delete a brand forgets, and `docs/ONTOLOGY.md` says it for each store.
+- A row goes because it has the brand's id on it, never because of where it sits. So a mistake in the list can miss something, and can't reach another brand.
+- It doesn't begin until it can finish. Each setting that says where the copy keeps something has to be there, or be said not to exist by whoever runs it. That isn't taken when a record of the brand's says something is there, but not everything has one, so it says each time what it didn't look in, and a later run looks in every place again, also once the brand has gone. The audit log is written before the first thing goes and again at the end, in the bucket nobody can change, so a copy without one can't delete a brand.
+- It can stop at any write and be run again. Each step looks for what is still there, and the brand's own record goes last. From the first step the brand can't be started again. The tests turn down each write in turn, on a made-up copy with one of everything in it, and check that the next run finishes and that no other brand lost anything.
+- An organisation goes only when no other brand is in it, by its own list and by every brand's own record: when the two don't agree, nothing goes until somebody has put that right. Before anything moves, nobody can join one that is going any more. Then the brand's own Work is taken out of every other organisation it is or was in, and only after that does it leave the one it shares: Work hides what is for a stopped brand while the brand is there, so the people it leaves behind are never shown any of it. What another brand left in one that is going is taken to where that brand is now. All of this is looked at once more right before an organisation goes, since brands can be moved while this runs.
+- It prints each place it would delete from by name, and a bucket that isn't in the copy's own project stops it. A bucket's name is the same whoever asks for it, and two copies can hold a brand with the same id.
+- Somebody who is in another brand keeps their account, which becomes that brand's. Everyone else's goes.
+- A deleted brand's id is never given to another brand, and neither are the names of its address. What stays would be about two brands otherwise, and an old link would open a stranger's page.
+- It is a script for the people who run a copy, with no switch: nothing happens until one of them runs it with `--apply`, a dry run is what it does without, and `--by` puts a label on the record.
+
+**Why not a button in the app.** Deleting takes minutes and reaches what the app's own identity is kept out of on purpose, such as the list of everyone's chats with Vizzy. It would also put the one thing with no way back a click from anybody who gets into an admin's session. A brand's owner asks the people who run their copy.
+
+**Why not mark it deleted and sweep later.** Everything would sit where it was until each place had a sweep that knows the mark, and nobody could say when it had gone. Here a run ends when nothing is left, or says where it stopped.
+
+**Consequences.** `docs/self-host.md` has the list of what stays and why. The longest lived are the audit trail, which for an idea archived, restored or deleted earlier holds its name, the email address of whoever did it and the reason they gave, and what Google keeps for a while of anything deleted. An operator's machine doesn't hold the key that opens stored sign-ins, so those are deleted here but not ended at GitHub, LinkedIn or X: the script lists them for the brand's people to end. A connection whose record can't be read stops a run until somebody puts it right, since passing over it could leave a sign-in working that nobody knows of. Every new store needs one more line than before.
+
+---
+
 ## ADR-0061 · An app builder's AI that signs in opens a brand's products only when its sign in goes back to that builder, and the person ticks it (2026-12-31)
 
 **Context.** Base44's AI works with a brand's Base44 products through a Work key a person makes for it. Lovable's AI signs in instead (OAuth), with nothing to copy, and an app that signed in could open Sites or Work, never products. An app that signs in also picks its own name, so one that calls itself Lovable may be anyone's. Work task 85.

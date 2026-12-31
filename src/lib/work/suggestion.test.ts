@@ -16,7 +16,6 @@ import {
   editedFields,
   fromWords,
   measureContent,
-  seesSuggestion,
   stageTag,
   suggestedMeasureText,
   startingMeasureOf,
@@ -74,16 +73,6 @@ describe("a suggested task", () => {
     expect(suggestionOf(a({ proposal: { fields: lumen } }))).toBeNull();
     expect(suggestionOf(a({ proposal: null }))).toBeNull();
     expect(suggestionOf(a({ proposal: { task: { ...lumen, mustHave: true } } }))).toBeNull();
-  });
-
-  it("is seen by those who see its brand: everyone in the organisation view, a brand's own team in the brand view", () => {
-    const org = { view: "organisation" as const, session: { id: "ten_lumen" } };
-    const brand = { view: "brand" as const, session: { id: "ten_lumen" } };
-    expect(seesSuggestion(org, { brandId: null })).toBe(true);
-    expect(seesSuggestion(org, { brandId: "ten_lumen-eu" })).toBe(true);
-    expect(seesSuggestion(brand, { brandId: "ten_lumen" })).toBe(true);
-    expect(seesSuggestion(brand, { brandId: null })).toBe(false);
-    expect(seesSuggestion(brand, { brandId: "ten_lumen-eu" })).toBe(false);
   });
 
   it("adds as it is, To do, with no Must have", () => {

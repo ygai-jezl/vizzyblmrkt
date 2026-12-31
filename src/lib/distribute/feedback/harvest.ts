@@ -20,6 +20,13 @@ export const PERFORMANCE_POLL_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24h
 export const PERFORMANCE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 /**
+ * Whether a post's last read comes well after its week, as when its brand was stopped meanwhile and
+ * no job ran (Work task 81): over one poll late. Its numbers had longer to grow than the other
+ * posts', so they are kept and never compared with them (rewardStatus "late").
+ */
+export const isReadLate = (publishedMs: number, nowMs: number): boolean => nowMs > publishedMs + PERFORMANCE_WINDOW_MS + PERFORMANCE_POLL_INTERVAL_MS;
+
+/**
  * Minimum likes to qualify as a high performer. A flat, env-overridable bar for the
  * MVP — a per-account relative/percentile bar is a follow-up. Guards against a
  * non-positive / non-numeric override.

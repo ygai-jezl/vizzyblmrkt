@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
-import { failingFirestore } from "./testing/failingFirestore";
+import { failingFirestore, missingFirestore } from "./testing/failingFirestore";
 import { isStoredTimestamp, timestampFirestore } from "./testing/timestampFirestore";
 import { forTenant } from "./repository";
 import { TenantValidationError } from "./errors";
@@ -156,6 +156,13 @@ describe("organisation connections: kept where connected, found in every region"
     await createOrganisationConnection(orgConn(), [], stores);
     const broken = failingFirestore(us, { collections: [ORGANISATION_CONNECTIONS] });
     await expect(listOrganisationConnections(ORG, {}, { regionDb: by(eu, broken) })).rejects.toThrow();
+  });
+
+  it("has none in a region this copy never made a database in, and still reads the others", async () => {
+    await createOrganisationConnection(orgConn(), [], stores);
+    const here = { regionDb: by(eu, missingFirestore()) };
+    expect((await listOrganisationConnections(ORG, {}, here)).map((c) => c.id)).toEqual([OCN]);
+    expect(await scanRegionOrganisationConnections("us", {}, here)).toEqual({ records: [], unreadable: [] });
   });
 
   it("reads every page of an organisation's connections, so a full page is never taken for the whole list", async () => {

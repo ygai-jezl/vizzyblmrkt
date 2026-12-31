@@ -7,7 +7,7 @@ import {
   resolveActiveTenant,
 } from "./context";
 import type { TenantContext } from "./types";
-import { TenantNotFoundError, TenantValidationError } from "./errors";
+import { ActiveBrandClosedError, TenantNotFoundError, TenantValidationError } from "./errors";
 
 function tenant(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -154,17 +154,18 @@ describe("resolveActiveTenant", () => {
     expect(await resolveActiveTenant(home, "ten_B", db)).toEqual(home);
   });
 
-  it("ignores a suspended target tenant", async () => {
+  it("never answers from home for a brand of theirs that was stopped: a page still open in it would save into another", async () => {
     const db = new FakeFirestore();
-    db.seed("tenants", "ten_B", tenant({ status: "suspended" }));
+    db.seed("tenants", "ten_B", tenant({ status: "suspended", tenantName: "Fern Lane" }));
     db.seed("tenant_users", "m1", membership({ role: "admin" }));
-    expect(await resolveActiveTenant(home, "ten_B", db)).toEqual(home);
+    await expect(resolveActiveTenant(home, "ten_B", db)).rejects.toMatchObject({ name: "ActiveBrandClosedError", brandName: "Fern Lane" });
   });
 
-  it("ignores a candidate whose tenant doc no longer exists", async () => {
+  it("nor for one that was deleted, with or without their place on its team", async () => {
     const db = new FakeFirestore();
+    await expect(resolveActiveTenant(home, "ten_B", db)).rejects.toMatchObject({ name: "ActiveBrandClosedError", brandName: null });
     db.seed("tenant_users", "m1", membership()); // membership but no tenants/ten_B doc
-    expect(await resolveActiveTenant(home, "ten_B", db)).toEqual(home);
+    await expect(resolveActiveTenant(home, "ten_B", db)).rejects.toBeInstanceOf(ActiveBrandClosedError);
   });
 
   it("is a no-op for the home tenant or an absent cookie", async () => {

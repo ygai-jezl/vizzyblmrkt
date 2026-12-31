@@ -155,6 +155,12 @@ describe("postResultView", () => {
     expect(v).toMatchObject({ kind: "settled", verdict: RESULT_COPY.comparingSoon });
   });
 
+  it("says a post read late won't be compared, unless it is too small anyway", () => {
+    const late = (m: ReturnType<typeof raw>) => postResultView({ post: post(), job: job({ status: "done" }), record: record({ measurement: measurement(m), rewardStatus: "late" }) });
+    expect(late(raw(900, { likes: 20 }))).toMatchObject({ kind: "settled", tag: null, verdict: RESULT_COPY.late });
+    expect(late(raw(13))).toMatchObject({ kind: "settled", tag: "small", verdict: RESULT_COPY.smallNote });
+  });
+
   it("says why results stopped, keeping any numbers already read", () => {
     const rec = record({ snapshots: [{ at: "x", ageHours: 48, source: "linkedin_org", raw: raw(50) }] });
     const notConnected = postResultView({ post: post(), job: job({ status: "failed", lastError: "linkedin_not_connected" }), record: rec });

@@ -13,7 +13,7 @@ import { loadEnvConfig } from "@next/env";
  */
 
 export interface OperatorArgs {
-  /** The value after --name, or undefined. */
+  /** The value after --name, or undefined. Given twice it is refused: which one was meant isn't ours to pick. */
   get(name: string): string | undefined;
   /** Every value given for a flag that may repeat, split on commas too. */
   all(name: string): string[];
@@ -43,7 +43,11 @@ export function parseOperatorArgs(tool: string, argv: readonly string[], valued:
     }
   }
   return {
-    get: (name) => values.get(name)?.at(-1),
+    get: (name) => {
+      const given = values.get(name) ?? [];
+      if (new Set(given).size > 1) refuse(tool, `--${name} was given ${given.length} times, as ${given.join(" and ")}. Give it once.`);
+      return given[0];
+    },
     all: (name) => (values.get(name) ?? []).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean),
     has: (name) => flags.has(name),
   };

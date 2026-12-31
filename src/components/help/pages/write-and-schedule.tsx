@@ -724,7 +724,8 @@ export default function WriteAndScheduleHelp({
           Two days after a LinkedIn company page or X post goes out, its card shows <strong>Results</strong>: impressions or
           views, reactions or likes, comments, reposts and, on LinkedIn, clicks. YouGrow reads them again each day until the
           post is a week old, then says how it did against your usual. Posts with at least 200 impressions and 5 actions that
-          beat your usual become examples Vizzy follows when it drafts. Posts from a personal LinkedIn profile have no results.
+          beat your usual become examples Vizzy follows when it drafts. A post whose numbers were read late, such as one that
+          was out while your brand was stopped, isn&apos;t compared. Posts from a personal LinkedIn profile have no results.
         </P>
       ) : null}
 

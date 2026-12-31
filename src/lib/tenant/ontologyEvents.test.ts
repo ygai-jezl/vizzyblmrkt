@@ -7,6 +7,7 @@ import {
   appendEvents,
   blankFieldEvents,
   countFieldEvents,
+  eraseBrandHistory,
   prepareEventsTx,
   repointHistoryPage,
   stageEvent,
@@ -299,6 +300,26 @@ describe("blankFieldEvents and countFieldEvents", () => {
       await expect(blankFieldEvents(ctx, bad, { db, nowIso: NOW }), bad).rejects.toThrow(TenantValidationError);
       await expect(countFieldEvents(ctx, bad, { db }), bad).rejects.toThrow(TenantValidationError);
     }
+  });
+});
+
+describe("eraseBrandHistory", () => {
+  it("takes every row the brand has in both stores, more than a page of them, and nobody else's", async () => {
+    const { fake, db } = world();
+    for (let i = 0; i < 2; i++) await appendEvents(ctx, Array.from({ length: 150 }, () => change(i ? ADA : BO)), { db, nowIso: NOW });
+    await appendEvents(other, [change(deterministicContactId("ten_other", "cy@example.com") as ContactPersonId)], { db, nowIso: NOW });
+    fake.seed("agent_actions", "aa_1", { tenantId: "ten_demo", status: "suggested" });
+    fake.seed("agent_actions", "aa_2", { tenantId: "ten_demo", status: "done" });
+    fake.seed("agent_actions", "aa_3", { tenantId: "ten_other", status: "done" });
+
+    const went: Array<[string, number]> = [];
+    await eraseBrandHistory(ctx, (from, n) => went.push([from, n]), { db });
+    expect(went).toEqual([["ontologyEvents", 200], ["ontologyEvents", 100], ["agentActions", 2]]);
+    expect(rows(fake).map((r) => r.tenantId)).toEqual(["ten_other"]);
+    expect(fake.dump("agent_actions").map((r) => r.tenantId)).toEqual(["ten_other"]);
+    // Run again, for a delete that stopped part way: nothing is left to take.
+    await eraseBrandHistory(ctx, (from, n) => went.push([from, n]), { db });
+    expect(went).toHaveLength(3);
   });
 });
 

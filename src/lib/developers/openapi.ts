@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ContextRequestSchema, ContextResponseSchema, LIMITS, TimestampSchema, WebhookPayloadSchema } from "@/lib/connect/protocol";
 import {
   BatchResponseSchema,
+  BRAND_STOPPED,
   ErrorSchema,
   EventRequestSchema,
   EventResponseSchema,
@@ -162,9 +163,10 @@ export const COMPONENTS: Record<string, Component> = {
     description: "An error. `error` is a stable code; a 400 lists what was wrong in `fields`.",
     notes: {
       error:
-        "A stable code: `invalid`, `invalid_json`, `unauthorized`, `not_found`, `api_disabled`, `body_too_large`, `rate_limited`, `internal` or `unavailable`.",
+        "A stable code: `invalid`, `invalid_json`, `unauthorized`, `brand_stopped`, `not_found`, `api_disabled`, `body_too_large`, `rate_limited`, `internal` or `unavailable`.",
       fields: "For `invalid`: each problem, by path.",
       message: "Sometimes: a hint in words.",
+      kept: "For `brand_stopped`: the users whose no to email was kept all the same, and which fields said it.",
     },
   },
   FieldError: {
@@ -255,6 +257,14 @@ function responses(): Record<string, Json> {
           summary: "Wrong key id or secret",
           value: { error: "unauthorized", message: "Use HTTP Basic auth: your key id as the username, your secret as the password." },
         },
+      }),
+    },
+    BrandStopped: {
+      description:
+        "Whoever runs this YouGrow stopped the brand, so nothing is kept until they start it again, but for a no to email (`subscribed: false`, `consent` taken back, or `excluded`), which `kept` names. Deleting a user still works. Don't retry: ask them, and once it is started again send every user's current state.",
+      content: body("Error", {
+        brand_stopped: { summary: "The brand is stopped", value: BRAND_STOPPED },
+        no_kept: { summary: "The brand is stopped, and a no to email was kept", value: { ...BRAND_STOPPED, kept: [{ userId: "u_1", fields: ["subscribed"] }] } },
       }),
     },
     NotFound: {
@@ -673,7 +683,7 @@ function apiPaths(): Json {
               deleted: { summary: "Skipped: older than a later DELETE", value: { applied: false, reason: "deleted_later", storedUpdatedAt: null } },
             }),
           },
-          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
+          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["403", "BrandStopped"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
         },
       },
       get: {
@@ -695,7 +705,7 @@ function apiPaths(): Json {
               },
             }),
           },
-          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["404", "NotFound"], ["429", "RateLimited"], ["5XX", "ServerError"]),
+          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["403", "BrandStopped"], ["404", "NotFound"], ["429", "RateLimited"], ["5XX", "ServerError"]),
         },
       },
       delete: {
@@ -755,7 +765,7 @@ function apiPaths(): Json {
             description: `The body isn't \`{"users": [...]}\` with 1–${V2_LIMITS.maxBatch} items. (A bad item is reported in \`results\`, not here.)`,
             content: body("Error"),
           },
-          ...errors(["401", "Unauthorized"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
+          ...errors(["401", "Unauthorized"], ["403", "BrandStopped"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
         },
       },
     },
@@ -776,7 +786,7 @@ function apiPaths(): Json {
               },
             }),
           },
-          ...errors(["401", "Unauthorized"], ["404", "NotFound"], ["429", "RateLimited"], ["5XX", "ServerError"]),
+          ...errors(["401", "Unauthorized"], ["403", "BrandStopped"], ["404", "NotFound"], ["429", "RateLimited"], ["5XX", "ServerError"]),
         },
       },
     },
@@ -806,7 +816,7 @@ function apiPaths(): Json {
               duplicate: { summary: "A repeat of the same idempotencyKey", value: { recorded: false, duplicate: true } },
             }),
           },
-          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["404", "NotFound"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
+          ...errors(["400", "Invalid"], ["401", "Unauthorized"], ["403", "BrandStopped"], ["404", "NotFound"], ["413", "TooLarge"], ["429", "RateLimited"], ["5XX", "ServerError"]),
         },
       },
     },
@@ -923,7 +933,7 @@ export function openApiSpec(origin: string): Json {
         "- **Writes are JSON Merge Patches** (RFC 7396): fields you send replace ours, fields you leave out stay, `null` clears one, and `steps`, `facts` and `traits` merge key by key. Sending the same state twice is harmless, so any write can be retried.",
         "- **Out-of-order writes:** send `updatedAt` (when you read the state), and a write older than the newest one applied is skipped: `200 {\"applied\": false, \"reason\": \"stale_write\"}` — a success, not a conflict.",
         `- **Limits:** 600 requests a minute and 20,000 an hour per key (a batch counts as one), ${kb(V2_LIMITS.maxBodyBytes)} per request, ${V2_LIMITS.maxBatch} users per batch.`,
-        "- **Errors:** a `400` lists each problem in `fields` — fix it rather than retry. Retry a `429` after `Retry-After`, and a `5xx` or a network error with backoff. Where API v2 isn't switched on, every endpoint answers `404 api_disabled`.",
+        "- **Errors:** a `400` lists each problem in `fields` — fix it rather than retry. Retry a `429` after `Retry-After`, and a `5xx` or a network error with backoff. Where API v2 isn't switched on, every endpoint answers `404 api_disabled`. While a brand is stopped, every endpoint but deleting a user answers `403 brand_stopped`, and keeps nothing but a no to email.",
         "- **What YouGrow sends you** — the context request and webhooks — is under Webhooks. Each carries an ES256 JWT for you to verify.",
         "",
         `Guides and examples: ${o}/developers. API v1 (\`POST /api/v1/events\`, HMAC-signed) was removed on 2026-09-25.`,

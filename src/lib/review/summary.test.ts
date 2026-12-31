@@ -138,6 +138,9 @@ describe("per-source rules", () => {
     });
     expect(failedPostItem({ ...post, lastError: "x_publish:403" }, undefined).href).toBe("/admin/workspace/w1/distribute");
     expect(failedPostItem({ ...post, lastError: null }, undefined).title).toBe("A post couldn't publish");
+    // Due while the brand was stopped, or on its way as it was.
+    expect(failedPostItem({ ...post, lastError: "brand_stopped" }, undefined)).toMatchObject({ title: "A post wasn't sent, because this brand was stopped", href: "/admin/workspace/w1/distribute" });
+    expect(failedPostItem({ ...post, lastError: "brand_stopped_as_it_went" }, undefined).title).toBe("Check whether this post went out");
   });
 
   it("connections alert after repeated context failures", () => {

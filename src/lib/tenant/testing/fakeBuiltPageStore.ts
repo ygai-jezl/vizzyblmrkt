@@ -1,5 +1,5 @@
 import type { Region } from "@/lib/types/tenant";
-import { builtPageFolder, builtPageName, type BuiltPageOwner, type BuiltPageStore } from "../builtPageStore";
+import { builtPageBrandFolder, builtPageFolder, builtPageName, type BuiltPageBrand, type BuiltPageOwner, type BuiltPageStore } from "../builtPageStore";
 
 /** An in-memory BuiltPageStore for tests: zips by region and name, create only, and a region can be made to fail. */
 export class FakeBuiltPageStore implements BuiltPageStore {
@@ -9,7 +9,7 @@ export class FakeBuiltPageStore implements BuiltPageStore {
   /** Regions whose calls fail, as a bucket that can't be reached does. */
   failIn = new Set<Region>();
 
-  private at(owner: BuiltPageOwner, name: string): string {
+  private at(owner: BuiltPageBrand, name: string): string {
     if (this.failIn.has(owner.region)) throw new Error(`fake built page store: ${owner.region} is down`);
     return `${owner.region}/${name}`;
   }
@@ -33,7 +33,18 @@ export class FakeBuiltPageStore implements BuiltPageStore {
   }
 
   async removeAll(owner: BuiltPageOwner): Promise<void> {
-    const folder = this.at(owner, builtPageFolder(owner));
-    for (const k of [...this.zips.keys()]) if (k.startsWith(folder)) this.zips.delete(k);
+    for (const k of this.in(this.at(owner, builtPageFolder(owner)))) this.zips.delete(k);
+  }
+
+  async countForBrand(brand: BuiltPageBrand): Promise<number> {
+    return this.in(this.at(brand, builtPageBrandFolder(brand))).length;
+  }
+
+  async removeForBrand(brand: BuiltPageBrand): Promise<void> {
+    for (const k of this.in(this.at(brand, builtPageBrandFolder(brand)))) this.zips.delete(k);
+  }
+
+  private in(folder: string): string[] {
+    return [...this.zips.keys()].filter((k) => k.startsWith(folder));
   }
 }

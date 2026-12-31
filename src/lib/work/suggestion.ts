@@ -128,11 +128,6 @@ export function seesAgentItem(scope: { owner: boolean; userId: string }, keyUser
   return scope.owner || (keyUserId !== null && keyUserId === scope.userId);
 }
 
-/** Whether the person sees a suggestion: everything in the organisation view, their own brand's in the brand view (decision 7). */
-export function seesSuggestion(scope: { view: "organisation" | "brand"; session: { id: string } }, s: Pick<SuggestedTask, "brandId">): boolean {
-  return scope.view === "organisation" || s.brandId === scope.session.id;
-}
-
 /**
  * A suggestion that names only a kind of win the task can't keep without more: Used, Moves a
  * number or Runs better need what is counted and when to look, so the card says Vizzy suggests

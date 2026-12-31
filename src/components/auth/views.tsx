@@ -1,13 +1,14 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { AUTH_LABELS, AUTH_MESSAGES, codeSentMessage, resendInMessage, sendLinkInMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
 import {
   AuthCard,
   CodeField,
   EmailField,
   GoogleButton,
   LinkButton,
+  LiveRegion,
   Messages,
   OrRule,
   PasswordField,
@@ -268,5 +269,25 @@ export function SignInAgainView({ onContinue }: { onContinue: () => void }) {
         {AUTH_LABELS.signIn}
       </button>
     </AuthCard>
+  );
+}
+
+/**
+ * A brand they had open is stopped or deleted. There is nothing here but why, who can open it again,
+ * and the way out: to their own brand when it was another one, or else to sign in as someone else. The
+ * button takes the focus and reads the heading and the line, since the screen before it is gone.
+ */
+export function BrandClosedView({ closed, error, onLeave }: { closed: ClosedBrand; error: string | null; onLeave: () => void }) {
+  const { title, lead, button } = closedBrandWords(closed);
+  return (
+    <div className="break-words">
+      <AuthCard title={title} lead={lead} headId="brand-closed">
+        <button type="button" onClick={onLeave} className={PRIMARY_BUTTON_CLASS} aria-describedby="brand-closed" autoFocus>
+          {button}
+        </button>
+        <Messages error={error} />
+        <LiveRegion message={error ?? ""} />
+      </AuthCard>
+    </div>
   );
 }

@@ -69,6 +69,24 @@ describe("the update page", () => {
     expect(out).not.toContain(UPDATE_WORDS.fromHint);
   });
 
+  it("says who a sent update couldn't go to while the brand was stopped, beside Finish sending", () => {
+    const sent = { at: NOW.toISOString(), by: "usr_admin", recipients: 5, queued: 2, stopped: true as const, subject: "Acme, November 2026", from: "Acme <hello@acme.example>" };
+    const out = editor(view({ update: update({ status: "sent", sent }) }));
+    expect(out).toContain("3 people haven't had it, because this brand was stopped when it was due.");
+    expect(out).toContain(UPDATE_WORDS.finishSending);
+    expect(out).toMatch(/Sent .+ to 2 people\./);
+    // Whoever may have had it is said apart, and nobody else is when that is everyone.
+    expect(out).not.toContain("may have it already");
+    const both = editor(view({ update: update({ status: "sent", sent: { ...sent, unsure: 1 } }) }));
+    expect(both).toContain(UPDATE_WORDS.notSentStopped(2));
+    expect(both).toContain(UPDATE_WORDS.maybeSentStopped(1));
+    const unsure = editor(view({ update: update({ status: "sent", sent: { ...sent, unsure: 3 } }) }));
+    expect(unsure).toContain(UPDATE_WORDS.maybeSentStopped(3));
+    expect(unsure).not.toContain("had it, because this brand was stopped");
+    const { stopped: _, ...whole } = sent;
+    expect(editor(view({ update: update({ status: "sent", sent: { ...whole, queued: 5 } }) }))).not.toContain("this brand was stopped");
+  });
+
   it("gives a member no Send, and says why", () => {
     const out = editor(view({ canAdmin: false }));
     expect(out).not.toContain(UPDATE_WORDS.sendTest);

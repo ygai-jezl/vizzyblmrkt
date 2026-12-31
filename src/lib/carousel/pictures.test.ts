@@ -6,7 +6,7 @@ const rows = vi.hoisted(() => ({ getBrandAsset: vi.fn() }));
 vi.mock("@/lib/admin/brandAssets", () => rows);
 const store = vi.hoisted(() => ({ readBrandAsset: vi.fn() }));
 vi.mock("@/lib/tenant/brandAssetStore", async (original) => ({ ...(await original<object>()), ...store }));
-const { brandPictures } = await import("./pictures");
+const { brandPictures, measuredPictures } = await import("./pictures");
 
 const ctx = { tenantId: "ten_A", region: "us" as const, source: "idtoken" as const };
 const row = (more: Partial<BrandAsset>): BrandAsset => ({ id: "p", tenantId: "ten_A", category: "screenshot", filename: "f.png", mimeType: "image/png", title: "People", byteSize: 1, createdAt: "t", ...more });
@@ -52,5 +52,44 @@ describe("a brand's pictures, opened for its slides", () => {
       expect(await brandPictures(ctx)("p")).toBeNull();
     }
     expect(store.readBrandAsset).not.toHaveBeenCalled();
+  });
+});
+
+describe("a brand's pictures, only measured", () => {
+  it("are as large as the files, with the same said about them and no file", async () => {
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "one.png", shows: "Bread", madeUp: true }));
+    const { image, ...rest } = (await brandPictures(ctx)("p"))!;
+    const measured = (await measuredPictures(ctx)("p"))!;
+    expect([image.length > 0, measured.image.length]).toEqual([true, 0]);
+    expect(measured).toMatchObject(rest);
+  });
+
+  it("are read once, each brand's its own", async () => {
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "two.png" }));
+    for (let i = 0; i < 3; i++) await measuredPictures(ctx)("p");
+    expect(store.readBrandAsset).toHaveBeenCalledTimes(1);
+    await measuredPictures({ ...ctx, tenantId: "ten_B" })("p");
+    expect(store.readBrandAsset).toHaveBeenLastCalledWith("ten_B", "screenshot", "two.png");
+  });
+
+  it("take a private one's size from when it came in", async () => {
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "three.png", private: true, width: 1170, height: 2340 }));
+    expect(await measuredPictures(ctx)("p")).toMatchObject({ width: 1170, height: 2340, density: 3 });
+    expect(store.readBrandAsset).not.toHaveBeenCalled();
+    // An older one was kept with its size too, but nobody has looked whether a slide can open it.
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "four.png", width: 9, height: 9 }));
+    expect(await measuredPictures(ctx)("p")).toMatchObject({ width: 2880, height: 1800 });
+  });
+
+  it("are null for one no slide can open, and looked for again when the file couldn't be read", async () => {
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "five.png" }));
+    store.readBrandAsset.mockResolvedValue({ bytes: Buffer.from("not a picture") });
+    for (let i = 0; i < 2; i++) expect(await measuredPictures(ctx)("p")).toBeNull();
+    expect(store.readBrandAsset).toHaveBeenCalledTimes(1);
+    rows.getBrandAsset.mockResolvedValue(row({ filename: "six.png" }));
+    store.readBrandAsset.mockResolvedValueOnce(null);
+    expect(await measuredPictures(ctx)("p")).toBeNull();
+    store.readBrandAsset.mockResolvedValue({ bytes: await drawn(20, 10).png().toBuffer() });
+    expect(await measuredPictures(ctx)("p")).toMatchObject({ width: 20, height: 10 });
   });
 });

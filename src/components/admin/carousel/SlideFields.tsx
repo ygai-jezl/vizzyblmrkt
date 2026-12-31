@@ -1,0 +1,185 @@
+"use client";
+
+import { useRef } from "react";
+import { Plus } from "lucide-react";
+import { Button, Toggle } from "@/components/admin/connect/ui";
+import { KINDS, tryKind, type SlideOf } from "@/lib/carousel/edit";
+import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type Cut, type Figure } from "@/lib/carousel/types";
+import { FIELD_WORDS as W, KIND_WORDS } from "@/lib/carousel/words";
+import { Amount, Choice, Item, Text } from "./fields";
+import type { EditorPicture } from "./pictures";
+import { SlidePictures } from "./SlidePictures";
+
+interface Fields<S> {
+  slide: S;
+  /** Changes some of it. `typing` names the text somebody types in, so a burst of typing is one step of Undo. */
+  change: (part: Partial<S>, typing?: string) => void;
+}
+
+/** Everything a slide says and shows, to change. */
+export function SlideFields({
+  slide,
+  onChange,
+  pictures,
+  onAdded,
+  alt,
+}: {
+  slide: CarouselSlide;
+  onChange: (slide: CarouselSlide, typing?: string) => void;
+  pictures: readonly EditorPicture[] | null;
+  /** A picture somebody just added to Brand. */
+  onAdded: (picture: EditorPicture) => void;
+  /** What its pictures show, as Brand says it. */
+  alt?: string;
+}) {
+  const change = (part: object, typing?: string) => onChange({ ...slide, ...part } as CarouselSlide, typing);
+  const cuts = cutsOn(slide);
+  const madeUp = cuts.some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp);
+  const setCuts = (next: Cut[]) => change(slide.kind === "screens" ? { cuts: next } : { cut: next[0] });
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <Kind slide={slide} onChange={onChange} />
+        <p className="text-xs text-neutral-500">{KIND_WORDS[slide.kind].about}</p>
+      </div>
+      {slide.kind === "numbers" ? (
+        <Numbers slide={slide} change={change} />
+      ) : (
+        <>
+          <Text label={W.headline} hint={W.headlineHint} value={slide.headline} most={L.headline} lines={2} onChange={(headline) => change({ headline }, "headline")} />
+          <Text label={W.line} value={slide.line} most={L.line} lines={2} onChange={(line) => change({ line }, "line")} />
+        </>
+      )}
+      {slide.kind === "cover" || slide.kind === "screens" || slide.kind === "phone" ? (
+        <SlidePictures kind={slide.kind} cuts={cuts} onChange={setCuts} pictures={pictures} onAdded={onAdded} />
+      ) : null}
+      {slide.kind === "words" ? <Points slide={slide} change={change} /> : null}
+      {slide.kind === "close" ? <Close slide={slide} change={change} /> : null}
+      {slide.kind === "numbers" || slide.kind === "close" ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Text label={W.footLeft} value={slide.footLeft} most={L.foot} onChange={(footLeft) => change({ footLeft }, "footLeft")} />
+          <Text label={W.footRight} value={slide.footRight} most={L.foot} onChange={(footRight) => change({ footRight }, "footRight")} />
+        </div>
+      ) : (
+        <Text label={W.note} hint={madeUp ? W.noteMadeUp : W.noteHint} value={slide.note} most={L.note} onChange={(note) => change({ note }, "note")} />
+      )}
+      <Extras slide={slide} change={change} alt={cuts.length ? (alt ?? "") : undefined} />
+    </div>
+  );
+}
+
+export function Kind({ slide, onChange }: { slide: CarouselSlide; onChange: (slide: CarouselSlide) => void }) {
+  const written = useRef({ slide, now: slide });
+  return (
+    <Choice
+      hidden
+      label={W.kind}
+      options={KINDS.map((id) => ({ id, name: KIND_WORDS[id].name }))}
+      value={slide.kind}
+      onChange={(kind) => {
+        written.current = tryKind(written.current, slide, kind);
+        onChange(written.current.now);
+      }}
+    />
+  );
+}
+
+function Numbers({ slide, change }: Fields<SlideOf<"numbers">>) {
+  const { figures, chart } = slide;
+  const setFigure = (i: number, part: Partial<Figure>) => change({ figures: figures.map((f, k) => (k === i ? { ...f, ...part } : f)) }, `figure.${i}.${Object.keys(part)[0]}`);
+  type Chart = NonNullable<typeof chart>;
+  const setChart = (part: Partial<Chart>, typing?: string) => change({ chart: { title: "", bars: [], ...chart, ...part } }, typing && `chart.${typing}`);
+  const setBar = (i: number, part: Partial<Chart["bars"][number]>, typing?: string) => setChart({ bars: chart!.bars.map((b, k) => (k === i ? { ...b, ...part } : b)) }, typing && `${i}.${typing}`);
+  return (
+    <>
+      <Text label={W.big} hint={W.bigHint} value={slide.title} most={L.big} onChange={(title) => change({ title }, "title")} />
+      <Text label={W.line} value={slide.line} most={L.line} lines={2} onChange={(line) => change({ line }, "line")} />
+      <div className="space-y-2">
+        {figures.map((figure, i) => (
+          <Item key={i} name={W.figure(i + 1)} onRemove={() => change({ figures: figures.filter((_, k) => k !== i) })}>
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+              <Text label={W.value} hint={i ? undefined : W.valueHint} value={figure.value} most={L.figure} onChange={(value) => setFigure(i, { value })} />
+              <Text label={W.counts} value={figure.label} most={L.label} lines={2} onChange={(label) => setFigure(i, { label })} />
+            </div>
+            <Text label={W.source} hint={i ? undefined : W.sourceHint} value={figure.source} most={L.source} onChange={(source) => setFigure(i, { source })} />
+          </Item>
+        ))}
+        {figures.length < L.figures ? <Add label={W.addFigure} onClick={() => change({ figures: [...figures, { value: "", label: "" }] })} /> : null}
+      </div>
+      {chart ? (
+        <Item name={W.chart} onRemove={() => change({ chart: undefined })}>
+          <Text label={W.chartTitle} value={chart.title} most={L.label} onChange={(title) => setChart({ title }, "title")} />
+          {chart.bars.map((bar, i) => (
+            <Item key={i} name={W.bar(i + 1)} onRemove={() => setChart({ bars: chart.bars.filter((_, k) => k !== i) })}>
+              <div className="grid grid-cols-3 gap-2">
+                <Text label={W.barLabel} value={bar.label} most={L.bar} onChange={(label) => setBar(i, { label }, "label")} />
+                <Amount label={W.barValue} value={bar.value} onChange={(value) => setBar(i, { value }, "value")} />
+                <Text label={W.barDisplay} value={bar.display} most={16} placeholder={String(bar.value)} onChange={(display) => setBar(i, { display: display || undefined }, "display")} />
+              </div>
+              <Toggle label={W.partial} checked={bar.partial ?? false} onChange={(on) => setBar(i, { partial: on || undefined })} />
+            </Item>
+          ))}
+          {chart.bars.length < L.bars ? <Add label={W.addBar} onClick={() => setChart({ bars: [...chart.bars, { label: "", value: 0 }] })} /> : null}
+          <Text label={W.source} hint={W.sourceHint} value={chart.source} most={L.source} onChange={(source) => setChart({ source }, "source")} />
+        </Item>
+      ) : (
+        <Add label={W.addChart} onClick={() => setChart({ bars: [{ label: "", value: 0 }] })} />
+      )}
+    </>
+  );
+}
+
+function Points({ slide: { points }, change }: Fields<SlideOf<"words">>) {
+  return (
+    <div className="space-y-2">
+      {points.map((point, i) => (
+        <Item key={i} name={W.point(i + 1)} onRemove={() => change({ points: points.filter((_, k) => k !== i) })}>
+          <Text hidden label={W.point(i + 1)} value={point} most={L.point} onChange={(text) => change({ points: points.map((p, k) => (k === i ? text : p)) }, `point.${i}`)} />
+        </Item>
+      ))}
+      {points.length < L.points ? <Add label={W.addPoint} onClick={() => change({ points: [...points, ""] })} /> : null}
+    </div>
+  );
+}
+
+function Close({ slide: { ask, more }, change }: Fields<SlideOf<"close">>) {
+  const setMore = (part: { title?: string; line?: string }) => {
+    const next = { title: "", ...more, ...part };
+    change({ more: next.title || next.line ? next : undefined }, `more.${Object.keys(part)[0]}`);
+  };
+  return (
+    <>
+      <Text label={W.ask} hint={W.askHint} value={ask} most={L.line} lines={2} onChange={(text) => change({ ask: text }, "ask")} />
+      <Text label={W.moreTitle} value={more?.title} most={L.label} onChange={(title) => setMore({ title })} />
+      {more ? <Text label={W.moreLine} value={more.line} most={L.line} lines={2} onChange={(line) => setMore({ line })} /> : null}
+    </>
+  );
+}
+
+/** What most slides leave as it is. `alt` is left out for a slide with no pictures. */
+function Extras({ slide, change, alt }: Fields<CarouselSlide> & { alt?: string }) {
+  const { tone, corner } = slide;
+  return (
+    <details className="rounded-md border border-neutral-200 px-3 py-2 dark:border-neutral-800">
+      <summary className="cursor-pointer text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.extras}</summary>
+      <div className="space-y-3 pb-1 pt-3">
+        <Choice
+          label={W.tone}
+          options={[{ id: "usual", name: W.usual }, { id: "light", name: W.light }, { id: "dark", name: W.dark }]}
+          value={tone ?? "usual"}
+          onChange={(next) => change({ tone: next === "usual" ? undefined : next })}
+        />
+        <Text label={W.corner} hint={W.cornerHint} value={corner} most={L.corner} disabled={corner === ""} onChange={(text) => change({ corner: text || undefined }, "corner")} />
+        <Toggle label={W.cornerNone} checked={corner === ""} onChange={(none) => change({ corner: none ? "" : undefined })} />
+        {alt === undefined ? null : <Text label={W.alt} hint={W.altHint} value={slide.alt} most={L.alt} lines={2} placeholder={alt} onChange={(text) => change({ alt: text || undefined }, "alt")} />}
+      </div>
+    </details>
+  );
+}
+
+const Add = ({ label, onClick }: { label: string; onClick: () => void }) => (
+  <Button onClick={onClick}>
+    <Plus size={14} />
+    {label}
+  </Button>
+);

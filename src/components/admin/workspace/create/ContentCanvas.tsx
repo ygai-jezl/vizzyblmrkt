@@ -53,7 +53,7 @@ import { hubSaid, type HubWord } from "./hubSaid";
 import { isIssuePlan } from "@/lib/newsletter/issuesTab";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { isPostPlan } from "@/lib/content/create/ownPost";
-import { OWN_POST_WORDS } from "@/lib/carousel/words";
+import { EDITOR_WORDS, OWN_POST_WORDS } from "@/lib/carousel/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -151,6 +151,7 @@ export function ContentCanvas({
   skillsOn = false,
   outlineSkillsChangedAt,
   openHub = false,
+  carouselsOn = false,
   editorialOn = false,
   seenOn = false,
   seenQuestionsOn = false,
@@ -198,6 +199,8 @@ export function ContentCanvas({
   outlineSkillsChangedAt?: string;
   /** Open with the hub selected (a link to an article's Freshness card). */
   openHub?: boolean;
+  /** The brand may give its LinkedIn posts a carousel (CAROUSELS_ENABLED). */
+  carouselsOn?: boolean;
   /** Blog articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED). */
   editorialOn?: boolean;
   /** Articles draw on the brand's notes (BRAND_NOTES_ENABLED with the editorial writer). */
@@ -1291,6 +1294,15 @@ export function ContentCanvas({
     setMsg(ok ? "Saved." : "Save failed.");
   }
 
+  /** To a post's carousel, once what's on the canvas is saved: it opens on a page of its own. */
+  async function openCarousel(id: string) {
+    setBusy(true);
+    setMsg(null);
+    if (await save()) return router.push(`/admin/workspace/${workspaceId}/create/${planId}/carousel?post=${encodeURIComponent(id)}`);
+    setBusy(false);
+    setMsg(EDITOR_WORDS.cardNotSaved);
+  }
+
   const selectedRf = selectedId ? nodes.find((n) => n.id === selectedId) : undefined;
   const selectedCn = selectedRf ? (selectedRf.data as ContentNodeData).cn : null;
   const selectedBusy = Boolean(selectedRf && (selectedRf.data as ContentNodeData).busy);
@@ -1493,6 +1505,7 @@ export function ContentCanvas({
               : undefined
           }
           blog={blogControls}
+          onOpenCarousel={carouselsOn && selectedCn.channel === "linkedin" ? () => void openCarousel(selectedCn.id) : undefined}
           onOpenPreview={
             selectedCn.type === "trigger" ||
             selectedCn.type === "wait" ||

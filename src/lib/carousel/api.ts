@@ -8,6 +8,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, saveCarousel } from "@/lib/tenant/workspaceContent";
 import { mayMakeCarousels } from "./access";
 import { isCarouselsEnabled } from "./flags";
+import { deleteCarouselFiles } from "./keptFiles";
 import { CarouselWordsSchema } from "./types";
 
 /**
@@ -18,7 +19,7 @@ import { CarouselWordsSchema } from "./types";
 export type PostParams = { params: Promise<{ workspaceId: string; planId: string; nodeId: string }> };
 
 const noStore = { "cache-control": "no-store" };
-const answer = (body: object, status = 200) => NextResponse.json(body, { status, headers: noStore });
+export const answer = (body: object, status = 200) => NextResponse.json(body, { status, headers: noStore });
 export const refuse = (error: string, status: number, more: object = {}) => answer({ error, ...more }, status);
 
 type Gate = { ok: true; ctx: TenantContext; post: { workspaceId: string; planId: string; nodeId: string } } | { ok: false; response: Response };
@@ -46,6 +47,8 @@ export async function readFromRequest(req: Request, params: PostParams): Promise
   return node.channel === "linkedin" ? answer({ carousel: node.carousel ?? null }) : refuse("not_linkedin", 409);
 }
 
+export const refuseInput = ({ issues }: z.ZodError) => refuse("invalid_input", 400, { issues: issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) });
+
 const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), carousel: CarouselWordsSchema });
 const STATUS = { not_found: 404, not_linkedin: 409, changed: 409, too_big: 413 } as const;
 
@@ -54,9 +57,10 @@ export async function saveFromRequest(req: Request, params: PostParams): Promise
   const gate = await carouselGate(req, params);
   if (!gate.ok) return gate.response;
   const sent = SaveSchema.safeParse(await req.json().catch(() => null));
-  if (!sent.success) return refuse("invalid_input", 400, { issues: sent.error.issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) });
+  if (!sent.success) return refuseInput(sent.error);
   const saved = await saveCarousel(gate.ctx, gate.post, sent.data.carousel, sent.data.base);
   if (!saved.ok) return refuse(saved.error, STATUS[saved.error], saved.error === "changed" ? { carousel: saved.carousel } : {});
   indexPlanAfterSave(gate.ctx, saved.plan);
+  if (saved.old) await deleteCarouselFiles(gate.ctx, gate.post.workspaceId, saved.old);
   return answer({ carousel: saved.carousel });
 }

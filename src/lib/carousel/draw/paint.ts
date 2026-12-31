@@ -1,6 +1,7 @@
 import sharp, { type OverlayOptions } from "sharp";
 import type { SlideFont } from "./fonts";
 import { openImage } from "./images";
+import { wordShapes } from "./wordShapes";
 
 /**
  * Draws one slide from a list of marks whose places are already worked out. sharp paints all of
@@ -59,14 +60,11 @@ interface Picture {
   runsOff?: { right: boolean; bottom: boolean };
 }
 
-/** The most a slide's words may take, written out as shapes. The fullest slide takes about 600,000 characters, and 2 million with a headline that looks like chalk. */
-const MAX_SHAPES = 8_000_000;
-
 /** The slide as a PNG, at twice its size unless `scale` says otherwise. */
 export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>, scale = 2): Promise<Buffer> {
   const layers: OverlayOptions[] = [];
   let shapes: string[] = slide.dots ? [dots(slide, slide.dots)] : [];
-  let written = 0;
+  const shapesOf = wordShapes(fonts);
   const finishShapes = () => {
     if (shapes.length) layers.push({ input: svg(slide, scale, shapes.join("")), left: 0, top: 0 });
     shapes = [];
@@ -83,11 +81,7 @@ export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>,
       shapes.push(ringLine(mark));
     } else if (mark.kind === "box") shapes.push(box(mark));
     else if (mark.kind === "bar") shapes.push(bar(mark));
-    else if (mark.kind === "words") {
-      const line = words(mark, fonts);
-      if ((written += line.length) > MAX_SHAPES) throw new Error("This slide's letters are too detailed to draw.");
-      shapes.push(line);
-    }
+    else if (mark.kind === "words") shapes.push(...shapesOf(mark).map(({ color: c, d }) => `<path fill="${color(c)}" d="${d}"/>`));
   }
   finishShapes();
   return sharp(await ground(slide, scale)).composite(layers).removeAlpha().png({ compressionLevel: 6 }).toBuffer();
@@ -200,19 +194,6 @@ async function ringGlow(m: Ring, slide: Slide, scale: number): Promise<OverlayOp
     `<filter id="blur" filterUnits="userSpaceOnUse" ${ringBox(m, reach, 0)}><feGaussianBlur stdDeviation="15"/></filter>` +
     `<g mask="url(#outside)"><rect ${ringBox(m, 0, 13)} fill="none" stroke="${c}" stroke-width="26" stroke-opacity=".85" filter="url(#blur)"/><rect ${ringBox(m, 6, 18)} fill="${c}" fill-opacity=".2"/></g>`;
   return { input: await soft(slide, scale, body, area), left: Math.round(x * scale), top: Math.round(y * scale) };
-}
-
-function words(m: Extract<Mark, { kind: "words" }>, fonts: Record<string, SlideFont>): string {
-  const font = fonts[m.font];
-  if (!font) throw new Error(`This slide has no ${m.font} font.`);
-  const texts = m.pieces.map((p) => p.text);
-  // Piece by piece, as they are drawn: an accent at the start of one can't join the letter before it.
-  const missing = [...new Set(texts.flatMap((text) => font.missing(text)))];
-  if (missing.length) throw new Error(`The ${m.font} font can't draw ${missing.join(" ")}`);
-  const width = font.width(texts.join(""), m.size, m.tracking);
-  const x = m.anchor === "end" ? m.x - width : m.anchor === "middle" ? m.x - width / 2 : m.x;
-  const paths = font.paths(texts, m.size, x, m.baseline, m.tracking);
-  return paths.map((d, i) => `<path fill="${color(m.pieces[i]!.color)}" d="${d}"/>`).join("");
 }
 
 async function picture(m: Picture, slide: Slide, scale: number): Promise<OverlayOptions | null> {

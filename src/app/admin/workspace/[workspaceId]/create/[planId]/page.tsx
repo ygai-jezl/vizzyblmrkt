@@ -33,6 +33,7 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { isPostPlan } from "@/lib/content/create/ownPost";
+import { mayMakeCarousels } from "@/lib/carousel/access";
 
 export const dynamic = "force-dynamic";
 
@@ -155,6 +156,7 @@ export default async function ContentPlanPage({
         {...(isBlogFreshnessEnabled() ? { freshnessOn: true, openHub: (await searchParams)?.freshness === "1" } : {})}
         // A LinkedIn post on its own opens on the post: there is nothing else on its canvas to choose.
         {...(isPostPlan(plan) && plan.graph.nodes.length === 1 ? { openHub: true } : {})}
+        carouselsOn={await mayMakeCarousels(ctx)}
         refreshOn={isBlogRefreshEnabled()}
         aiDraftOn={isAiOriginalsEnabled()}
         skillsOn={isBrandSkillsWritersEnabled()}

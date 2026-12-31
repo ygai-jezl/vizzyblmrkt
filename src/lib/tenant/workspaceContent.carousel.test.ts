@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { carouselOf, type CarouselWords } from "@/lib/carousel/types";
 import { ContentGraphSchema, ContentPlanSchema, type ContentNode } from "@/lib/types/contentPlan";
-import { createContentPlan, saveCarousel, updateContentPlan } from "./workspaceContent";
+import { createContentPlan, keepCarouselFiles, saveCarousel, updateContentPlan } from "./workspaceContent";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { TenantContext } from "./types";
 
@@ -33,6 +33,7 @@ const SAVED = {
   ],
   firstComment: "Order at acme.example",
 };
+const FILES = { key: "k1", pdf: "one.pdf", slides: ["one.png", "two.png"] };
 const words = (headline: string): CarouselWords => ({ title: "Bread", slides: [{ kind: "words", id: "a", headline, points: [] }] });
 
 let db: FakeFirestore;
@@ -58,8 +59,16 @@ describe("a carousel through every other save of its workflow", () => {
   });
 
   it("isn't taken from whoever makes a workflow", async () => {
-    const made = await createContentPlan(A, "ws_1", planOf([{ ...node, carousel: SAVED }]), db);
+    const made = await createContentPlan(A, "ws_1", planOf([{ ...node, carousel: SAVED, carouselFiles: FILES }]), db);
     expect(made.graph.nodes[0]).not.toHaveProperty("carousel");
+    expect(made.graph.nodes[0]).not.toHaveProperty("carouselFiles");
+  });
+
+  it("keeps its files too: a Save can't drop them, or name others", async () => {
+    seed({ ...node, carousel: SAVED, carouselFiles: FILES }, { ...node, id: "n2" });
+    const sent = [node, { ...node, id: "n2", carouselFiles: FILES }];
+    await updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: sent, edges: [] }) }, db);
+    expect(nodes().map((n) => n.carouselFiles)).toEqual([FILES, undefined]);
   });
 
   it("never costs the workflow when this copy can't read it", () => {
@@ -115,6 +124,14 @@ describe("saving a carousel", () => {
     expect(nodes().map((n) => n.status)).toEqual(["generated", "empty"]);
   });
 
+  it("lets go of the files that show it as it was, and only when something changed", async () => {
+    seed({ ...node, carousel: { ...words("One"), version: 1 }, carouselFiles: FILES });
+    expect(await save(words("One"), 1)).not.toHaveProperty("old");
+    expect(nodes()[0]!.carouselFiles).toEqual(FILES);
+    expect(await save(words("Two"), 1)).toMatchObject({ ok: true, old: FILES });
+    expect(nodes()[0]).not.toHaveProperty("carouselFiles");
+  });
+
   it("can be taken away, and an older copy can't bring it back", async () => {
     seed({ ...node, carousel: { ...words("One"), version: 1 } });
     expect(await save({ title: "", slides: [] }, 1)).toMatchObject({ ok: true, carousel: { version: 2 } });
@@ -139,5 +156,35 @@ describe("saving a carousel", () => {
     seed(node, ...Array.from({ length: 41 }, (_, i) => ({ ...node, id: `full${i}`, body: "x".repeat(20_000) })));
     expect(await save(words("Too much"), 0)).toEqual({ ok: false, error: "too_big" });
     expect(nodes()[0]).not.toHaveProperty("carousel");
+  });
+});
+
+describe("keeping the files made of a carousel", () => {
+  const keep = (files = FILES, version = 1, who = A) => keepCarouselFiles(who, post, files, version, db);
+  const again = { key: "k2", pdf: "new.pdf", slides: ["new.png"] };
+
+  it("puts them beside it, without counting as an edit, and says which nobody needs now", async () => {
+    seed({ ...node, status: "approved", carousel: { ...words("One"), version: 1 } });
+    expect(await keep()).toEqual({ files: FILES, spare: null });
+    expect(await keep(again)).toEqual({ files: again, spare: FILES });
+    expect(nodes()[0]).toMatchObject({ status: "approved", carousel: { version: 1 }, carouselFiles: again });
+    expect(ContentPlanSchema.parse(db.raw(PATH, "plan_1")).updatedAt).toBe(T);
+  });
+
+  it("keeps the first of two made at once, and never names files it keeps as spare", async () => {
+    seed({ ...node, carousel: { ...words("One"), version: 1 }, carouselFiles: FILES });
+    const twin = { ...FILES, pdf: "twin.pdf", slides: ["twin.png"] };
+    expect(await keep(twin)).toEqual({ files: FILES, spare: twin });
+    expect(await keep()).toEqual({ files: FILES, spare: null });
+  });
+
+  it("doesn't keep files of a carousel that has changed since, or of another brand", async () => {
+    seed({ ...node, carousel: { ...words("One"), version: 2 } }, { ...node, id: "n2" });
+    const before = db.raw(PATH, "plan_1");
+    expect(await keep()).toBeNull();
+    expect(await keep(FILES, 2, { ...A, tenantId: "ten_B" })).toBeNull();
+    expect(await keepCarouselFiles(A, { ...post, nodeId: "n2" }, FILES, 1, db)).toBeNull();
+    expect(await keepCarouselFiles(A, { ...post, planId: "gone" }, FILES, 1, db)).toBeNull();
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
   });
 });

@@ -31,7 +31,7 @@ import { sanitizeEbookHtmlCapped, reconcileChapterImages } from "@/lib/content/c
 import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
 import { withNotForPiece, type PieceSkills } from "@/lib/types/brandSkill";
-import { CarouselSchema, type Carousel, type CarouselWords } from "@/lib/carousel/types";
+import { CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 
 /**
  * Tenant-layer access for a workspace's Content OS subcollections:
@@ -493,8 +493,8 @@ export async function getContentPlan(
  * `graph` is provided we re-read the current doc and overlay each existing node's distribution
  * fields (matched by id) onto the incoming graph before writing — making updateContentPlanNode the
  * single writer of those fields. Vizzy's draft (`aiDraft`), the node's stamps (`made`,
- * `imageMade`, learning loops step 5) and its `carousel` are server-owned the same way: a Save keeps
- * the stored ones and can never set, change or clear them. */
+ * `imageMade`, learning loops step 5) and its `carousel` with its files are server-owned the same way:
+ * a Save keeps the stored ones and can never set, change or clear them. */
 export async function updateContentPlan(
   ctx: TenantContext,
   workspaceId: string,
@@ -540,6 +540,7 @@ export async function updateContentPlan(
                   ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
                   ...(n.skills ? { skills: n.skills } : {}),
                   ...(n.carousel ? { carousel: n.carousel } : {}),
+                  ...(n.carouselFiles ? { carouselFiles: n.carouselFiles } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -566,6 +567,7 @@ export async function updateContentPlan(
             clippingsReadAt?: string;
             skills?: PieceSkills;
             carousel?: Carousel;
+            carouselFiles?: CarouselFiles;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -644,11 +646,12 @@ function withoutSkills<N extends { skills?: unknown }>(node: N): N {
   return rest as N;
 }
 
-/** The node without its `carousel` (written only by saveCarousel, never by a Save or a create). */
-function withoutCarousel<N extends { carousel?: unknown }>(node: N): N {
-  if (!("carousel" in node)) return node;
-  const { carousel: _drop, ...rest } = node;
+/** The node without its `carousel` and the files made of it (written only by saveCarousel and keepCarouselFiles, never by a Save or a create). */
+function withoutCarousel<N extends { carousel?: unknown; carouselFiles?: unknown }>(node: N): N {
+  if (!("carousel" in node) && !("carouselFiles" in node)) return node;
+  const { carousel: _drop, carouselFiles: _files, ...rest } = node;
   void _drop;
+  void _files;
   return rest as N;
 }
 
@@ -919,7 +922,8 @@ export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: s
 }
 
 export type CarouselSaved =
-  | { ok: true; plan: ContentPlan; carousel: Carousel }
+  /** `old`: the files that showed it as it was, for the caller to delete. */
+  | { ok: true; plan: ContentPlan; carousel: Carousel; old?: CarouselFiles }
   | { ok: false; error: "not_found" | "not_linkedin" | "too_big" }
   /** Somebody saved it since, or took it away: theirs. */
   | { ok: false; error: "changed"; carousel: Carousel | null };
@@ -928,7 +932,8 @@ export type CarouselSaved =
  * Keeps a LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). `base` is the version somebody
  * changed, 0 for a first one. When another is stored by now, somebody else saved in between: nothing
  * is written, and theirs comes back. In a transaction, like every node write. The post was approved
- * with the carousel as it was, so a change takes the approval back, as changed words do.
+ * with the carousel as it was, so a change takes the approval back, as changed words do, and its
+ * files go: they show it as it was.
  */
 export async function saveCarousel(
   ctx: TenantContext,
@@ -952,16 +957,44 @@ export async function saveCarousel(
     // The same already: nothing was changed, or this save got in before and only its answer was lost.
     if (stored && JSON.stringify({ ...carousel, version: stored.version }) === JSON.stringify(stored)) return { ok: true, plan, carousel: stored };
     if ((stored?.version ?? 0) !== base) return { ok: false, error: "changed", carousel: stored };
-    const nodes = plan.graph.nodes.map((n) => (n === node ? { ...n, carousel, status: n.status === "approved" ? ("generated" as const) : n.status } : n));
+    const old = node.carouselFiles ?? undefined;
+    const nodes = plan.graph.nodes.map((n) => (n === node ? { ...withoutCarousel(n), carousel, status: n.status === "approved" ? ("generated" as const) : n.status } : n));
     const updatedAt = new Date().toISOString();
     const next = { ...plan, graph: { ...plan.graph, nodes }, updatedAt };
     if (Buffer.byteLength(JSON.stringify(next), "utf8") > PLAN_BYTES) return { ok: false, error: "too_big" };
     tx.update(ref, { "graph.nodes": nodes, updatedAt });
-    return { ok: true, plan: next, carousel };
+    return { ok: true, plan: next, carousel, ...(old ? { old } : {}) };
   });
 }
 /** A carousel that would make its plan bigger than this is refused (Firestore's limit is 1 MiB, with every number and field name at its own size). */
 const PLAN_BYTES = 800_000;
+
+/**
+ * Keeps the files made of a post's carousel beside it. `version` is the one they show. Null when it
+ * has changed since, so they aren't kept. `spare` are the ones nobody needs now, for the caller to delete.
+ */
+export async function keepCarouselFiles(
+  ctx: TenantContext,
+  post: { workspaceId: string; planId: string; nodeId: string },
+  files: CarouselFiles,
+  version: number,
+  db?: FirestoreLike,
+): Promise<{ files: CarouselFiles; spare: CarouselFiles | null } | null> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${post.workspaceId}/${CONTENT_PLANS}`).doc(post.planId);
+  return database.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const plan = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    const node = plan?.success && plan.data.tenantId === ctx.tenantId ? plan.data.graph.nodes.find((n) => n.id === post.nodeId) : undefined;
+    if (!plan?.data || node?.carousel?.version !== version) return null;
+    const kept = node.carouselFiles ?? null;
+    // The very same are there: somebody else's got in first, or these did and only the answer was lost.
+    if (kept?.key === files.key) return { files: kept, spare: kept.pdf === files.pdf ? null : files };
+    // Not an edit: the plan keeps the time of its last one.
+    tx.update(ref, { "graph.nodes": plan.data.graph.nodes.map((n) => (n === node ? { ...n, carouselFiles: files } : n)) });
+    return { files, spare: kept };
+  });
+}
 
 /**
  * Persist the whole eBook draft atomically (the single mutation point for the studio —

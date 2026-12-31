@@ -12,6 +12,7 @@ import { withSpares } from "./draw/spare";
 import { capitals, madeUpNote, SWIPE, type SlideBrand } from "./layout";
 import { logoOn, openLogo, type OpenLogo } from "./logo";
 import { firstAccent, lookFor } from "./look";
+import { rememberer } from "./remember";
 import { FONT_ROLES, type FontRole } from "./typeset";
 
 /** Everything a slide takes from Brand, read and opened: the name, the language, the colours, the fonts and the logo. `words` is all the slides say (see wordsOn), so that every letter finds a font. */
@@ -36,11 +37,17 @@ export function slideAccent(tenant: Tenant | null): string {
   return tenant?.imageStyle?.accentHex ? accent : (firstAccent(tenant?.brandKit?.palette ?? []) ?? accent);
 }
 
+/** Opening a logo takes a tenth of a second, and its file never changes under its name. */
+const logos = rememberer<OpenLogo | null>(20);
+
 async function logoOf(ctx: TenantContext, tenant: Tenant | null): Promise<OpenLogo | null> {
   if (tenant?.imageStyle?.logoOnSocial === false) return null;
   const row = await getPrimaryLogo(ctx).catch(() => null);
-  const file = row && (await readBrandLogo(ctx.tenantId, row.filename).catch(() => null));
-  return file ? openLogo(file.bytes) : null;
+  if (!row) return null;
+  return logos(`${ctx.tenantId}/${row.filename}`, async () => {
+    const file = await readBrandLogo(ctx.tenantId, row.filename).catch(() => null);
+    return file && { keep: await openLogo(file.bytes) };
+  });
 }
 
 /** How heavy each of a slide's fonts should be, and which of Brand's text styles name it. */

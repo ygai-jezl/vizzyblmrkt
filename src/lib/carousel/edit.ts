@@ -1,0 +1,113 @@
+import { CAROUSEL_LIMITS as L, cutsOn, plainHeadline, type Area, type Carousel, type CarouselSlide, type CarouselWords, type Cut, type SlideKind } from "./types";
+
+/**
+ * What somebody can do to a carousel in the editor. Each gives a new one and leaves the old as it
+ * was, so Undo can go back to it, and keeps every slide it didn't touch, so only the others are
+ * drawn again. Client-safe.
+ */
+
+export const KINDS: readonly SlideKind[] = ["cover", "screens", "phone", "numbers", "words", "close"];
+
+export type SlideOf<K extends SlideKind> = Extract<CarouselSlide, { kind: K }>;
+
+/** A slide with nothing on it yet. */
+export function emptySlide(kind: SlideKind, id: string = newId()): CarouselSlide {
+  switch (kind) {
+    case "numbers":
+      return { id, kind, title: "", figures: [{ value: "", label: "" }] };
+    case "words":
+      return { id, kind, headline: "", points: [] };
+    case "screens":
+      return { id, kind, headline: "", cuts: [] };
+    default:
+      return { id, kind, headline: "" };
+  }
+}
+
+/** What somebody changes of a saved carousel. */
+export const wordsOf = ({ version: _version, ...words }: Carousel): CarouselWords => words;
+
+/** Where a post's first carousel starts: a cover that says what the post opens with. */
+export function firstWords(title: string, body: string): CarouselWords {
+  const hook = body.split("\n").map((line) => line.trim()).find(Boolean) ?? "";
+  return { title: title.trim().slice(0, L.title), slides: [{ id: newId(), kind: "cover", headline: shortened(hook, L.headline) }] };
+}
+
+export function changeSlide(words: CarouselWords, id: string, change: (slide: CarouselSlide) => CarouselSlide): CarouselWords {
+  return { ...words, slides: words.slides.map((slide) => (slide.id === id ? change(slide) : slide)) };
+}
+
+/** Puts a slide after another, or first when there is none. */
+export function addSlide(words: CarouselWords, slide: CarouselSlide, after?: string): CarouselWords {
+  const at = words.slides.findIndex(({ id }) => id === after) + 1;
+  return { ...words, slides: [...words.slides.slice(0, at), slide, ...words.slides.slice(at)] };
+}
+
+export const removeSlide = (words: CarouselWords, id: string): CarouselWords => ({ ...words, slides: words.slides.filter((slide) => slide.id !== id) });
+
+/** One place earlier (-1) or later (1). At either end it stays. */
+export function moveSlide(words: CarouselWords, id: string, by: -1 | 1): CarouselWords {
+  const slides = [...words.slides];
+  const from = slides.findIndex((slide) => slide.id === id);
+  const other = slides[from + by];
+  if (from < 0 || !other) return words;
+  [slides[from], slides[from + by]] = [other, slides[from]!];
+  return { ...words, slides };
+}
+
+/** The slide as another kind, with everything both kinds have. What the new one has no place for goes, and Undo brings it back. */
+export function asKind(slide: CarouselSlide, kind: SlideKind): CarouselSlide {
+  if (slide.kind === kind) return slide;
+  const { id, corner, tone, line } = slide;
+  const headline = slide.kind === "numbers" ? slide.title : slide.headline;
+  const note = "note" in slide ? slide.note : undefined;
+  const feet = "footLeft" in slide ? { footLeft: slide.footLeft, footRight: slide.footRight } : {};
+  const cuts = cutsOn(slide);
+  const shown = { note, alt: cuts.length ? slide.alt : undefined };
+  switch (kind) {
+    case "cover":
+    case "phone":
+      return { id, corner, tone, kind, headline, line, ...shown, cut: cuts[0] };
+    case "screens":
+      return { id, corner, tone, kind, headline, line, ...shown, cuts };
+    case "words":
+      return { id, corner, tone, kind, headline, line, note, points: [] };
+    case "close":
+      return { id, corner, tone, kind, headline, line, ...feet };
+    case "numbers": {
+      // Its title is one or two large words. A sentence goes under it instead.
+      const plain = plainHeadline(headline).replace(/\s+/g, " ").trim();
+      const short = plain.length <= L.big;
+      return { id, corner, tone, kind, title: short ? plain : "", line: short ? line : line || plain, figures: [], ...feet };
+    }
+  }
+}
+
+/** A slide somebody is trying as other kinds: as they wrote it, and as it is now. */
+export interface Tried {
+  slide: CarouselSlide;
+  now: CarouselSlide;
+}
+/** Each kind starts from the slide as it was written, so nothing is lost by looking at them all. A change made on the way counts as written. */
+export function tryKind(tried: Tried, slide: CarouselSlide, kind: SlideKind): Tried {
+  const from = tried.now === slide ? tried.slide : slide;
+  return { slide: from, now: asKind(from, kind) };
+}
+
+/** A picture's first crop: all of it, or in a phone the left part of a wide one, where a screen's menu and title are. */
+export function firstCut(picture: string, { width, height }: { width: number; height: number }, kind: SlideKind): Cut {
+  const all: Area = { x: 0, y: 0, width, height };
+  return { picture, area: kind === "phone" && width > height * PHONE ? { ...all, width: Math.max(1, Math.round(height * PHONE)) } : all };
+}
+/** How wide a phone's screen is for its height. */
+const PHONE = 0.5;
+
+/** Cut at a word when it's too long. */
+function shortened(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const cut = text.slice(0, most);
+  return cut.slice(0, cut.lastIndexOf(" ") > most / 2 ? cut.lastIndexOf(" ") : most).trim();
+}
+
+/** An id no other slide has. */
+export const newId = (): string => crypto.randomUUID().slice(0, 8);

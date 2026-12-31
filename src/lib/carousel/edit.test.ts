@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { addSlide, asKind, changeSlide, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
+import { CAROUSEL_LIMITS, CarouselWordsSchema, SlideSchema, type CarouselSlide, type CarouselWords, type Cut } from "./types";
+
+const ids = (words: CarouselWords) => words.slides.map((slide) => slide.id).join("");
+const slides = (...names: string[]): CarouselWords => ({ title: "Bread", slides: names.map((id) => ({ id, kind: "words", headline: id, points: [] })) });
+const cut = (picture: string): Cut => ({ picture, area: { x: 0, y: 0, width: 10, height: 10 } });
+/** As it's sent and stored. */
+const stored = (slide: CarouselSlide) => JSON.parse(JSON.stringify(slide)) as CarouselSlide;
+
+describe("slides", () => {
+  const abc = slides("a", "b", "c");
+
+  it("are added after another one, or first", () => {
+    const d = emptySlide("close", "d");
+    expect([ids(addSlide(abc, d, "a")), ids(addSlide(abc, d, "c")), ids(addSlide(abc, d)), ids(addSlide(slides(), d, "a"))]).toEqual(["adbc", "abcd", "dabc", "d"]);
+  });
+
+  it("move one place at a time, and stay at either end", () => {
+    expect([ids(moveSlide(abc, "b", -1)), ids(moveSlide(abc, "b", 1)), ids(moveSlide(abc, "a", -1)), ids(moveSlide(abc, "c", 1))]).toEqual(["bac", "acb", "abc", "abc"]);
+    expect([moveSlide(abc, "a", -1), moveSlide(abc, "gone", 1)]).toEqual([abc, abc]);
+    expect(ids(abc)).toBe("abc");
+  });
+
+  it("change or go one at a time, and the others stay the very same", () => {
+    const changed = changeSlide(abc, "b", (slide) => ({ ...slide, corner: "Hi" }));
+    expect([changed.slides[0] === abc.slides[0], changed.slides[1]!.corner, abc.slides[1]!.corner, changed.slides[2] === abc.slides[2]]).toEqual([true, "Hi", undefined, true]);
+    expect([ids(removeSlide(abc, "b")), ids(removeSlide(abc, "gone"))]).toEqual(["ac", "abc"]);
+  });
+
+  it("of every kind start empty, each with an id of its own", () => {
+    for (const kind of KINDS) expect(SlideSchema.parse(emptySlide(kind))).toMatchObject({ kind, ...(kind === "numbers" ? { title: "" } : { headline: "" }) });
+    expect(new Set(Array.from({ length: 50 }, () => emptySlide("words").id)).size).toBe(50);
+  });
+});
+
+describe("a first carousel", () => {
+  it("opens with the post's first line", () => {
+    expect(firstWords(" Bread ", "\n  We sold out by ten.  \nThen what?")).toMatchObject({ title: "Bread", slides: [{ kind: "cover", headline: "We sold out by ten." }] });
+    expect(firstWords("Bread", "")).toMatchObject({ slides: [{ headline: "" }] });
+  });
+
+  it("cuts a long one at a word", () => {
+    const { title, slides: [cover] } = CarouselWordsSchema.parse(firstWords("x".repeat(300), "twelve bakers ".repeat(20)));
+    expect([title.length, cover]).toEqual([CAROUSEL_LIMITS.title, expect.objectContaining({ headline: "twelve bakers ".repeat(10).trim() })]);
+    expect(firstWords("", "x".repeat(300)).slides[0]).toMatchObject({ headline: "x".repeat(CAROUSEL_LIMITS.headline) });
+  });
+});
+
+describe("a slide made another kind", () => {
+  const screens = SlideSchema.parse({ id: "s", kind: "screens", headline: "Watch *people* arrive.", line: "Every one.", note: "Made up.", tone: "light", corner: "1", alt: "Two screens", cuts: [cut("one"), cut("two")] });
+
+  it("keeps its words and as many pictures as it has room for", () => {
+    expect(asKind(screens, "screens")).toBe(screens);
+    const shared = { id: "s", headline: "Watch *people* arrive.", line: "Every one.", tone: "light", corner: "1" };
+    for (const kind of ["cover", "phone"] as const) expect(stored(asKind(screens, kind))).toEqual({ ...shared, kind, note: "Made up.", alt: "Two screens", cut: cut("one") });
+    expect(stored(asKind(screens, "words"))).toEqual({ ...shared, kind: "words", note: "Made up.", points: [] });
+    expect(stored(asKind(screens, "close"))).toEqual({ ...shared, kind: "close" });
+    expect(stored(asKind(asKind(screens, "cover"), "screens"))).toEqual({ ...stored(screens), cuts: [cut("one")] });
+  });
+
+  it("puts a sentence under a number slide's title, never in it", () => {
+    expect(asKind(screens, "numbers")).toMatchObject({ title: "Watch people arrive.", line: "Every one.", figures: [] });
+    const long = { ...screens, headline: "This one is much too long for a title" } as CarouselSlide;
+    expect(asKind({ ...long, line: "" }, "numbers")).toMatchObject({ title: "", line: "This one is much too long for a title" });
+    expect(asKind(long, "numbers")).toMatchObject({ title: "", line: "Every one." });
+    expect(asKind({ ...emptySlide("numbers", "n"), title: "4 am", footLeft: "Acme" } as CarouselSlide, "close")).toMatchObject({ headline: "4 am", footLeft: "Acme" });
+  });
+
+  it("comes back as it was written after a look at the others, and with what was changed on the way", () => {
+    const start = { slide: screens, now: screens };
+    let tried = start;
+    for (const kind of [...KINDS, ...KINDS]) tried = tryKind(tried, tried.now, kind);
+    expect(tried.now.kind).toBe("close");
+    expect(tryKind(tried, tried.now, "screens").now).toBe(screens);
+    const typed = { ...tried.now, headline: "Now *open*" } as CarouselSlide;
+    const back = tryKind(tried, typed, "screens");
+    expect(stored(back.now)).toMatchObject({ kind: "screens", headline: "Now *open*", cuts: [] });
+    expect(tryKind(back, back.now, "close").now).toBe(typed);
+  });
+
+  it("can always be kept, whatever it was", () => {
+    const full: CarouselSlide[] = [screens, ...KINDS.map((kind) => emptySlide(kind, kind))];
+    for (const from of full) for (const kind of KINDS) {
+      const made = SlideSchema.parse(stored(asKind(from, kind)));
+      expect([made.kind, made.id]).toEqual([kind, from.id]);
+      // What describes a picture never stays on a slide without one.
+      if (kind === "words" || kind === "numbers" || kind === "close") expect(made.alt).toBeUndefined();
+    }
+  });
+});
+
+it("a picture's first crop is all of it, and in a phone no wider than a phone", () => {
+  const laptop = { width: 2880, height: 1800 };
+  expect(firstCut("p", laptop, "screens")).toEqual({ picture: "p", area: { x: 0, y: 0, ...laptop } });
+  expect(firstCut("p", laptop, "phone").area).toEqual({ x: 0, y: 0, width: 900, height: 1800 });
+  expect(firstCut("p", { width: 1170, height: 2532 }, "phone").area).toEqual({ x: 0, y: 0, width: 1170, height: 2532 });
+  expect(firstCut("p", { width: 1, height: 1 }, "phone").area.width).toBe(1);
+});

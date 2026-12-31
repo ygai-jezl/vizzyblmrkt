@@ -4,7 +4,7 @@ import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/type
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
 import { BRAND_SKILL_LIMITS, PieceSkillsSchema } from "@/lib/types/brandSkill";
-import { CarouselSchema } from "@/lib/carousel/types";
+import { CarouselFilesSchema, CarouselSchema } from "@/lib/carousel/types";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -1100,6 +1100,9 @@ export const ContentNodeSchema = z.object({
   /** A LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). Server-owned: written only by
    *  saveCarousel; a canvas Save keeps the stored one. Ask carouselOf whether the post has one. */
   carousel: CarouselSchema.nullable().optional().catch(undefined),
+  /** The files made of that carousel, private to the workspace. Server-owned too: written by
+   *  keepCarouselFiles, and gone with the next change of a slide. */
+  carouselFiles: CarouselFilesSchema.optional().catch(undefined),
   // ── eBook hub (only on the `hub` node of an "ebook" plan; null elsewhere). The
   //    authored book is copied here from `ContentPlan.ebookDraft` at finalize so the
   //    canvas hub node IS the eBook. Additive + nullable so old/other plans parse. ──

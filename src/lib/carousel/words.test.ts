@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "./words";
 
-/** Every word in the file, however deep it sits. */
+/** Every word in the file, however deep it sits. One made from a number or a name is said with one of each. */
 function* said(value: unknown): Generator<string> {
   if (typeof value === "string") yield value;
+  else if (value === words.FILE_WORDS.picturesGone) yield words.FILE_WORDS.picturesGone([2, 4, 5]);
+  else if (typeof value === "function") yield (value as (...given: unknown[]) => string)(2, 3, "People");
   else if (value && typeof value === "object") for (const v of Object.values(value)) yield* said(v);
 }
 
@@ -13,5 +15,12 @@ describe("the words people read about LinkedIn posts and carousels", () => {
     const all = [...said(words)];
     expect(all.length).toBeGreaterThan(5);
     for (const w of all) expect([...dashesIn(w), ...aiTellsIn(w)], w).toEqual([]);
+  });
+
+  it("count and list things as people say them", () => {
+    const { EDITOR_WORDS: editor, FIELD_WORDS: field, FILE_WORDS: file } = words;
+    expect([1, 7].map(editor.cardHas)).toEqual(["This post has a carousel of 1 slide.", "This post has a carousel of 7 slides."]);
+    expect([[3], [2, 5], [1, 2, 4]].map((n) => /on (.*)\. Choose/.exec(file.picturesGone(n))![1])).toEqual(["slide 3", "slides 2 and 5", "slides 1, 2 and 4"]);
+    expect([field.picture(1, 1, ""), field.picture(2, 3, "People")]).toEqual(["Picture", "Picture 2 of 3: People"]);
   });
 });

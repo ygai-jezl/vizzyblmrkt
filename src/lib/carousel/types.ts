@@ -149,6 +149,16 @@ export const CarouselSchema = z.object({
 });
 export type Carousel = z.infer<typeof CarouselSchema>;
 
+/** What a carousel is posted and downloaded as, by the names its files have in the workspace's private storage. */
+export const CarouselFilesSchema = z.object({
+  /** Everything they show, as one short code. The same code, and they are still right. */
+  key: z.string().max(64),
+  pdf: z.string().max(100),
+  /** Each slide in order: a PNG, or a JPEG when its photos make the PNG too large to keep. */
+  slides: z.array(z.string().max(100)).max(L.slides),
+});
+export type CarouselFiles = z.infer<typeof CarouselFilesSchema>;
+
 /** What somebody changes of a carousel. Its version is the server's. */
 export const CarouselWordsSchema = CarouselSchema.omit({ version: true });
 export type CarouselWords = z.infer<typeof CarouselWordsSchema>;

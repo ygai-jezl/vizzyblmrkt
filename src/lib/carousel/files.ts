@@ -1,21 +1,13 @@
 import sharp from "sharp";
 import type { TenantContext } from "@/lib/tenant/types";
-import { deleteWorkspaceAsset, MAX_SCREENSHOT_BYTES, storeWorkspaceImage, storeWorkspacePdf } from "@/lib/workspace/assetStore";
-import type { Picture } from "./crop";
+import { MAX_SCREENSHOT_BYTES, storeWorkspaceImage, storeWorkspacePdf } from "@/lib/workspace/assetStore";
+import { altOf, type Picture } from "./crop";
 import { paintSlide } from "./draw/paint";
 import { inTurn } from "./draw/queue";
+import { deleteFiles } from "./keptFiles";
 import { layOut, type SlideBrand } from "./layout";
 import { carouselPdf, linesOn, type PdfPage } from "./pdf";
-import { cutsOn, SLIDE_SIZE, type Carousel } from "./types";
-
-/** What a carousel is posted and downloaded as, by the names its files have in the workspace's private storage. */
-export interface CarouselFiles {
-  /** The version of the carousel they show. */
-  version: number;
-  pdf: string;
-  /** Each slide in order: a PNG, or a JPEG when its photos make the PNG too large to keep. */
-  slides: string[];
-}
+import { cutsOn, SLIDE_SIZE, type CarouselFiles, type CarouselWords } from "./types";
 
 /** Opens one of the brand's pictures by its id. Null when it's gone. */
 export type OpenPicture = (id: string) => Promise<Picture | null>;
@@ -29,7 +21,7 @@ export interface DrawnSlide {
 }
 
 /** One slide of a carousel, drawn when its turn comes. Its pictures are opened only then, so the slides that wait take no memory. Throws DrawingBusyError when too many are waiting. */
-export async function drawSlide(carousel: Carousel, index: number, brand: SlideBrand, open: OpenPicture): Promise<DrawnSlide> {
+export async function drawSlide(carousel: Pick<CarouselWords, "slides">, index: number, brand: SlideBrand, open: OpenPicture): Promise<DrawnSlide> {
   const slide = carousel.slides[index]!;
   return inTurn(async () => {
     const pictures = new Map<string, Picture>();
@@ -39,8 +31,7 @@ export async function drawSlide(carousel: Carousel, index: number, brand: SlideB
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: carousel.slides.length }, brand, pictures);
     const png = await paintSlide(marks, brand.fonts);
-    const alt = slide.alt || [...pictures.values()].flatMap(({ shows }) => (shows ? [shows.replace(/[.\s]*$/, ".")] : [])).join(" ");
-    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, alt) }, missing, gone };
+    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, altOf(slide, pictures)) }, missing, gone };
   });
 }
 
@@ -67,10 +58,10 @@ async function pageJpeg(png: Buffer): Promise<PdfPage["jpeg"]> {
 /** Draws every slide and keeps the files. All of them, or none: null when one couldn't be kept. */
 export async function makeCarouselFiles(
   { ctx, workspaceId }: { ctx: TenantContext; workspaceId: string },
-  carousel: Carousel,
+  carousel: CarouselWords,
   brand: SlideBrand,
   open: OpenPicture,
-): Promise<CarouselFiles | null> {
+): Promise<Omit<CarouselFiles, "key"> | null> {
   const kept: string[] = [];
   const keep = (stored: Awaited<ReturnType<typeof storeWorkspacePdf>>) => {
     if (!stored.ok) throw new NotKept(stored.reason);
@@ -80,14 +71,15 @@ export async function makeCarouselFiles(
   try {
     const pages: PdfPage[] = [];
     for (const index of carousel.slides.keys()) {
-      const { png, page } = await drawSlide(carousel, index, brand, open);
+      const { png, page, gone } = await drawSlide(carousel, index, brand, open);
+      if (gone.length) throw new PicturesGoneError([index + 1]);
       const small = png.length <= MAX_SCREENSHOT_BYTES;
       keep(await storeWorkspaceImage(ctx.tenantId, workspaceId, small ? png : Buffer.from(page.jpeg.data), small ? "image/png" : "image/jpeg"));
       pages.push(page);
     }
     const slides = [...kept];
     const pdf = keep(await storeWorkspacePdf(ctx.tenantId, workspaceId, carouselPdf(carousel.title, pages, brand.language)));
-    return { version: carousel.version, pdf, slides };
+    return { pdf, slides };
   } catch (err) {
     await deleteFiles(ctx, workspaceId, kept);
     if (!(err instanceof NotKept)) throw err;
@@ -97,8 +89,9 @@ export async function makeCarouselFiles(
 }
 class NotKept extends Error {}
 
-export const deleteCarouselFiles = (ctx: TenantContext, workspaceId: string, { pdf, slides }: CarouselFiles) => deleteFiles(ctx, workspaceId, [pdf, ...slides]);
-
-async function deleteFiles(ctx: TenantContext, workspaceId: string, names: string[]): Promise<void> {
-  await Promise.all(names.map((name) => deleteWorkspaceAsset(ctx.tenantId, workspaceId, name)));
+/** Some slides show a picture that isn't in Brand any more, or that can't be opened. Their numbers, from 1. */
+export class PicturesGoneError extends Error {
+  constructor(readonly slides: number[]) {
+    super(`the pictures of slide ${slides.join(", ")} are gone`);
+  }
 }

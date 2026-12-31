@@ -7,6 +7,7 @@ import { pairApprovedResearch } from "@/lib/aiDrafts/places/research";
 import { forgetPlanExamples, forgetRemovedExamples, keepApprovedExamples } from "@/lib/content/create/approvedExamples";
 import { AUTOPILOT_RUNNING, autopilotHolds } from "@/lib/autopilot/planLock";
 import { closeDraftRows, draftDoneWith } from "@/lib/autopilot/answers";
+import { forgetCarouselFiles } from "@/lib/carousel/keptFiles";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
@@ -132,6 +133,8 @@ export async function PUT(req: Request, { params }: RouteParams) {
   await keepApprovedExamples(ctx, { workspaceId, before: plan, after: updated });
   // A piece this save took off the canvas takes its example with it, even one kept before the switch went off.
   await forgetRemovedExamples(ctx, { workspaceId, before: plan, after: updated });
+  // And the files made of its carousel (CAROUSELS_ENABLED).
+  if (updated) await forgetCarouselFiles(ctx, { workspaceId, before: plan, after: updated });
   // Approved or archived: an autopilot draft's question rows in Review close.
   if (updated?.autopilot && !draftDoneWith(plan) && draftDoneWith(updated)) await closeDraftRows(ctx, updated);
   // A plan an agent drafted: kept when this save approves a piece, dismissed when it archives the plan (agent record).
@@ -157,6 +160,7 @@ export async function DELETE(req: Request, { params }: RouteParams) {
   await forgetPlanTranslations(ctx, planId);
   // Its pieces kept as examples go with it, even ones kept before the switch went off.
   await forgetPlanExamples(ctx, { workspaceId, plan });
+  await forgetCarouselFiles(ctx, { workspaceId, before: plan, after: null });
   await closeDraftRows(ctx, plan);
   // A plan an agent drafted, deleted: dismissed by that person (agent record).
   await closePlanDraft(ctx, workspaceId, plan, null);

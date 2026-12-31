@@ -100,9 +100,12 @@ export function brandAssetPublicUrl(
   return `/api/brand-asset/${encodeURIComponent(category)}/${encodeURIComponent(tenantId)}/${encodeURIComponent(filename)}`;
 }
 
+/** The signed in address of any brand asset, by its id: only the brand's own people can open it. */
+export const brandAssetFileUrl = (id: string): string => `/api/admin/brand-kit/assets/${encodeURIComponent(id)}/file`;
+
 /** Where the app shows an asset from: the signed in address when only the brand's own people may see it, else the public one. */
 export function brandAssetUrl(asset: Pick<BrandAsset, "id" | "tenantId" | "category" | "filename" | "private">): string {
-  return asset.private ? `/api/admin/brand-kit/assets/${encodeURIComponent(asset.id)}/file` : brandAssetPublicUrl(asset.tenantId, asset.category, asset.filename);
+  return asset.private ? brandAssetFileUrl(asset.id) : brandAssetPublicUrl(asset.tenantId, asset.category, asset.filename);
 }
 
 /**

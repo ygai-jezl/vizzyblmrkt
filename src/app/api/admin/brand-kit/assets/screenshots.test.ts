@@ -1,6 +1,7 @@
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bucket } from "@/lib/carousel/testing/pretendBucket";
 import { seedBrand } from "@/lib/newsletter/testing/seed";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -11,19 +12,8 @@ const store = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
-const bucket = vi.hoisted(() => ({ files: new Map<string, Buffer>(), deletesFail: false }));
-vi.mock("firebase-admin/app", () => ({ getApps: () => [{}], initializeApp: () => ({}), applicationDefault: () => ({}) }));
-vi.mock("firebase-admin/storage", () => ({
-  getStorage: () => ({
-    bucket: () => ({
-      file: (key: string) => ({
-        save: async (bytes: Buffer) => void bucket.files.set(key, bytes),
-        download: async () => (bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(new Error("No such object"))),
-        delete: async () => (bucket.deletesFail ? Promise.reject(new Error("unavailable")) : void bucket.files.delete(key)),
-      }),
-    }),
-  }),
-}));
+vi.mock("firebase-admin/app", async () => (await import("@/lib/carousel/testing/pretendBucket")).app);
+vi.mock("firebase-admin/storage", async () => (await import("@/lib/carousel/testing/pretendBucket")).storage);
 // Drawing an image takes seconds. What it's drawn from is enough here.
 vi.mock("@/lib/content/imageStyle/render/render", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/content/imageStyle/render/render")>()), renderPng: async () => Buffer.from("drawn") }));
 
@@ -62,8 +52,7 @@ beforeEach(() => {
   vi.stubEnv("EMAIL_ASSET_BUCKET", "example-assets");
   vi.stubEnv("CAROUSELS_ENABLED", "true");
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  bucket.files.clear();
-  bucket.deletesFail = false;
+  bucket.empty();
   const db = new FakeFirestore();
   store.db = db;
   seedBrand(db, "ten_A");
@@ -197,9 +186,9 @@ describe("deleting a screenshot", () => {
   it("keeps a private one listed when its file couldn't be deleted, so it can be tried again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const asset = await added();
-    bucket.deletesFail = true;
+    bucket.fails = "delete";
     expect(await status(one.DELETE(send("DELETE"), at(asset.id)))).toBe(502);
-    bucket.deletesFail = false;
+    bucket.fails = null;
     expect(await status(signedIn(asset))).toBe(200);
     expect(await status(one.DELETE(send("DELETE"), at(asset.id)))).toBe(200);
   });

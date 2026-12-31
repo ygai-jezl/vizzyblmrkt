@@ -154,19 +154,27 @@ describe("the colours and the logo slides use", () => {
 
   it("make the logo ready for each ground", async () => {
     const black = await sharp({ create: { width: 200, height: 80, channels: 4, background: "#000000" } }).extend({ top: 9, bottom: 9, left: 9, right: 9, background: "#00000000" }).png().toBuffer();
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "black.png" });
     files.readBrandLogo.mockResolvedValue({ bytes: black, contentType: "image/png" });
     const brand = await loadSlideBrand(ctx, tenant({ brandKit: { palette } }), ["Hi"]);
-    expect(files.readBrandLogo).toHaveBeenCalledWith("ten_A", "logo.png");
+    expect(files.readBrandLogo).toHaveBeenCalledWith("ten_A", "black.png");
     const middle = async (image: Uint8Array) => [...(await sharp(image).extract({ left: 50, top: 40, width: 1, height: 1 }).raw().toBuffer())];
     expect(await middle(brand.logos.dark!.image)).toEqual([255, 255, 255, 255]);
     expect(await middle(brand.logos.light!.image)).toEqual([0, 0, 0, 255]);
+
+    // The next slide has it without reading it again. Another brand's file of the same name is another logo.
+    await loadSlideBrand(ctx, tenant(), ["Hi"]);
+    expect(files.readBrandLogo).toHaveBeenCalledTimes(1);
+    await loadSlideBrand({ ...ctx, tenantId: "ten_B" }, tenant(), ["Hi"]);
+    expect(files.readBrandLogo).toHaveBeenLastCalledWith("ten_B", "black.png");
   });
 
   it("do without the logo when Brand keeps it off social pictures, or it can't be read", async () => {
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "unread.png" });
     files.readBrandLogo.mockResolvedValue(null);
-    expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
+    for (let i = 0; i < 2; i++) expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
+    // It may be back the next time.
+    expect(files.readBrandLogo).toHaveBeenCalledTimes(2);
     logos.getPrimaryLogo.mockRejectedValueOnce(new Error("offline"));
     expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
     files.readBrandLogo.mockClear();
@@ -175,7 +183,7 @@ describe("the colours and the logo slides use", () => {
   });
 
   it("say they are busy when too many are waiting, and never leave the logo out for it", async () => {
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "broken.png" });
     files.readBrandLogo.mockResolvedValue({ bytes: Buffer.from("not a picture"), contentType: "image/png" });
     const turns = Array.from({ length: 40 }, () => inTurn(() => new Promise((done) => setTimeout(done, 1))));
     await expect(loadSlideBrand(ctx, tenant(), ["Hi"])).rejects.toBeInstanceOf(DrawingBusyError);

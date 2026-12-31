@@ -27,6 +27,10 @@ export function densityOf({ width, height }: { width: number; height: number }):
   return Math.max(1, Math.round(width / (phone ? 390 : 1440)));
 }
 
+/** What a slide's pictures show: what its author wrote, else what Brand says about each of them. */
+export const altOf = (slide: { alt?: string }, pictures: ReadonlyMap<string, Picture>): string =>
+  slide.alt || [...pictures.values()].flatMap(({ shows }) => (shows ? [shows.replace(/[.\s]*$/, ".")] : [])).join(" ");
+
 /** A cut kept inside its picture. */
 export interface OpenCut {
   picture: Picture;

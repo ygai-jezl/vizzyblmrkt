@@ -115,7 +115,7 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
           {linkTags ? (
             <>
               someone signed up on the page a tagged link in it opened or the next one after it, or on the article or straight from it. A form
-              embedded on your own page sees only a tag on that page&apos;s address, so it can&apos;t count for an article it sits on. An
+              embedded on your own page knows the page it is on and the tag that page was opened with, but not the page before it. An
               email your own server adds doesn&apos;t say how that person got there.
             </>
           ) : (

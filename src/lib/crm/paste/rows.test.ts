@@ -103,6 +103,8 @@ describe("readRows", () => {
       "quayside.substack.com",
       "https://fernhill-plants.github.io/",
       "oak-lane.carrd.co",
+      "northfield.squarespace.com",
+      "https://harbour-lane.teachable.com/courses",
       "https://calendly.com/jo-example",
     ];
     const r = read(["Company,Website", ...shared.map((w, i) => `Firm ${i},${w}`)].join("\n"));

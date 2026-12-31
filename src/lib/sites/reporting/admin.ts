@@ -5,9 +5,8 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { originFromHeaders } from "@/lib/http/origin";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { platformOrigin } from "@/lib/platform/origin";
-import { forTenant, getPageTakedown, getTenantById, listPageReports, type PageReportRecord } from "@/lib/tenant";
+import { forTenant, getPageTakedown, getTenantById, listPageReports, PAGE_REPORTS_LISTED, type PageReportRecord } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { Tenant } from "@/lib/types/tenant";
 import { isSitesPublishEnabled } from "../flags";
 import { livePageUrl } from "../built/publish";
 import { pageAddress } from "../pages/paths";
@@ -42,27 +41,45 @@ export interface PageReportRow {
 export interface PageReportLists {
   open: PageReportRow[];
   down: PageReportRow[];
+  /** Whether each list goes on past what was read. */
+  more: { open: boolean; down: boolean };
+  /** How many of each were read at most, and how many to ask for to see older ones: null at the end. */
+  upTo: number;
+  next: number | null;
 }
+
+/** The most reports either list goes down to, PAGE_REPORTS_LISTED more at a time. */
+export const pageReportsMost = () => 10 * PAGE_REPORTS_LISTED;
 
 /** Whether this person sees page reports: the switch on, and named in LOOPS_OPERATOR_EMAILS with a verified address. */
 export function seesPageReports(ctx: Pick<TenantContext, "email" | "emailVerified"> | null): boolean {
   return Boolean(ctx) && isSitesPublishEnabled() && isLoopsOperator(ctx!);
 }
 
-/** The open reports and the pages taken down, each with its brand's and idea's names. */
-export async function pageReportLists(origin: string, deps: ReportDeps = {}): Promise<PageReportLists> {
-  const [open, down] = await Promise.all([listPageReports("open", deps.controlDb), listPageReports("taken_down", deps.controlDb)]);
-  const brands = new Map<string, Promise<Tenant | null>>();
-  const brandOf = (id: string) => {
-    if (!brands.has(id)) brands.set(id, getTenantById(id, deps.controlDb).catch(() => null));
-    return brands.get(id)!;
+/**
+ * The open reports and the pages taken down, each with its brand's and idea's names: the newest
+ * `upTo` of each. All of a page's reports follow when it is taken down, so a few pages with many
+ * reports can fill a list, and another page may only be reached further down.
+ */
+export async function pageReportLists(origin: string, deps: ReportDeps = {}, upTo = PAGE_REPORTS_LISTED): Promise<PageReportLists> {
+  const [{ reports: open, more: moreOpen }, { reports: down, more: moreDown }] = await Promise.all([
+    listPageReports("open", deps.controlDb, upTo),
+    listPageReports("taken_down", deps.controlDb, upTo),
+  ]);
+  // A page can have hundreds of reports: what is read about it, and about its brand, is read once.
+  const known = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string, read: () => Promise<T>): Promise<T> => {
+    if (!known.has(key)) known.set(key, read());
+    return known.get(key) as Promise<T>;
   };
+  const pageOf = (r: PageReportRecord) => `${r.tenantId} ${r.campaignId}`;
   const row = async (r: PageReportRecord): Promise<PageReportRow> => {
-    const brand = await brandOf(r.tenantId);
+    const page = pageOf(r);
+    const brand = await once(`brand ${r.tenantId}`, () => getTenantById(r.tenantId, deps.controlDb).catch(() => null));
     const ctx: TenantContext = { tenantId: r.tenantId, region: r.region, source: "system" };
     // null when it was deleted, undefined when it couldn't be read.
-    const idea = await forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => undefined);
-    const behind = r.state === "taken_down" && (await mayStillShow(ctx, brand, r.campaignId, deps));
+    const idea = await once(`idea ${page}`, () => forTenant(ctx, deps.db).campaigns.getById(r.campaignId).catch(() => undefined));
+    const behind = r.state === "taken_down" && (await once(`behind ${page}`, () => mayStillShow(ctx, brand, r.campaignId, deps)));
     return {
       id: r.id,
       state: r.state,
@@ -74,14 +91,20 @@ export async function pageReportLists(origin: string, deps: ReportDeps = {}): Pr
       ideaName: idea?.waitlistName ?? r.campaignId,
       ideaGone: idea === null,
       address: pageAddress(origin, r.tenantId, r.campaignId),
-      hosted: r.state === "open" || behind ? await livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null) : null,
+      hosted: r.state === "open" || behind ? await once(`hosted ${page}`, () => livePageUrl(ctx, brand, r.campaignId, deps).catch(() => null)) : null,
       behind,
     };
   };
   // One that couldn't follow when its page was put back isn't down any more, whatever it says itself.
   // While that can't be read the row stays, so one failed read never hides the list.
-  const still = await Promise.all(down.map((r) => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb).catch(() => true)));
-  return { open: await Promise.all(open.map(row)), down: await Promise.all(down.filter((_, i) => still[i]).map(row)) };
+  const still = await Promise.all(down.map((r) => once(`takedown ${pageOf(r)}`, () => getPageTakedown(r.tenantId, r.campaignId, deps.controlDb).catch(() => true))));
+  return {
+    open: await Promise.all(open.map(row)),
+    down: await Promise.all(down.filter((_, i) => still[i]).map(row)),
+    more: { open: moreOpen, down: moreDown },
+    upTo,
+    next: upTo < pageReportsMost() ? Math.min(upTo + PAGE_REPORTS_LISTED, pageReportsMost()) : null,
+  };
 }
 
 const json = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -96,11 +119,13 @@ async function gate(req: Request): Promise<{ ok: true; ctx: TenantContext } | { 
   return { ok: true, ctx };
 }
 
-/** GET: the open reports and the pages taken down. */
+/** GET: the open reports and the pages taken down. `?upTo=600` reads further down than the newest 300. */
 export async function handleListPageReports(req: Request, deps: ReportDeps = {}): Promise<Response> {
   const g = await gate(req);
   if (!g.ok) return g.response;
-  return json(200, await pageReportLists(platformOrigin() || originFromHeaders(req.headers), deps));
+  const upTo = z.coerce.number().int().min(PAGE_REPORTS_LISTED).max(pageReportsMost()).safeParse(new URL(req.url).searchParams.get("upTo") ?? PAGE_REPORTS_LISTED);
+  if (!upTo.success) return json(400, { error: "invalid_input" });
+  return json(200, await pageReportLists(platformOrigin() || originFromHeaders(req.headers), deps, upTo.data));
 }
 
 const DecideSchema = z.object({ action: z.enum(["take_down", "finish", "dismiss", "restore"]) }).strict();

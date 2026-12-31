@@ -2,6 +2,7 @@ import { parse } from "tldts";
 import { NOT_A_FIRM_SITE, SHARED_HOST } from "@/lib/crm/paste/rows";
 import { siteOf } from "@/lib/knowledge/site";
 import { isPlatform } from "@/lib/publishers/platforms";
+import { SUBDOMAIN_SITES } from "./subdomainSites";
 
 /**
  * Sites many businesses share: a business with a page on one owns that page and nothing else there.
@@ -65,34 +66,8 @@ const SHARED_BY_PATH: ReadonlySet<string> = new Set([
 /** The same, on a domain per country: any site with this name before its suffix. */
 const SHARED_BY_PATH_NAMES: ReadonlySet<string> = new Set(["airbnb", "deliveroo", "eventbrite", "opentable", "ticketmaster", "treatwell", "vinted"]);
 
-/** Each business has a sub-domain (harbourkiln.teachable.com), so only the site's own address is shared. */
-const SHARED_BUILDERS: ReadonlySet<string> = new Set([
-  "teachable.com",
-  "thinkific.com",
-  "kajabi.com",
-  "mykajabi.com",
-  "podia.com",
-  "gumroad.com",
-  "bandcamp.com",
-  "bigcartel.com",
-  "square.site",
-  "simplybook.me",
-  "beehiiv.com",
-  "ghost.io",
-  "mailchimpsites.com",
-  "strikingly.com",
-  "mystrikingly.com",
-  "jimdosite.com",
-  "tilda.ws",
-  "framer.website",
-  "framer.app",
-  "base44.app",
-  "lovable.app",
-  "softr.app",
-  "glide.page",
-]);
-
-const LISTED: ReadonlySet<string> = new Set<string>([...NOT_A_FIRM_SITE, ...SHARED_HOST, ...SHARED_BUILDERS]);
+/** Where only the site's own address is shared: on SUBDOMAIN_SITES each business has a sub-domain. */
+const LISTED: ReadonlySet<string> = new Set<string>([...NOT_A_FIRM_SITE, ...SHARED_HOST, ...SUBDOMAIN_SITES]);
 
 /** A builder on the public suffix list, by its own address (vercel.app, github.io), or a suffix anyone can register under (co.uk). */
 function isSuffix(host: string): boolean {

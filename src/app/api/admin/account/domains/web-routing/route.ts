@@ -89,8 +89,9 @@ export async function POST(req: Request) {
   const fast = tryEmailFastPath(host, ctx);
   const weak: DomainOwnership | null = fast.ok
     ? { method: "email_match", verifiedAt: now, verifiedBy: ctx.userId!, evidence: fast.evidence }
-    : entry.status === "verified"
-      ? // Publishing Mandrill's DKIM/ownership records already proved DNS control.
+    : entry.status === "verified" && !entry.doubtedAt
+      ? // Publishing Mandrill's DKIM/ownership records already proved DNS control, unless its last look
+        // didn't find them (src/lib/domains/look.ts).
         { method: "mandrill_dns", verifiedAt: now, verifiedBy: ctx.userId!, evidence: "mandrill" }
       : null;
 

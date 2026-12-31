@@ -147,7 +147,9 @@ export async function monitorCompetitor(ctx: TenantContext, input: MonitorInput,
   const same = await repo.find({ where: [["website", "==", site.origin]], limit: 1 });
   if (same[0]) return { ok: false, status: 409, error: "already_watching", id: same[0].id };
   const all = await repo.find({ limit: LIMITS.MAX_PER_BRAND + 1 });
-  if (all.some((c) => c.site === site.site)) return { ok: false, status: 409, error: "already_watching", id: all.find((c) => c.site === site.site)!.id };
+  // By its website: one kept before its platform was in SUBDOMAIN_SITES has the whole platform as its site.
+  const watched = all.find((c) => siteOf(c.website) === site.site);
+  if (watched) return { ok: false, status: 409, error: "already_watching", id: watched.id };
   const cap = await competitorsWatchedLimit(ctx, deps);
   // The most any brand may watch says no more, as before; a brand or plan limit says which.
   if (all.length >= Math.min(cap.limit, LIMITS.MAX_PER_BRAND)) {

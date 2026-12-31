@@ -28,7 +28,8 @@ export async function watchedCompetitorSites(ctx: TenantContext, deps: { db?: Fi
   const list = await listCompetitors(ctx, { db: deps.db }).catch(() => null);
   if (!list) return null;
   return list.flatMap((c) => {
-    const site = siteOf(typeof c.site === "string" && c.site ? c.site : typeof c.website === "string" ? c.website : "");
+    // Its website first: one kept before its platform was in SUBDOMAIN_SITES has the whole platform as its site.
+    const site = siteOf(typeof c.website === "string" && c.website ? c.website : typeof c.site === "string" ? c.site : "");
     const name = typeof c.name === "string" ? c.name.trim() : "";
     return site ? [{ site, name: name || site }] : [];
   });

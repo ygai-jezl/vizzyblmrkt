@@ -150,6 +150,77 @@ describe("POST /api/admin/account/domains/verify", () => {
     expect(saved()).toEqual({ ...before, detail: "timeout", verifiedAt: expect.any(String) });
   });
 
+  describe("a verified domain the provider no longer calls verified", () => {
+    const T0 = Date.parse("2026-12-30T12:00:00.000Z");
+    const MIN = 60_000;
+    /** What Mandrill answers when it can't find the DKIM records. */
+    const notFound = { ...verifiedByMandrill, dkimValid: false, status: "pending" as const, detail: "DKIM not found" };
+    const check = async (at: number) => {
+      vi.setSystemTime(at);
+      expect((await POST(req({ domain: "mail.acme.example", background: true }))).status).toBe(200);
+      return saved();
+    };
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      expect(await check(T0)).toMatchObject({ status: "verified", verifiedAt: new Date(T0).toISOString() });
+      provider.checkSendingDomain.mockResolvedValue(notFound);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("goes on sending after one such answer, and shows which records weren't found", async () => {
+      const after = await check(T0 + MIN);
+      expect(after).toMatchObject({ status: "verified", dkimValid: false, detail: "DKIM not found", doubtedAt: new Date(T0 + MIN).toISOString() });
+      expect(after.records.some((r) => r.host.includes("_domainkey") && !r.valid)).toBe(true);
+      // Asked again and again meanwhile, it still counts from the first.
+      expect(await check(T0 + 5 * MIN)).toMatchObject({ status: "verified", doubtedAt: new Date(T0 + MIN).toISOString() });
+    });
+
+    it("goes back to pending when the answer is the same 5 minutes on, and is verified again as soon as it is found", async () => {
+      await check(T0 + MIN);
+      const back = await check(T0 + 6 * MIN);
+      expect(back.status).toBe("pending");
+      expect(back.doubtedAt).toBeUndefined();
+      provider.checkSendingDomain.mockResolvedValue(verifiedByMandrill);
+      expect((await check(T0 + 7 * MIN)).status).toBe("verified");
+    });
+
+    it("forgets the doubt once the provider finds the records, so the next bad look is a first one again", async () => {
+      await check(T0 + MIN);
+      provider.checkSendingDomain.mockResolvedValue(verifiedByMandrill);
+      expect((await check(T0 + 2 * MIN)).doubtedAt).toBeUndefined();
+      provider.checkSendingDomain.mockResolvedValue(notFound);
+      expect(await check(T0 + 60 * MIN)).toMatchObject({ status: "verified", doubtedAt: new Date(T0 + 60 * MIN).toISOString() });
+    });
+
+    it("a check the provider didn't answer is no second answer", async () => {
+      await check(T0 + MIN);
+      provider.checkSendingDomain.mockResolvedValue({ ok: false, dkimValid: false, spfValid: false, ownershipValid: false, status: "pending", detail: "timeout" });
+      expect(await check(T0 + 30 * MIN)).toMatchObject({ status: "verified", doubtedAt: new Date(T0 + MIN).toISOString(), detail: "timeout" });
+    });
+  });
+
+  it("a press of Verify asks for the ownership key a domain has none of, and the page's own looks never do", async () => {
+    const { verifyTxtKey: _none, ...noKey } = domainRow();
+    store.config = { ...store.config, domains: [noKey] };
+    provider.checkSendingDomain.mockResolvedValue({ ...verifiedByMandrill, status: "pending", verifyTxtKey: undefined });
+    provider.addSendingDomain.mockResolvedValue({ ...verifiedByMandrill, status: "pending", verifyTxtKey: "NEW" });
+    await POST(req({ domain: "mail.acme.example", background: true }));
+    expect(provider.addSendingDomain).not.toHaveBeenCalled();
+    expect(saved().verifyTxtKey).toBeUndefined();
+    await POST(req({ domain: "mail.acme.example" }));
+    expect(provider.addSendingDomain).toHaveBeenCalledWith("mail.acme.example");
+    expect(saved().verifyTxtKey).toBe("NEW");
+    expect(saved().records.map((r) => r.value)).toContain("mandrill_verify.NEW");
+  });
+
+  it("logs who pressed Verify when a domain first counts, and nothing on a later look", async () => {
+    const log = () => (registry.db as FakeFirestore).dump("domain_grants");
+    await POST(req({ domain: "mail.acme.example" }));
+    expect(log()).toEqual([expect.objectContaining({ tenantId: "ten_A", host: "mail.acme.example", action: "grant", use: "sending", method: "mandrill_dns", actorUid: "usr_admin" })]);
+    await POST(req({ domain: "mail.acme.example" }));
+    expect(log()).toHaveLength(1);
+  });
+
   it("without an email provider, returns the domain unchanged and does no DNS lookup", async () => {
     vi.stubEnv("EMAIL_DOMAIN_RECORD_CHECKS_ENABLED", "true");
     provider.mandrillConfigured.mockReturnValue(false);

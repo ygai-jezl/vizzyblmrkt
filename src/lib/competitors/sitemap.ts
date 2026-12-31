@@ -1,3 +1,4 @@
+import { SUBDOMAIN_SITES } from "@/lib/domains/subdomainSites";
 import { siteOf } from "@/lib/knowledge/site";
 import { trimEndOf } from "@/lib/text/trimEndOf";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
@@ -95,6 +96,16 @@ function bareHost(host: string): string {
 }
 
 /**
+ * Whether a host is on a site. One that is a platform's whole address (squarespace.com) has every
+ * sub-domain there: it is that platform's own, or was kept before the platform was in SUBDOMAIN_SITES,
+ * when siteOf gave its customers that address, and goes on being read as it was.
+ */
+function isOn(host: string, site: string): boolean {
+  const on = siteOf(host);
+  return on === site || (SUBDOMAIN_SITES.has(site) && on.endsWith(`.${site}`));
+}
+
+/**
  * A page's key in a baseline: its path (and query, without tracking parameters) when it is on
  * the competitor's own host, or "//host/path" on another host of the same site (a blog on a
  * subdomain). Null for anything off the site, or not a web address. Cut to MAX_PATH.
@@ -107,7 +118,7 @@ export function pageKey(raw: string, website: string, site: string): string | nu
     return null;
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-  if (siteOf(u.hostname) !== site) return null;
+  if (!isOn(u.hostname, site)) return null;
   for (const key of [...u.searchParams.keys()]) {
     if (/^(utm_[a-z]+|gclid|fbclid|mc_[a-z]+|ref|ref_src)$/i.test(key)) u.searchParams.delete(key);
   }
@@ -132,7 +143,7 @@ export function keyUrl(key: string, website: string): string {
 export function onSite(raw: string, site: string): boolean {
   try {
     const u = new URL(raw);
-    return (u.protocol === "https:" || u.protocol === "http:") && siteOf(u.hostname) === site;
+    return (u.protocol === "https:" || u.protocol === "http:") && isOn(u.hostname, site);
   } catch {
     return false;
   }

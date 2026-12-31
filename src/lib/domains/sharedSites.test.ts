@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isSharedSite } from "./sharedSites";
+import { SUBDOMAIN_SITES } from "./subdomainSites";
 
 /** Harbour Kiln is a pottery studio with pages in a few places. Only its own part of each is its own. */
 describe("sites many businesses share", () => {
@@ -8,7 +9,7 @@ describe("sites many businesses share", () => {
   });
 
   it("knows a builder's own address, and that each sub-domain there is one business's", () => {
-    for (const builder of ["teachable.com", "base44.app", "lovable.app", "squarespace.com", "vercel.app", "github.io", "co.uk"]) {
+    for (const builder of [...SUBDOMAIN_SITES, "vercel.app", "github.io", "co.uk"]) {
       expect(isSharedSite(builder), builder).toBe(true);
       expect(isSharedSite(`harbourkiln.${builder}`), builder).toBe(false);
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SUBDOMAIN_SITES } from "@/lib/domains/subdomainSites";
 import { siteOf, sitesOf, tenantDomains } from "./site";
 
 describe("siteOf", () => {
@@ -18,6 +19,14 @@ describe("siteOf", () => {
     // Two authors on a publishing platform the suffix list leaves out.
     expect(siteOf("https://acme-example.substack.com/p/launch")).toBe("acme-example.substack.com");
     expect(siteOf("https://rival-example.substack.com")).toBe("rival-example.substack.com");
+  });
+
+  it.each([...SUBDOMAIN_SITES])("on %s, puts each business on a site of its own", (platform) => {
+    expect(siteOf(`https://harbourkiln.${platform}/visit`)).toBe(`harbourkiln.${platform}`);
+    expect(siteOf(`https://www.harbourkiln.${platform}`)).toBe(`harbourkiln.${platform}`);
+    expect(siteOf(`glazeco.${platform}`)).toBe(`glazeco.${platform}`);
+    // The platform's own address is none of theirs.
+    expect(siteOf(`https://www.${platform}/pricing`)).toBe(platform);
   });
 
   it("is only ever itself for an address with no registrable domain", () => {
@@ -42,6 +51,13 @@ describe("siteOf", () => {
       "acme.example",
       "example.org",
     ]);
+  });
+
+  it("calls only a brand's own pages its own when its website is on a platform", () => {
+    const own = sitesOf(tenantDomains({ rootDomain: "harbourkiln.squarespace.com" }));
+    expect(own.has(siteOf("https://harbourkiln.squarespace.com/classes"))).toBe(true);
+    expect(own.has(siteOf("https://glazeco.squarespace.com/classes"))).toBe(false);
+    expect(own.has(siteOf("https://www.squarespace.com/templates"))).toBe(false);
   });
 
   it("lists the domains a tenant record vouches for — and not one still being verified", () => {

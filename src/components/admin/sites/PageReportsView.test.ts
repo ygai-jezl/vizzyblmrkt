@@ -10,7 +10,8 @@ const row = (over: Partial<PageReportRow>): PageReportRow => ({
   id: "prp_a", state: "taken_down", reason: "scam", details: "Asks for a card.", createdAt: "2026-12-14T10:00:00Z", decidedAt: "2026-12-14T11:00:00Z",
   brandName: "Fernhill Plants", ideaName: "Spring sensor", ideaGone: false, address: "https://app.yougrow.test/waitlist/spring", hosted: null, behind: false, ...over,
 });
-const html = (open: PageReportRow[], down: PageReportRow[]) => renderToStaticMarkup(createElement(PageReportsView, { initial: { open, down } }));
+const html = (open: PageReportRow[], down: PageReportRow[]) =>
+  renderToStaticMarkup(createElement(PageReportsView, { initial: { open, down, more: { open: false, down: false }, upTo: 300, next: 600 } }));
 
 describe("Page reports", () => {
   it("says the idea is gone only on a page taken down whose idea is", () => {

@@ -5,8 +5,9 @@ vi.mock("@/lib/auth/session", () => session);
 
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
+import { TenantCollection } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { handleDecidePageReport, handleListPageReports } from "./admin";
+import { handleDecidePageReport, handleListPageReports, pageReportsMost, type PageReportLists } from "./admin";
 import { pageReportReviewItems } from "./review";
 import { __resetTakedowns } from "./takedowns";
 
@@ -73,6 +74,76 @@ describe("the list", () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await handleListPageReports(req("GET"), deps)).status).toBe(401);
   });
+
+  it("says each page's own idea and state: another page of the brand, and another brand's idea with the same id, are others", async () => {
+    const { fake, deps } = world();
+    fake.seed("campaigns", "autumn", { tenantId: "ten_A", waitlistName: "Autumn sensor" });
+    const report = (id: string, tenantId: string, campaignId: string, state: string) =>
+      fake.seed("page_reports", id, { tenantId, region: "us", campaignId, reason: "spam", details: "", state, createdAt: "2026-12-14T09:00:00Z" });
+    // Spring was put back, and one of its reports couldn't follow; autumn is still down.
+    report("prp_c", "ten_A", "spring", "taken_down");
+    report("prp_d", "ten_A", "autumn", "taken_down");
+    report("prp_e", "ten_B", "spring", "open");
+    fake.seed("page_takedowns", "ten_A~autumn", { tenantId: "ten_A", campaignId: "autumn", reason: "spam", reportId: "prp_d", takenDownAt: T, takenDownBy: "u_op" });
+    const out = (await (await handleListPageReports(req("GET"), deps)).json()) as PageReportLists;
+    expect(out.down.map((r) => r.ideaName)).toEqual(["Autumn sensor"]);
+    expect(out.open.map((r) => [r.brandName, r.ideaName])).toEqual([["Tallyline", "Ledger for cafes"], ["Fernhill Plants", "Spring sensor"], ["Tallyline", "spring"]]);
+  });
+});
+
+describe("a list longer than one read", () => {
+  /** `n` reports of ten_A's page, a minute apart, after the two the world has. */
+  function many(fake: FakeFirestore, n: number, state: "open" | "taken_down" = "open") {
+    for (let i = 0; i < n; i++) {
+      const at = new Date(Date.parse("2026-12-15T00:00:00Z") + i * 60_000).toISOString();
+      fake.seed("page_reports", `prp_x${i}`, { tenantId: "ten_A", region: "us", campaignId: "spring", reason: "spam", details: "", state, createdAt: at });
+    }
+    fake.seed("page_takedowns", "ten_A~spring", { tenantId: "ten_A", campaignId: "spring", reason: "spam", reportId: "prp_x0", takenDownAt: T, takenDownBy: "u_op" });
+  }
+  const list = async (deps: ReturnType<typeof world>["deps"], upTo?: number) => {
+    const url = `https://app.yougrow.test/api/admin/page-reports${upTo === undefined ? "" : `?upTo=${upTo}`}`;
+    const res = await handleListPageReports(new Request(url, { headers: req("GET").headers }), deps);
+    return { status: res.status, body: (await res.json()) as PageReportLists };
+  };
+
+  it("says so, and reads further down when asked, so another brand's page past the newest 300 is found", async () => {
+    const { fake, deps } = world();
+    many(fake, 300);
+    const first = (await list(deps)).body;
+    expect([first.open.length, first.more, first.upTo, first.next]).toEqual([300, { open: true, down: false }, 300, 600]);
+    expect(first.open.some((r) => r.ideaName === "Ledger for cafes")).toBe(false);
+    const further = (await list(deps, first.next!)).body;
+    expect([further.open.length, further.more.open]).toEqual([302, false]);
+    expect(further.open.slice(-2).map((r) => r.ideaName)).toEqual(["Ledger for cafes", "Spring sensor"]);
+  });
+
+  it("does the same for the pages taken down", async () => {
+    const { fake, deps } = world();
+    many(fake, 301, "taken_down");
+    expect((await list(deps)).body.more).toEqual({ open: false, down: true });
+    expect((await list(deps, 600)).body.down).toHaveLength(301);
+  });
+
+  it("reads a page once, however many reports it has", async () => {
+    const { fake, deps } = world();
+    many(fake, 200);
+    const read = vi.spyOn(TenantCollection.prototype, "getById");
+    try {
+      expect((await list(deps)).body.open).toHaveLength(202);
+      expect(read.mock.calls.filter(([id]) => id === "spring").length).toBeLessThan(5);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("goes no further than its end, and refuses a number it doesn't give, but only to somebody who may see the list", async () => {
+    const { deps } = world();
+    expect((await list(deps, pageReportsMost())).body.next).toBeNull();
+    const odd = [0, 299, pageReportsMost() + 1, 450.5];
+    for (const n of odd) expect((await list(deps, n)).status).toBe(400);
+    session.getAdminContext.mockResolvedValue(admin);
+    for (const n of odd) expect((await list(deps, n)).status).toBe(404);
+  });
 });
 
 describe("a page taken down whose idea was deleted since", () => {
@@ -124,6 +195,15 @@ describe("the Review row", () => {
     expect(await pageReportReviewItems(admin as TenantContext, { db })).toEqual([]);
     vi.stubEnv("SITES_PUBLISH_ENABLED", "");
     expect(await pageReportReviewItems(operator as TenantContext, { db })).toEqual([]);
+  });
+
+  it("says there are more than it counts, past what a list reads at once", async () => {
+    const { fake, db } = world();
+    const title = async () => (await pageReportReviewItems(operator as TenantContext, { db }))[0]!.title;
+    for (let i = 0; i < 298; i++) fake.seed("page_reports", `prp_x${i}`, { tenantId: "ten_A", region: "us", campaignId: "spring", reason: "spam", details: "", state: "open", createdAt: "2026-12-15T10:00:00Z" });
+    expect(await title()).toBe("300 page reports to look at");
+    fake.seed("page_reports", "prp_last", { tenantId: "ten_A", region: "us", campaignId: "spring", reason: "spam", details: "", state: "open", createdAt: "2026-12-15T10:00:00Z" });
+    expect(await title()).toBe("More than 300 page reports to look at");
   });
 
   it("shows nothing when no report waits", async () => {

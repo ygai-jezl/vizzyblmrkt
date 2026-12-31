@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADDRESS_MAX, chunkLines, keyUrl, line, pageKey, pagesFromChunks, parseSitemap } from "./sitemap";
+import { ADDRESS_MAX, chunkLines, keyUrl, line, onSite, pageKey, pagesFromChunks, parseSitemap } from "./sitemap";
 
 const SITE = "acme-dental.example";
 const WEB = "https://www.acme-dental.example";
@@ -74,5 +74,28 @@ describe("chunks", () => {
     expect(back).toHaveLength(50);
     expect(back.find((p) => p.key === "/p/1")?.lastmod).toBe("2026-10-01");
     expect(back.find((p) => p.key === "/p/0")?.lastmod).toBeNull();
+  });
+});
+
+describe("a competitor's site on a platform many businesses share", () => {
+  const web = "https://acme-dental.squarespace.com";
+
+  it("is its own sub-domain, so another business there is never read as part of it", () => {
+    expect(onSite(`${web}/news`, "acme-dental.squarespace.com")).toBe(true);
+    expect(pageKey(`${web}/news`, web, "acme-dental.squarespace.com")).toBe("/news");
+    for (const other of ["https://brightsmile.squarespace.com/news", "https://www.squarespace.com/templates"]) {
+      expect(onSite(other, "acme-dental.squarespace.com"), other).toBe(false);
+      expect(pageKey(other, web, "acme-dental.squarespace.com"), other).toBeNull();
+    }
+  });
+
+  it("goes on being read when it was kept with the platform's whole address as its site", () => {
+    expect(onSite(`${web}/news`, "squarespace.com")).toBe(true);
+    expect(pageKey(`${web}/news`, web, "squarespace.com")).toBe("/news");
+    expect(onSite("https://notsquarespace.com/news", "squarespace.com")).toBe(false);
+    // The same of a competitor that is the platform itself, whose help and blog are on sub-domains.
+    expect(pageKey("https://support.squarespace.com/start", "https://www.squarespace.com", "squarespace.com")).toBe("//support.squarespace.com/start");
+    // Not of any other site: one that isn't a platform has siteOf's answer and no more.
+    expect(onSite("https://acme-dental.github.io/news", "github.io")).toBe(false);
   });
 });

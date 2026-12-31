@@ -167,6 +167,12 @@ export const SenderDomainSchema = z.object({
   ownRecord: z.enum(["needed", "unread", "found"]).optional(),
   /** When the domain first counted as verified for this brand. From then on the provider's word is enough. */
   verifiedAt: z.string().optional(),
+  /**
+   * When the provider first stopped calling this verified domain verified. One lookup of its records
+   * can go wrong, so it stays verified until a second answer, a few minutes later, says the same
+   * (src/lib/domains/look.ts).
+   */
+  doubtedAt: z.string().optional(),
   /** When web routing was last revoked (origins pulled from allowedOrigins). */
   revokedAt: z.string().optional(),
 });

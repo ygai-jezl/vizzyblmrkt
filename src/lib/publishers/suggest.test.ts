@@ -305,6 +305,14 @@ describe("working out a brand's suggestions", () => {
     for (const l of COMPETITOR_LISTS.slice(1)) expect(db.collectionCalls(l), l).toBe(0);
   });
 
+  it("leaves out a competitor on a platform by its own address there, and nobody else's", async () => {
+    // Kept before the platform was on the list, with the whole platform as its site.
+    db.seed("competitors", "cmp_ten_A_old", { tenantId: "ten_A", name: "Knee Notes", website: "https://knee-notes.squarespace.com", site: "squarespace.com", status: "watching" });
+    const urls = ["https://knee-notes.squarespace.com/a", "https://stride-weekly.squarespace.com/a"].map((url) => ({ url }));
+    ["q1", "q2", "q3"].forEach((q) => db.seed("brand_signals", `sig_ten_A_${q}`, { tenantId: "ten_A", status: "ready", readyAt: "2026-11-20T00:00:00.000Z", lookupMonth: "2026-11", ...lookup(q, urls) }));
+    expect((await computeSuggestions(A, brand("ten_A"), deps)).map((s) => s.site)).toEqual(["stride-weekly.squarespace.com"]);
+  });
+
   it("leaves out competitors a person kept on the strategy, never a finder suggestion nobody kept", async () => {
     const at = "2026-11-01T00:00:00.000Z";
     const rival = (name: string, site: string | null, from: "finder" | "watched" | "person" = "finder", ticked = false) => ({ name, site, from, ticked });

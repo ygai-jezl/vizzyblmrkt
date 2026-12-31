@@ -470,7 +470,7 @@ export const ASK_LABEL: Record<ArticleAskKind, string> = {
 export const ARTICLE_PROBLEM_TEXT: Record<ArticleProblem, string> = {
   blocked: "Their robots.txt asks readers like ours to keep out of this page.",
   turned_away: "Their site turned our reader away.",
-  unreachable: "We couldn't reach this page.",
+  unreachable: "We couldn't read this page.",
   not_an_article: "This page is too short to be an article.",
   listing: "This page lists other posts. It isn't an article.",
   no_answer: "Our reader didn't finish this article in time.",

@@ -245,7 +245,8 @@ export function withoutInlineImages(md: string): string {
   return md
     .replace(/^[ \t]*\[[^\]\n]{1,200}\]:[ \t]*<?data:[^\s>]*>?[ \t]*$/gim, "")
     .replace(/!\[[^\]\n]{0,500}\]\[[^\]\n]{1,200}\]/g, "")
-    .replace(/!\[[^\]\n]{0,500}\]\(<?data:[^)\s>]*>?\)/g, "")
+    // An address can hold a pair of brackets (a drawing's "rotate(45)"), never an open one.
+    .replace(/!\[[^\]\n]{0,500}\]\(<?data:[^()\s>]*(?:\([^()\s>]*\)[^()\s>]*)*>?\)/g, "")
     .replace(/\n{3,}/g, "\n\n");
 }
 

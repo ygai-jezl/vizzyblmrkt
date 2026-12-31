@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkLines, keyUrl, line, pageKey, pagesFromChunks, parseSitemap } from "./sitemap";
+import { ADDRESS_MAX, chunkLines, keyUrl, line, pageKey, pagesFromChunks, parseSitemap } from "./sitemap";
 
 const SITE = "acme-dental.example";
 const WEB = "https://www.acme-dental.example";
@@ -33,6 +33,12 @@ describe("reading a sitemap", () => {
     expect(parseSitemap("https://a.example/one\nhttps://a.example/two\n").entries.map((e) => e.loc)).toEqual(["https://a.example/one", "https://a.example/two"]);
     expect(parseSitemap("<!doctype html><html><body>Not found</body></html>")).toEqual({ kind: "unknown", entries: [] });
   });
+
+  it("passes over an address too long to be a page's, and reads the rest", () => {
+    const long = `${WEB}/${"a".repeat(ADDRESS_MAX)}`;
+    expect(parseSitemap(`<urlset><url><loc>${long}</loc></url><url><loc>${WEB}/news</loc></url></urlset>`).entries.map((e) => e.loc)).toEqual([`${WEB}/news`]);
+    expect(parseSitemap(`${long}\n${WEB}/news\n`).entries.map((e) => e.loc)).toEqual([`${WEB}/news`]);
+  });
 });
 
 describe("a page's key", () => {
@@ -50,8 +56,11 @@ describe("a page's key", () => {
     expect(keyUrl("/news", WEB)).toBe("https://www.acme-dental.example/news");
   });
 
-  it("is cut to 500 characters", () => {
+  it("is cut to 500 characters, however long the address", () => {
     expect(pageKey(`https://acme-dental.example/${"a".repeat(900)}`, WEB, SITE)!.length).toBe(500);
+    const began = performance.now();
+    expect(pageKey(`https://acme-dental.example/a${"/".repeat(1_000_000)}x`, WEB, SITE)!.length).toBe(500);
+    expect(performance.now() - began).toBeLessThan(1_000);
   });
 });
 

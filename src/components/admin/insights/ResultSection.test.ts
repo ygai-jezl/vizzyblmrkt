@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { runResultWeeks } from "@/lib/results/tick";
-import { KILN, seedKiln } from "@/lib/results/testing/kiln";
+import { KILN, ORDERS, seedKiln } from "@/lib/results/testing/kiln";
 import { oneNumberOn } from "@/lib/results/testing/on";
 import { seedPost, seedSignup, codeFor } from "@/lib/results/testing/week";
 import { RESULT_WORDS as W } from "@/lib/results/words";
@@ -112,10 +112,12 @@ describe("the tick for tagging links", () => {
     expect(box(await section({ changing: true }))).toContain("checked");
   });
 
-  it("is with the week only while it is off, and for sign-ups, which it helps to trace", async () => {
+  it("is with the week only while it is off, and for sign-ups and what is done on the site, which it helps to trace", async () => {
     vi.stubEnv("LINK_TAGS_ENABLED", "true");
-    seedKiln(db, { resultPick: SIGNUPS });
-    expect(box(await section())).not.toBeNull();
+    for (const pick of [SIGNUPS, { ...ORDERS, at: SIGNUPS.at }]) {
+      seedKiln(db, { resultPick: pick });
+      expect(box(await section()), pick.name).not.toBeNull();
+    }
     seedKiln(db, { resultPick: SIGNUPS, linkTags: { on: true } });
     expect(box(await section())).toBeNull();
     seedKiln(db, { resultPick: { ...SIGNUPS, number: { kind: "payments", connectionId: "dcn_stripe" } } });

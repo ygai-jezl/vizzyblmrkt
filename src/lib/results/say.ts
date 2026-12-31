@@ -71,18 +71,23 @@ export function itemNotes(item: WeekItem, week: Pick<ResultWeekDoc, "number" | "
   else if (item.kind === "article") notes.push(!day ? "Live" : item.earlier ? `Live since ${dayInWords(day, ...beside)}` : `Went live on ${weekdayInWords(day, ...beside)}`);
   else if (day) notes.push(`${weekdayInWords(day, ...beside)}${item.sent ? `, to ${many(item.sent, "person", "people")}` : ""}`);
   if (item.unconfirmed) notes.push(`${CONFIRMS[item.kind]} never confirmed it, so it may not have gone out`);
-  if (CONFIRMS[item.kind] && !item.code && week.number.kind === "signups" && isLinkTagsEnabled()) notes.push(W.noLink);
+  // Of these a tagged link could have brought some: posts, and for something done on the site what was sent to readers too.
+  const linked = week.number.kind === "signups" ? item.kind in CONFIRMS : week.number.kind === "action" && item.kind !== "article" && item.kind !== "journey";
+  if (linked && !item.code && isLinkTagsEnabled()) notes.push(W.noLink);
   return notes;
 }
 
 /** How what came from each thing was seen, or that nobody was, or why nobody can be. */
 export function howTraced(week: Pick<ResultWeekDoc, "number" | "value" | "traced" | "source" | "items">): string {
-  if (week.number.kind === "payments") return W.noTrace(week.source);
+  const { kind } = week.number;
+  if (kind === "payments") return W.noTrace(week.source);
+  if (kind === "action" && week.traced === null) return W.notTraced(week.source);
   if (week.value && !week.traced) return W.noneSeen;
-  if (week.number.kind === "event") return W.howEvent;
+  if (kind === "event") return W.howEvent;
   // Links were tagged when this week was counted if it holds one, whatever the switch says now.
-  const tagged = (i: WeekItem) => !!i.code || (i.kind === "journey" && !!i.came);
-  return isLinkTagsEnabled() || week.items.some(tagged) ? W.howSignups : W.howArticles;
+  const tagged = isLinkTagsEnabled() || week.items.some((i) => !!i.code || (i.kind === "journey" && !!i.came));
+  if (kind === "action") return tagged ? W.howAction : W.howActionArticles;
+  return tagged ? W.howSignups : W.howArticles;
 }
 
 /**
@@ -128,12 +133,15 @@ export function nextInWords(next: NextWeek, timeZone: string): string {
 /** "Counted from Wednesday 11 November". Null when it was counted from its Monday. */
 export const countedFromInWords = (week: { countedFrom?: string }): string | null => (week.countedFrom ? `Counted from ${weekdayInWords(week.countedFrom)}` : null);
 
-/** What to know about how a week was counted: its first day, when that wasn't the Monday, and whose days they are. */
+/** What to know about how a week was counted: its first day, when that wasn't the Monday, whose days they are, and how far to trust a number or a none. */
 export function countNotes(week: ResultWeekDoc): string[] {
   const from = countedFromInWords(week);
+  const { source, toolZone, inexact, lastOn } = week;
   return [
     ...(from ? [from] : []),
-    ...(week.toolZone ? [`${week.source} starts its days at midnight ${zoneWords(week.toolZone)}`] : []),
+    ...(toolZone ? [`${source} starts its days at midnight ${zoneWords(toolZone)}`] : []),
+    ...(inexact ? [W.inexact(source)] : []),
+    ...(lastOn ? [W.lastOne(weekdayInWords(lastOn, week.from, week.to), source)] : lastOn === null ? [W.noneBefore(source)] : []),
   ];
 }
 

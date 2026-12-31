@@ -137,6 +137,20 @@ describe("a week", () => {
     expect(said).toContain("We can't trace the rest They came another way or later, did it more than once, or we couldn't see how");
   });
 
+  it("says how something done on the site was traced, and when what brought it couldn't be read", () => {
+    const number = { kind: "action" as const, connectionId: "dcn_site", action: "order_placed" };
+    const site = { number, name: "Order placed", source: "Google Analytics 4" };
+    const pick = { pick: { ...site, at: VIEW.pick.at } };
+    // Each time counts on both sides, so the rest is no second time.
+    expect(read(pick, site)).toEqual(expect.arrayContaining(["19", "Order placed", "Came from it: 7", `${W.howAction} ${W.cantTell}`, W.rest, W.restWhy, "12"]));
+    const untold = read(pick, { ...site, traced: null, items: [item("A team day in clay", null)] });
+    expect(untold.slice(untold.indexOf(W.wentOut), untold.indexOf(W.wentOut) + 4)).toEqual([W.wentOut, "LinkedIn post: A team day in clay", "Thursday 12 November", W.notTraced("Google Analytics 4")]);
+    expect(untold).toContain("19");
+    expect(untold.join(" ")).not.toMatch(/trace the rest|Came from it|No number/);
+    // A site that stopped sending them looks like a week with none.
+    expect(read(pick, { ...site, value: 0, traced: 0, lastOn: "2026-10-22" })).toEqual(expect.arrayContaining(["0", W.lastOne("Thursday 22 October", "Google Analytics 4")]));
+  });
+
   it("speaks of no tagged link on a copy that doesn't tag them", () => {
     const untagged = [item("A team day in clay", null, { code: undefined }), item("What to wear", 6, { kind: "article", at: "2026-11-10T09:00:00.000Z" })];
     expect(read({}, { traced: 6, items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November. It had no tagged link in it", `${W.howSignups} ${W.cantTell}`]));

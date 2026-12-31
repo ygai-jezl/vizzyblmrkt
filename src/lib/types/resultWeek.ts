@@ -36,6 +36,10 @@ export interface ResultWeekDoc extends WeekTrace {
   countedFrom?: string;
   /** The time zone of the tool's days, when they start at other moments than the brand's. */
   toolZone?: string;
+  /** The tool says its own number isn't exact. */
+  inexact?: true;
+  /** For an action with none in the week: the day of the last one before it, or null for none in the 3 months before. */
+  lastOn?: string | null;
   /** The tool that couldn't be read, and when it was looked at. Null on a row that only waits for YouGrow itself. */
   missing: (WeekMissing & { at: string }) | null;
   createdAt: string;

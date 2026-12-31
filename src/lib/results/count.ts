@@ -1,17 +1,17 @@
-import { readByUse, type UseDeps, type UseRead } from "@/lib/connectors/byUse";
-import { isConnectorsEnabled } from "@/lib/connectors/flags";
-import { feedsPlanning } from "@/lib/connectors/grants";
+import type { UseDeps, UseRead, UseRow } from "@/lib/connectors/byUse";
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { addDays, isTimeZone, todayIn } from "@/lib/connectors/period";
 import { liveProductConnections } from "@/lib/insights/overview";
-import { connectionHref } from "@/lib/metrics/outcomes";
+import type { MeaningKey } from "@/lib/metrics/meanings";
+import type { OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
-import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
+import { ACTIONS_SOURCE, PAYMENTS_SOURCE, type OptionDeps } from "./options";
 import { countSignups } from "./signups";
+import { askTool, covers, notUsed, type ToolOf } from "./tool";
 import { weekOf, type ResultWeek } from "./week";
 
 /**
@@ -19,7 +19,8 @@ import { weekOf, type ResultWeek } from "./week";
  *
  * - sign-ups: those that arrived in the week and are still there, without the brand's investors;
  * - an app's own event: each time it reached YouGrow in the week, from the product picked;
- * - payments: the tool's seven days added up. The days are the tool's own, so Stripe's are UTC's.
+ * - payments: the tool's seven days added up. The days are the tool's own, so Stripe's are UTC's;
+ * - an action on the site: each time it happened in those seven days, as the tool that sees the site has it.
  *
  * A number that can't be read is never a zero. When it is the tool's doing, the week says which tool,
  * why, and since when. When it is YouGrow's own (a read of our records that failed), this throws, and
@@ -59,8 +60,11 @@ export type WeekCount =
   /**
    * `currency` for money. `countedFrom`: the day counting could start, when that is part way through the
    * week. `toolZone`: the time zone of the tool's days, when they start at other moments than the brand's.
+   * `inexact`: the tool says its own number isn't exact. `lastOn`, for an action with none in the week: the
+   * day of the last one before it, or null when there was none in the 3 months before. Left out when that
+   * couldn't be seen.
    */
-  | { state: "counted"; value: number; currency?: string; countedFrom?: string; toolZone?: string }
+  | { state: "counted"; value: number; currency?: string; countedFrom?: string; toolZone?: string; inexact?: true; lastOn?: string | null }
   | { state: "missing"; missing: WeekMissing }
   /** The brand, the product or its first of these only came after the week: there is nothing to say of it. */
   | { state: "before" };
@@ -129,67 +133,76 @@ async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connecti
   return { state: "counted", value, ...since };
 }
 
-/** The seven days of a tool's answer added up, in their one currency, or why they can't be. */
-function addedUp(read: UseRead, week: ResultWeek): { value: number; currency: string } | "currency" | "partial" {
-  if (read.unpriced) return "currency";
-  if (read.unreadShape || read.more || !read.period || read.period.from > week.from || read.period.to < week.to) return "partial";
-  const amounts = new Map<string, number>();
-  const currencies = new Set<string | null>();
-  for (const row of read.rows) {
-    const [day, amount] = [row.keys.day ?? "", row.m.monthlyRevenue];
-    if (day < week.from || day > week.to || typeof amount !== "number") continue;
-    amounts.set(day, (amounts.get(day) ?? 0) + amount);
-    currencies.add(row.keys.currency ?? null);
-  }
-  // The tool gives a day with nothing taken as a zero, so a day that isn't there is one it left out.
-  for (let day = week.from; day <= week.to; day = addDays(day, 1)) if (!amounts.has(day)) return "partial";
-  const [currency] = currencies;
-  if (currencies.size !== 1 || !currency || !/^[A-Z]{3}$/.test(currency)) return "currency";
+/** Asks a tool for something day by day. */
+const daily = (ctx: TenantContext, tool: ToolOf, source: OutcomeSource, period: { from: string; to: string }, deps: CountDeps, action?: string) =>
+  askTool(ctx, tool, source.use, { measures: source.measures, by: "day", period, limit: LIVE_LIMITS.maxRows, ...(action === undefined ? {} : { action }) }, deps);
+
+/** A tool's days added up. Null when it left any of them out. */
+function addedUp(read: UseRead, { from, to }: { from: string; to: string }, measure: MeaningKey): { value: number; days: UseRow[] } | null {
+  if (read.more || !covers(read, { from, to })) return null;
+  const days = read.rows.filter(({ keys, m }) => (keys.day ?? "") >= from && (keys.day ?? "") <= to && typeof m[measure] === "number");
+  // The tool gives a day with nothing as a zero, so a day that isn't there is one it left out.
+  const there = new Set(days.map((d) => d.keys.day));
+  for (let day = from; day <= to; day = addDays(day, 1)) if (!there.has(day)) return null;
   // No currency has more than three decimal places: this only takes off what adding fractions leaves.
-  return { value: Math.round([...amounts.values()].reduce((a, b) => a + b, 0) * 1000) / 1000, currency };
+  return { value: Math.round(days.reduce((n, d) => n + d.m[measure]!, 0) * 1000) / 1000, days };
 }
 
 /** The time zone of a tool's days, when its week starts or ends at another moment than the brand's. */
-function otherDays(zone: string | null, week: ResultWeek): { toolZone?: string } {
+function otherDays(read: UseRead, week: ResultWeek): { toolZone?: string } {
+  const zone = read.period?.timeZone;
   if (!isTimeZone(zone)) return {};
   const theirs = weekOf(week.week, zone);
   return theirs.start === week.start && theirs.end === week.end ? {} : { toolZone: zone };
 }
 
-async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
-  const connections = forTenant(ctx, deps.db).dataConnections;
-  const missing = (why: MissingWhy, since: string | null, href = connectionHref(connectionId)): WeekCount => ({ state: "missing", missing: { tool: pick.source, why, since, href } });
-  // Switched off on this copy, it is still there for when that ends.
-  if (!isConnectorsEnabled()) return missing("failed", null);
-  const connection = await connections.getById(connectionId);
-  if (!connection || connection.status !== "connected") return missing("gone", connection?.disconnectedAt ?? null, "/admin/account/connections");
-  if (connection.pausedAt) return missing("paused", connection.pausedAt);
-  if (!feedsPlanning(connection.grants)) return missing("not_shared", null);
-  const result = await readByUse(
-    ctx,
-    PAYMENTS_SOURCE.use,
-    { measures: PAYMENTS_SOURCE.measures, by: PAYMENTS_SOURCE.by, period: { from: week.from, to: week.to }, connectionIds: [connectionId], limit: LIVE_LIMITS.maxRows },
-    { db: deps.db, now: deps.now, job: "brand_result", limit: deps.limit, ...(deps.catalog ? { manifestOf: (id) => deps.catalog!().find((m) => m.id === id) ?? null } : {}), ...(deps.live ? { live: deps.live } : {}) },
-  );
-  const read = result.reads.find((r) => r.connectionId === connectionId);
-  // Amounts can come with no currency while the question that names the account's goes unanswered. That is a failure
-  // like any other, never a tool that names none.
-  const failed: { code: string; ours?: true } | undefined = read?.currencyFailed ? { code: read.currencyFailed } : result.failed.find((f) => f.connectionId === connectionId);
-  if (!read || failed) {
-    // Ours, or YouGrow's own limit on how often it asks: nothing is wrong with the tool, unless it was too slow.
-    if (failed?.ours || (failed?.code === "busy" && !deps.tooSlow?.())) throw new Error(`the week's payments couldn't be read: ${failed.code}`);
-    return missing("failed", failed ? ((await connections.getById(connectionId))?.health.since ?? null) : null);
-  }
-  const total = addedUp(read, week);
-  if (typeof total === "string") return missing(total, null);
-  return { state: "counted", ...total, ...otherDays(read.period?.timeZone ?? null, week) };
+/** The one currency of these amounts. Null when they are in more than one, or in none that is named. */
+function currencyOf(days: readonly UseRow[]): string | null {
+  const [currency, ...others] = new Set(days.map((d) => d.keys.currency));
+  return currency && !others.length && /^[A-Z]{3}$/.test(currency) ? currency : null;
+}
+
+async function paymentsIn(ctx: TenantContext, tool: ToolOf, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
+  const answer = await daily(ctx, tool, PAYMENTS_SOURCE, week, deps);
+  if ("missing" in answer) return { state: "missing", missing: answer.missing };
+  const { read } = answer;
+  const total = read.unpriced ? null : addedUp(read, week, "monthlyRevenue");
+  const currency = total && currencyOf(total.days);
+  if (!total || !currency) return { state: "missing", ...notUsed(tool, read.unpriced || total ? "currency" : "partial") };
+  return { state: "counted", value: total.value, currency, ...otherDays(read, week) };
+}
+
+/** When the last one was, for a site with none in a week: a site that stopped sending them looks like a quiet week. */
+async function lastBefore(ctx: TenantContext, tool: ToolOf, action: string, week: ResultWeek, deps: CountDeps): Promise<{ lastOn?: string | null }> {
+  const before = { from: addDays(week.from, -LIVE_LIMITS.maxDays), to: addDays(week.from, -1) };
+  // It is only a help beside a number that is already there, so the week never waits for it.
+  const answer = await daily(ctx, tool, ACTIONS_SOURCE, before, deps, action).catch(() => null);
+  const found = answer && "read" in answer && !answer.read.inexact ? addedUp(answer.read, before, "ga4Actions") : null;
+  return found ? { lastOn: found.days.flatMap((d) => (d.m.ga4Actions ? [d.keys.day!] : [])).sort().at(-1) ?? null } : {};
+}
+
+async function actionIn(ctx: TenantContext, tool: ToolOf, action: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
+  const answer = await daily(ctx, tool, ACTIONS_SOURCE, week, deps, action);
+  if ("missing" in answer) return { state: "missing", missing: answer.missing };
+  const { read } = answer;
+  const total = addedUp(read, week, "ga4Actions");
+  if (!total) return { state: "missing", ...notUsed(tool, "partial") };
+  return {
+    state: "counted",
+    value: total.value,
+    ...otherDays(read, week),
+    ...(read.inexact ? { inexact: true as const } : total.value === 0 ? await lastBefore(ctx, tool, action, week, deps) : {}),
+  };
 }
 
 /** The brand's number in one week. Throws when our own records couldn't be read. */
 export async function countWeek(ctx: TenantContext, brand: CountedBrand, pick: ResultPick, week: ResultWeek, deps: CountDeps = {}): Promise<WeekCount> {
   const n = pick.number;
-  if (n.kind === "payments") return paymentsIn(ctx, pick, n.connectionId, week, deps);
-  const count = await (n.kind === "signups" ? signupsIn(ctx, brand.createdAt, week, deps) : eventsIn(ctx, pick, n, week, deps));
-  // YouGrow takes these in itself, and took none while the brand was stopped. A tool goes on counting its own.
-  return count.state === "counted" && stoppedIn(brand, week) ? { state: "missing", missing: { tool: pick.source, why: "brand_stopped", since: null, href: null } } : count;
+  if (n.kind === "signups" || n.kind === "event") {
+    const count = await (n.kind === "signups" ? signupsIn(ctx, brand.createdAt, week, deps) : eventsIn(ctx, pick, n, week, deps));
+    // YouGrow takes these in itself, and took none while the brand was stopped. A tool goes on counting its own.
+    return count.state === "counted" && stoppedIn(brand, week) ? { state: "missing", missing: { tool: pick.source, why: "brand_stopped", since: null, href: null } } : count;
+  }
+  const tool = { connectionId: n.connectionId, source: pick.source };
+  return n.kind === "payments" ? paymentsIn(ctx, tool, week, deps) : actionIn(ctx, tool, n.action, week, deps);
 }

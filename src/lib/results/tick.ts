@@ -1,14 +1,16 @@
 import type { ConnectorManifest } from "@/lib/connectors/manifest";
 import { listConnectors } from "@/lib/connectors/registry";
+import { givesSource } from "@/lib/metrics/outcomes";
 import { eraseResultWeeks, forTenant, isRateLimited, listOpenTenants, readResultWeeks, writeResultWeek } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { ResultPick } from "@/lib/types/brandResult";
+import { toolConnection, type ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { Tenant } from "@/lib/types/tenant";
 import { cameFrom } from "./cameFrom";
 import { countWeek, type CountDeps, type MissingWhy } from "./count";
 import { isBrandResultEnabled } from "./flags";
-import { PAYMENTS_SOURCE } from "./options";
+import { ACTIONS_SOURCE, PAYMENTS_SOURCE } from "./options";
+import type { NotRead } from "./tool";
 import { wentOut } from "./wentOut";
 import { readyWeek, zoneOf, type ResultWeek } from "./week";
 
@@ -22,8 +24,9 @@ import { readyWeek, zoneOf, type ResultWeek } from "./week";
  * what came from it. A week is kept once and never changed. A brand that is stopped is passed over.
  *
  * A tool that can't be read holds the week back a day, twice at most; the look after that keeps it
- * with the tool named. When it is YouGrow's own records that couldn't be read, the week waits an hour
- * and nothing is held against the tool. One brand's failure never stops the rest.
+ * with the tool named. One that gave the number and couldn't say what brought it holds it back the same
+ * way, and then the number is kept alone. When it is YouGrow's own records that couldn't be read, the
+ * week waits an hour and nothing is held against the tool. One brand's failure never stops the rest.
  *
  * A run keeps to its time: it asks a tool nothing it might not live to hear the answer to, and says in
  * the log how many brands it left for the next one. A look cut short that way waits an hour, unless the
@@ -88,34 +91,35 @@ const labelOf = ({ brand, week }: Look) => ({
 /** Counts a brand's week and writes it: kept, or waiting for its tool. `before` when there is nothing to say of it yet. */
 async function lookAt(look: Look, now: Date, deps: ResultTickDeps): Promise<ResultWeekDoc["state"] | "before"> {
   const { brand, ctx, week, row } = look;
-  const { number } = brand.resultPick;
-  const count = await countWeek(ctx, brand, brand.resultPick, week, { ...deps, now });
+  const pick = brand.resultPick;
+  const count = await countWeek(ctx, brand, pick, week, { ...deps, now });
   if (count.state === "before") return "before";
-  const trace = await cameFrom(ctx, number, count, week, await wentOut(ctx, week, deps.db), deps.db);
-  const missing = count.state === "missing" ? count.missing : null;
+  const { unread, ...trace } = await cameFrom(ctx, pick, count, week, await wentOut(ctx, week, deps.db), { ...deps, now });
+  /** What its tool couldn't say: the number, or only what brought it. */
+  const unsaid: NotRead | undefined = count.state === "missing" ? count : unread;
   const waits = row?.waits ?? 0;
-  const wait = missing !== null && !FOR_GOOD.includes(missing.why) && waits < MAX_WAITS;
+  const wait = unsaid !== undefined && !unsaid.never && !FOR_GOOD.includes(unsaid.missing.why) && waits < MAX_WAITS;
+  // A week that waits has no number yet, whichever of the two it waits for.
+  const { state: _state, ...counted } = count.state === "counted" && !wait ? count : { state: null, value: null };
   const written = await writeResultWeek(
     ctx,
     {
       ...labelOf(look),
       ...trace,
+      ...counted,
       state: wait ? "waiting" : "kept",
       waits: wait ? waits + 1 : waits,
       retryAt: wait ? new Date(now.getTime() + 24 * HOUR_MS).toISOString() : null,
-      value: count.state === "counted" ? count.value : null,
-      ...(count.state === "counted" && count.currency ? { currency: count.currency } : {}),
-      ...(count.state === "counted" && count.countedFrom ? { countedFrom: count.countedFrom } : {}),
-      ...(count.state === "counted" && count.toolZone ? { toolZone: count.toolZone } : {}),
-      missing: missing && { ...missing, at: now.toISOString() },
+      missing: unsaid && counted.value === null ? { ...unsaid.missing, at: now.toISOString() } : null,
     },
     now.toISOString(),
     deps.db,
   );
   // Disconnect saves that it is disconnected, then deletes what came from the tool: a week written in between goes too.
-  if (number.kind === "payments" && written.value !== null) {
-    const connection = await forTenant(ctx, deps.db).dataConnections.getById(number.connectionId);
-    if (connection?.status !== "connected") await eraseResultWeeks(ctx, number.connectionId, deps.db);
+  const connectionId = toolConnection(pick.number);
+  if (connectionId && written.value !== null) {
+    const connection = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
+    if (connection?.status !== "connected") await eraseResultWeeks(ctx, connectionId, deps.db);
   }
   return written.state;
 }
@@ -127,8 +131,8 @@ async function lookLater(look: Look, now: Date, deps: ResultTickDeps): Promise<v
   await writeResultWeek(look.ctx, { ...row, state: "waiting", retryAt: new Date(now.getTime() + HOUR_MS).toISOString() }, now.toISOString(), deps.db);
 }
 
-/** The slowest a tool that gives payments may take to answer. */
-const slowestTool = (catalog: readonly ConnectorManifest[]) => Math.max(0, ...catalog.filter((m) => m.uses.includes(PAYMENTS_SOURCE.use)).map((m) => m.api.timeoutMs ?? 0));
+/** The slowest a tool that a number comes from may take to answer. */
+const slowestTool = (catalog: readonly ConnectorManifest[]) => Math.max(0, ...catalog.filter((m) => [PAYMENTS_SOURCE, ACTIONS_SOURCE].some((s) => givesSource(m, s))).map((m) => m.api.timeoutMs ?? 0));
 
 /**
  * One look's time for its tool. A look asks a tool several things in turn, and a slow tool may take its whole wait
@@ -184,7 +188,7 @@ export async function runResultWeeks(opts: { deadlineMs: number; startedMs?: num
   const toolMs = slowestTool((deps.catalog ?? listConnectors)());
   for (const look of queue) {
     if (run.brands >= BRANDS_PER_RUN) break;
-    if (left() < OWN_READS_MS + (look.brand.resultPick.number.kind === "payments" ? toolMs : 0)) {
+    if (left() < OWN_READS_MS + (toolConnection(look.brand.resultPick.number) ? toolMs : 0)) {
       noTime += 1;
       continue;
     }

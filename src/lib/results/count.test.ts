@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answer as google } from "@/lib/connectors/testing/providers";
+import { seedSite, SITE_CONNECTION, siteCatalog, siteLive, type Did, type MadeUpSite } from "@/lib/connectors/testing/siteActions";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import type { LiveAnswer } from "@/lib/connectors/live";
 import type { UseDeps } from "@/lib/connectors/byUse";
@@ -10,7 +12,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { countWeek, type CountDeps, type WeekCount } from "./count";
 import { pickable, resultOptions } from "./options";
-import { BOOKINGS, CLUB, KILN, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, CLUB, KILN, ORDERS, seedApp, seedKiln } from "./testing/kiln";
 import { weekOf } from "./week";
 
 const WEEK = weekOf("2026-W50", "Europe/London");
@@ -370,6 +372,80 @@ describe("payments in a week", () => {
     // Unless it was the tool that left YouGrow no time to.
     for (const live of [busy, halfWay]) expect(why(await count({ live, tooSlow: () => true }))).toEqual(["Stripe", "failed"]);
     await expect(count({ live: async () => Promise.reject(new Error("Firestore is away")), tooSlow: () => true })).rejects.toThrow("network");
+  });
+});
+
+describe("something done on the site in a week", () => {
+  beforeEach(() => seedSite(KILN, db));
+  const PICK: ResultPick = { ...ORDERS, at };
+  const order = (on: string, over: Partial<Did> = {}): Did => ({ action: "order_placed", on, ...over });
+  const WEEKS_ORDERS = [order("2026-12-07"), order("2026-12-10", { times: 3 }), order("2026-12-13", { times: 2 })];
+  const count = (did: readonly Did[] = WEEKS_ORDERS, site: Partial<MadeUpSite> = {}, week = WEEK) =>
+    countWeek(KILN, BRAND, PICK, week, deps({ catalog: siteCatalog, live: siteLive(did, { now: NOW, ...site }) }));
+  const held = (over: Record<string, unknown>) => google({ metadata: { timeZone: "Europe/London", ...over } });
+
+  it("is each time it happened in the week's seven days, by the name the site gives it", async () => {
+    const did = [...WEEKS_ORDERS, order("2026-12-06"), order("2026-12-14"), order("2026-12-10", { action: "newsletter_joined", times: 9 }), order("2026-12-10", { action: "Order_placed", times: 9 })];
+    const asked: string[] = [];
+    expect(await count(did, { on: (what) => void asked.push(what) })).toEqual({ state: "counted", value: 6 });
+    // The week's own days and nothing else are asked for, so nothing makes Google work its number out from a sample.
+    expect(asked).toEqual(["day"]);
+  });
+
+  it("goes on when the site no longer marks it: the pick is what it does, not what it marks", async () => {
+    expect(await count(WEEKS_ORDERS, { marked: [] })).toEqual({ state: "counted", value: 6 });
+  });
+
+  it("says whose days they are when the property's start at other moments", async () => {
+    expect(await count(WEEKS_ORDERS, { timeZone: "America/New_York" })).toEqual({ state: "counted", value: 6, toolZone: "America/New_York" });
+  });
+
+  it("says when the last one was in a week with none, or that there was none in the 3 months before", async () => {
+    expect(await count([order("2026-11-05"), order("2026-10-01")])).toEqual({ state: "counted", value: 0, lastOn: "2026-11-05" });
+    expect(await count([])).toEqual({ state: "counted", value: 0, lastOn: null });
+    // As far back as one read goes: 93 days before the Monday, and no further.
+    expect(await count([order("2026-09-05")])).toMatchObject({ lastOn: "2026-09-05" });
+    expect(await count([order("2026-09-04")])).toMatchObject({ lastOn: null });
+    // One since is no word of the week, nor of what came before it.
+    expect(await count([order("2026-12-15")])).toMatchObject({ value: 0, lastOn: null });
+    // Another of the site's actions says nothing of this one.
+    expect(await count([order("2026-11-05", { action: "newsletter_joined" })])).toMatchObject({ lastOn: null });
+  });
+
+  it("says nothing of the last one when it can't be seen, and keeps the week's own none", async () => {
+    for (const second of [() => google({}, 500), () => held({ subjectToThresholding: true }), () => google({ rows: [{}] })]) {
+      let asked = 0;
+      expect(await count([order("2026-11-05")], { on: () => (++asked > 1 ? second() : undefined) })).toEqual({ state: "counted", value: 0 });
+      expect(asked).toBeGreaterThan(1);
+    }
+    // Nor when it is YouGrow's own limit that stops the second question.
+    const real = siteLive([], { now: NOW });
+    const live = vi.fn(real).mockImplementationOnce(real).mockResolvedValue({ ok: false, status: 429, error: "busy" });
+    expect(await countWeek(KILN, BRAND, PICK, WEEK, deps({ catalog: siteCatalog, live }))).toEqual({ state: "counted", value: 0 });
+    expect(live).toHaveBeenCalledTimes(2);
+  });
+
+  it("says a number isn't exact when Google says so, and of a none then doesn't say that it stopped", async () => {
+    for (const how of [{ subjectToThresholding: true }, { samplingMetadatas: [{ samplesReadCount: "1", samplingSpaceSize: "9" }] }]) {
+      const asked: string[] = [];
+      expect(await count([], { on: (what) => (asked.push(what), held(how)) })).toEqual({ state: "counted", value: 0, inexact: true });
+      expect(asked).toEqual(["day"]);
+    }
+  });
+
+  it("is never a zero when it couldn't be read", async () => {
+    const why = async (site: Partial<MadeUpSite>, week = WEEK) => {
+      const w = await count([], site, week);
+      return w.state === "missing" ? [w.missing.tool, w.missing.why, w.missing.href] : w;
+    };
+    const href = `/admin/account/connections/connected?c=${SITE_CONNECTION}`;
+    expect(await why({ on: () => google({}, 503) })).toEqual(["Google Analytics 4", "failed", href]);
+    expect(await why({ on: () => google({ rows: [{ metricValues: [] }] }) })).toEqual(["Google Analytics 4", "failed", href]);
+    // The week isn't over yet where the property is.
+    expect(await why({ now: new Date("2026-12-13T09:00:00.000Z") })).toEqual(["Google Analytics 4", "partial", href]);
+    // Whoever asks, it is somebody at this brand: another's connection is no connection of theirs.
+    db.seed("data_connections", SITE_CONNECTION, { ...db.raw("data_connections", SITE_CONNECTION)!, tenantId: "ten_other" });
+    expect(await why({})).toEqual(["Google Analytics 4", "gone", "/admin/account/connections"]);
   });
 });
 

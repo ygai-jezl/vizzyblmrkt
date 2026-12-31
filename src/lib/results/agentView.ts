@@ -16,7 +16,7 @@ import { RESULT_WORDS as W } from "./words";
  */
 
 /** What a number of each kind means, which is the name Vizzy reads it by. */
-const MEANS = { signups: "waitlistSignups", payments: "paymentsTaken", event: "conversions" } as const satisfies Record<ResultNumber["kind"], MeaningKey>;
+const MEANS = { signups: "waitlistSignups", payments: "paymentsTaken", event: "conversions", action: "ga4Actions" } as const satisfies Record<ResultNumber["kind"], MeaningKey>;
 
 export const NUMBER_NOTE =
   "The one number this brand wants more of, week by week (Monday to Sunday, ready on the Wednesday after), as the card at the top of Insights shows it. For how a week went, give this number and no second one beside it: `signups` counts rolling 7 days, so it can differ. With `change` null the two weeks can't be set side by side: say nothing of how it changed. " +

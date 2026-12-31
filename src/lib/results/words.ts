@@ -67,10 +67,19 @@ export const RESULT_WORDS = {
   /** On a copy that doesn't tag links, so an article is all that can be seen. */
   howArticles: "People who signed up from your article.",
   howEvent: "People who clicked a link in an email from one of your journeys, and did it within a day.",
+  howAction: "Done in a visit that began with a link you posted or sent, or on your article.",
+  /** On a copy that doesn't tag links, so the page a visit began on is all there is to go by. */
+  howActionArticles: "Done in a visit that began on your article.",
   noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
+  /** For something done on the site, whose tool would say, in a week it didn't. */
+  notTraced: (tool: string) => `We couldn't read what brought them from ${tool}.`,
   /** In place of a total and a rest: a 0 would read as if it had brought nobody. */
   noneSeen: "We didn't see anyone come from what went out, so we can't tell what brought them.",
   tooFew: "That's too few to judge by. Keep going before you drop anything.",
+  /** Beside a week with none, for something done on the site: it may only look quiet. */
+  lastOne: (day: string, tool: string) => `The last one was on ${day}. If you've had one since, your site has stopped sending them to ${tool}.`,
+  noneBefore: (tool: string) => `There were none in the 3 months before it either. If you've had one, your site isn't sending them to ${tool}.`,
+  inexact: (tool: string) => `${tool} says this number isn't exact.`,
   /** Of what went out with no count beside it: an app can't see a post, and a newsletter's readers have joined. */
   cantTell: "Where there's no number, we can't tell.",
   capped: "There was more than we can look through, so something may be missing.",

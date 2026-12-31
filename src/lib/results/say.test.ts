@@ -10,6 +10,8 @@ const WEEK: ResultWeekDoc = {
   number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", state: "kept", waits: 0, retryAt: null, value: 19, missing: null,
   items: [], traced: 7, more: null, capped: false, createdAt: "2026-11-18T09:00:00.000Z", updatedAt: "2026-11-18T09:00:00.000Z",
 };
+/** The same week, for orders in the shop on the brand's own site. */
+const ORDERS: ResultWeekDoc = { ...WEEK, number: { kind: "action", connectionId: "dcn_site", action: "order_placed" }, name: "Order placed", source: "Google Analytics 4" };
 const item = (over: Partial<WeekItem>): WeekItem => ({ kind: "newsletter", id: "x", title: "Valentine's at the wheel", at: "2026-11-10T09:00:00.000Z", came: null, ...over });
 
 beforeEach(() => vi.stubEnv("LINK_TAGS_ENABLED", "true"));
@@ -68,10 +70,25 @@ describe("a week in words", () => {
     expect(itemNotes({ ...post, kind: "x", unconfirmed: true }, WEEK)[1]).toBe("X never confirmed it, so it may not have gone out");
     // For an app's own event no post is ever counted, tagged or not.
     expect(itemNotes({ ...post, code: undefined }, { ...WEEK, number: { kind: "event", connectionId: "pcn_club", event: "workshop.booked" } })).toEqual(["Thursday 12 November"]);
+    // Something done on the site can come of whatever carries a link, and an article or a journey isn't one that does.
+    expect(itemNotes({ ...post, code: undefined }, ORDERS)).toEqual(["Thursday 12 November", W.noLink]);
+    expect(["newsletter", "broadcast"].map((kind) => itemNotes(item({ kind: kind as WeekItem["kind"] }), ORDERS).at(-1))).toEqual([W.noLink, W.noLink]);
+    expect([itemNotes(item({ code: "yg-7k2m9qab" }), ORDERS), itemNotes(item({ kind: "article" }), ORDERS), itemNotes(item({ kind: "journey", sent: 1 }), ORDERS)].flat()).not.toContain(W.noLink);
+    vi.stubEnv("LINK_TAGS_ENABLED", "false");
+    expect(itemNotes(item({}), ORDERS)).toEqual(["Tuesday 10 November"]);
     expect(countNotes(WEEK)).toEqual([]);
     expect(countNotes({ ...WEEK, source: "Stripe", countedFrom: "2026-11-11", toolZone: "UTC" })).toEqual(["Counted from Wednesday 11 November", "Stripe starts its days at midnight UTC"]);
     // Whose account it is comes after the tool, so its name is never made a possessive.
     expect(countNotes({ ...WEEK, source: "Stripe for Harbour Kiln Studios", toolZone: "UTC" })).toEqual(["Stripe for Harbour Kiln Studios starts its days at midnight UTC"]);
+  });
+
+  it("says when the last one was beside a week with none, so a site that stopped sending them isn't taken for a quiet one", () => {
+    expect(countNotes({ ...ORDERS, value: 0, lastOn: "2026-10-22" })).toEqual(["The last one was on Thursday 22 October. If you've had one since, your site has stopped sending them to Google Analytics 4."]);
+    expect(countNotes({ ...ORDERS, from: "2027-01-04", to: "2027-01-10", value: 0, lastOn: "2026-12-30" })[0]).toMatch(/^The last one was on Wednesday 30 December 2026\. /);
+    expect(countNotes({ ...ORDERS, value: 0, lastOn: null })).toEqual(["There were none in the 3 months before it either. If you've had one, your site isn't sending them to Google Analytics 4."]);
+    // Where that couldn't be seen, nothing is said of it.
+    expect(countNotes({ ...ORDERS, value: 0 })).toEqual([]);
+    expect(countNotes({ ...ORDERS, inexact: true, toolZone: "America/New_York" })).toEqual(["Google Analytics 4 starts its days at midnight Eastern time", "Google Analytics 4 says this number isn't exact."]);
   });
 
   it("leaves what wasn't traced as the rest of the number, and gives no rest of one that can't be", () => {
@@ -85,6 +102,10 @@ describe("a week in words", () => {
     expect([how(signups!, 0), how(event!, 0)]).toEqual([W.noneSeen, W.noneSeen]);
     // In a week with none at all there is nobody to have come from anywhere.
     expect([how(signups!, 0, [], 0), how(event!, 0, [], 0)]).toEqual([W.howSignups, W.howEvent]);
+    const action = ORDERS.number;
+    expect([how(action, 3), how(action, 0), how(action, 0, [], 0)]).toEqual([W.howAction, W.noneSeen, W.howAction]);
+    // Its tool would say, and that week couldn't: that isn't nobody seen.
+    expect(howTraced({ ...ORDERS, traced: null })).toBe("We couldn't read what brought them from Google Analytics 4.");
   });
 
   it("speaks of links on a copy that tags none only for a week that was counted by them", () => {
@@ -94,6 +115,8 @@ describe("a week in words", () => {
     expect([how([article]), how([article, item({ kind: "linkedin", came: null })]), how([article, item({ kind: "journey", came: null })])]).toEqual([W.howArticles, W.howArticles, W.howArticles]);
     // Counted while links were tagged: a post's by its code, and a journey's by the one in its email.
     expect([how([item({ kind: "linkedin", came: 3, code: "yg-7k2m9qab" })]), how([item({ kind: "journey", came: 3 })])]).toEqual([W.howSignups, W.howSignups]);
+    const orders = (items: WeekItem[]) => howTraced({ ...ORDERS, traced: 3, items });
+    expect([orders([article]), orders([article, item({ kind: "journey", came: 1 })])]).toEqual([W.howActionArticles, W.howAction]);
   });
 
   it("names the tool, and since when, for every reason a week has no number", () => {

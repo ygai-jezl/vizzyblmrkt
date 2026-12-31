@@ -3,6 +3,8 @@ import type { UseDeps } from "@/lib/connectors/byUse";
 import { connect, disconnect, readLiveFor, setGrants } from "@/lib/connectors/service";
 import type { Transport } from "@/lib/connectors/safeFetch";
 import { fakeMcpServer } from "@/lib/connectors/testing/mcpServer";
+import { answer as google } from "@/lib/connectors/testing/providers";
+import { seedSite, SITE_CONNECTION, siteCatalog, siteLive, type Did, type MadeUpSite } from "@/lib/connectors/testing/siteActions";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { eraseResultWeeks, forTenant, readResultWeeks, resultWeekId, type TenantContext } from "@/lib/tenant";
@@ -12,7 +14,7 @@ import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingF
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { indexCheckingFirestore, withNoIndex, type QueryRun } from "@/lib/tenant/testing/queryIndex";
 import type { ResultPick } from "@/lib/types/brandResult";
-import { BOOKINGS, CLUB, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, CLUB, KILN, ORDERS, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedNewsletter, seedPost, seedSignup } from "./testing/week";
 import { isResultTick, LOOKUPS_AT_ONCE, RESULT_WEEKS_BUDGET_MS, runResultWeeks, type ResultTickDeps } from "./tick";
@@ -32,6 +34,7 @@ const at = "2026-10-05T09:00:00.000Z";
 const SIGNUPS: ResultPick = { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at };
 const PAYMENTS: ResultPick = { number: { kind: "payments", connectionId: STRIPE_CONNECTION }, name: "Payments taken", source: "Stripe", at };
 const EVENT: ResultPick = { ...BOOKINGS, at };
+const ACTION: ResultPick = { ...ORDERS, at };
 const later = (from: Date, hours: number) => tickFrom(new Date(from.getTime() + hours * 3_600_000).toISOString());
 const refused: UseDeps["live"] = async () => ({ ok: false, status: 502, error: "provider_unavailable" }) as never;
 const NIA = { kind: "human", uid: "usr_nia", role: "admin" } as const;
@@ -239,11 +242,12 @@ describe("a brand's week", () => {
 
 describe("its queries", () => {
   // Firestore refuses one that needs an index it doesn't have, and only once deployed.
-  it.each([["sign-ups", SIGNUPS], ["payments", PAYMENTS], ["an app's action", EVENT]] as const)("all have the index they need, for %s", async (_name, pick) => {
+  it.each([["sign-ups", SIGNUPS], ["payments", PAYMENTS], ["an app's action", EVENT], ["something done on the site", ACTION]] as const)("all have the index they need, for %s", async (_name, pick) => {
     vi.stubEnv("RAISE_UPDATES_ENABLED", "true");
     seedKiln(db, { resultPick: pick });
     seedApp(db);
     await seedStripe(KILN, db);
+    await seedSite(KILN, db);
     const { list } = await setUpList(KILN, "Harbour Kiln Pottery", { db });
     seedPost(db, "A team day in clay");
     seedPost(db, "An older post", {}, "2026-10-12T09:00:00.000Z");
@@ -258,10 +262,12 @@ describe("its queries", () => {
     seedSignup(db, "su_3", { utm: { content: codeFor.newsletter("Never sent") } });
     seedSignup(db, "su_investor", { campaignId: list.id });
     const runs: QueryRun[] = [];
-    expect(await run(WEDNESDAY, { db: indexCheckingFirestore(db, runs) })).toMatchObject({ kept: 1, failed: 0 });
+    const tags = [codeFor.post("An older post"), codeFor.email("lcj_welcome", "e1"), codeFor.newsletter("Never sent")];
+    const site = { catalog: siteCatalog, live: siteLive(tags.map((tag) => ({ action: "order_placed", on: "2026-11-13", tag })), { now: WEDNESDAY }) };
+    expect(await run(WEDNESDAY, { ...(pick === ACTION ? site : {}), db: indexCheckingFirestore(db, runs) })).toMatchObject({ kept: 1, failed: 0 });
     // Everything a week is made of was asked for: nothing here is passed by never being run.
     const asked = new Set(runs.map((r) => r.collection));
-    const theirOwn = pick === SIGNUPS ? ["signups", "campaigns"] : pick === EVENT ? ["product_events"] : [];
+    const theirOwn = pick === SIGNUPS ? ["signups", "campaigns"] : pick === EVENT ? ["product_events"] : pick === ACTION ? ["data_connections", "lifecycle_versions"] : [];
     for (const c of ["campaign_scheduled_posts", "broadcasts", "email_events", "workspaces", "product_connections", ...theirOwn]) expect(asked, c).toContain(c);
     expect(withNoIndex(runs)).toEqual([]);
   });
@@ -355,6 +361,86 @@ describe("a week whose tool can't be read", () => {
     // The next look says the tool is gone.
     await run(later(WEDNESDAY, 1));
     expect(await row(PAYMENTS)).toMatchObject({ state: "kept", value: null, missing: { tool: "Stripe", why: "gone", since: WEDNESDAY.toISOString() } });
+  });
+});
+
+describe("something done on the brand's site", () => {
+  const DID: Did[] = [{ action: "order_placed", on: "2026-11-13", tag: codeFor.post("A team day in clay"), times: 2 }, { action: "order_placed", on: "2026-11-10", page: "/shop" }];
+  beforeEach(async () => {
+    seedKiln(db, { resultPick: ACTION });
+    seedPost(db, "A team day in clay");
+    await seedSite(KILN, db);
+  });
+  const look = (now: Date, site: Partial<MadeUpSite> = {}, did = DID, over: ResultTickDeps = {}) => run(now, { catalog: siteCatalog, live: siteLive(did, { now, ...site }), ...over });
+
+  it("is kept with its number, and with what brought it", async () => {
+    expect(await look(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    const kept = await row(ACTION);
+    expect(kept).toMatchObject({ state: "kept", value: 3, traced: 2, missing: null, name: "Order placed", source: "Google Analytics 4", items: [{ title: "A team day in clay", came: 2 }] });
+    for (const part of ["lastOn", "inexact", "toolZone", "unread"]) expect(kept).not.toHaveProperty(part);
+  });
+
+  it("is kept with when the last one was, or that Google says it isn't exact", async () => {
+    await look(WEDNESDAY, {}, [{ action: "order_placed", on: "2026-11-02" }]);
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 0, traced: 0, lastOn: "2026-11-02" });
+    db = new FakeFirestore();
+    seedKiln(db, { resultPick: ACTION, timeZone: "America/New_York" });
+    await seedSite(KILN, db);
+    await look(later(WEDNESDAY, 24), { on: (what) => (what === "day" ? google({ metadata: { timeZone: "Europe/London", subjectToThresholding: true } }) : undefined) });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 0, inexact: true, toolZone: "Europe/London" });
+  });
+
+  const only = (res: () => Response): Partial<MadeUpSite> => ({ on: (what) => (what === "tag" ? res() : undefined) });
+
+  it("waits a day, twice, when only what brought it couldn't be read, and is then kept with its number alone", async () => {
+    const down = only(() => google({}, 503));
+    expect(await look(WEDNESDAY, down)).toEqual({ brands: 1, kept: 0, waiting: 1, failed: 0 });
+    // No number is shown while it waits: the week isn't in yet.
+    const waiting = await row(ACTION);
+    expect(waiting).toMatchObject({ state: "waiting", waits: 1, value: null, traced: null, missing: { tool: "Google Analytics 4", why: "failed", at: WEDNESDAY.toISOString() } });
+    expect(waiting).not.toHaveProperty("unread");
+    const thursday = later(WEDNESDAY, 24);
+    expect(await look(thursday, down)).toMatchObject({ waiting: 1 });
+    expect(await look(later(thursday, 24), down)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", waits: 2, value: 3, traced: null, missing: null, retryAt: null, items: [{ title: "A team day in clay", came: null }] });
+  });
+
+  it("is traced on the day the tool is back", async () => {
+    await look(WEDNESDAY, only(() => google({}, 503)));
+    expect(await look(later(WEDNESDAY, 24))).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 3, traced: 2, missing: null });
+  });
+
+  it("is kept with its number at once when Google won't ever say what brought it", async () => {
+    expect(await look(WEDNESDAY, only(() => google({ error: { code: 400, status: "INVALID_ARGUMENT" } }, 400)))).toMatchObject({ kept: 1, waiting: 0 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", waits: 0, value: 3, traced: null, missing: null });
+  });
+
+  it("waits for the tool when it can't say the number either, and is kept without one", async () => {
+    const down = { on: () => google({}, 503) };
+    await look(WEDNESDAY, down);
+    await look(later(WEDNESDAY, 24), down);
+    expect(await look(later(WEDNESDAY, 48), down)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: null, traced: null, missing: { tool: "Google Analytics 4", why: "failed" } });
+  });
+
+  it("goes with the tool, when somebody disconnects it while it is being read", async () => {
+    const real = siteLive(DID, { now: WEDNESDAY });
+    const live: UseDeps["live"] = async (...args) => {
+      await disconnect(KILN, NIA, SITE_CONNECTION, { db, now: WEDNESDAY, limit: async () => false, log: () => {} });
+      return real(...args);
+    };
+    await look(WEDNESDAY, {}, DID, { live });
+    expect(await rows()).toEqual([]);
+  });
+
+  it("isn't started with less time left than Google Analytics may take, and a brand with its own number is", async () => {
+    seedKiln(db, { resultPick: SIGNUPS }, "ten_other");
+    // Its slowest answer is 15 seconds, and our own reads take up to 5.
+    expect(await run(WEDNESDAY, { catalog: siteCatalog, live: siteLive(DID, { now: WEDNESDAY }) }, 19_000)).toMatchObject({ kept: 1 });
+    expect([await row(ACTION), (await row(SIGNUPS, W46, OTHER))?.state]).toEqual([undefined, "kept"]);
+    expect(await run(later(WEDNESDAY, 1), { catalog: siteCatalog, live: siteLive(DID, { now: WEDNESDAY }) }, 21_000)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ value: 3 });
   });
 });
 

@@ -1,11 +1,14 @@
+import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { emailEventId } from "@/lib/email/events";
 import { isLinkCode } from "@/lib/linkTags/code";
 import { journeyEmailsWithCodes, sentWithCodes } from "@/lib/linkTags/names";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { ResultNumber } from "@/lib/types/brandResult";
-import type { WeekCount } from "./count";
+import type { ResultPick } from "@/lib/types/brandResult";
+import type { CountDeps, WeekCount } from "./count";
+import { ACTIONS_SOURCE } from "./options";
 import { investorLaunches } from "./signups";
+import { askTool, covers, notUsed, type NotRead, type ToolOf } from "./tool";
 import type { ResultWeek } from "./week";
 import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekOut, type WentOut } from "./wentOut";
 
@@ -18,6 +21,9 @@ import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekO
  *   read from the page they signed up on, and from the one they came straight from.
  * - An app's own event: by a click in one of the brand's emails, by the same person, in the day before
  *   they did it. An app can't see which post or newsletter somebody came from, so those get no count.
+ * - Something done on the brand's site: by the tag on the link its visit began with, else by the article
+ *   that visit began on, as the tool that counts it says. A newsletter's readers and a journey's people
+ *   do these too, so here a tag in an email counts as a post's does.
  * - Payments: the tool doesn't say how anybody got there, so none are traced.
  *
  * A click alone is never a result: only what the number itself counted is looked at, each thing once,
@@ -69,10 +75,10 @@ const DAY_MS = 86_400_000;
 type Tally = Map<string, { item: WentOut; own: boolean; n: number }>;
 const keyOf = (i: WentOut) => `${i.kind}|${i.id}`;
 const tallyOf = (items: readonly WentOut[]): Tally => new Map(items.map((item) => [keyOf(item), { item, own: true, n: 0 }]));
-function addTo(tally: Tally, item: WentOut): void {
+function addTo(tally: Tally, item: WentOut, n = 1): void {
   const there = tally.get(keyOf(item));
-  if (there) there.n += 1;
-  else tally.set(keyOf(item), { item, own: false, n: 1 });
+  if (there) there.n += n;
+  else tally.set(keyOf(item), { item, own: false, n });
 }
 
 // ── Sign-ups ─────────────────────────────────────────────────────────────────
@@ -211,6 +217,34 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
   };
 }
 
+// ── Something done on the site ───────────────────────────────────────────────
+
+/** The path of a page, as pageAt writes it: a tool says which page a visit began on without its host. Empty for a front page. */
+const pathOf = (page: string | null) => /\/.*$/.exec(page ?? "")?.[0] ?? "";
+
+async function traceActions(ctx: TenantContext, tool: ToolOf, action: string, value: number, week: ResultWeek, out: WeekOut, deps: CountDeps): Promise<Traced | NotRead> {
+  const answer = value ? await askTool(ctx, tool, ACTIONS_SOURCE.use, { measures: ACTIONS_SOURCE.measures, by: "tag", action, period: week, limit: LIVE_LIMITS.maxRows }, deps) : null;
+  if (answer && "missing" in answer) return answer;
+  if (answer && !covers(answer.read, week)) return notUsed(tool, "partial");
+  const rows = (answer?.read.rows ?? []).map(({ keys, m }) => ({ code: keys.tag && isLinkCode(keys.tag) ? keys.tag : null, page: keys.page, n: m.ga4Actions ?? 0 })).filter((r) => r.n > 0);
+  // Two answers of one thing: where the parts come to more than the whole, neither says what brought it.
+  if (rows.reduce((all, r) => all + r.n, 0) > value) return notUsed(tool, "failed");
+  const behind = await behindCodes(ctx, [...new Set(rows.flatMap((r) => r.code ?? []))], out, deps.db);
+  // Two articles of one path, on two of the brand's hosts, can't be told apart by it.
+  const byPath = new Map<string, WentOut | null>();
+  for (const [page, item] of out.articles) byPath.set(pathOf(page), byPath.has(pathOf(page)) ? null : item);
+  const articleOn = (path: string | null | undefined) => byPath.get(pathOf(pageAt(`https://site.invalid${path ?? ""}`))) ?? undefined;
+  const tally = tallyOf(out.items);
+  const also = new Set<string>();
+  for (const { code, page, n } of rows) {
+    const [from, ...others] = [code ? behind.get(code) : undefined, articleOn(page)].filter((i) => i !== undefined);
+    if (from) addTo(tally, from, n);
+    others.forEach((i) => also.add(keyOf(i)));
+  }
+  const pages = new Set([...byPath.values()].flatMap((a) => (a ? [a.id] : [])));
+  return { tally, capped: answer?.read.more ?? false, traceable: (i) => (i.kind === "article" ? pages.has(i.id) : !!i.code), also };
+}
+
 // ── The week ─────────────────────────────────────────────────────────────────
 
 const time = (i: WentOut) => (i.at ? Date.parse(i.at) : 0);
@@ -225,10 +259,22 @@ function arranged(items: WeekItem[]): Pick<WeekTrace, "items" | "more"> {
   return { items: kept.sort(inOrder), more: left.length ? { things: left.length, came: left.reduce((n, i) => n + (i.came ?? 0), 0) } : null };
 }
 
-/** What went out in the week, with what came from each. Throws when our own records couldn't be read, or changed under the count. */
-export async function cameFrom(ctx: TenantContext, number: ResultNumber, count: WeekCount, week: ResultWeek, out: WeekOut, db?: FirestoreLike): Promise<WeekTrace> {
-  if (count.state !== "counted" || number.kind === "payments") return { ...arranged(out.items.map((item) => ({ ...item, came: null }))), traced: null, capped: out.capped };
-  const { tally, capped, traceable, also } = number.kind === "signups" ? await traceSignups(ctx, week, out, db) : await traceEvents(ctx, number, week, out, db);
+/**
+ * What went out in the week, with what came from each. `unread`: the number's own tool couldn't say what
+ * brought it, so nothing here is traced. Throws when our own records couldn't be read, or changed under
+ * the count.
+ */
+export async function cameFrom(ctx: TenantContext, { number, source }: Pick<ResultPick, "number" | "source">, count: WeekCount, week: ResultWeek, out: WeekOut, deps: CountDeps = {}): Promise<WeekTrace & { unread?: NotRead }> {
+  const untraced: WeekTrace = { ...arranged(out.items.map((item) => ({ ...item, came: null }))), traced: null, capped: out.capped };
+  if (count.state !== "counted" || number.kind === "payments") return untraced;
+  const found =
+    number.kind === "signups"
+      ? await traceSignups(ctx, week, out, deps.db)
+      : number.kind === "event"
+        ? await traceEvents(ctx, number, week, out, deps.db)
+        : await traceActions(ctx, { connectionId: number.connectionId, source }, number.action, count.value, week, out, deps);
+  if ("missing" in found) return { ...untraced, unread: found };
+  const { tally, capped, traceable, also } = found;
   const start = Date.parse(week.start);
   const items = [...tally].map(([key, { item, own, n }]): WeekItem => ({
     ...item,

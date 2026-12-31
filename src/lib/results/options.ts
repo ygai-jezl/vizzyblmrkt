@@ -59,6 +59,8 @@ export interface OptionDeps {
 
 /** Payments taken by day, from whichever tool gives them. */
 export const PAYMENTS_SOURCE: OutcomeSource = { use: "signals.revenue", measures: ["monthlyRevenue"], by: "day", siteOnly: false };
+/** What a site marks as worth counting, by its name, from whichever tool sees it. */
+export const ACTIONS_SOURCE: OutcomeSource = { use: "signals.traffic", measures: ["ga4Actions"], by: "action", siteOnly: false };
 const PAYMENTS: CoverageTable<"payments"> = { payments: { sources: [PAYMENTS_SOURCE] } };
 
 /** A name with what tells it apart after it, which is never the part that is cut off. */

@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answer as google } from "@/lib/connectors/testing/providers";
+import { seedSite, siteCatalog, siteLive, type AskedOf, type Did, type MadeUpSite } from "@/lib/connectors/testing/siteActions";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
 import { cameFrom, ITEMS_MAX, ROWS_MAX, type WeekTrace } from "./cameFrom";
-import { countWeek, type WeekCount } from "./count";
-import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { countWeek, type CountDeps, type WeekCount } from "./count";
+import { BOOKINGS, KILN, ORDERS, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedLaunch, seedNewsletter, seedPost, seedSignup, seedTracked, WEEK } from "./testing/week";
 import { weekOf } from "./week";
 import { wentOut } from "./wentOut";
@@ -24,7 +26,7 @@ const counted = (ctx: TenantContext, number: ResultNumber) => countWeek(ctx, { c
 /** The week as it would be kept: counted, listed and traced, with the count and the parts checked against each other. */
 async function trace(number: ResultNumber, ctx = KILN): Promise<WeekTrace & { count: WeekCount }> {
   const count = await counted(ctx, number);
-  const t = await cameFrom(ctx, number, count, WEEK, await wentOut(ctx, WEEK, db), db);
+  const t = await cameFrom(ctx, pickOf(number), count, WEEK, await wentOut(ctx, WEEK, db), { db });
   if (t.traced !== null) expect(t.items.reduce((n, i) => n + (i.came ?? 0), 0) + (t.more?.came ?? 0)).toBe(t.traced);
   return { ...t, count };
 }
@@ -173,7 +175,7 @@ describe("sign-ups", () => {
     // New York's Monday begins at five in the morning in London, and this article only says its day.
     const week = weekOf("2026-W46", "America/New_York");
     seedArticle(db, "Monday's", "https://harbourkiln.example/monday", "2026-11-09");
-    const t = await cameFrom(KILN, SIGNUPS, { state: "counted", value: 1 }, week, await wentOut(KILN, week, db), db);
+    const t = await cameFrom(KILN, pickOf(SIGNUPS), { state: "counted", value: 1 }, week, await wentOut(KILN, week, db), { db });
     expect(rows(t)).toEqual([["Monday's", 0]]);
   });
 
@@ -205,7 +207,7 @@ describe("sign-ups", () => {
     seedPost(db, "A team day in clay");
     seedSignup(db, "s1", by(codeFor.post("A team day in clay")));
     const out = await wentOut(KILN, WEEK, db);
-    await expect(cameFrom(KILN, SIGNUPS, { state: "counted", value: 0 }, WEEK, out, db)).rejects.toThrow("changed");
+    await expect(cameFrom(KILN, pickOf(SIGNUPS), { state: "counted", value: 0 }, WEEK, out, { db })).rejects.toThrow("changed");
   });
 });
 
@@ -397,6 +399,156 @@ describe("an app's own event", () => {
   });
 });
 
+describe("something done on the brand's site", () => {
+  const SITE = "https://harbourkiln.example";
+  const ARTICLE = `${SITE}/journal/what-to-wear`;
+  const PICK = { ...ORDERS, at };
+  const order = (over: Partial<Did> = {}): Did => ({ action: "order_placed", on: "2026-11-13", ...over });
+  const NOW = new Date("2026-11-18T09:00:00.000Z");
+  beforeEach(async () => {
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    await seedSite(KILN, db);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const depsOf = (did: readonly Did[], site: Partial<MadeUpSite> = {}): CountDeps => ({ db, now: NOW, catalog: siteCatalog, live: siteLive(did, { now: NOW, ...site }) });
+  /** The week counted and then traced, with the parts checked against the whole. */
+  async function traceOrders(did: readonly Did[], site: Partial<MadeUpSite> = {}, over: CountDeps = {}) {
+    const deps = { ...depsOf(did, site), ...over };
+    const count = await countWeek(KILN, { createdAt: at }, PICK, WEEK, deps);
+    const t = await cameFrom(KILN, PICK, count, WEEK, await wentOut(KILN, WEEK, db), deps);
+    if (t.traced !== null) expect(t.items.reduce((n, i) => n + (i.came ?? 0), 0) + (t.more?.came ?? 0)).toBe(t.traced);
+    return { ...t, value: count.state === "counted" ? count.value : count };
+  }
+
+  it("counts each time for the link its visit began with, in a post or an email alike", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
+    seedPost(db, "No link in it", { linkTag: undefined }, "2026-11-14T09:01:00.000Z");
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedNewsletter(db, "Studio news", { audienceMode: "segment", sentAt: "2026-11-11T09:00:00.000Z" });
+    seedJourney(db, "lcj_first", "First class");
+    seedTracked(db, "lcj_first", "u0");
+    const t = await traceOrders([
+      order({ tag: codeFor.post("A team day in clay"), page: "/shop", times: 2 }),
+      // The same post on another day, to another page.
+      order({ tag: codeFor.post("A team day in clay"), on: "2026-11-14" }),
+      // A newsletter's readers have joined, and still place orders.
+      order({ tag: codeFor.newsletter("Valentine's at the wheel"), page: "/shop", times: 3 }),
+      order({ tag: "blue-button", page: "/shop" }),
+      order({ page: "/shop", times: 4 }),
+      order(),
+    ]);
+    // Of a journey only what it brought is said: whether its emails carried a tag isn't known here.
+    expect(rows(t)).toEqual([["Valentine's at the wheel", 3], ["Studio news", 0], ["A team day in clay", 3], ["Glaze week", 0], ["No link in it", null], ["First class", null]]);
+    expect([t.value, t.traced, t.capped, t.unread]).toEqual([12, 6, false, undefined]);
+  });
+
+  it("counts it for a journey whose email the visit began with, and for what went out before the week", async () => {
+    seedJourney(db, "lcj_first", "First class", undefined, { draft: { graph: { nodes: [{ id: "e1", type: "email", data: { subject: "Your first class" } }], edges: [] }, pools: [] } });
+    seedTracked(db, "lcj_first", "u0");
+    seedPost(db, "An older post", {}, "2026-10-20T09:00:00.000Z");
+    const t = await traceOrders([order({ tag: codeFor.email("lcj_first", "e1") }), order({ tag: codeFor.post("An older post"), times: 2 }), order({ tag: "yg-00000000", times: 5 })]);
+    // A code that names nothing here says nothing.
+    expect([rows(t), t.value, t.traced]).toEqual([[["First class", 1], ["An older post", 2, "earlier"]], 8, 3]);
+  });
+
+  it("counts it for the article the visit began on, and for the link that brought them there first", async () => {
+    seedArticle(db, "What to wear", `${ARTICLE}/`);
+    seedArticle(db, "How a kiln works", `https://www.harbourkiln.example/journal/how-a-kiln-works`, "2026-10-01T08:00:00.000Z");
+    seedPost(db, "A team day in clay", { body: `A team day in clay\n\n${ARTICLE}` });
+    const wear = await traceOrders([order({ page: "/journal/what-to-wear" }), order({ page: "/journal/what-to-wear/", times: 2 }), order({ page: "/journal/how-a-kiln-works", times: 4 }), order({ page: "/journal" }), order({ page: "/" })]);
+    expect([rows(wear), wear.value, wear.traced]).toEqual([[["What to wear", 3], ["A team day in clay", 0], ["How a kiln works", 4, "earlier"]], 9, 7]);
+    // Somebody was on the article, though the post brought them: none isn't said of it.
+    const tagged = await traceOrders([order({ tag: codeFor.post("A team day in clay"), page: "/journal/what-to-wear" })]);
+    expect(rows(tagged)).toEqual([["What to wear", null], ["A team day in clay", 1]]);
+    // Nobody was.
+    expect(rows(await traceOrders([order()]))).toEqual([["What to wear", 0], ["A team day in clay", 0]]);
+  });
+
+  it("counts nothing for two articles whose path is the same on two of the brand's sites", async () => {
+    seedArticle(db, "On the blog", "https://blog.harbourkiln.example/what-to-wear");
+    seedArticle(db, "On the shop", "https://shop.harbourkiln.example/what-to-wear");
+    const t = await traceOrders([order({ page: "/what-to-wear", times: 2 })]);
+    expect([rows(t).sort(), t.value, t.traced]).toEqual([[["On the blog", null], ["On the shop", null]], 2, 0]);
+  });
+
+  it("asks nothing more in a week with none, when none is true of everything", async () => {
+    seedPost(db, "No link in it", { linkTag: undefined });
+    seedNewsletter(db, "Valentine's at the wheel");
+    seedArticle(db, "What to wear", ARTICLE);
+    const asked: AskedOf[] = [];
+    const t = await traceOrders([], { on: (what) => void asked.push(what) });
+    expect([t.items.map((i) => i.came), t.value, t.traced, t.unread]).toEqual([[0, 0, 0], 0, 0, undefined]);
+    expect(asked).not.toContain("tag");
+  });
+
+  it("says that it couldn't be read when Google Analytics can't say what brought them, and traces nothing", async () => {
+    seedPost(db, "A team day in clay");
+    const did = [order({ tag: codeFor.post("A team day in clay") })];
+    const failing = (res: () => Response | void) => traceOrders(did, { on: (what) => (what === "tag" ? res() : undefined) });
+    const missing = { tool: "Google Analytics 4", why: "failed", since: null, href: "/admin/account/connections/connected?c=dcn_madeupsiteaaaaaaaaaa" };
+    const LONDON = { metadata: { timeZone: "Europe/London" } };
+    const seen = (n: number) => ({ ...LONDON, rows: [{ dimensionValues: [{ value: codeFor.post("A team day in clay") }, { value: "/shop" }], metricValues: [{ value: String(n) }] }] });
+    expect(await failing(() => google({}, 503))).toMatchObject({ value: 1, traced: null, items: [{ title: "A team day in clay", came: null }], unread: { missing } });
+    // Two answers that can't both be so: more were brought than there were.
+    expect((await failing(() => google(seen(2)))).unread).toEqual({ missing });
+    expect(await failing(() => google(seen(1)))).toMatchObject({ traced: 1 });
+    // A question it won't answer is never asked again in the hope that it will.
+    expect((await failing(() => google({ error: { code: 400, status: "INVALID_ARGUMENT" } }, 400))).unread).toEqual({ missing, never: true });
+    // One in a shape we don't read, or that isn't of the whole week.
+    expect((await failing(() => google({ ...LONDON, rows: [{ dimensionValues: [] }] }))).unread).toEqual({ missing });
+    const real = depsOf(did).live!;
+    const short: CountDeps["live"] = async (...args) => {
+      const r = await real(...args);
+      return r.ok && r.value.by === "tag" ? { ...r, value: { ...r.value, period: { ...r.value.period, to: "2026-11-14" } } } : r;
+    };
+    expect((await traceOrders(did, {}, { live: short })).unread).toEqual({ missing: { ...missing, why: "partial" } });
+  });
+
+  it("starts over when it is YouGrow's own limit, or our own records, that stopped it", async () => {
+    seedPost(db, "An older post", {}, "2026-10-20T09:00:00.000Z");
+    const did = [order({ tag: codeFor.post("An older post") })];
+    const real = depsOf(did).live!;
+    const busy: CountDeps["live"] = async (...args) => ((args[3] as { by: string }).by === "tag" ? { ok: false, status: 429, error: "busy" } : real(...args));
+    await expect(traceOrders(did, {}, { live: busy })).rejects.toThrow("busy");
+    // Unless it is the tool that took all the time there was.
+    expect((await traceOrders(did, {}, { live: busy, tooSlow: () => true })).unread).toMatchObject({ missing: { why: "failed" } });
+    const [count, out] = [{ state: "counted", value: 1 } as const, await wentOut(KILN, WEEK, db)];
+    for (const c of ["broadcasts", "campaign_scheduled_posts"]) {
+      await expect(cameFrom(KILN, PICK, count, WEEK, out, { ...depsOf(did), db: failingFirestore(db, { collections: [c] }) }), c).rejects.toThrow(c);
+    }
+  });
+
+  it("always adds up, whatever brought them", async () => {
+    // The same made-up weeks every time. Every one is checked where it is traced.
+    let seed = 11;
+    const roll = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const pages = ["/a", "/a/", "/b", "/shop", "/", undefined];
+    ["/a", "/b"].forEach((path, i) => seedArticle(db, `article ${i}`, `${SITE}${path}`, i ? "2026-11-11" : "2026-10-01"));
+    for (let i = 0; i < 4; i++) seedPost(db, `post ${i}`, {}, i % 2 ? undefined : "2026-10-20T09:00:00.000Z");
+    const tags = [...Array.from({ length: 4 }, (_, i) => codeFor.post(`post ${i}`)), "yg-00000000", "other", undefined];
+    let some = 0;
+    for (let round = 0; round < 25; round++) {
+      const did = Array.from({ length: 1 + roll(20) }, () => order({ tag: tags[roll(tags.length)], page: pages[roll(pages.length)], times: 1 + roll(3) }));
+      const t = await traceOrders(did);
+      expect(t.value).toBe(did.reduce((n, d) => n + d.times!, 0));
+      expect(t.traced).toBeLessThanOrEqual(t.value as number);
+      some += t.traced!;
+    }
+    expect(some).toBeGreaterThan(100);
+  });
+
+  it("never says none was traced to anything while more brought it than one answer holds", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
+    seedArticle(db, "What to wear", ARTICLE);
+    const pages = Array.from({ length: 120 }, (_, i) => order({ page: `/p/${i}`, times: 2 }));
+    // The links YouGrow tagged come first, so a long list of pages never leaves one out.
+    const t = await traceOrders([...pages, order({ tag: codeFor.post("A team day in clay") })]);
+    expect([rows(t), t.value, t.traced, t.capped]).toEqual([[["What to wear", null], ["A team day in clay", 1], ["Glaze week", null]], 241, 1, true]);
+  });
+});
+
 describe("a week with no count to trace", () => {
   it.each<[string, ResultNumber, WeekCount]>([
     ["payments", { kind: "payments", connectionId: "dcn_1" }, { state: "counted", value: 1240.5, currency: "GBP" }],
@@ -406,7 +558,7 @@ describe("a week with no count to trace", () => {
     seedPost(db, "A team day in clay");
     seedSignup(db, "s1", { utm: { content: codeFor.post("A team day in clay") } });
     const out = { ...(await wentOut(KILN, WEEK, db)), capped: true };
-    const t = await cameFrom(KILN, number, count, WEEK, out, db);
+    const t = await cameFrom(KILN, pickOf(number), count, WEEK, out, { db });
     expect([rows(t), t.traced, t.more, t.capped]).toEqual([[["A team day in clay", null]], null, null, true]);
   });
 });
@@ -434,7 +586,7 @@ it("never says none was traced to anything while there was more than it could lo
   seedBooking(db, "b1", "u1");
   const out = await wentOut(KILN, WEEK, db);
   const look = async (number: ResultNumber, given = out) => {
-    const t = await cameFrom(KILN, number, await counted(KILN, number), WEEK, given, db);
+    const t = await cameFrom(KILN, pickOf(number), await counted(KILN, number), WEEK, given, { db });
     return [t.items.map((i) => i.came), t.capped];
   };
   expect([await look(SIGNUPS), await look(BOOKINGS.number)]).toEqual([[[0, null], false], [[null, 0], false]]);
@@ -482,6 +634,6 @@ it.each<[string, ResultNumber]>([["signups", SIGNUPS], ["campaigns", SIGNUPS], [
   seedClick(db, "lcj_first", "u1", "2026-11-13T09:00:00.000Z");
   seedBooking(db, "b1", "u1");
   const [count, out] = [await counted(KILN, number), await wentOut(KILN, WEEK, db)];
-  await expect(cameFrom(KILN, number, count, WEEK, out, db)).resolves.toBeTruthy();
-  await expect(cameFrom(KILN, number, count, WEEK, out, failingFirestore(db, { collections: [collection] }))).rejects.toThrow(collection);
+  await expect(cameFrom(KILN, pickOf(number), count, WEEK, out, { db })).resolves.toBeTruthy();
+  await expect(cameFrom(KILN, pickOf(number), count, WEEK, out, { db: failingFirestore(db, { collections: [collection] }) })).rejects.toThrow(collection);
 });

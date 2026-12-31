@@ -1,16 +1,17 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { answerLabel } from "@/lib/onboarding/choices";
 import { PROFILE_CHOICES, type ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
 import type { OfferDraft } from "@/lib/ideas/draftOffer";
 import type { OfferChange } from "@/lib/ideas/offer";
-import { changeOf, inName, saysAnything, stillSaid, withClaims, wordsKey, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
+import { changeOf, inName, stillSaid, withClaims, withDraft, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
 import { OFFER_COPY, OFFER_LINES, readErrorText, startWords, thenLine, yesLine } from "@/lib/ideas/offerWords";
+import { saysAnything, wordsKey } from "@/lib/ideas/wordsKey";
 import { api } from "../connect/api";
-import { Button, inputClass } from "../connect/ui";
+import { Banner, Button, inputClass } from "../connect/ui";
 
 /**
  * An idea's five lines (IDEA_OFFER_ENABLED, Work task 87): the boxes to fill in, with the question about
@@ -26,16 +27,31 @@ export async function askToRead(body: object): Promise<{ draft?: OfferDraft; cla
 }
 
 /**
- * The change to save, with the words looked at first when they moved. When Vizzy can't look, the lines
- * save all the same and say that nobody has.
+ * The change to save since the lines were opened (`was`), with the words looked at first when they
+ * moved. When Vizzy can't look, the lines save all the same and say that nobody has.
  */
-export async function readyToSave(form: OfferForm, name: string): Promise<{ form: OfferForm; change: OfferChange; found: string[]; error: string | null }> {
-  if (!saysAnything(form) || form.looked === wordsKey(form, name)) return { form, change: changeOf(form, name), found: [], error: null };
+export async function readyToSave(form: OfferForm, name: string, was?: IdeaOffer | null): Promise<{ form: OfferForm; change: OfferChange; found: string[]; error: string | null }> {
+  if (!saysAnything(form) || form.looked === wordsKey(form, name)) return { form, change: changeOf(form, name, was), found: [], error: null };
   const read = await askToRead({ lines: { what: form.what, audience: form.audience, price: form.price }, name });
-  if ("error" in read) return { form, change: changeOf(form, name), found: [], error: read.error };
+  if ("error" in read) return { form, change: changeOf(form, name, was), found: [], error: read.error };
   const claims = withClaims(form.claims, read.claims);
   const next: OfferForm = { ...form, claims, looked: wordsKey(form, name) };
-  return { form: next, change: changeOf(next, name), found: claims.slice(form.claims.length).map((c) => c.word), error: null };
+  return { form: next, change: changeOf(next, name, was), found: claims.slice(form.claims.length).map((c) => c.word), error: null };
+}
+
+/** One sentence sorted into the lines. When Vizzy can't read it nothing moves, and `error` says why. */
+export function useReading(form: OfferForm, name: string, onForm: (form: OfferForm) => void) {
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function read(sentence: string) {
+    setReading(true);
+    setError(null);
+    const r = await askToRead({ sentence, ...(name.trim() ? { name: name.trim() } : {}) });
+    setReading(false);
+    if ("error" in r) setError(r.error);
+    else onForm(withDraft(form, r.draft, name));
+  }
+  return { reading, error, read };
 }
 
 const labelClass = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
@@ -52,7 +68,10 @@ function Line({ label, hint, warn, children }: { label: string; hint?: string; w
   );
 }
 
-export function IdeaLines({ form, name, disabled = false, onChange }: { form: OfferForm; name: string; disabled?: boolean; onChange: (form: OfferForm) => void }) {
+/** Only What it is says anything yet, so Vizzy can sort that sentence into the rest. */
+const oneSentence = (form: OfferForm) => !!form.what.trim() && ![form.audience, form.price, form.yesCount, form.yesWords].some((l) => l.trim());
+
+export function IdeaLines({ form, name, disabled = false, reading, onChange }: { form: OfferForm; name: string; disabled?: boolean; reading: ReturnType<typeof useReading>; onChange: (form: OfferForm) => void }) {
   const eg = startWords(form.run);
   const set = (patch: Partial<OfferForm>) => onChange({ ...form, ...patch });
   const setStep = (at: number, label: string) => set({ then: form.then.map((s, i) => (i === at ? { ...s, label } : s)) });
@@ -74,6 +93,12 @@ export function IdeaLines({ form, name, disabled = false, onChange }: { form: Of
       <Line label={OFFER_LINES.what}>
         <textarea rows={2} maxLength={OFFER_LIMITS.what} value={form.what} placeholder={eg.what} disabled={disabled} onChange={(e) => set({ what: e.target.value })} className={inputClass} />
       </Line>
+      {oneSentence(form) ? (
+        <Button disabled={disabled} onClick={() => void reading.read(form.what)}>
+          {reading.reading ? OFFER_COPY.reading : OFFER_COPY.read}
+        </Button>
+      ) : null}
+      {reading.error ? <Banner tone="err">{reading.error}</Banner> : null}
       <Line label={OFFER_LINES.audience}>
         <input maxLength={OFFER_LIMITS.audience} value={form.audience} placeholder={eg.audience} disabled={disabled} onChange={(e) => set({ audience: e.target.value })} className={inputClass} />
       </Line>

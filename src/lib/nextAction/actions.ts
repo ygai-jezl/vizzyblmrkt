@@ -82,7 +82,7 @@ export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
   "page.invite_waitlist": {
     what: "invite people on the newest launch's waitlist into the product",
     label: "Invite them",
-    path: (env) => (env.areas.invites && env.signals.lifecycle ? launchPage("invites")(env) : null),
+    path: (env) => (env.areas.invites && env.signals.lifecycle && !env.noProduct ? launchPage("invites")(env) : null),
   },
   "page.sending": { what: "verify the sending domain and add the sender details", label: "Set up sending", path: (env) => (hasWebsite(env) ? "/admin/account" : null) },
   "page.logo": { what: "add the brand's logo", label: "Add your logo", path: (env) => (env.areas.logos ? "/admin/brand-kit/logos" : null) },

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
-import { quoteIn, quoteKey } from "@/lib/agents/grounding";
+import { quoteKey } from "@/lib/agents/grounding";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { PROFILE_CHOICES, type ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
+import { claimsSaid, withoutClaims } from "./claimWords";
 import { oneLine, startWords } from "./offerWords";
 
 /**
@@ -92,20 +93,68 @@ export function wordsForPrompt(words: FoundersWords): string {
   }).join("\n");
 }
 
-const trimmed = (s: string) => oneLine(s).replace(/^[\s,;:.'"‘’“”()]+|[\s,;:.'"‘’“”(]+$/g, "");
+/** Less the marks around it. A bracket at the end stays with the one that opens it: "£12 (a box)". */
+const trimmed = (s: string) => {
+  const text = oneLine(s).replace(/^[\s,;:.'"‘’“”()]+|[\s,;:.'"‘’“”(]+$/g, "");
+  return text.includes("(") ? text : text.replace(/[\s,;:.'"‘’“”)]+$/g, "");
+};
 const capital = (s: string) => s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 
-/** A word's letters where the founder wrote them: "organic" is found in "Organically grown" as "Organically". */
-function asWritten(said: readonly string[], word: string): string | null {
-  const key = quoteKey(word);
-  if (!key) return null;
-  if (quoteIn(said, word, 2)) return trimmed(word);
-  if (key.length >= 4) for (const line of said) for (const w of line.split(/\s+/)) if (quoteKey(w).startsWith(key)) return trimmed(w);
-  return null;
+/** Some of the founder's words in a row, cut from their line, with what stands on either side. */
+interface Slice {
+  text: string;
+  before: string;
+  after: string;
 }
 
-/** The numbers in some words, as digits: "1,200" is 1200. */
-const numbersIn = (said: string) => (said.match(/\d[\d.,]*/g) ?? []).map((n) => Number(n.replace(/[.,]/g, "")));
+/**
+ * Everywhere a line says `text`, in the founder's own letters. The model may write "£42" for their
+ * "€42", or "1200" for "1,200", so what is kept is cut from their words, never copied from its answer.
+ */
+function ownSlices(line: string, text: string): Slice[] {
+  const key = quoteKey(text);
+  const words = line.split(" ");
+  const found: Slice[] = [];
+  if (!key) return found;
+  for (let to = 1; to <= words.length; to++) {
+    // The latest start is the shortest slice, so no loose mark comes along.
+    for (let from = to - 1; from >= 0; from--) {
+      const here = quoteKey(words.slice(from, to).join(" "));
+      if (here.length > key.length) break;
+      if (here !== key) continue;
+      found.push({ text: words.slice(from, to).join(" "), before: words[from - 1] ?? "", after: words[to] ?? "" });
+      break;
+    }
+  }
+  return found;
+}
+
+const CURRENCY = /\p{Sc}/u;
+const signAlone = (word: string) => CURRENCY.test(word) && !quoteKey(word);
+
+/** The founder's own price, with a sign that stands alone beside it: "12 €", "£ 12". */
+function ownPrice(sentence: string, text: string): string | null {
+  const own = ownSlices(sentence, text).map((s) => [signAlone(s.before) ? s.before : "", s.text, signAlone(s.after) ? s.after : ""].filter(Boolean).join(" "));
+  const priced = own.find((p) => CURRENCY.test(p));
+  if (priced) return priced;
+  // A bare number they gave no currency isn't their price because the answer put a sign on it.
+  if (own[0] && (/\p{L}/u.test(own[0]) || !CURRENCY.test(text))) return own[0];
+  // Written without spaces, or run into another word: only the very same letters are theirs.
+  return !own.length && text && sentence.includes(text) ? text : null;
+}
+
+const PLAIN_NUMBER = /^(?:\d+|\d{1,3}(?:[.,]\d{3})+)$/;
+
+/** A yes only as they said it: a plain number, "1,200" but never "£1,200" or "2.5", and its words straight after. */
+function ownYes(sentence: string, count: number, text: string): NonNullable<IdeaOffer["yes"]> | null {
+  if (!(count >= 1 && count <= OFFER_LIMITS.yesCount)) return null;
+  const said = ownSlices(sentence, text).find(({ before }) => {
+    const number = before.replace(/^[("'‘“]+/, "");
+    return PLAIN_NUMBER.test(number) && Number(number.replace(/[.,]/g, "")) === count;
+  });
+  const words = trimmed(said?.text ?? "");
+  return words && words.length <= OFFER_LIMITS.yesWords ? { count, words } : null;
+}
 
 /**
  * The model's answer, checked against what the founder typed. Null when nobody looked for claims, so
@@ -119,30 +168,27 @@ export function checkOfferDraft(raw: unknown, words: FoundersWords): OfferDraft 
 
   const claims: string[] = [];
   for (const c of a.claims) {
-    const word = asWritten(said, oneLine(c));
-    if (word && word.length <= OFFER_LIMITS.claimWord && claims.length < OFFER_LIMITS.claims && !claims.some((k) => quoteKey(k) === quoteKey(word))) claims.push(word);
+    // The word itself, "organic" for their "Organically grown": what finds it finds its longer forms.
+    const word = trimmed(c);
+    if (quoteKey(word) && said.some((line) => claimsSaid(line, [word]).length) && word.length <= OFFER_LIMITS.claimWord && claims.length < OFFER_LIMITS.claims && !claims.some((k) => quoteKey(k) === quoteKey(word))) claims.push(word);
   }
 
   const sentence = oneLine(words.sentence ?? "");
   // A line may leave out a word that needs proof, and nothing else: "Milkshakes in glass bottles".
-  const without = claims.reduce((s, c) => s.replace(new RegExp(`(?<![\\p{L}\\p{N}])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), " "), sentence);
-  const own = (line: string, max: number): string | null => {
-    const text = trimmed(line);
-    return text && text.length <= max && quoteIn([sentence, without], text, 1) ? capital(text) : null;
+  const without = oneLine(withoutClaims(sentence, claims));
+  const fits = (line: string | null | undefined, max: number): string | null => {
+    const text = trimmed(line ?? "");
+    return text && text.length <= max ? capital(text) : null;
   };
+  const own = (line: string, max: number) => fits((ownSlices(sentence, line)[0] ?? ownSlices(without, line)[0])?.text, max);
   const run = (PROFILE_CHOICES.run as readonly string[]).includes(a.run) ? (a.run as ProfileRun) : null;
-  const yesWords = trimmed(a.yes_words);
-  const yes =
-    Number.isInteger(a.yes_count) && a.yes_count > 0 && a.yes_count <= OFFER_LIMITS.yesCount && numbersIn(sentence).includes(a.yes_count) && yesWords.length <= OFFER_LIMITS.yesWords && quoteIn([sentence], yesWords, 2)
-      ? { count: a.yes_count, words: yesWords }
-      : null;
   return {
     run,
     // Whatever went wrong with this one, their sentence is what it is.
-    what: own(a.what, OFFER_LIMITS.what) ?? (sentence && sentence.length <= OFFER_LIMITS.what ? capital(trimmed(sentence)) || null : null),
+    what: own(a.what, OFFER_LIMITS.what) ?? fits(sentence, OFFER_LIMITS.what),
     audience: own(a.audience, OFFER_LIMITS.audience),
-    price: own(a.price, OFFER_LIMITS.price),
-    yes,
+    price: fits(ownPrice(sentence, trimmed(a.price)), OFFER_LIMITS.price),
+    yes: ownYes(sentence, a.yes_count, trimmed(a.yes_words)),
     then: [...startWords(run).steps],
     claims,
   };

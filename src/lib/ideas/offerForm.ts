@@ -1,9 +1,11 @@
-import { quoteIn, quoteKey } from "@/lib/agents/grounding";
+import { quoteKey } from "@/lib/agents/grounding";
 import type { ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
+import { claimsSaid } from "./claimWords";
 import type { OfferDraft } from "./draftOffer";
 import type { OfferChange } from "./offer";
 import { oneLine } from "./offerWords";
+import { saysAnything, wordsKey } from "./wordsKey";
 
 /**
  * An idea's five lines while someone types them (IDEA_OFFER_ENABLED, Work task 87), on New idea and on
@@ -33,19 +35,9 @@ export interface OfferForm {
 
 export const EMPTY_FORM: OfferForm = { run: null, what: "", audience: "", price: "", yesCount: "", yesWords: "", then: [], claims: [], looked: null };
 
-/** The words a claim can hide in, the idea's name included, however they are spaced or punctuated. */
-export function wordsKey(form: Pick<OfferForm, "what" | "audience" | "price">, name: string): string {
-  return [name, form.what, form.audience, form.price].map(quoteKey).join("|");
-}
-
-/** Whether any line says something, so there is something to look at. */
-export function saysAnything(form: Pick<OfferForm, "what" | "audience" | "price">): boolean {
-  return [form.what, form.audience, form.price].some((l) => l.trim());
-}
-
-export function formOf(offer: IdeaOffer | null | undefined, name: string): OfferForm {
+export function formOf(offer: IdeaOffer | null | undefined): OfferForm {
   if (!offer) return EMPTY_FORM;
-  const form: OfferForm = {
+  return {
     run: offer.run ?? null,
     what: offer.what ?? "",
     audience: offer.audience ?? "",
@@ -54,9 +46,8 @@ export function formOf(offer: IdeaOffer | null | undefined, name: string): Offer
     yesWords: offer.yes?.words ?? "",
     then: (offer.then ?? []).map(({ id, label }) => ({ id, label })),
     claims: (offer.claims ?? []).map((c) => ({ word: c.word, has: c.proof !== null, proof: c.proof ?? "" })),
-    looked: null,
+    looked: offer.looked ?? null,
   };
-  return { ...form, looked: offer.unchecked === false ? wordsKey(form, name) : null };
 }
 
 /** The number typed under A yes is, or null when it isn't one we can keep. "1,200" is 1200. */
@@ -76,7 +67,7 @@ export function yesNeedsNumber(form: Pick<OfferForm, "yesCount" | "yesWords">): 
 export function withClaims(claims: readonly ClaimForm[], found: readonly string[]): ClaimForm[] {
   const known = new Set(claims.map((c) => quoteKey(c.word)));
   const fresh = found.filter((w) => !known.has(quoteKey(w))).map((word) => ({ word, has: false, proof: "" }));
-  return [...claims, ...fresh].slice(0, OFFER_LIMITS.claims);
+  return [...claims, ...fresh];
 }
 
 /** What Vizzy read, put into the form. A line it found nothing for keeps what was typed there. */
@@ -99,28 +90,59 @@ export function withDraft(form: OfferForm, draft: OfferDraft, name: string): Off
 
 /** Whether a word is still in the lines or the name. One that isn't can be taken off the list. */
 export function stillSaid(word: string, form: Pick<OfferForm, "what" | "audience" | "price">, name: string): boolean {
-  return quoteIn([name, form.what, form.audience, form.price], word, 1);
+  return [name, form.what, form.audience, form.price].some((said) => claimsSaid(said, [word]).length > 0);
 }
 
 export function inName(word: string, name: string): boolean {
-  return quoteIn([name], word, 1);
+  return claimsSaid(name, [word]).length > 0;
 }
 
 const line = (typed: string): string | null => oneLine(typed) || null;
 
-/** The change to save. `claims` goes with it only once somebody has looked at these words, else the idea says nobody has. */
-export function changeOf(form: OfferForm, name: string): OfferChange {
+/** Every line as a save would keep it. */
+function linesOf(form: OfferForm) {
   const count = yesCountOf(form);
   const then = form.then.flatMap((s) => (oneLine(s.label) ? [{ ...(s.id ? { id: s.id } : {}), label: oneLine(s.label) }] : []));
   return {
-    run: form.run,
     what: line(form.what),
     audience: line(form.audience),
     price: line(form.price),
     yes: count === null ? null : { count, words: line(form.yesWords) ?? "people" },
     then: then.length ? then : null,
-    ...(form.looked === wordsKey(form, name) || !saysAnything(form)
-      ? { claims: form.claims.map((c) => ({ word: c.word, proof: c.has ? line(c.proof) : null })) }
-      : {}),
   };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The change to save: only what differs from the lines as they were opened (`was`), so a colleague's
+ * change to another line stays. An answer about proof always goes with it. `looked` goes too when
+ * Vizzy has looked at these words, else the idea says that nobody has.
+ */
+export function changeOf(form: OfferForm, name: string, was?: IdeaOffer | null): OfferChange {
+  const now = linesOf(form);
+  const before = linesOf(formOf(was));
+  const change: OfferChange = {};
+  for (const key of ["what", "audience", "price", "yes", "then"] as const) if (!same(now[key], before[key])) Object.assign(change, { [key]: now[key] });
+
+  const proofOf = (c: ClaimForm) => (c.has ? line(c.proof) : null);
+  const answered = new Map((was?.claims ?? []).map((c) => [quoteKey(c.word), c.proof]));
+  const listed = new Set(form.claims.map((c) => quoteKey(c.word)));
+  const claims = form.claims.filter((c) => answered.get(quoteKey(c.word)) !== proofOf(c)).map((c) => ({ word: c.word, proof: proofOf(c) }));
+  const off = (was?.claims ?? []).filter((c) => !listed.has(quoteKey(c.word))).map((c) => c.word);
+  if (claims.length) change.claims = claims.slice(0, OFFER_LIMITS.claims);
+  if (off.length) change.claimsOff = off;
+
+  // More claims than there is room for: some would go unasked, so nobody can say these words were looked at.
+  const room = form.claims.length <= OFFER_LIMITS.claims;
+  if (room && saysAnything(form) && form.looked === wordsKey(form, name) && form.looked !== (was?.looked ?? null)) change.looked = form.looked;
+
+  // None of these is an answer like the others, but not from someone who left everything empty.
+  if (form.run !== was?.run && (form.run !== null || was?.run || saysSomething(change))) change.run = form.run;
+  return change;
+}
+
+/** Whether a change holds anything to save. */
+export function saysSomething(change: OfferChange): boolean {
+  return Object.keys(change).length > 0;
 }

@@ -51,6 +51,30 @@ describe("what a founder's sentence gives", () => {
     expect(yes(1200, "")).toBeNull();
   });
 
+  it("a yes is a plain number with its words straight after it, never any other number they gave", () => {
+    const yes = (sentence: string, yes_count: number, yes_words: string) => checkOfferDraft(said({ yes_count, yes_words }), { sentence })!.yes;
+    expect(yes("Boxes at £30, for people order a box fans", 30, "people order a box")).toBeNull();
+    expect(yes("Worth it if £30 people order a box", 30, "people order a box")).toBeNull();
+    expect(yes("Worth it if 2.5 people order", 25, "people order")).toBeNull();
+    expect(yes("20 people taste it, (30 people order a box)", 30, "people order a box")).toEqual({ count: 30, words: "people order a box" });
+    expect(yes("20 people come, then 30 people come", 30, "people come")).toEqual({ count: 30, words: "people come" });
+  });
+
+  it("keeps a price in the founder's own letters, whatever the answer did to it", () => {
+    const price = (sentence: string, asked: string) => checkOfferDraft(said({ price: asked }), { sentence })!.price;
+    expect(price("Milkshakes at €42 a crate.", "£42 a crate")).toBe("€42 a crate");
+    expect(price("Milkshakes, 1.200 kr a year", "1,200 kr a year")).toBe("1.200 kr a year");
+    expect(price("Biscuits, 12 in a box, 12 € a box", "12 €")).toBe("12 €");
+    expect(price("A box for £ 12", "£12")).toBe("£ 12");
+    expect(price("Twelve to a box, 12 a tin", "12 a tin")).toBe("12 a tin");
+    // A number that is no price doesn't become one because the answer put a sign on it.
+    expect(price("Biscuits, 12 to a box", "£12")).toBeNull();
+    expect(price("Biscuits, 12 to a box", "£12 a box")).toBeNull();
+    // Written without spaces, only the very same letters are theirs.
+    expect(price("有機牛乳、一箱1200円です", "1200円")).toBe("1200円");
+    expect(price("有機牛乳、一箱1200円です", "$1200")).toBeNull();
+  });
+
   it("offers no steps to an idea that is none of the three, and none it doesn't know", () => {
     for (const run of ["none", "charity", ""]) expect(checkOfferDraft(said({ run }), { sentence: "A coat for every child" })).toMatchObject({ run: null, then: [] });
   });
@@ -61,7 +85,10 @@ describe("words that need proof", () => {
 
   it("are the founder's own, once each, wherever they said them", () => {
     expect(claims(["organic", "Organic", "award winning"], { name: "Organic shakes", what: "Milkshakes", audience: "Cafés" })).toEqual(["organic"]);
-    expect(claims(["organic"], { what: "Organically grown oats" })).toEqual(["Organically"]);
+    // The plain word is kept for a longer form they typed, as it is what every form is found by.
+    expect(claims(["organic"], { what: "Organically grown oats" })).toEqual(["organic"]);
+    expect(claims(["sustainable"], { what: "Shirts, sewn sustainably" })).toEqual(["sustainable"]);
+    expect(claims(["world's best"], { what: "The world’s best oats" })).toEqual(["world's best"]);
     expect(claims(["gluten free"], { what: "Gluten-free biscuits" })).toEqual(["gluten free"]);
     expect(claims(["biologique"], { what: "Lait biologique" })).toEqual(["biologique"]);
   });

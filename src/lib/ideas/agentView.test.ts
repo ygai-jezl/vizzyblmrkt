@@ -6,6 +6,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { AGENT_IDEAS_MAX, AGENT_WORDS, agentIdeas } from "./agentView";
 import { mergeOffer } from "./offer";
 import { madeUp, SEVEN_IDEAS } from "./testing/sevenIdeas";
+import { wordsKey } from "./wordsKey";
 
 // What Vizzy is told an idea is: the team's lines as they wrote them, only this brand's, never a person.
 
@@ -18,7 +19,7 @@ const read = async (ask = {}, ctx = ACME) => (await agentIdeas(ctx, ask, db)) as
 const seed = (key: string, over: Record<string, unknown> = {}, idea: Record<string, unknown> = {}) => {
   const m = madeUp(key);
   const id = (over.id as string) ?? key;
-  db.seed("campaigns", id, { id, tenantId: ACME.tenantId, waitlistName: m.name, createdAt: day(1), idea: { status: "testing", statusBy: "usr_ana", offer: mergeOffer(undefined, m.offer, { userId: "usr_ana", nowIso: day(1) }), ...idea }, ...over } as never);
+  db.seed("campaigns", id, { id, tenantId: ACME.tenantId, waitlistName: m.name, createdAt: day(1), idea: { status: "testing", statusBy: "usr_ana", offer: mergeOffer(undefined, { ...m.offer, looked: wordsKey(m.offer, m.name) }, { userId: "usr_ana", nowIso: day(1) }, m.name), ...idea }, ...over } as never);
 };
 
 beforeEach(() => {
@@ -59,7 +60,7 @@ describe("what Vizzy reads of an idea", () => {
   it("keeps a claim nothing proves apart, and says what to do about it", async () => {
     seed("milkshakes");
     expect((await read()).body.ideas[0]).toMatchObject({ whatItIs: "Organic milkshakes in glass bottles", canProve: [], cannotProveYet: ["organic"], cannotProveYetUse: AGENT_WORDS.notProven });
-    seed("shirts", { createdAt: day(2) }, { offer: { what: "Organic shirts", unchecked: true } });
+    seed("shirts", { createdAt: day(2) }, { offer: { what: "Organic shirts" } });
     expect((await read()).body.ideas[0]).toMatchObject({ claimsNotChecked: AGENT_WORDS.unchecked });
   });
 

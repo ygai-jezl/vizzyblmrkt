@@ -10,13 +10,12 @@ import {
 } from "@/lib/admin/campaignSettings";
 import { IDEA_LIMITS, type RequiredContactDetail } from "@/lib/types/campaign";
 import { ideaMessages } from "@/lib/ideas/words";
-import { EMPTY_FORM, type OfferForm } from "@/lib/ideas/offerForm";
+import { EMPTY_FORM, saysSomething, type OfferForm } from "@/lib/ideas/offerForm";
 import { ideaWord } from "@/lib/nav/terms";
 import { WORK_COPY } from "@/lib/work/screenWords";
 import { useWords } from "./nav/WordsProvider";
 import { startsConfirming } from "@/lib/consent/confirmByRegion";
-import { Banner } from "./connect/ui";
-import { IdeaLines, readyToSave } from "./ideas/IdeaLines";
+import { IdeaLines, readyToSave, useReading } from "./ideas/IdeaLines";
 import { WhatAreYouMaking } from "./ideas/WhatAreYouMaking";
 
 const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EITHER"];
@@ -31,7 +30,8 @@ const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EIT
  * launch is made all the same: the form stays, with the text kept, and says so.
  *
  * With `offer` (IDEA_OFFER_ENABLED, admins only) it asks What are you making? too, and the lines go in
- * the same second call. A sentence nobody pressed the button on is kept as What it is.
+ * the same second call. A sentence nobody pressed the button on is kept as What it is. Vizzy looks for
+ * words that need proof before the launch is made, so leaving while it looks loses nothing.
  *
  * With the words on (useWords().ideas) it names an idea instead. "Launch name is required." and
  * its idea twin are written out, since the help page quotes them.
@@ -69,7 +69,7 @@ export function NewLaunchForm({
   const [sentence, setSentence] = useState("");
   // The idea's five lines, once they show.
   const [lines, setLines] = useState<OfferForm | null>(null);
-  const [notRead, setNotRead] = useState<string | null>(null);
+  const reading = useReading(lines ?? EMPTY_FORM, name, setLines);
   const [linking, setLinking] = useState(false);
   const [slug, setSlug] = useState("");
   const [contact, setContact] = useState<RequiredContactDetail>("EMAIL");
@@ -98,6 +98,12 @@ export function NewLaunchForm({
     setStatus("creating");
     setError(null);
 
+    const typed = withOffer ? (lines ?? (sentence.trim() ? { ...EMPTY_FORM, what: sentence.trim() } : null)) : null;
+    const ready = typed ? await readyToSave(typed, name.trim()) : null;
+    const offer = ready && saysSomething(ready.change) ? ready.change : null;
+    // Kept as they were looked at, so pressing Create again doesn't use another reading.
+    const keepLines = () => (ready && !ready.error && offer ? setLines(ready.form) : undefined);
+
     const settings: CampaignSettings = {
       ...defaultCampaignSettings(),
       waitlistName: name.trim(),
@@ -114,6 +120,7 @@ export function NewLaunchForm({
     });
 
     if (!res.ok) {
+      keepLines();
       const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
       // The server's id_taken message names a launch.
       setError(
@@ -129,8 +136,6 @@ export function NewLaunchForm({
     // Work's task is linked to the launch it became; the launch stands either way.
     const linked = await linkTask(id);
     if (!linked) setLinkFailed(true);
-    const said = withOffer ? (lines ?? (sentence.trim() ? { ...EMPTY_FORM, what: sentence.trim() } : null)) : null;
-    const offer = said ? (await readyToSave(said, name.trim())).change : null;
     if ((withHypothesis && hypothesis.trim()) || offer) {
       const saved = await fetch(`/api/admin/campaigns/${encodeURIComponent(id)}/idea`, {
         method: "PATCH",
@@ -192,20 +197,11 @@ export function NewLaunchForm({
 
       {withOffer ? (
         <div className="space-y-3">
-          <WhatAreYouMaking
-            sentence={sentence}
-            onSentence={setSentence}
-            form={lines ?? EMPTY_FORM}
-            name={name}
-            disabled={madeId !== null || busy}
-            open={lines !== null}
-            onForm={(next, why) => {
-              setLines(next);
-              setNotRead(why);
-            }}
-          />
-          {notRead ? <Banner tone="err">{notRead}</Banner> : null}
-          {lines ? <IdeaLines form={lines} name={name} disabled={madeId !== null || busy} onChange={setLines} /> : null}
+          {lines ? (
+            <IdeaLines form={lines} name={name} disabled={madeId !== null || busy || reading.reading} reading={reading} onChange={setLines} />
+          ) : (
+            <WhatAreYouMaking sentence={sentence} onSentence={setSentence} disabled={madeId !== null || busy} reading={reading} onByHand={setLines} />
+          )}
         </div>
       ) : null}
 
@@ -326,7 +322,7 @@ export function NewLaunchForm({
         <div className="flex items-center gap-3">
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || reading.reading}
             className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
             {busy ? "Creating…" : `Create ${w.one}`}

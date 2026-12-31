@@ -254,9 +254,13 @@ export default function LaunchAndWaitlistHelp({
               Check each line, change what isn&apos;t right and press <strong>Save the lines</strong>. Any of them can stay empty.
             </li>
           </Steps>
+          <P>
+            Does the card only say {OFFER_LINES.what}, from the sentence you started with? Press <strong>Change the lines</strong>,
+            then <strong>{OFFER_COPY.read}</strong>, and Vizzy sorts that sentence into the rest.
+          </P>
           <UL>
             <li>
-              <strong>{OFFER_COPY.run}</strong>: an app, a shop or a service, or <strong>{OFFER_COPY.runNone}</strong>. It only picks
+              <strong>{OFFER_COPY.run}</strong>: an app, a shop or a service, or <strong>{OFFER_COPY.runNone}</strong>. It picks
               the examples you see. When all you run is a shop or a service, Home leaves out the steps for connecting an app until
               you connect something.
             </li>
@@ -689,9 +693,9 @@ export default function LaunchAndWaitlistHelp({
             : []),
           ...(ideaOffer
             ? ([
-                [OFFER_COPY.notRead, "Press Fill in the lines with Vizzy again in a minute, or type the lines yourself. What you typed is still there."],
-                [OFFER_COPY.used, "Every admin of your brand shares the 30. Typing the lines yourself uses none."],
-                [OFFER_COPY.unchecked, "Press Check them now on the Idea card. Until then, make sure yourself that you can prove what the lines say."],
+                [OFFER_COPY.notRead, "Press the same button again in a minute, or type the lines yourself. What you typed is still there."],
+                [OFFER_COPY.used, "Every admin of your brand shares the 30, and each save of new words uses one, as Vizzy looks for words that need proof. Past the 30 the lines still save, and the card says nobody has checked them."],
+                [OFFER_COPY.unchecked, "The lines or the name changed, and Vizzy hasn't looked at them since. Press Check them now on the Idea card. Until then, make sure yourself that you can prove what the lines say."],
                 [OFFER_COPY.proofBlank, "Type what proves the word, such as who certified you, then save the lines again."],
               ] as Array<[string, string]>)
             : []),

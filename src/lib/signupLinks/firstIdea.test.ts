@@ -74,7 +74,7 @@ describe("a founder's first idea", () => {
 
     it("is the What it is line word for word, that nobody has checked, still on the page and with no model asked", async () => {
       expect(await make()).toBe(true);
-      expect(line()).toEqual({ offer: { what: SENTENCE, unchecked: true }, offerAt: "2027-01-04T10:01:00.000Z" });
+      expect(line()).toEqual({ offer: { what: SENTENCE }, offerAt: "2027-01-04T10:01:00.000Z" });
       expect(heroOf("fern-lane-suppers")).toMatchObject({ lede: SENTENCE });
       expect(held(region)).toEqual(["campaigns", "site_pages"]);
       expect(kept()).toBeUndefined();

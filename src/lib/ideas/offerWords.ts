@@ -95,7 +95,7 @@ export const OFFER_COPY = {
   used: "Vizzy has read 30 for your brand today, the most in a day. Fill in the lines yourself, or try again tomorrow.",
   run: "Closest to",
   runNone: "None of these",
-  runHint: "It only picks the words we start with.",
+  runHint: "It picks the examples below, and whether Home asks you to connect an app.",
   notSaid: "Not said yet.",
   teamOnly: "Only your team sees this.",
   yesNeedsNumber: "Add a number, or this line isn't saved.",
@@ -114,6 +114,13 @@ export const OFFER_COPY = {
   checkNow: "Check them now",
   settingsMoved: "Who it's for, and how many people would be a yes, are on this idea's Overview now.",
 } as const;
+
+/** The words just found that need proof, once the lines are saved. */
+export function foundText(words: readonly string[]): string {
+  const said = words.map((w) => `“${w}”`);
+  const all = said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : said[0];
+  return said.length > 1 ? `Saved. ${all} need proof before we write them.` : `Saved. ${all} needs proof before we write it.`;
+}
 
 /** Why Vizzy couldn't read, from the route's error. */
 export function readErrorText(error: unknown): string {

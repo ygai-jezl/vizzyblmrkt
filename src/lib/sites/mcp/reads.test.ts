@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { wordsKey } from "@/lib/ideas/wordsKey";
 import { TenantCollection, type RateLimitConfig } from "@/lib/tenant";
 import { brandMapDocId } from "@/lib/types/brandMap";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
@@ -235,6 +236,7 @@ describe("list_ideas and get_idea", () => {
       notProven: ["organic"],
       use: SITES_READ_WORDS.linesUse,
       notProvenUse: SITES_READ_WORDS.notProvenUse,
+      notChecked: SITES_READ_WORDS.notChecked,
     });
     expect(i.plan).toMatchObject({ target: 30, targetUse: SITES_READ_WORDS.targetUse, audience: "Writers who travel", audienceFrom: SITES_AUDIENCE_FROM.idea_line });
     // Who answered for a claim, what a yes is and the steps after it stay inside the team.
@@ -243,6 +245,12 @@ describe("list_ideas and get_idea", () => {
     // Nobody has said how many: no target, not the one nobody typed. A plain list keeps its own.
     seed({ offer: { what: "Notebooks" } });
     expect((await read()).plan).toMatchObject({ target: null });
+    // One somebody typed in Settings stands until the idea says what a yes is.
+    w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { strategy: { ...strategy, targetCount: 250 }, idea: { status: "testing", offer: { what: "Notebooks" } } }));
+    expect((await read()).plan).toMatchObject({ target: 250, targetUse: SITES_READ_WORDS.targetUse });
+    // Looked at under this name, the lines come without the warning.
+    seed({ offer: { ...offer, looked: wordsKey(offer, "Notes") } });
+    expect((await read()).lines).not.toHaveProperty("notChecked");
     seed({ justAList: true });
     const list = await read();
     expect(list).not.toHaveProperty("lines");

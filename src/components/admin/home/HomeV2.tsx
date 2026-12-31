@@ -50,8 +50,8 @@ function GrowthTrack({ stages }: { stages: StageView[] }) {
           <li
             key={stage.key}
             className={`${stage.status === "current" ? "bg-shell-accent-soft" : "bg-shell-card"} ${
-              // An odd last stage fills its row rather than leaving a gap.
-              stages.length % 2 === 1 && i === stages.length - 1 ? "sm:col-span-2 xl:col-span-1" : ""
+              // An odd last stage fills its row rather than leaving a gap. Five fit one row on a wide screen.
+              stages.length % 2 === 1 && i === stages.length - 1 ? (stages.length === 5 ? "sm:col-span-2 xl:col-span-1" : "sm:col-span-2") : ""
             }`}
           >
             <Link

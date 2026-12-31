@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { quoteKey } from "@/lib/agents/grounding";
 import { ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type Campaign, type IdeaOffer, type OfferClaim, type OfferStep } from "@/lib/types/campaign";
 import { isIdeaOfferEnabled } from "./flags";
 import { oneLine } from "./offerWords";
+import { wordsKey } from "./wordsKey";
 
 /**
  * An idea's five lines on the server (IDEA_OFFER_ENABLED, Work task 87): what a change may set, how it
@@ -42,12 +44,15 @@ export const OfferChangeSchema = z
       .max(L.steps)
       .nullable()
       .optional(),
-    /** The whole list. Sending it says the words were looked at: leaving it out while they change says they weren't. */
+    /** The answers to set, word by word: a word left out keeps the answer it has. */
     claims: z
       .array(z.object({ word: text(L.claimWord).pipe(z.string().min(1)), proof: text(L.claimProof).transform((v) => v || null).nullable() }).strict())
       .max(L.claims)
-      .nullable()
       .optional(),
+    /** Words to take off the list. */
+    claimsOff: z.array(text(L.claimWord).pipe(z.string().min(1))).max(L.claims).optional(),
+    /** The words that were looked at for claims (`wordsKey`). Kept only if they are the words as they end up. */
+    looked: z.string().max(2_000).optional(),
   })
   .strict()
   .refine((c) => Object.keys(c).length > 0, { message: "nothing to change" });
@@ -55,25 +60,25 @@ export type OfferChange = z.infer<typeof OfferChangeSchema>;
 
 const newStepId = () => `st_${randomUUID().replace(/-/g, "").slice(0, 8)}`;
 
-/** The lines a claim can hide in. */
-const SAID = ["what", "audience", "price"] as const;
-
 /**
- * The offer a change leads to: only the lines it names move. Pure but for a new step's id. A claim
- * keeps who answered it and when while its proof is the same.
+ * The offer a change leads to: only the lines and the claims it names move, so two people changing
+ * different ones both keep their change. Pure but for a new step's id. A claim keeps who answered it
+ * and when while its proof is the same. `name` is the idea's name as it is now: a claim can sit in it.
  */
-export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who: { userId: string | null; nowIso: string }): IdeaOffer {
+export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who: { userId: string | null; nowIso: string }, name = ""): IdeaOffer {
   const next: IdeaOffer = { ...(was ?? {}) };
   if (change.run !== undefined) next.run = change.run;
-  for (const key of SAID) if (change[key] !== undefined) next[key] = change[key];
+  for (const key of ["what", "audience", "price"] as const) if (change[key] !== undefined) next[key] = change[key];
   if (change.yes !== undefined) next.yes = change.yes;
   if (change.then !== undefined) next.then = change.then?.length ? stepsOf(was?.then ?? [], change.then) : null;
-  if (change.claims !== undefined) {
-    next.claims = change.claims?.length ? claimsOf(was?.claims ?? [], change.claims, who) : null;
-    next.unchecked = false;
-  } else if (SAID.some((key) => (next[key] ?? null) !== (was?.[key] ?? null) && next[key])) {
-    next.unchecked = true;
+  let full = false;
+  if (change.claims?.length || change.claimsOff?.length) {
+    const claims = claimsOf(was?.claims ?? [], change, who);
+    full = claims.length > OFFER_LIMITS.claims;
+    next.claims = claims.length ? claims.slice(0, OFFER_LIMITS.claims) : null;
   }
+  // With no room for a claim somebody found, nobody can say these words were looked at.
+  if (change.looked !== undefined && change.looked === wordsKey(next, name)) next.looked = full ? null : change.looked;
   return next;
 }
 
@@ -83,15 +88,13 @@ function stepsOf(was: readonly OfferStep[], asked: NonNullable<OfferChange["then
   return asked.map((s) => ({ id: s.id && free.delete(s.id) ? s.id : newStepId(), label: s.label }));
 }
 
-const claimKey = (word: string) => word.toLowerCase();
-
-function claimsOf(was: readonly OfferClaim[], asked: NonNullable<OfferChange["claims"]>, who: { userId: string | null; nowIso: string }): OfferClaim[] {
-  const before = new Map(was.map((c) => [claimKey(c.word), c]));
-  const out = new Map<string, OfferClaim>();
-  for (const { word, proof } of asked) {
-    const key = claimKey(word);
-    if (out.has(key)) continue;
-    const old = before.get(key);
+/** The answers there were, less the words taken off, with the ones asked for set. */
+function claimsOf(was: readonly OfferClaim[], change: Pick<OfferChange, "claims" | "claimsOff">, who: { userId: string | null; nowIso: string }): OfferClaim[] {
+  const out = new Map(was.map((c) => [quoteKey(c.word), c]));
+  for (const word of change.claimsOff ?? []) out.delete(quoteKey(word));
+  for (const { word, proof } of change.claims ?? []) {
+    const key = quoteKey(word);
+    const old = out.get(key);
     out.set(key, old && old.proof === proof ? { ...old, word } : { word, proof, by: who.userId, at: who.nowIso });
   }
   return [...out.values()];
@@ -114,9 +117,10 @@ export function offerOf(campaign: Pick<Campaign, "idea">): IdeaOffer | null {
 }
 
 /**
- * What the brand's open ideas say they are, an app, a shop or a service, where they agree. An idea
- * that is none of them disagrees with one that is; one that hasn't said, or that is parked or killed,
- * doesn't count.
+ * What the brand's open ideas say they are, an app, a shop or a service, where they agree. A shop and
+ * a service agree on what this is read for, that there is no app, so the first of them is the answer.
+ * An idea that is none of them disagrees with one that is; one that hasn't said, or that is parked or
+ * killed, doesn't count.
  */
 export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): ProfileRun | undefined {
   const said = new Set<ProfileRun | null>();
@@ -125,7 +129,9 @@ export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): Prof
     const run = offerOf(c)?.run;
     if (run !== undefined) said.add(run);
   }
-  return said.size === 1 ? ([...said][0] ?? undefined) : undefined;
+  const [first] = said;
+  const agree = said.size === 1 || [...said].every((run) => run === "shop" || run === "service");
+  return (agree ? first : null) ?? undefined;
 }
 
 /**

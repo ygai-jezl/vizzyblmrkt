@@ -3,7 +3,7 @@ import { forTenant, getTenantById, setLaunchArchived, TenantIsolationError, writ
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { actorOf, SUBJECT_ID, systemFieldId } from "@/lib/ontology/events";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
-import { IDEA_LIMITS, IdeaStatusSchema, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
+import { IDEA_LIMITS, IdeaStatusSchema, resolveProductName, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { EventWrite } from "@/lib/types/ontologyEvent";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { isIdeaOfferEnabled } from "./flags";
@@ -110,7 +110,7 @@ export function planIdea(
   if (change.outcome !== undefined) next.outcome = textOf(change.outcome);
   if (change.justAList !== undefined) next.justAList = change.justAList;
   if (change.offer) {
-    const offer = mergeOffer(was.offer, change.offer, who);
+    const offer = mergeOffer(was.offer, change.offer, who, resolveProductName(current));
     if (!sameOffer(offer, was.offer)) {
       next.offer = offer;
       next.offerAt = who.nowIso;

@@ -5,6 +5,7 @@ import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { offerOf, offerToTell } from "@/lib/ideas/offer";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
+import { isUnchecked } from "@/lib/ideas/wordsKey";
 import { lookViewOf } from "@/lib/looks/view";
 import { pageLookOf } from "@/lib/looks/looks";
 import { NO_LOOK_YET } from "@/lib/looks/words";
@@ -16,7 +17,7 @@ import { searchBrand, type SearchHit } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { forTenant, getPageTakedown } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { strategyPicks, type Campaign } from "@/lib/types/campaign";
+import { resolveProductName, STARTING_TARGET, strategyPicks, type Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
@@ -258,9 +259,11 @@ const getIdea = sitesTool({
     const [pages, hostedPage, { audience, unread }] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), readIdeaAudience(call.ctx, c, dbOf(call))]);
     const s = c.strategy;
     const tone = strategyPicks(s).brandTone;
-    // An idea's own lines (IDEA_OFFER_ENABLED). Its yes replaces the target nobody typed; a plain list has no lines and keeps its target.
+    // An idea's own lines (IDEA_OFFER_ENABLED). Its yes comes before the target Settings had: one somebody
+    // typed there stands until it says, and the one every idea started with is nobody's. A plain list keeps its target.
     const saysYes = isIdeaOfferEnabled() && !c.idea?.justAList;
-    const target = saysYes ? (offerOf(c)?.yes?.count ?? null) : (s?.targetCount ?? null);
+    const typed = s?.targetCount ?? null;
+    const target = saysYes ? (offerOf(c)?.yes?.count ?? (typed === STARTING_TARGET ? null : typed)) : typed;
     const lines = offerToTell(c);
     return sitesDone({
       ...ideaLine(c, hostedPage === undefined ? undefined : Boolean(hostedPage?.liveVersion)),
@@ -275,6 +278,7 @@ const getIdea = sitesTool({
               notProven: lines.unproven,
               use: W.linesUse,
               ...(lines.unproven.length ? { notProvenUse: W.notProvenUse } : {}),
+              ...(isUnchecked(offerOf(c), resolveProductName(c)) ? { notChecked: W.notChecked } : {}),
             },
           }
         : {}),

@@ -10,6 +10,7 @@ import { isIdeaOfferEnabled } from "./flags";
 import { offerOf, offerToTell } from "./offer";
 import { OFFER_LINES, thenLine, yesLine } from "./offerWords";
 import { IDEA_STATUS_LABEL } from "./words";
+import { isUnchecked } from "./wordsKey";
 
 /**
  * Vizzy's get_ideas (Work task 87), behind /api/agent/ideas: what the brand's ideas are, in the
@@ -74,7 +75,7 @@ function ideaView(c: Campaign, brand: AudienceRead) {
     canProve: told?.proven ?? [],
     cannotProveYet: told?.unproven ?? [],
     ...(told?.unproven.length ? { cannotProveYetUse: AGENT_WORDS.notProven } : {}),
-    ...(offer?.unchecked ? { claimsNotChecked: AGENT_WORDS.unchecked } : {}),
+    ...(isUnchecked(offer, about.name) ? { claimsNotChecked: AGENT_WORDS.unchecked } : {}),
     aYesIs: offer?.yes ? yesLine(offer.yes) : null,
     thenWeCount: offer?.then?.length ? thenLine(offer.then) : null,
     notSaidYet: notSaid.map((k) => OFFER_LINES[k]),

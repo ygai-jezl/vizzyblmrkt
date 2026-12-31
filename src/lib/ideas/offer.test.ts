@@ -6,6 +6,7 @@ import { ideasRun, mergeOffer, OfferChangeSchema, offerOf, offerToTell, type Off
 import { startWords, thenLine, yesLine } from "./offerWords";
 import { IdeaChangeSchema, setIdea } from "./service";
 import { madeUp, SEVEN_IDEAS } from "./testing/sevenIdeas";
+import { isUnchecked, wordsKey } from "./wordsKey";
 
 const admin: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
 const T1 = "2026-12-31T10:00:00.000Z";
@@ -57,7 +58,7 @@ describe("saving what an idea is", () => {
   it("clears a line with null or blanks, and never leaves an old one behind", async () => {
     const db = world();
     await save(db, madeUp("shirts").offer);
-    await save(db, { price: "   ", audience: null, yes: null, then: [], claims: null }, T2);
+    await save(db, { price: "   ", audience: null, yes: null, then: [], claimsOff: madeUp("shirts").offer.claims!.map((c) => c.word) }, T2);
     expect(storedOffer(db)).toMatchObject({ what: "Sustainable shirts", price: null, audience: null, yes: null, then: null, claims: null });
   });
 
@@ -65,7 +66,7 @@ describe("saving what an idea is", () => {
     const db = world();
     await save(db, madeUp("app").offer);
     const steps = storedOffer(db)!.then!;
-    expect(await save(db, { ...madeUp("app").offer, then: steps, claims: null }, T2)).toMatchObject({ ok: true, changed: false });
+    expect(await save(db, { ...madeUp("app").offer, then: steps }, T2)).toMatchObject({ ok: true, changed: false });
   });
 
   it("keeps the status, hypothesis and outcome when only the lines change, and makes no event for them", async () => {
@@ -110,13 +111,48 @@ describe("a word that needs proof", () => {
     expect(mergeOffer(undefined, { claims: [claim("organic", null), claim("Organic", "Certified")] }, who).claims).toHaveLength(1);
   });
 
-  it("says the words haven't been looked at when they change with no answer about claims", () => {
-    const looked = mergeOffer(undefined, { what: "Milkshakes", claims: [] }, who);
-    expect(looked.unchecked).toBe(false);
-    expect(mergeOffer(looked, { what: "Organic milkshakes" }, who).unchecked).toBe(true);
-    expect(mergeOffer(looked, { yes: { count: 5, words: "cafés take a crate" } }, who).unchecked).toBe(false);
-    expect(mergeOffer(looked, { what: null }, who).unchecked).toBe(false);
-    expect(mergeOffer(mergeOffer(looked, { what: "Organic milkshakes" }, who), { claims: [claim("organic", null)] }, who).unchecked).toBe(false);
+  it("says the words haven't been looked at once they, or the idea's name, are any others", () => {
+    const name = "Shakes";
+    const looked = mergeOffer(undefined, { what: "Milkshakes", looked: wordsKey({ what: "Milkshakes" }, name) }, who, name);
+    expect(isUnchecked(looked, name)).toBe(false);
+    expect(isUnchecked(looked, "Organic shakes")).toBe(true);
+    expect(isUnchecked(mergeOffer(looked, { what: "Organic milkshakes" }, who, name), name)).toBe(true);
+    expect(isUnchecked(mergeOffer(looked, { yes: { count: 5, words: "cafés take a crate" } }, who, name), name)).toBe(false);
+    // Nothing there to look at, and the words back as they were when somebody looked.
+    expect(isUnchecked(mergeOffer(looked, { what: null }, who, name), name)).toBe(false);
+    expect(isUnchecked(mergeOffer(mergeOffer(looked, { what: "Crates" }, who, name), { what: "milkshakes" }, who, name), name)).toBe(false);
+  });
+
+  it("an answer given while nobody could look is kept, and the words still count as not looked at", () => {
+    const kept = mergeOffer({ what: "Milkshakes", claims: null }, { what: "Organic milkshakes", claims: [claim("organic", "Certified in 2026")] }, who);
+    expect(kept.claims).toMatchObject([{ word: "organic", proof: "Certified in 2026" }]);
+    expect(isUnchecked(kept, "")).toBe(true);
+  });
+
+  it("two people changing different things both keep theirs, and words neither looked at aren't passed", () => {
+    const start = mergeOffer(undefined, { what: "Milkshakes", price: "£42 a crate", claims: [claim("organic", null), claim("vegan", null)] }, who);
+    const first = mergeOffer(start, { what: "Organic milkshakes", claims: [claim("organic", "Certified in 2026")], looked: wordsKey({ what: "Organic milkshakes", price: "£42 a crate" }, "") }, who);
+    expect(isUnchecked(first, "")).toBe(false);
+    // The second page still shows the first words. Vizzy looked at those, with another price.
+    const second = mergeOffer(first, { price: "£40, the best in town", claims: [claim("vegan", "On the label")], looked: wordsKey({ what: "Milkshakes", price: "£40, the best in town" }, "") }, { userId: "usr_other", nowIso: T2 });
+    expect(second).toMatchObject({ what: "Organic milkshakes", price: "£40, the best in town" });
+    expect(second.claims).toEqual([
+      { word: "organic", proof: "Certified in 2026", by: "usr_admin", at: T1 },
+      { word: "vegan", proof: "On the label", by: "usr_other", at: T2 },
+    ]);
+    expect(isUnchecked(second, "")).toBe(true);
+  });
+
+  it("with more words than there is room for, keeps the first and never says they were all looked at", () => {
+    const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => claim(`word ${i + from}`, null));
+    const looked = wordsKey({ what: "Milkshakes" }, "");
+    const full = mergeOffer(undefined, { what: "Milkshakes", claims: many(OFFER_LIMITS.claims), looked }, who);
+    expect(isUnchecked(full, "")).toBe(false);
+    const over = mergeOffer(full, { claims: many(2, 100), looked }, who);
+    expect(over.claims).toHaveLength(OFFER_LIMITS.claims);
+    expect(isUnchecked(over, "")).toBe(true);
+    // One taken off makes room again.
+    expect(isUnchecked(mergeOffer(over, { claimsOff: ["Word 0"], claims: many(1, 100), looked }, who), "")).toBe(false);
   });
 });
 
@@ -141,6 +177,8 @@ describe("what a change may set", () => {
       { then: [{ id: "somebody-elses", label: "Ordered" }] },
       { then: Array.from({ length: OFFER_LIMITS.steps + 1 }, (_, i) => ({ label: `Step ${i}` })) },
       { claims: [{ word: "organic", proof: null, by: "usr_other" }] },
+      { claims: null },
+      { unchecked: false },
     ])
       expect(ok(bad), JSON.stringify(bad)).toBe(false);
   });
@@ -159,7 +197,7 @@ describe("who reads the lines", () => {
   it("a plain list has none, and nor does an idea with nothing filled in", () => {
     const idea = (i: Record<string, unknown>) => ({ idea: i }) as unknown as Campaign;
     expect(offerOf(idea({ justAList: true, offer: { what: "Our newsletter" } }))).toBeNull();
-    expect(offerOf(idea({ offer: { run: "shop", what: null, then: null, unchecked: false } }))).toBeNull();
+    expect(offerOf(idea({ offer: { run: "shop", what: null, then: null, looked: "|||" } }))).toBeNull();
     expect(offerOf({} as Campaign)).toBeNull();
   });
 

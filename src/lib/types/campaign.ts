@@ -92,6 +92,9 @@ export const ConfigurationStyleSchema = z.object({
 });
 export type ConfigurationStyle = z.infer<typeof ConfigurationStyleSchema>;
 
+/** The target count an idea is made with, before anyone types one. */
+export const STARTING_TARGET = 10_000;
+
 /**
  * AI Strategy & Context — the GTM strategy + brand-voice constraints the
  * background agents read. Stored as a single nested object on the campaign
@@ -100,6 +103,7 @@ export type ConfigurationStyle = z.infer<typeof ConfigurationStyleSchema>;
  */
 export const StrategySchema = z.object({
   campaignGoal: CampaignGoalType,
+  // Every idea is made with STARTING_TARGET here: that one is nobody's answer.
   targetCount: z.number().int().min(0).max(1_000_000_000),
   // Absent until a person picks one: our AI then uses the brand's own words (lib/ideas/audience).
   // Read both through `strategyPicks`, never straight from the stored doc.
@@ -223,7 +227,7 @@ export const OFFER_LIMITS = {
   yesCount: 1_000_000,
   steps: 4,
   stepLabel: 40,
-  claims: 8,
+  claims: 20,
   claimWord: 60,
   claimProof: 300,
 } as const;
@@ -248,7 +252,7 @@ export type OfferClaim = z.infer<typeof OfferClaimSchema>;
 /**
  * What an idea is (IDEA_OFFER_ENABLED, Work task 87): five lines in the founder's own words, for an
  * app, a box of dog biscuits or a festival alike. Every line is optional, null once cleared, and none
- * is a fixed choice: `run` only picks the words the lines start with. Read it through `offerOf`
+ * is a fixed choice: `run` picks the words the lines start with, and whether Home has an app to connect. Read it through `offerOf`
  * (src/lib/ideas/offer.ts), which knows whether the switch is on.
  */
 export const IdeaOfferSchema = z.object({
@@ -265,8 +269,11 @@ export const IdeaOfferSchema = z.object({
   /** What we count after the waitlist, in order. For the team only, never for the public. */
   then: z.array(OfferStepSchema).max(OFFER_LIMITS.steps).nullable().optional(),
   claims: z.array(OfferClaimSchema).max(OFFER_LIMITS.claims).nullable().optional(),
-  /** The words changed and nobody has looked for claims in them since. */
-  unchecked: z.boolean().optional(),
+  /**
+   * The words, the idea's name among them, that were last looked at for claims (`wordsKey`,
+   * src/lib/ideas/wordsKey.ts). Anything else there now, a new name too, is words nobody has looked at.
+   */
+  looked: z.string().max(2_000).nullable().optional(),
 });
 export type IdeaOffer = z.infer<typeof IdeaOfferSchema>;
 

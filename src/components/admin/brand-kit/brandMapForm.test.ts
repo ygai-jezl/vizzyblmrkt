@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BrandMapDecidedSchema, BrandMapSuggestionSchema, type BrandMapSuggestion } from "@/lib/types/brandMap";
 import { changeKey } from "@/lib/brandMap/changes";
-import { decidedOf, firstRunFill, groupNames, isBlank, isDirty, issuesAt, splitList } from "./brandMapForm";
+import { decidedOf, firstRunFill, groupNames, isBlank, isDirty, issuesAt, researchWords, splitList } from "./brandMapForm";
 
 const suggestion = (change: Record<string, unknown>, over: Partial<BrandMapSuggestion> = {}): BrandMapSuggestion => {
   const parsed = BrandMapSuggestionSchema.parse({ id: "sg_aaaaaaaa", key: "k", change, from: "research", at: "t", ...over });
@@ -31,6 +31,19 @@ describe("the Brand map editor's helpers", () => {
     expect(isDirty(a, b)).toBe(false);
     expect(isDirty(a, BrandMapDecidedSchema.parse({}))).toBe(true);
     expect(isBlank(decidedOf(null))).toBe(true);
+  });
+
+  it("never says it read the website of a brand that has none", () => {
+    expect(researchWords(false)).toEqual({
+      before: "We read your site and your knowledge, search how people talk about your category, and draft the map for you to check. It takes about a minute.",
+      drafted: "Drafted from your website and a web search. Review, edit, then save. Nothing is used until you do.",
+      yours: "your site",
+    });
+    const here = researchWords(true);
+    expect(here.before).toContain("We read the pages you made here and your knowledge");
+    expect(here.drafted).toContain("Drafted from what you have here and a web search.");
+    expect(here.yours).toBe("your pages");
+    expect(`${here.before} ${here.drafted}`).not.toMatch(/\bsite\b|website/);
   });
 
   it("finds the issues under a field", () => {

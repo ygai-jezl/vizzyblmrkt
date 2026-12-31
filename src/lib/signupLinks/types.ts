@@ -18,6 +18,8 @@ export const SIGNUP_LINK_LIMITS = { name: 80, places: 50, days: 90 } as const;
 export const SIGNUP_LISTED = 200;
 /** What New link starts from. */
 export const SIGNUP_LINK_DEFAULTS = { places: 5, days: 30 } as const;
+/** The longest sentence What are you making? takes: what the line under a page's name holds (BLOCK_LIMITS.lede). */
+export const MAKING_MAX = 240;
 
 /** What someone fills in for a new link. */
 export const NewSignupLinkSchema = z

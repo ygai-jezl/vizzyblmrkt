@@ -290,16 +290,16 @@ async function offTheList(decoded: DecodedIdToken, account: UserRecord, verdict:
 /**
  * Make the brand a newcomer named (POST /api/start/brand). The door is asked again first, so it is only
  * for somebody it would ask to name one: anybody else gets the door's own answer, and nothing is made.
- * "made" once it is there, also when another tab made it a moment ago. It signs nobody in: the client
- * asks the door next, which finds the brand and puts it on their account.
+ * The brand's id once it is there, also when another tab made it a moment ago. It signs nobody in: the
+ * client asks the door next, which finds the brand and puts it on their account.
  */
-export async function startBrand(idToken: string, signupLink: unknown, brand: Pick<SignupBrand, "name" | "rootDomain" | "region">, now: number = Date.now()): Promise<AdminAccess | "made" | "not_made"> {
+export async function startBrand(idToken: string, signupLink: unknown, brand: Pick<SignupBrand, "name" | "rootDomain" | "region" | "making">, now: number = Date.now()): Promise<AdminAccess | { brandId: string } | "not_made"> {
   const access = await ensureAdminAccess(idToken, now, signupLink);
   if (access !== "name_your_brand") return access;
   const { uid } = await adminAuth().verifyIdToken(idToken);
   try {
     const made = await makeSignupBrand({ ...brand, token: signupLink, accountId: uid, terms: legalVersion("terms"), privacy: legalVersion("privacy") }, undefined, now);
-    return made.ok ? "made" : "link_closed";
+    return made.ok ? { brandId: made.tenantId } : "link_closed";
   } catch (err) {
     console.error("[start] brand_not_made", { code: String((err as { code?: unknown } | null)?.code ?? "unknown") });
     return "not_made";

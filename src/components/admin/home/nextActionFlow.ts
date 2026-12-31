@@ -128,9 +128,9 @@ export class NextActionFlow {
     if (!next.steps.some((s) => s.state === "open")) void this.compose("state");
   }
 
-  /** A page button: the page opens at once, and the outcome goes with it. */
+  /** A page button: the page opens at once, and the outcome goes with it, unless opening it isn't doing the step. */
   page(cardId: string, step: CardStepView): void {
-    void this.record(cardId, step, "done", {}, true);
+    if (!step.button?.opensOnly) void this.record(cardId, step, "done", {}, true);
   }
 
   /** An ask button: the chat gets the prompt at once; the step is done once the server has it. */

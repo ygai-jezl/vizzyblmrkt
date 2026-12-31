@@ -9,6 +9,7 @@ import { afterSignInPath } from "@/lib/auth/passwordClient";
 import type { LegalHrefs } from "@/lib/legal/hrefs";
 import { BRAND_NAME_MAX, isBrandName } from "@/lib/signupLinks/brandName";
 import { regionForTimeZone } from "@/lib/signupLinks/region";
+import { MAKING_MAX } from "@/lib/signupLinks/types";
 import { signedInAs, START_WORDS } from "@/lib/signupLinks/words";
 import { REGION_CONFIGS } from "@/lib/tenant/region";
 import type { Region } from "@/lib/types/tenant";
@@ -38,6 +39,8 @@ export interface StartBrandProps {
   legal: LegalHrefs;
   /** The regions this copy keeps data in, at least one. */
   regions: Region[];
+  /** What are you making? is asked (isIdeaStartEnabled). */
+  asksMaking: boolean;
 }
 
 /** The account a brand will belong to, as the page shows it. */
@@ -49,7 +52,7 @@ interface Account {
 /** `back`: they came back to the invitation from Name your brand, with the reason when there is one. */
 type Phase = { kind: "account"; back: boolean; error: string | null } | { kind: "brand"; account: Account } | { kind: "closed" } | { kind: "here" };
 
-export function StartBrand({ token, passwordSignin, legal, regions }: StartBrandProps) {
+export function StartBrand({ token, passwordSignin, legal, regions, asksMaking }: StartBrandProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "account", back: false, error: null });
   const [looking, setLooking] = useState(true);
 
@@ -101,7 +104,7 @@ export function StartBrand({ token, passwordSignin, legal, regions }: StartBrand
       case "here":
         return <HereAlreadyView name={null} />;
       case "brand":
-        return <NameBrand token={token} account={phase.account} legal={legal} regions={regions} onLeave={setPhase} />;
+        return <NameBrand token={token} account={phase.account} legal={legal} regions={regions} asksMaking={asksMaking} onLeave={setPhase} />;
       case "account":
         return (
           <PasswordLogin
@@ -174,8 +177,9 @@ async function within<T>(ms: number, work: (late: AbortSignal) => Promise<T>, in
 }
 
 /** Name your brand: what they typed, and pressing Make my brand. */
-function NameBrand({ token, account, legal, regions, onLeave }: { token: string; account: Account; legal: LegalHrefs; regions: Region[]; onLeave: (next: Phase) => void }) {
+function NameBrand({ token, account, legal, regions, asksMaking, onLeave }: Pick<StartBrandProps, "token" | "legal" | "regions" | "asksMaking"> & { account: Account; onLeave: (next: Phase) => void }) {
   const [name, setName] = useState("");
+  const [making, setMaking] = useState("");
   const [website, setWebsite] = useState("");
   // This only ever runs in the browser, which knows its own time zone. Null when that says nothing.
   const [picked] = useState(() => regionForTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone, regions));
@@ -199,7 +203,7 @@ function NameBrand({ token, account, legal, regions, onLeave }: { token: string;
     }
     setBusy(true);
     setError(null);
-    const made = await within(MAKE_MS, (late) => startBrand(user, token, { name: name.trim(), website: website.trim(), region }, late), "late" as const).catch(() => "error" as const);
+    const made = await within(MAKE_MS, (late) => startBrand(user, token, { name: name.trim(), website: website.trim(), region, ...(asksMaking ? { making: making.trim() } : {}) }, late), "late" as const).catch(() => "error" as const);
     switch (made) {
       case "ok":
         // Stay busy: the page is leaving. A whole page load, so the new brand starts from a clean page.
@@ -242,6 +246,7 @@ function NameBrand({ token, account, legal, regions, onLeave }: { token: string;
     <NameBrandView
       name={name}
       onName={setName}
+      {...(asksMaking ? { making, onMaking: setMaking } : {})}
       website={website}
       onWebsite={setWebsite}
       regions={regions}
@@ -262,6 +267,9 @@ function NameBrand({ token, account, legal, regions, onLeave }: { token: string;
 export function NameBrandView(props: {
   name: string;
   onName: (v: string) => void;
+  /** Asked only where onMaking is given. */
+  making?: string;
+  onMaking?: (v: string) => void;
   website: string;
   onWebsite: (v: string) => void;
   regions: Region[];
@@ -278,7 +286,7 @@ export function NameBrandView(props: {
   onOtherAccount: () => void;
 }) {
   const id = useId();
-  const [nameId, siteId, siteHint, regionId, regionHint] = ["name", "site", "site-hint", "region", "region-hint"].map((part) => `${id}-${part}`);
+  const [nameId, ideaId, ideaHint, siteId, siteHint, regionId, regionHint] = ["name", "idea", "idea-hint", "site", "site-hint", "region", "region-hint"].map((part) => `${id}-${part}`);
   const choice = props.regions.length > 1;
   return (
     <>
@@ -288,10 +296,15 @@ export function NameBrandView(props: {
             <FieldLabel htmlFor={nameId!}>{START_WORDS.brandName}</FieldLabel>
             <input id={nameId} name="organization" autoComplete="organization" maxLength={BRAND_NAME_MAX} required value={props.name} onChange={(e) => props.onName(e.target.value)} disabled={props.busy} autoFocus className={INPUT_CLASS} />
           </div>
+          {props.onMaking ? (
+            <div>
+              <OptionalLabel htmlFor={ideaId!}>{START_WORDS.idea}</OptionalLabel>
+              <textarea id={ideaId} rows={2} maxLength={MAKING_MAX} aria-describedby={ideaHint} value={props.making ?? ""} onChange={(e) => props.onMaking!(e.target.value)} disabled={props.busy} className={`${INPUT_CLASS} resize-none`} />
+              <Hint id={ideaHint!}>{START_WORDS.ideaHint}</Hint>
+            </div>
+          ) : null}
           <div>
-            <FieldLabel htmlFor={siteId!}>
-              {START_WORDS.website} <span className="font-normal text-neutral-500 dark:text-neutral-400">{START_WORDS.optional}</span>
-            </FieldLabel>
+            <OptionalLabel htmlFor={siteId!}>{START_WORDS.website}</OptionalLabel>
             <input
               id={siteId}
               name="url"
@@ -339,6 +352,14 @@ export function NameBrandView(props: {
       </AuthCard>
       <LiveRegion message={props.error ?? ""} />
     </>
+  );
+}
+
+function OptionalLabel({ htmlFor, children }: { htmlFor: string; children: string }) {
+  return (
+    <FieldLabel htmlFor={htmlFor}>
+      {children} <span className="font-normal text-neutral-500 dark:text-neutral-400">{START_WORDS.optional}</span>
+    </FieldLabel>
   );
 }
 

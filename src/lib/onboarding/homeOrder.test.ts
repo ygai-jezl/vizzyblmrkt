@@ -38,6 +38,16 @@ describe("Your next action", () => {
     expect(pick(g, { stage: "launched", want: "waitlist" })).toBe("launch");
   });
 
+  it("leads with a founder's page that waits to be published, whatever they answered or skipped, until its stage is done", () => {
+    for (const answers of [undefined, {}, { run: "shop", stage: "established", want: "audience" }] satisfies Array<ProfileAnswers | undefined>) {
+      expect(nextActionStage(growth([]), answers, true)?.key, JSON.stringify(answers)).toBe("launch");
+    }
+    // The idea's stage done all the same: the rest of the order they'd have had.
+    expect(nextActionStage(growth(["launch"]), undefined, true)?.key).toBe("ready");
+    expect(nextActionStage(growth(["launch"]), { want: "audience" }, true)?.key).toBe("grow");
+    expect(nextActionStage(growth(ALL), undefined, true)).toBeNull();
+  });
+
   it("leads with content for an audience", () => {
     expect(pick(growth([]), { run: "shop", stage: "established", want: "audience" })).toBe("grow");
   });

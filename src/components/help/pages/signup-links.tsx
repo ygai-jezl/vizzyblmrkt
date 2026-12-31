@@ -1,7 +1,9 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
 import { SIGNUP_LINK_DEFAULTS, SIGNUP_LINK_LIMITS } from "@/lib/signupLinks/types";
-import { SIGNUP_LINKS_ERRORS, SIGNUP_LINKS_WORDS as W } from "@/lib/signupLinks/words";
+import { SIGNUP_LINKS_ERRORS, SIGNUP_LINKS_WORDS as W, START_WORDS } from "@/lib/signupLinks/words";
 
 const TAB = "/admin/account/signup-links";
 
@@ -14,7 +16,7 @@ export const signupLinksExample = (message: string): string => message.replace("
  * the people LOOPS_OPERATOR_EMAILS names). What a founder sees is /help/start-your-brand. The words it
  * quotes are the tab's own (src/lib/signupLinks/words.ts).
  */
-export default function SignupLinksHelp() {
+export default function SignupLinksHelp({ ideaStart = isIdeaStartEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Sign-up links</H1>
@@ -80,6 +82,12 @@ export default function SignupLinksHelp() {
       </P>
       <UL>
         <li>A brand on the Free plan, with them as its one admin. On a copy with plans off it has every feature.</li>
+        {ideaStart ? (
+          <li>
+            Their first idea, with a page that waits for them to publish it, when they answer{" "}
+            <strong>{START_WORDS.idea}</strong> as they name their brand. You don&apos;t see what they typed.
+          </li>
+        ) : null}
         <li>No way into any other brand here, and no Add Brand.</li>
         <li>
           Emails that say <strong>via</strong> and this copy&apos;s name after theirs, until they verify a domain of their own.

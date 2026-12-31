@@ -62,6 +62,16 @@ describe("Your next action on the page", () => {
     ]);
   });
 
+  it("page: the step is done as its page opens, unless opening it isn't doing it", () => {
+    const s = server();
+    const button = { label: "Open your page", href: "/admin/launches/suppers/page", prompt: null };
+    const flow = new NextActionFlow(card("nc_0000000000000001", [ASK]), { post: s.post });
+    flow.page("nc_0000000000000001", step("s2", { button: { ...button, opensOnly: true } }));
+    expect(s.calls).toEqual([]);
+    flow.page("nc_0000000000000001", step("s2", { button }));
+    expect(s.calls.map((c) => c.body)).toEqual([{ cardId: "nc_0000000000000001", step: "s2", outcome: "done" }]);
+  });
+
   it("ask: a failed save leaves the step open and says so; a card that changed says so", async () => {
     for (const [answer, message] of [
       [{ status: 500, body: {} }, W.saveFailed],

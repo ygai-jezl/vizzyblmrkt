@@ -3,6 +3,7 @@ import { NO_USAGE } from "@/lib/agents/gemini";
 import { getAgentAction } from "@/lib/ontology/agentActions";
 import { openFactSuggestions } from "@/lib/onboarding/factSuggestions";
 import { deleteConversation, listBusinessFacts, removeBusinessFact } from "@/lib/onboarding/store";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { forTenant, getTenantById, readNextActionCard } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -478,6 +479,174 @@ describe("the allowlist's switches", () => {
     expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: false });
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
     expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: true });
+  });
+});
+
+describe("a founder who started with an idea (IDEA_START_ENABLED)", () => {
+  const SITES = ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "VIZZY_SITES_ENABLED"];
+  const CARD = {
+    steps: [
+      { title: "Turn on the welcome email", why: "Everyone who joins hears from you the same day.", action: "page.welcome_email", button: "Open the welcome email" },
+      { title: "Publish your page", why: "Your Friday suppers, on a page people can join from. Check the words first.", action: "page.open_page", button: "Open your page" },
+      { title: "Share it with ten neighbours", why: "You said you'd start on your own street.", action: "page.share_waitlist", button: "Share it" },
+    ],
+    note: "",
+  };
+  const SENTENCE = "Home cooked suppers from local cooks, delivered every Friday.";
+  /** The idea's page, with their sentence under its name unless told otherwise. */
+  const page = (liveVersion: number | null, making = SENTENCE, id = "suppers") =>
+    db.seed("site_pages", id, {
+      tenantId: "ten_A",
+      campaignId: id,
+      draft: firstDraft({ waitlistName: "Fern Lane Suppers", hideCounts: false, configurationStyleJson: {}, fromSignup: true }, { tenantName: "Fernhill Plants", signupLink: { making } }, "en"),
+      liveVersion,
+      updatedAt: "2026-11-25T00:00:00.000Z",
+    });
+  const brand = (over: Record<string, unknown>) => db.seed("tenants", "ten_A", { ...(db.raw("tenants", "ten_A") as object), ...over });
+
+  beforeEach(() => {
+    for (const name of [...SITES, "IDEA_START_ENABLED", "PLANS_ENABLED"]) vi.stubEnv(name, "true");
+    db.seed("campaigns", "suppers", { tenantId: "ten_A", waitlistName: "Fern Lane Suppers", createdAt: "2026-11-25T00:00:00.000Z", archivedAt: null });
+    // A founder who named their brand without a website.
+    brand({ rootDomain: "", signupLink: { id: "sul_abcdefghijklmnopqrst" } });
+    page(null);
+  });
+
+  /** The ids a card may use, and the prompt it was asked with. */
+  const offered = async (answer: unknown = CARD) => {
+    const d = deps(answer);
+    const r = await composeNextAction(A, { reason: "another" }, d);
+    return { r, ids: r.state.allowed, prompt: d.generate.mock.calls[0]?.[0] as string | undefined };
+  };
+
+  it.each(["free", "pro"])("on a plan where Vizzy writes no pages (%s), opens their page first and never offers to write it", async (orgPlan) => {
+    brand({ orgPlan });
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    for (const id of ["ask.waitlist_page", "ask.brand_voice", "ask.own_form", "page.knowledge", "page.sending"]) expect(ids, id).not.toContain(id);
+    expect(prompt).toContain("written but not published");
+    expect(prompt).not.toContain("ask.waitlist_page");
+    // The model had it second.
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
+    const home = await homeNextAction(A, { tenant: r.state.tenant, signals: r.state.signals }, deps());
+    // Opening the page isn't publishing it, so pressing the button isn't doing the step.
+    expect(home.view!.steps[0]!.button).toEqual({ label: "Open your page", href: "/admin/launches/suppers/page", prompt: null, opensOnly: true });
+    expect(home.view!.steps[1]!.button).toEqual({ label: "Open the welcome email", href: "/admin/launches/suppers/journey", prompt: null });
+  });
+
+  it("opens their page first even where the model leaves it out, unless they dismissed it", async () => {
+    brand({ orgPlan: "free" });
+    const without = { steps: [CARD.steps[0], CARD.steps[2]], note: "" };
+    const { r } = await offered(without);
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.open_page", "page.welcome_email", "page.share_waitlist"]);
+    // Another card than this one has it neither at the top nor in what Vizzy is told comes first. The
+    // page isn't published, so the step was set aside and not done.
+    clock += 60_000;
+    const other = await offered(without);
+    expect(other.r.record!.outcomes.map((o) => [o.title, o.state])).toContainEqual(["Publish your page", "ignored"]);
+    expect(other.r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+    expect(other.prompt).toContain("written but not published");
+    expect(other.prompt).not.toContain("comes first");
+    clock += 60_000;
+    const again = await offered(without);
+    expect(again.prompt).toContain("comes first");
+    await recordStepOutcome(A, { cardId: again.r.record!.cardId!, step: "s1", outcome: "dismissed" }, deps());
+    clock += 60_000;
+    const after = await offered(without);
+    expect(after.r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+    expect(after.prompt).not.toContain("comes first");
+  });
+
+  it("leaves a page with only its name on it for Vizzy to bring up, and says nothing of it being written", async () => {
+    brand({ rootDomain: "fernhill.example", orgPlan: "ultra" });
+    page(null, "");
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    expect(prompt).not.toContain("written but not published");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.open_page", "page.share_waitlist"]);
+  });
+
+  it.each(["parked", "killed"])("has nothing to publish for an idea they %s", async (status) => {
+    db.seed("campaigns", "suppers", { ...(db.raw("campaigns", "suppers") as object), idea: { status, statusAt: "2026-11-26T08:00:00.000Z" } });
+    const { r, ids, prompt } = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    expect(ids).not.toContain("page.open_page");
+    expect(prompt).not.toContain("not published");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.share_waitlist"]);
+  });
+
+  it("writes another card when they add an idea, since its buttons open the newest one", async () => {
+    page(1);
+    const first = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    const { tenant, signals } = first.r.state;
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(false);
+    db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-26T10:00:00.000Z", archivedAt: null });
+    page(1, SENTENCE, "pantry");
+    expect((await homeNextAction(A, { tenant, signals: { ...signals, firstLaunchId: "pantry", activeLaunches: 2 } }, deps())).stale).toBe(true);
+  });
+
+  it("writes another card once their page says something, since publishing it then comes first", async () => {
+    page(null, "");
+    const { tenant, signals } = (await offered()).r.state;
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(false);
+    page(null);
+    expect((await homeNextAction(A, { tenant, signals }, deps())).stale).toBe(true);
+  });
+
+  it("takes nothing about a website from a brand that was made another way and has no Primary domain", async () => {
+    db.seed("workspaces", "w1", { tenantId: "ten_A", name: "Plants", archivedAt: null, createdAt: "2026-01-13T00:00:00.000Z" });
+    const website = ["ask.brand_voice", "ask.own_form", "page.knowledge", "page.sending"];
+    expect((await offered()).ids).not.toEqual(expect.arrayContaining(["page.knowledge"]));
+    brand({ signupLink: undefined });
+    expect((await offered()).ids).toEqual(expect.arrayContaining(website));
+  });
+
+  it("never takes a page that can't be read for no page", async () => {
+    brand({ orgPlan: "ultra" });
+    page(1);
+    const { r } = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    db.getFails = (collection) => collection === "site_pages";
+    // Home then lists the steps (HomeV2), rather than offer to write a page that is live.
+    await expect(homeNextAction(A, { tenant: r.state.tenant, signals: r.state.signals }, deps())).rejects.toThrow();
+  });
+
+  it("with more ideas than one, leaves the order to Vizzy", async () => {
+    db.seed("campaigns", "pantry", { tenantId: "ten_A", waitlistName: "Fern Lane Pantry", createdAt: "2026-11-24T00:00:00.000Z", archivedAt: null });
+    const { r, ids, prompt } = await offered();
+    expect(ids).toContain("page.open_page");
+    expect(prompt).not.toContain("comes first");
+    expect(r.record!.card!.steps.map((s) => s.action)).toEqual(["page.welcome_email", "page.open_page", "page.share_waitlist"]);
+  });
+
+  it("where the brand has it, offers Vizzy's draft too, until the page is live", async () => {
+    brand({ orgPlan: "ultra" });
+    expect((await offered()).ids).toEqual(expect.arrayContaining(["page.open_page", "ask.waitlist_page"]));
+    page(1);
+    const live = await offered({ steps: [CARD.steps[0], CARD.steps[2]], note: "" });
+    for (const id of ["page.open_page", "ask.waitlist_page"]) expect(live.ids, id).not.toContain(id);
+    expect(live.prompt).not.toContain("not published");
+  });
+
+  it("takes a card down once the page it names is published, and writes another", async () => {
+    const first = await offered();
+    expect(first.r.composed).toBe(true);
+    page(1);
+    const state = { tenant: first.r.state.tenant, signals: first.r.state.signals };
+    expect(await homeNextAction(A, state, deps())).toEqual({ view: null, stale: true });
+    // The card after it counts the page as done, and may say so. The steps they left are only set aside.
+    const next = (await composeNextAction(A, { reason: "state" }, deps({ steps: [CARD.steps[2]], note: "Your page is live." }))).record!;
+    expect(next.card!.note).toMatchObject({ text: "Your page is live." });
+    expect(next.outcomes.map((o) => [o.title, o.state])).toEqual([["Publish your page", "done"], ["Turn on the welcome email", "ignored"], ["Share it with ten neighbours", "ignored"]]);
+    expect(await getAgentAction(A, first.r.record!.steps[0]!.agentActionId, { db })).toMatchObject({ state: "acted" });
+  });
+
+  it("offers exactly what it did before while the switch is off", async () => {
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    const { r, ids, prompt } = await offered(GOOD);
+    expect(ids).not.toContain("page.open_page");
+    expect(ids).toEqual(expect.arrayContaining(["ask.waitlist_page", "ask.brand_voice"]));
+    expect(prompt).not.toContain("not published");
+    // Nothing that a card's hash is made of is new either, so shipping this writes nobody another one.
+    expect(r.state.inputs).not.toHaveProperty("newest");
   });
 });
 

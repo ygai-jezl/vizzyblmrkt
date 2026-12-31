@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { agentSetupStatus } from "./agentApi";
@@ -45,6 +46,7 @@ describe("the setup status Vizzy reads", () => {
   });
   afterEach(() => {
     for (const name of SWITCHES) delete process.env[name];
+    vi.unstubAllEnvs();
   });
 
   it("has no nextAction with the switch off, and reads the brand only for the setup steps", async () => {
@@ -86,5 +88,19 @@ describe("the setup status Vizzy reads", () => {
     const missing = await agentSetupStatus({ ...ctx, tenantId: "ten_missing" }, seeded({ want: "audience" }), ORIGIN);
     expect(missing.status).toBe(200);
     expect(missing.body.nextAction).toMatchObject({ stage: { key: "ready" } });
+  });
+
+  it("is a founder's page that waits to be published, as on Home, where they skipped the welcome (IDEA_START_ENABLED)", async () => {
+    for (const name of ["ONBOARDING_ENABLED", "IDEA_START_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED"]) vi.stubEnv(name, "true");
+    const db = seeded();
+    // Theirs is the one idea open, and its welcome email isn't on.
+    db.seed("campaigns", "c1", { tenantId: ctx.tenantId, waitlistName: "Gift boxes", createdAt: "2026-11-01T00:00:00Z", archivedAt: "2026-11-02T00:00:00Z" });
+    db.seed("journeys", "journey_c1", { tenantId: ctx.tenantId, status: "retired" });
+    db.seed("campaigns", "suppers", { tenantId: ctx.tenantId, waitlistName: "Fern Lane Suppers", createdAt: "2026-12-20T00:00:00.000Z", fromSignup: true });
+    const draft = firstDraft({ waitlistName: "Fern Lane Suppers", hideCounts: false, configurationStyleJson: {}, fromSignup: true }, { tenantName: "Fern Lane", signupLink: { making: "Home cooked suppers, delivered on Fridays." } }, "en");
+    db.seed("site_pages", "suppers", { tenantId: ctx.tenantId, campaignId: "suppers", draft, liveVersion: null, updatedAt: "2026-12-20T00:00:00.000Z" });
+    const r = await agentSetupStatus(ctx, db, ORIGIN);
+    expect(r.body.nextStep).toMatchObject({ label: "Verify your sending domain" });
+    expect(r.body.nextAction).toMatchObject({ stage: { key: "launch" }, step: { label: "Publish your page", appLink: "/admin/launches/suppers/page", howTo: `${ORIGIN}/help/make-a-page#publish` } });
   });
 });

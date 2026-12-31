@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { isMainBrand } from "@/lib/platform/mainBrand";
 import type { PlanId } from "@/lib/types/organisation";
 import { TenantSchema, type Region } from "@/lib/types/tenant";
@@ -38,6 +39,8 @@ export interface SignupBrand {
   /** Which text of each page they agreed to (legalVersion), or null where the copy shows none. */
   terms: string | null;
   privacy: string | null;
+  /** The sentence they typed about what they are making, or "" for none. */
+  making: string;
 }
 
 /** `made` is false for the brand the account had already. `closed` when it has none and the link isn't open. */
@@ -62,6 +65,7 @@ async function freeId(tx: TransactionLike, db: FirestoreLike, name: string): Pro
 export async function makeSignupBrand(input: SignupBrand, db: FirestoreLike = getDb() as unknown as FirestoreLike, nowMs: number = Date.now()): Promise<SignupBrandResult> {
   const { accountId, region, rootDomain, terms, privacy } = input;
   const name = input.name.trim();
+  const making = input.making.replace(/\s+/g, " ").trim();
   return db.runTransaction(async (tx): Promise<SignupBrandResult> => {
     const place = await signupPlaceIn(tx, db, input.token, accountId, nowMs);
     // Given back only while it is there: with its record taken away by hand, the place isn't in the way of another.
@@ -84,7 +88,11 @@ export async function makeSignupBrand(input: SignupBrand, db: FirestoreLike = ge
       billingTier: "mvp_free",
       ...organisation,
       ownerId: accountId,
-      signupLink: { id: place.open.linkId, ...(terms || privacy ? { agreed: { at, ...(terms ? { terms } : {}), ...(privacy ? { privacy } : {}) } } : {}) },
+      signupLink: {
+        id: place.open.linkId,
+        ...(terms || privacy ? { agreed: { at, ...(terms ? { terms } : {}), ...(privacy ? { privacy } : {}) } } : {}),
+        ...(making ? { making } : {}),
+      },
       // The people who run this copy pay for its Mailchimp account, so newsletters wait for the brand's own.
       mailchimpConfig: { requiresOwnApiKey: true },
       createdAt: at,
@@ -95,4 +103,9 @@ export async function makeSignupBrand(input: SignupBrand, db: FirestoreLike = ge
     place.open.use(id);
     return { ok: true, tenantId: id, made: true };
   });
+}
+
+/** Take a founder's sentence off their brand's record: the page of their first idea has it now. */
+export async function forgetMaking(tenantId: string, db: FirestoreLike = getDb() as unknown as FirestoreLike): Promise<void> {
+  await db.collection("tenants").doc(tenantId).update({ "signupLink.making": FieldValue.delete() });
 }

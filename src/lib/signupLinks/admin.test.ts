@@ -39,7 +39,7 @@ async function change(body: unknown) {
 }
 /** A founder's brand, made with the link on a day. */
 async function madeBrand(accountId: string, name: string, at: string, over: Record<string, unknown> = {}) {
-  const made = await makeSignupBrand({ token: signupLinkToken(link), accountId, name, rootDomain: "", region: "eu", terms: null, privacy: null }, db, Date.parse(at));
+  const made = await makeSignupBrand({ token: signupLinkToken(link), accountId, name, rootDomain: "", region: "eu", terms: null, privacy: null, making: "" }, db, Date.parse(at));
   if (!made.ok) throw new Error("no brand");
   db.seed("tenants", made.tenantId, { ...db.raw("tenants", made.tenantId), ...over });
   return made.tenantId;

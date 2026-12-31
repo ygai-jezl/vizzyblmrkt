@@ -24,7 +24,18 @@ type Found = BrandMapSituation & { questions: PlacedQuestion[] | null; failed?: 
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function BrandMapFindSituations({ brandName, onChanged, onClose }: { brandName: string; onChanged: () => void; onClose: () => void }) {
+export function BrandMapFindSituations({
+  brandName,
+  yours,
+  onChanged,
+  onClose,
+}: {
+  brandName: string;
+  /** What the brand's own pages are called: "your site", or "your pages" with no website. */
+  yours: string;
+  onChanged: () => void;
+  onClose: () => void;
+}) {
   const [customers, setCustomers] = useState("");
   const [phase, setPhase] = useState<"ask" | "running" | "review" | "done">("ask");
   const [progress, setProgress] = useState<string | null>(null);
@@ -144,7 +155,7 @@ export function BrandMapFindSituations({ brandName, onChanged, onClose }: { bran
               className="w-full rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
           </label>
-          <p className="text-[11px] text-neutral-500">Research also reads your site, your knowledge and your articles, plus forums, reviews and what people search.</p>
+          <p className="text-[11px] text-neutral-500">Research also reads {yours}, your knowledge and your articles, plus forums, reviews and what people search.</p>
           <div className="flex gap-2">
             <Button tone="primary" onClick={() => void run()}>
               Find them
@@ -189,7 +200,7 @@ export function BrandMapFindSituations({ brandName, onChanged, onClose }: { bran
                         {[s.who, s.side === "professional" ? "Professional" : "Business", s.wText ? `${SITUATION_W_LABEL[s.w]}: ${s.wText}` : ""].filter(Boolean).join(" · ")}
                       </span>
                       <span className={`block text-[11px] ${s.backed ? "text-neutral-500" : "text-amber-700 dark:text-amber-400"}`}>
-                        {s.backed ? `Backed by ${s.backedBy.map((b) => b.label).join(", ")}` : "Not backed by your site or knowledge"}
+                        {s.backed ? `Backed by ${s.backedBy.map((b) => b.label).join(", ")}` : `Not backed by ${yours} or knowledge`}
                         {s.seen.length ? ` · seen on ${s.seen.map((w) => w.domain).join(", ")}` : ""}
                       </span>
                     </div>

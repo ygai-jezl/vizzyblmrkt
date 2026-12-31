@@ -12,6 +12,9 @@ export const START_WORDS = {
 
   nameTitle: "Name your brand",
   brandName: "Brand name",
+  /** Asked while IDEA_START_ENABLED is on. */
+  idea: "What are you making?",
+  ideaHint: "One sentence is enough. It becomes your first idea.",
   website: "Website",
   optional: "Optional",
   websitePlaceholder: "example.com",

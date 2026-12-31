@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { doorRefusal } from "@/lib/auth/doorRefusal";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { destroySession, startBrand } from "@/lib/auth/session";
 import { clientIp } from "@/lib/http/clientIp";
 import { readRequestTextCapped } from "@/lib/http/readBody";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { BRAND_NAME_MAX, isBrandName } from "@/lib/signupLinks/brandName";
+import { makeFirstIdea, owesFirstIdea } from "@/lib/signupLinks/firstIdea";
+import { MAKING_MAX } from "@/lib/signupLinks/types";
 import { websiteOf } from "@/lib/signupLinks/website";
-import { brandRegions, isRateLimited, type RateLimitConfig } from "@/lib/tenant";
+import { brandRegions, getTenantById, isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import { Region } from "@/lib/types/tenant";
 
 export const runtime = "nodejs";
@@ -26,6 +29,7 @@ const Body = z
     name: z.string().trim().max(BRAND_NAME_MAX).refine(isBrandName),
     website: z.string().trim().max(300).optional(),
     region: Region,
+    making: z.string().trim().max(MAKING_MAX).optional(),
   })
   .strict();
 
@@ -39,12 +43,14 @@ function parsed(text: string | null): z.infer<typeof Body> | null {
 }
 
 /**
- * Name your brand (Work task 81): make the brand a newcomer named with a sign-up link. Nobody is signed
- * in by it. The browser asks the door next (POST /api/auth/session), which finds the brand.
+ * Name your brand (Work task 81): make the brand a newcomer named with a sign-up link, and their first
+ * idea from the sentence they typed (IDEA_START_ENABLED). Nobody is signed in by it. The browser asks the
+ * door next (POST /api/auth/session), which finds the brand.
  *
- * Body: `{ idToken, signupLink, name, website?, region }`, `signupLink` being what the link's address
- * ends with. Same-origin requests only.
- *  - 200 { ok: true } once they have a brand, also when they had one already: nothing more is made
+ * Body: `{ idToken, signupLink, name, website?, region, making? }`, `signupLink` being what the link's
+ * address ends with. Same-origin requests only.
+ *  - 200 { ok: true } once they have a brand, also when they had one already: nothing more is made. An
+ *    idea that couldn't be made is no reason to say no: Home makes it
  *  - 400 { error: "invalid_input" | "invalid_website" | "shared_website" | "invalid_region" }
  *  - 401 { error: "invalid_id_token" }, and every way the door says no (src/lib/auth/doorRefusal.ts),
  *    such as 403 link_closed when the last place went while they typed
@@ -65,16 +71,20 @@ export async function POST(req: Request) {
 
   let made: Awaited<ReturnType<typeof startBrand>>;
   try {
-    made = await startBrand(body.idToken, body.signupLink, { name: body.name, rootDomain: website.host, region: body.region });
+    made = await startBrand(body.idToken, body.signupLink, { name: body.name, rootDomain: website.host, region: body.region, making: isIdeaStartEnabled() ? (body.making ?? "") : "" });
   } catch {
     return NextResponse.json({ error: "invalid_id_token" }, { status: 401 });
   }
   if (typeof made === "object") {
-    await destroySession();
-    return NextResponse.json({ error: "brand_stopped", brand: made.stoppedBrand }, { status: 403 });
+    if ("stoppedBrand" in made) {
+      await destroySession();
+      return NextResponse.json({ error: "brand_stopped", brand: made.stoppedBrand }, { status: 403 });
+    }
+    const brand = isIdeaStartEnabled() ? await getTenantById(made.brandId).catch(() => null) : null;
+    if (brand && owesFirstIdea(brand)) await makeFirstIdea(brand);
+    return NextResponse.json({ ok: true });
   }
   switch (made) {
-    case "made":
     // They have one, made here before or on the admin list: the door lets them in.
     case "ready":
     case "needs_refresh":

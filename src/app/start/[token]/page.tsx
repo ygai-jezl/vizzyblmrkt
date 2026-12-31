@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { HereAlreadyView, LinkClosedView, LinkUnreadView, StartBrand } from "@/components/auth/StartBrand";
-import { isPasswordSigninAvailable } from "@/lib/auth/flags";
+import { isIdeaStartEnabled, isPasswordSigninAvailable } from "@/lib/auth/flags";
 import { getAdminContext } from "@/lib/auth/session";
 import { legalHrefs } from "@/lib/legal/hrefs";
 import { START_WORDS } from "@/lib/signupLinks/words";
@@ -32,5 +32,5 @@ export default async function StartPage({ params }: { params: Promise<{ token: s
     console.error("[start] the link couldn't be checked", { code: String((err as { code?: unknown } | null)?.code ?? "unknown") });
     return <LinkUnreadView href={`/start/${encodeURIComponent(token)}`} />;
   }
-  return <StartBrand token={token} passwordSignin={isPasswordSigninAvailable()} legal={legalHrefs()} regions={regions} />;
+  return <StartBrand token={token} passwordSignin={isPasswordSigninAvailable()} legal={legalHrefs()} regions={regions} asksMaking={isIdeaStartEnabled()} />;
 }

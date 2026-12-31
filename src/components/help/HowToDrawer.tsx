@@ -105,6 +105,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>, phoneLayout 
     sitesHosting: shell?.sitesHosting ?? false,
     builders: shell?.builders ?? {},
     signupLinks: shell?.signupLinks ?? false,
+    ideaStart: shell?.ideaStart ?? false,
     ideas: shell?.ideas ?? false,
     ideaWords: shell?.ideaWords ?? false,
     onboarding: shell?.onboarding ?? false,

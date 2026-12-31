@@ -2590,7 +2590,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
       control("tenants", CONTROL, "`ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased"),
       control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
-      control("tenants", "src/lib/tenant/signupBrand.ts", "makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, and when its owner agreed to which text of the Terms and Privacy Policy"),
+      control("tenants", "src/lib/tenant/signupBrand.ts", "makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, when its owner agreed to which text of the Terms and Privacy Policy, and the sentence they typed about what they are making until their first idea's page has it"),
       control("tenants", TENANT_LOOKUP, "the lookups by id, host and member"),
       control("tenants", "workers/knowledge-scraper/src/gitToken.ts", "the scraper reads the brand's repo connection"),
       control("tenants", ORGS, "the only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation, and of `workLeft`, the organisations it left whose Work for it is still to be looked through"),

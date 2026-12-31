@@ -1,17 +1,25 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { accessDeniedMessage } from "@/lib/auth/accessDenied";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { AUTH_LABELS, AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "@/lib/auth/messages";
+import type { HelpBodyProps } from "@/lib/help/pages";
+import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { ideaWord } from "@/lib/nav/terms";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
+import { MAKING_MAX } from "@/lib/signupLinks/types";
 import { START_WORDS } from "@/lib/signupLinks/words";
+import { SITE_PAGE_WORDS } from "@/lib/sites/words";
 
 /**
  * /help/start-your-brand: for somebody who was sent a sign-up link (Work task 81, SIGNUP_LINKS_ENABLED;
  * the page is listed and served only while it is on). They read it before they have an account, so it
  * takes nothing for granted. The buttons and messages it names are the screens' own words
- * (src/lib/signupLinks/words.ts, src/lib/auth/messages.ts).
+ * (src/lib/signupLinks/words.ts, src/lib/auth/messages.ts). With IDEA_START_ENABLED (`ideaStart`), Name
+ * your brand asks what they are making too, and #idea says what becomes of the answer.
  */
-export default function StartYourBrandHelp() {
+export default function StartYourBrandHelp({ ideaStart = isIdeaStartEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+  const w = ideaWord(ideaWords);
   return (
     <article>
       <H1>Start your brand</H1>
@@ -27,12 +35,14 @@ export default function StartYourBrandHelp() {
             <li>The link you were sent</li>
             <li>A Google account, or an email address whose inbox you can open</li>
             <li>A name for your brand. A website can wait</li>
+            {ideaStart ? <li>What you are making, in one sentence, if you know it already</li> : null}
           </>
         }
         unlocks={
           <>
             <li>A brand of your own, with you as its admin</li>
             <li>Home, which shows your next step each time you come back</li>
+            {ideaStart ? <li>A page for your idea that says what you are making, ready to check and publish</li> : null}
           </>
         }
       />
@@ -62,6 +72,12 @@ export default function StartYourBrandHelp() {
           Type your <strong>{START_WORDS.brandName}</strong>, as your customers know it or will. To change it later, ask
           whoever runs your YouGrow.
         </li>
+        {ideaStart ? (
+          <li>
+            Under <strong>{START_WORDS.idea}</strong>, say it in one sentence of up to {MAKING_MAX} characters. It becomes{" "}
+            <Open href="/help/start-your-brand#idea">your first idea</Open>. Not sure yet? Leave it empty.
+          </li>
+        ) : null}
         <li>
           Have a website of your own? Type it under <strong>{START_WORDS.website}</strong>. None yet, or only a page on a site
           such as Instagram or Etsy? Leave it empty, and add one later as the <strong>Primary domain</strong> on{" "}
@@ -80,6 +96,39 @@ export default function StartYourBrandHelp() {
         <strong>{START_WORDS.nameTitle}</strong>. The <Open href="/login">sign-in page</Open> takes you back there too, but only
         in the browser you first opened the link in.
       </P>
+
+      {ideaStart ? (
+        <>
+          <H2 id="idea">Your first idea</H2>
+          <P>
+            If you said what you are making, your brand starts with its first idea: a page people can join from. It has your
+            brand&apos;s name at the top and your sentence under it, both as you typed them. Nothing on it was written by AI, and
+            it used none of your plan&apos;s AI credits.
+          </P>
+          <P>
+            The page is a draft until you publish it. Before that its address shows a plain sign-up page with your brand&apos;s
+            name, and nobody else sees your sentence.
+          </P>
+          <Steps>
+            <li>
+              Open <Open href="/admin/launches">{w.Many}</Open> in the sidebar, then the {w.one} with your brand&apos;s name. Its
+              page is on the <strong>Page &amp; widget</strong> tab.
+            </li>
+            <li>
+              Press <strong>{SITE_PAGE_WORDS.edit}</strong> and check the words. You can change any of them, and add to the page.{" "}
+              <Open href="/help/make-a-page">Make a page for your {w.one}</Open> shows how.
+            </li>
+            <li>
+              Press <strong>{SITE_PAGE_WORDS.publish}</strong>, then share its address.
+            </li>
+          </Steps>
+          <P>
+            Don&apos;t see it yet? Your brand is made first, whatever happens to the page. Open Home, and YouGrow finishes it with
+            the sentence you typed. Left the question empty? Open {w.Many} and press <strong>New {w.one}</strong> whenever you are
+            ready.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="link">What the link does</H2>
       <UL>
@@ -130,6 +179,7 @@ export default function StartYourBrandHelp() {
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>Your brand&apos;s name is at the top of the sidebar.</li>
+        {ideaStart ? <li>If you said what you are making, {w.Many} lists it under your brand&apos;s name.</li> : null}
         <li>Sign out and in again: you come straight back to it.</li>
       </Checks>
 

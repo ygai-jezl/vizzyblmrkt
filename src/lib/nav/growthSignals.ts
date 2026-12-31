@@ -1,12 +1,16 @@
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { buildersOn } from "@/lib/connect/builders/on";
 import { builderOfAddress } from "@/lib/connect/builtWith";
+import { getSitePage } from "@/lib/sites/pages/service";
+import { pageStanding } from "@/lib/sites/pages/standing";
 import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isMapSaved } from "@/lib/types/brandMap";
 import { workspaceKind } from "@/lib/types/workspace";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import type { Campaign } from "@/lib/types/campaign";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
 import { SITE_ON, type GrowthSignals, type SetupSignals } from "./growth";
@@ -108,8 +112,10 @@ export async function loadGrowthSignals(
         : Promise.resolve(undefined),
     ]);
 
-  const setupSignals = await setup;
   const activeLaunches = campaigns.filter((c) => !c.archivedAt);
+  const page = isIdeaStartEnabled() && activeLaunches[0] ? soft("idea's page", ideaPage(ctx, activeLaunches[0], activeLaunches.length === 1, db), undefined) : undefined;
+  const setupSignals = await setup;
+  const ideaPageNow = await page;
   const activeWorkspaces = workspaces.filter((w) => !w.archivedAt).sort(byNewest);
   // Sandboxes ship with a demo catalog and fake events, so only real products count.
   const products = connections.filter((c) => c.kind === "custom" && c.status !== "revoked").sort(byNewest);
@@ -118,6 +124,11 @@ export async function loadGrowthSignals(
   const liveJourneys = journeys.filter((j) => j.status !== "archived" && j.audience?.kind !== "waitlist");
   const newestJourney = [...liveJourneys].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
   const lastEventAt = withEvents.map((c) => c.health!.lastEventAt!).sort().at(-1) ?? null;
+  // A founder's first idea came with their brand (src/lib/signupLinks/firstIdea.ts), and on the newer
+  // email engine its welcome journey came with it: nobody has made anything here yet.
+  const cameWithIt = new Set(campaigns.filter((c) => c.fromSignup).map((c) => c.id));
+  const madeIdeas = campaigns.filter((c) => !cameWithIt.has(c.id));
+  const madeJourneys = journeys.filter((j) => !(j.audience?.kind === "waitlist" && cameWithIt.has(j.audience.campaignId)));
   const builders: BuilderSignals = {};
   for (const id of buildersOn()) {
     const product = products.find((c) => c.builtWith?.platform === id);
@@ -127,6 +138,7 @@ export async function loadGrowthSignals(
   return {
     activeLaunches: activeLaunches.length,
     firstLaunchId: activeLaunches[0]?.id ?? null,
+    ...(ideaPageNow ? { ideaPage: ideaPageNow } : {}),
     welcomeEmailLive: liveWelcome + liveMovedWelcome > 0,
     signups: verified === null || unverified === null ? null : verified + unverified,
     workspaces: activeWorkspaces.length,
@@ -149,12 +161,21 @@ export async function loadGrowthSignals(
     catalogSteps: products.reduce((n, c) => n + (c.catalog?.onboardingSteps?.length ?? 0), 0),
     // Everything the brand ever made: archived launches and programmes, sandboxes and waitlist
     // journeys too (the welcome's first visit rule). Null when one of those reads failed.
-    recordsEver: failed.size > 0 ? null : campaigns.length + workspaces.length + connections.length + journeys.length,
+    recordsEver: failed.size > 0 ? null : madeIdeas.length + workspaces.length + connections.length + madeJourneys.length,
     anyProgramme: workspaces.length > 0,
     anyConnection: connections.length > 0,
     anyProductJourney: journeys.some((j) => j.audience?.kind !== "waitlist"),
     ...builders,
   };
+}
+
+/** The newest idea's page for its step on Home: one that waits is named only for a brand with one idea, as Your next action has it. */
+async function ideaPage(ctx: TenantContext, idea: Campaign, only: boolean, db?: FirestoreLike): Promise<GrowthSignals["ideaPage"]> {
+  const page = await getSitePage(ctx, idea.id, { db });
+  if (page?.liveVersion) return "live";
+  if (!page || !only) return undefined;
+  const brand = await getTenantById(ctx.tenantId, db);
+  return pageStanding(page, idea, brand?.tenantName ?? "").written ? "waits" : undefined;
 }
 
 /** The From address is on a verified domain, and the footer's privacy link and postal address are set. */

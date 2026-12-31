@@ -116,6 +116,16 @@ describe("the How to drawer's help bodies", () => {
     expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("signupLinks={isSignupLinksEnabled()}");
   });
 
+  it("passes on starting with an idea from the shell, so Brand map says what research reads without a website", async () => {
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ ideaStart: false });
+    const BrandMap = (await import("./pages/brand-map")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(BrandMap, drawerBodyProps({ ideaStart: true } as never)))).toContain("With no website");
+    expect(renderToStaticMarkup(createElement(BrandMap, drawerBodyProps(null)))).not.toContain("With no website");
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("ideaStart={isIdeaStartEnabled()}");
+  });
+
   it("passes on ideas and their words from the shell", async () => {
     const { drawerBodyProps } = await import("./HowToDrawer");
     expect(drawerBodyProps(null)).toMatchObject({ ideas: false, ideaWords: false });

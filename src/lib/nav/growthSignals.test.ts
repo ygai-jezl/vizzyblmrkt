@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { brandMapDocId } from "@/lib/types/brandMap";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
@@ -103,6 +104,20 @@ describe("loadGrowthSignals", () => {
     expect(s.recordsEver).toBe(2);
   });
 
+  it("doesn't count the idea a founder's brand came with, or that idea's own welcome journey, and shows it as any other", async () => {
+    const db = new FakeFirestore();
+    const journey = (id: string, campaignId: string) => db.seed("lifecycle_journeys", id, { tenantId: "ten_A", status: "draft", connectionId: "", audience: { kind: "waitlist", campaignId } });
+    db.seed("campaigns", "fern-lane", { tenantId: "ten_A", waitlistName: "Fern Lane", createdAt: "2026-09-10T00:00:00Z", fromSignup: true });
+    journey("lcj_first", "fern-lane");
+    const first = await loadGrowthSignals(ctx, { lifecycle: true }, db);
+    expect([first.recordsEver, first.activeLaunches, first.firstLaunchId]).toEqual([0, 1, "fern-lane"]);
+    // A second one is their own, and so is its journey.
+    db.seed("campaigns", "market-stall", { tenantId: "ten_A", waitlistName: "Market stall", createdAt: "2026-09-11T00:00:00Z" });
+    expect((await loadGrowthSignals(ctx, { lifecycle: true }, db)).recordsEver).toBe(1);
+    journey("lcj_second", "market-stall");
+    expect((await loadGrowthSignals(ctx, { lifecycle: true }, db)).recordsEver).toBe(2);
+  });
+
   it("knows whether any programme, connection or product journey exists, archived, sandbox and revoked too", async () => {
     const db = new FakeFirestore();
     seed(db);
@@ -132,6 +147,60 @@ describe("loadGrowthSignals", () => {
     const counts = await loadGrowthSignals(other, { lifecycle: true }, failingFirestore(new FakeFirestore(), { counts: true }));
     expect(counts.recordsEver).toBe(0);
     expect(counts.signups).toBeNull();
+  });
+});
+
+describe("the newest idea's page (IDEA_START_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  /** Fern Lane's first idea, and its page: their sentence under its name, unless told otherwise. */
+  function founder(page: { liveVersion?: number | null; making?: string; tenantId?: string } | null = {}, idea: Record<string, unknown> = {}): FakeFirestore {
+    for (const name of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "IDEA_START_ENABLED"]) vi.stubEnv(name, "true");
+    const db = new FakeFirestore();
+    db.seed("tenants", "ten_A", { tenantName: "Fern Lane Suppers", rootDomain: "", allowedOrigins: [], ownerId: "usr_fern", region: "us", status: "active", createdAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z" });
+    db.seed("campaigns", "suppers", { tenantId: "ten_A", waitlistName: "Fern Lane Suppers", createdAt: "2026-12-20T00:00:00Z", fromSignup: true, ...idea });
+    if (page) {
+      db.seed("site_pages", "suppers", {
+        tenantId: page.tenantId ?? "ten_A",
+        campaignId: "suppers",
+        draft: firstDraft({ waitlistName: "Fern Lane Suppers", hideCounts: false, configurationStyleJson: {}, fromSignup: true }, { tenantName: "Fern Lane Suppers", signupLink: { making: page.making ?? "Home cooked suppers, delivered on Fridays." } }, "en"),
+        liveVersion: page.liveVersion ?? null,
+        updatedAt: "2026-12-20T00:00:00Z",
+      });
+    }
+    return db;
+  }
+  const pageOf = async (db: FakeFirestore) => (await loadGrowthSignals(ctx, { lifecycle: false }, db)).ideaPage;
+
+  it("waits from the day the brand is made until they publish it", async () => {
+    expect(await pageOf(founder())).toBe("waits");
+    expect(await pageOf(founder({ liveVersion: 1 }))).toBe("live");
+  });
+
+  it("says nothing with the switch off, with no page made here, or with only the brand's name on it", async () => {
+    const db = founder();
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    expect(await loadGrowthSignals(ctx, { lifecycle: false }, db)).not.toHaveProperty("ideaPage");
+    expect(await pageOf(founder(null))).toBeUndefined();
+    expect(await pageOf(founder({ making: "" }))).toBeUndefined();
+  });
+
+  it("says nothing of a page that waits once there is another idea, or once theirs is over, and names the newest one's when it is live", async () => {
+    const two = founder({ liveVersion: 2 });
+    two.seed("campaigns", "older", { tenantId: "ten_A", waitlistName: "Older", createdAt: "2026-12-01T00:00:00Z" });
+    expect(await pageOf(two)).toBe("live");
+    const waiting = founder();
+    waiting.seed("campaigns", "older", { tenantId: "ten_A", waitlistName: "Older", createdAt: "2026-12-01T00:00:00Z" });
+    expect(await pageOf(waiting)).toBeUndefined();
+    // An archived one doesn't count.
+    waiting.seed("campaigns", "older", { tenantId: "ten_A", waitlistName: "Older", createdAt: "2026-12-01T00:00:00Z", archivedAt: "2026-12-02T00:00:00Z" });
+    expect(await pageOf(waiting)).toBe("waits");
+    expect(await pageOf(founder({}, { idea: { status: "parked", statusAt: "2026-12-21T00:00:00Z" } }))).toBeUndefined();
+  });
+
+  it("never reads another brand's page, and leaves the rest standing when the page can't be read", async () => {
+    await expect(pageOf(founder({ tenantId: "ten_B" }))).resolves.toBeUndefined();
+    const s = await loadGrowthSignals(ctx, { lifecycle: false }, failingFirestore(founder(), { collections: ["site_pages"] }));
+    expect([s.ideaPage, s.activeLaunches, s.recordsEver]).toEqual([undefined, 1, 0]);
   });
 });
 

@@ -5,7 +5,7 @@ import { claimsSaid } from "./claimWords";
 import type { OfferDraft } from "./draftOffer";
 import type { OfferChange } from "./offer";
 import { oneLine } from "./offerWords";
-import { saysAnything, wordsKey } from "./wordsKey";
+import { saysAnything, stillSaid, wordsKey } from "./wordsKey";
 
 /**
  * An idea's five lines while someone types them (IDEA_OFFER_ENABLED, Work task 87), on New idea and on
@@ -51,11 +51,14 @@ export function formOf(offer: IdeaOffer | null | undefined): OfferForm {
   };
 }
 
-/** The number typed under A yes is, or null when it isn't one we can keep. "1,200" is 1200. */
+/** A whole number, with its thousands marked as anyone would: 1200, 1,200, 1.200 or 1 200. */
+const WHOLE = /^(?:\d+|\d{1,3}(?:[.,'’\s]\d{3})+)$/;
+
+/** The number typed under A yes is, or null when it isn't one we can keep. */
 export function yesCountOf(form: Pick<OfferForm, "yesCount">): number | null {
   const typed = form.yesCount.trim();
-  if (!/^\d[\d,\s]*$/.test(typed)) return null;
-  const n = Number(typed.replace(/[,\s]/g, ""));
+  if (!WHOLE.test(typed)) return null;
+  const n = Number(typed.replace(/\D/g, ""));
   return n >= 1 && n <= OFFER_LIMITS.yesCount ? n : null;
 }
 
@@ -73,7 +76,8 @@ export function withClaims(claims: readonly ClaimForm[], found: readonly string[
 
 /** What Vizzy read, put into the form. A line it found nothing for keeps what was typed there. */
 export function withDraft(form: OfferForm, draft: OfferDraft, name: string): OfferForm {
-  const run = draft.run ?? form.run;
+  // What somebody picked stays, None of these too.
+  const run = form.run !== undefined ? form.run : (draft.run ?? undefined);
   const next: OfferForm = {
     ...(run !== undefined ? { run } : {}),
     what: draft.what ?? form.what,
@@ -129,21 +133,24 @@ export function changeOf(form: OfferForm, name: string, was?: IdeaOffer | null):
   const proofOf = (c: ClaimForm) => (c.has ? line(c.proof) : null);
   const answered = new Map((was?.claims ?? []).map((c) => [quoteKey(c.word), c.proof]));
   const listed = new Set(form.claims.map((c) => quoteKey(c.word)));
+  const off = (was?.claims ?? []).filter((c) => !listed.has(quoteKey(c.word))).map(({ word, proof }) => ({ word, proof }));
+  // More claims than there is room for: some would go unasked, so nobody can say these words were looked at.
+  const room = form.claims.length <= OFFER_LIMITS.claims;
+  const looked = room && saysAnything(form) && form.looked === wordsKey(form, name) && (off.length > 0 || form.looked !== (was?.looked ?? null));
+
   const claims: NonNullable<OfferChange["claims"]> = [];
   const found: string[] = [];
   for (const c of form.claims) {
     const [before, proof] = [answered.get(quoteKey(c.word)), proofOf(c)];
     if (before === undefined && proof === null) found.push(c.word);
     else if (before !== proof) claims.push({ word: c.word, proof });
+    // On the list already, but a colleague may have taken it off since: looked at has to mean it is there.
+    else if (looked && stillSaid(c.word, form, name)) found.push(c.word);
   }
-  const off = (was?.claims ?? []).filter((c) => !listed.has(quoteKey(c.word))).map((c) => c.word);
   if (claims.length) change.claims = claims.slice(0, OFFER_LIMITS.claims);
   if (found.length) change.claimsFound = found.slice(0, OFFER_LIMITS.claims);
   if (off.length) change.claimsOff = off;
-
-  // More claims than there is room for: some would go unasked, so nobody can say these words were looked at.
-  const room = form.claims.length <= OFFER_LIMITS.claims;
-  if (room && saysAnything(form) && form.looked === wordsKey(form, name) && (off.length || form.looked !== (was?.looked ?? null))) change.looked = form.looked;
+  if (looked && form.looked) change.looked = form.looked;
 
   if (form.run !== undefined && form.run !== was?.run) change.run = form.run;
   return change;

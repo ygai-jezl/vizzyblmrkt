@@ -14,7 +14,7 @@ import { useWords } from "./nav/WordsProvider";
 import { READ_WITH_AI } from "@/lib/voiceInsights/words";
 import type { Idea } from "@/lib/types/campaign";
 import type { OwnWords } from "@/lib/ideas/audience";
-import { OFFER_COPY } from "@/lib/ideas/offerWords";
+import { OFFER_COPY, settingsTarget } from "@/lib/ideas/offerWords";
 import { WHO_WORDS, peopleLine } from "@/lib/ideas/words";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
 import { LaunchWhatsNew } from "./whatsNew/NewsletterWhatsNew";
@@ -400,7 +400,7 @@ export function CampaignSettingsForm({
         </div>
         {saysOnOverview ? (
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            {OFFER_COPY.settingsMoved} <HintLink href={`/admin/launches/${campaignId}`}>Open it</HintLink>
+            {[OFFER_COPY.settingsMoved, settingsTarget(form.strategy.targetCount)].filter(Boolean).join(" ")} <HintLink href={`/admin/launches/${campaignId}`}>Open it</HintLink>
           </p>
         ) : (
           <SelectField

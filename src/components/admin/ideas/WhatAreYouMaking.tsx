@@ -3,8 +3,8 @@
 import { OFFER_LIMITS } from "@/lib/types/campaign";
 import { EMPTY_FORM, type OfferForm } from "@/lib/ideas/offerForm";
 import { OFFER_COPY } from "@/lib/ideas/offerWords";
-import { Banner, Button, inputClass } from "../connect/ui";
-import type { useReading } from "./IdeaLines";
+import { Button, inputClass } from "../connect/ui";
+import { Problem, type useReading } from "./IdeaLines";
 
 /**
  * What are you making? (IDEA_OFFER_ENABLED, Work task 87): one sentence that Vizzy sorts into the idea's
@@ -38,7 +38,7 @@ export function WhatAreYouMaking({
           </span>
         </span>
       </label>
-      {reading.error ? <Banner tone="err">{reading.error}</Banner> : null}
+      <Problem>{reading.error}</Problem>
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => void reading.read(sentence)} disabled={busy || !sentence.trim()}>
           {reading.reading ? OFFER_COPY.reading : OFFER_COPY.read}

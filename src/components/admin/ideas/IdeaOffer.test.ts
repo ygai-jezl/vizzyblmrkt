@@ -9,6 +9,7 @@ import { IdeaChangeSchema } from "@/lib/ideas/service";
 import { standInLine } from "@/lib/ideas/words";
 import { isUnchecked, wordsKey } from "@/lib/ideas/wordsKey";
 import type { Idea, IdeaOffer } from "@/lib/types/campaign";
+import { WORK_COPY } from "@/lib/work/screenWords";
 
 // What are you making?, the five lines and the question about proof, as an admin and a member use them
 // (IDEA_OFFER_ENABLED, Work task 87), on the card and on New idea.
@@ -265,6 +266,55 @@ describe("on the idea's card", () => {
     expect(isUnchecked(stored.offer, "Shakes")).toBe(true);
   });
 
+  it("asks about a word again though a colleague took it off, once this page types it back", async () => {
+    await card({ offer: looked({ what: "Organic milkshakes", claims: [{ word: "organic", proof: "Certified", by: null, at: "2026-12-30" }] }) });
+    await press(/Change the lines/);
+    stored = { offer: looked({ what: "Milkshakes", claims: null }) };
+    await type("What it is", "Organic milkshakes in jars");
+    vizzy = () => Response.json({ ok: true, claims: ["Organic"] });
+    await press(/Save the lines/);
+    expect(stored.offer).toMatchObject({ what: "Organic milkshakes in jars", claims: [{ word: "organic", proof: null }] });
+    expect(text()).toContain(`“organic”: ${OFFER_COPY.leftOut}`);
+  });
+
+  it("says to reload when the idea was renamed after the page opened, as its words can't be checked from here", async () => {
+    await card({ offer: { what: "Milkshakes" } });
+    named = "Organic shakes";
+    await press(/Check them now/);
+    expect(isUnchecked(stored.offer, named)).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(OFFER_COPY.moved);
+  });
+
+  it("keeps what was typed while it was just a list", async () => {
+    await card({ offer: looked({ what: "Milkshakes" }) });
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+      stored = { ...stored, ...(JSON.parse(String(init.body)) as Idea) };
+      return Response.json({ ok: true, idea: stored, changed: true, archived: null });
+    });
+    await press(/Change the lines/);
+    await type("What it costs", "£42 a crate");
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    expect(text()).not.toContain("What it costs");
+    await press(/Make it an idea/);
+    expect(box("What it costs").value).toBe("£42 a crate");
+  });
+
+  it("leaves the keyboard where the work goes on, as the lines open and close", async () => {
+    await card();
+    const byHand = [...host.querySelectorAll("button")].find((b) => /myself/.test(b.textContent ?? ""))!;
+    byHand.focus();
+    await press(/myself/);
+    expect(document.activeElement).toBe(box("What it is"));
+    await type("What it is", "Milkshakes");
+    await press(/Save the lines/);
+    expect(document.activeElement?.textContent).toBe("Change the lines");
+  });
+
+  it("takes the keyboard nowhere as the page opens", async () => {
+    await card({ offer: looked({ what: "Milkshakes" }) });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("shows what it is closest to when that is all they picked, and keeps it", async () => {
     await card();
     await press(/myself/);
@@ -389,6 +439,58 @@ describe("on New idea", () => {
     down = false;
     await press(/^Try again$/);
     expect(stored.offer).toMatchObject({ what: SHAKES });
+    expect(router.push).toHaveBeenCalledWith("/admin/launches/shakes");
+  });
+
+  it("holds every box while it is being made, so nothing typed meanwhile is lost", async () => {
+    let read: (r: Response) => void = () => undefined;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => (url === "/api/admin/ideas/draft" ? new Promise<Response>((ok) => (read = ok)) : real(url, init)));
+    stored = {};
+    await form(true);
+    await type("Launch name", "Shakes");
+    await type(OFFER_COPY.ask, SHAKES);
+    await create();
+    const boxes = [...host.querySelectorAll<HTMLInputElement>("input, textarea, select")];
+    expect(boxes.length).toBeGreaterThan(5);
+    expect(boxes.filter((b) => !b.disabled)).toEqual([]);
+    await act(async () => read(Response.json({ ok: true, claims: [] })));
+    expect(router.push).toHaveBeenCalledWith("/admin/launches/shakes");
+  });
+
+  it("says so when the network drops, and keeps what was typed", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/admin/ideas/draft") return Response.json({ ok: true, claims: [] });
+      throw new TypeError("Failed to fetch");
+    });
+    await form(true);
+    await type("Launch name", "Shakes");
+    await type(OFFER_COPY.ask, SHAKES);
+    await create();
+    expect(text()).toContain("Could not create the launch. Please try again.");
+    expect(box("What it is").value).toBe(SHAKES);
+    expect(text()).toContain("Create launch");
+  });
+
+  it("says both when neither the task nor the lines went with it, and does each", async () => {
+    stored = {};
+    const real = globalThis.fetch;
+    let down = true;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.startsWith("/api/admin/work/tasks/")) return Response.json({}, { status: down ? 500 : 200 });
+      return url.endsWith("/idea") && down ? Response.json({}, { status: 500 }) : real(url, init);
+    });
+    await show(createElement(NewLaunchForm, { hypothesis: true, offer: true, initialName: "Shakes", workTask: { ref: 7, brandId: "ten_A" } }));
+    await type(OFFER_COPY.ask, SHAKES);
+    await create();
+    expect(text()).toContain(WORK_COPY.launchLinkFailed);
+    expect(text()).toContain("the rest didn't save");
+    down = false;
+    await press(/^Try again$/);
+    expect(stored.offer).toMatchObject({ what: SHAKES });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(text()).not.toContain("the rest didn't save");
+    await press(new RegExp(`^${WORK_COPY.linkTaskAgain}$`));
     expect(router.push).toHaveBeenCalledWith("/admin/launches/shakes");
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { answerLabel } from "@/lib/onboarding/choices";
 import { PROFILE_CHOICES, type ProfileRun } from "@/lib/types/businessProfile";
@@ -54,6 +54,15 @@ export function useReading(form: OfferForm, name: string, onForm: (form: OfferFo
   return { reading, error, read, clear: () => setError(null) };
 }
 
+/** What went wrong, read out as it appears. */
+export function Problem({ children }: { children: string | null }) {
+  return children ? (
+    <div role="alert">
+      <Banner tone="err">{children}</Banner>
+    </div>
+  ) : null;
+}
+
 const labelClass = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
 const hintClass = "block text-xs text-neutral-500";
 
@@ -77,9 +86,14 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
   const setStep = (at: number, label: string) => set({ then: form.then.map((s, i) => (i === at ? { ...s, label } : s)) });
   const setClaim = (at: number, claim: Partial<ClaimForm>) => set({ claims: form.claims.map((c, i) => (i === at ? { ...c, ...claim } : c)) });
   const start = () => eg.steps.map((label) => ({ label }));
+  // Whatever was pressed to open the lines is gone, so the keyboard goes on from here.
+  const all = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) all.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }, []);
 
   return (
-    <div className="space-y-3">
+    <div ref={all} className="space-y-3">
       <Line label={OFFER_COPY.run} hint={OFFER_COPY.runHint}>
         <select value={form.run === undefined ? "" : (form.run ?? "none")} disabled={disabled} onChange={(e) => set({ run: e.target.value === "none" ? null : (e.target.value as ProfileRun) })} className={inputClass}>
           {form.run === undefined ? <option value="">{OFFER_COPY.runNotSaid}</option> : null}
@@ -99,7 +113,7 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
           <Button disabled={disabled} onClick={() => void reading.read(form.what)}>
             {reading.reading ? OFFER_COPY.reading : OFFER_COPY.read}
           </Button>
-          {reading.error ? <Banner tone="err">{reading.error}</Banner> : null}
+          <Problem>{reading.error}</Problem>
         </>
       ) : null}
       <Line label={OFFER_LINES.audience}>
@@ -112,16 +126,19 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
       <fieldset className="space-y-1">
         <legend className={labelClass}>{OFFER_LINES.yes}</legend>
         <div className="flex gap-2">
-          <input
-            aria-label="How many"
-            inputMode="numeric"
-            maxLength={9}
-            value={form.yesCount}
-            placeholder={String(eg.yes.count)}
-            disabled={disabled}
-            onChange={(e) => set({ yesCount: e.target.value })}
-            className={`${inputClass} w-24 shrink-0`}
-          />
+          {/* The width is the box's own: `inputClass` fills whatever it stands in. */}
+          <div className="w-24 shrink-0">
+            <input
+              aria-label="How many"
+              inputMode="numeric"
+              maxLength={9}
+              value={form.yesCount}
+              placeholder={String(eg.yes.count)}
+              disabled={disabled}
+              onChange={(e) => set({ yesCount: e.target.value })}
+              className={inputClass}
+            />
+          </div>
           <input aria-label="Do what" maxLength={OFFER_LIMITS.yesWords} value={form.yesWords} placeholder={eg.yes.words} disabled={disabled} onChange={(e) => set({ yesWords: e.target.value })} className={inputClass} />
         </div>
         <span className={hintClass}>{OFFER_COPY.teamOnly}</span>

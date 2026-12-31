@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { quoteKey } from "@/lib/agents/grounding";
-import { ProfileRun } from "@/lib/types/businessProfile";
+import { ProfileRun, type BrandRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type Campaign, type IdeaOffer, type OfferClaim, type OfferStep } from "@/lib/types/campaign";
 import { isIdeaOfferEnabled } from "./flags";
 import { oneLine } from "./offerWords";
@@ -25,6 +25,8 @@ const line = (max: number) =>
 
 const L = OFFER_LIMITS;
 const STEP_ID = /^st_[a-z0-9]{8}$/;
+/** A word that needs proof and what proves it, null while nothing does. */
+const answer = z.object({ word: text(L.claimWord).pipe(z.string().min(1)), proof: text(L.claimProof).transform((v) => v || null).nullable() }).strict();
 
 /** What a change may set, line by line. Strict, so a typo is a 400. */
 export const OfferChangeSchema = z
@@ -45,14 +47,11 @@ export const OfferChangeSchema = z
       .nullable()
       .optional(),
     /** The answers to set, word by word: a word left out keeps the answer it has. */
-    claims: z
-      .array(z.object({ word: text(L.claimWord).pipe(z.string().min(1)), proof: text(L.claimProof).transform((v) => v || null).nullable() }).strict())
-      .max(L.claims)
-      .optional(),
+    claims: z.array(answer).max(L.claims).optional(),
     /** Words Vizzy found and nobody has answered: each joins the list with no proof, unless it is on it already. */
     claimsFound: z.array(text(L.claimWord).pipe(z.string().min(1))).max(L.claims).optional(),
-    /** Words to take off the list. One the idea still says stays on it. */
-    claimsOff: z.array(text(L.claimWord).pipe(z.string().min(1))).max(L.claims).optional(),
+    /** Words to take off the list, each with the answer it had when it was taken off. One the idea still says stays, and so does one somebody has answered since. */
+    claimsOff: z.array(answer).max(L.claims).optional(),
     /** The words that were looked at for claims (`wordsKey`). Kept only if they are the words as they end up. */
     looked: z.string().max(2_000).optional(),
   })
@@ -75,8 +74,9 @@ export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who:
   if (change.then !== undefined) next.then = change.then?.length ? stepsOf(was?.then ?? [], change.then) : null;
   let full = false;
   if (change.claims?.length || change.claimsFound?.length || change.claimsOff?.length) {
-    // On a page opened before a colleague's change a word can look gone when it isn't.
-    const off = (change.claimsOff ?? []).filter((word) => !stillSaid(word, next, name));
+    // On a page opened before a colleague's change a word can look gone when it isn't, or have an answer it never showed.
+    const answers = new Map((was?.claims ?? []).map((c) => [quoteKey(c.word), c.proof]));
+    const off = (change.claimsOff ?? []).filter((c) => !stillSaid(c.word, next, name) && answers.get(quoteKey(c.word)) === c.proof);
     const claims = claimsOf(was?.claims ?? [], { ...change, claimsOff: off }, who);
     full = claims.length > OFFER_LIMITS.claims;
     next.claims = claims.length ? claims.slice(0, OFFER_LIMITS.claims) : null;
@@ -97,7 +97,7 @@ function stepsOf(was: readonly OfferStep[], asked: NonNullable<OfferChange["then
 /** The answers there were, less the words taken off, with the ones asked for set. A word only found never replaces an answer. */
 function claimsOf(was: readonly OfferClaim[], change: Pick<OfferChange, "claims" | "claimsFound" | "claimsOff">, who: { userId: string | null; nowIso: string }): OfferClaim[] {
   const out = new Map(was.map((c) => [quoteKey(c.word), c]));
-  for (const word of change.claimsOff ?? []) out.delete(quoteKey(word));
+  for (const { word } of change.claimsOff ?? []) out.delete(quoteKey(word));
   for (const { word, proof } of change.claims ?? []) {
     const key = quoteKey(word);
     const old = out.get(key);
@@ -124,21 +124,20 @@ export function offerOf(campaign: Pick<Campaign, "idea">): IdeaOffer | null {
 }
 
 /**
- * What the brand's open ideas say they are, an app, a shop or a service, where they agree. A shop and
- * a service agree on what this is read for, that there is no app, so the first of them is the answer.
- * An idea that is none of them disagrees with one that is; one that hasn't said, or that is parked or
- * killed, doesn't count. Read without its lines: what it is closest to may be all somebody has said.
+ * What the brand's open ideas say they are, where they agree. It is read for whether there is an app,
+ * and a shop, a service and None of these all say there isn't, so the first of them is the answer. One
+ * that hasn't said, or that is parked or killed, doesn't count. Read without its lines: what it is
+ * closest to may be all somebody has said.
  */
-export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): ProfileRun | undefined {
+export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): BrandRun | undefined {
   if (!isIdeaOfferEnabled()) return undefined;
   const said = new Set<ProfileRun | null>();
   for (const { idea } of campaigns) {
     if (!idea || idea.justAList || idea.status === "parked" || idea.status === "killed") continue;
     if (idea.offer?.run !== undefined) said.add(idea.offer.run);
   }
-  const [first] = said;
-  const agree = said.size === 1 || [...said].every((run) => run === "shop" || run === "service");
-  return (agree ? first : null) ?? undefined;
+  if (said.has("app")) return said.size === 1 ? "app" : undefined;
+  return [...said].find((run) => run !== null) ?? (said.size ? "none" : undefined);
 }
 
 /**

@@ -27,6 +27,8 @@ export const ProfileStage = z.enum(PROFILE_CHOICES.stage);
 export const ProfileWant = z.enum(PROFILE_CHOICES.want);
 export type ProfileWho = z.infer<typeof ProfileWho>;
 export type ProfileRun = z.infer<typeof ProfileRun>;
+/** What a brand runs, with "none" for one whose ideas are none of the three, such as a festival (IDEA_OFFER_ENABLED). */
+export type BrandRun = ProfileRun | "none";
 export type ProfileStage = z.infer<typeof ProfileStage>;
 export type ProfileWant = z.infer<typeof ProfileWant>;
 

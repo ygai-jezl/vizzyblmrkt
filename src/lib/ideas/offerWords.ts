@@ -1,5 +1,5 @@
 import type { ProfileRun } from "@/lib/types/businessProfile";
-import type { IdeaOffer } from "@/lib/types/campaign";
+import { STARTING_TARGET, type IdeaOffer } from "@/lib/types/campaign";
 
 /**
  * The words around an idea's five lines (IDEA_OFFER_ENABLED, Work task 87). Pure and client safe: the
@@ -113,8 +113,14 @@ export const OFFER_COPY = {
   leftOut: "No proof yet, so what we write leaves it out.",
   unchecked: "Vizzy hasn't checked these words for claims that need proof, such as organic.",
   checkNow: "Check them now",
+  moved: "This idea's name or lines changed after you opened this page, so these words still aren't checked. Reload the page, then check them again.",
   settingsMoved: "Who it's for, and how many people would be a yes, are on this idea's Overview now.",
 } as const;
+
+/** The target count an idea had in Settings, beside where it went. Null for the one every idea starts with. */
+export function settingsTarget(count: number): string | null {
+  return count > 0 && count !== STARTING_TARGET ? `The target count here was ${count.toLocaleString("en-GB")}.` : null;
+}
 
 /** The words just found that need proof, once the lines are saved. */
 export function foundText(words: readonly string[]): string {

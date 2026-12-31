@@ -119,11 +119,11 @@ export function NewLaunchForm({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: slug.trim() || undefined, settings }),
-    });
+    }).catch(() => null);
 
-    if (!res.ok) {
+    if (!res?.ok) {
       keepLines();
-      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+      const data = ((await res?.json().catch(() => null)) ?? {}) as { message?: string; error?: string };
       // The server's id_taken message names a launch.
       setError(
         ideas && data.error === "id_taken"
@@ -171,6 +171,8 @@ export function NewLaunchForm({
     const saved = await saveRest(madeId, rest);
     setSavingRest(false);
     if (!saved) return;
+    // Its task is still to be linked, so the page stays.
+    if (linkFailed) return setRest(null);
     router.push(`/admin/launches/${madeId}`);
     router.refresh();
   }
@@ -198,6 +200,8 @@ export function NewLaunchForm({
   }
 
   const busy = status === "creating";
+  // Vizzy may read the lines before anything is made, and what is typed meanwhile would be lost.
+  const locked = madeId !== null || (withOffer && busy);
 
   return (
     <form onSubmit={submit} className="space-y-5">
@@ -207,7 +211,7 @@ export function NewLaunchForm({
           onChange={(e) => setName(e.target.value)}
           placeholder="Plant care box"
           required
-          disabled={madeId !== null}
+          disabled={locked}
           className={inputClass}
         />
       </Field>
@@ -215,9 +219,9 @@ export function NewLaunchForm({
       {withOffer ? (
         <div className="space-y-3">
           {lines ? (
-            <IdeaLines form={lines} name={name} disabled={madeId !== null || busy || reading.reading} reading={reading} onChange={setLines} />
+            <IdeaLines form={lines} name={name} disabled={locked || reading.reading} reading={reading} onChange={setLines} />
           ) : (
-            <WhatAreYouMaking sentence={sentence} onSentence={setSentence} disabled={madeId !== null || busy} reading={reading} onByHand={setLines} />
+            <WhatAreYouMaking sentence={sentence} onSentence={setSentence} disabled={locked} reading={reading} onByHand={setLines} />
           )}
         </div>
       ) : null}
@@ -233,7 +237,7 @@ export function NewLaunchForm({
             value={hypothesis}
             onChange={(e) => setHypothesis(e.target.value)}
             placeholder="Plant owners will pay each month for a box of care supplies."
-            disabled={madeId !== null}
+            disabled={locked}
             className={inputClass}
           />
           <span className="flex justify-between gap-3 text-xs text-neutral-400">
@@ -257,7 +261,7 @@ export function NewLaunchForm({
           value={slug}
           onChange={(e) => setSlug(e.target.value)}
           placeholder={slugifyCampaignId(name) || "plant-care-box"}
-          disabled={madeId !== null}
+          disabled={locked}
           className={inputClass}
         />
       </Field>
@@ -266,7 +270,7 @@ export function NewLaunchForm({
         <select
           value={contact}
           onChange={(e) => chooseContact(e.target.value as RequiredContactDetail)}
-          disabled={madeId !== null}
+          disabled={locked}
           className={inputClass}
         >
           {CONTACT_OPTIONS.map((o) => (
@@ -284,20 +288,20 @@ export function NewLaunchForm({
           max={1000}
           value={spots}
           onChange={(e) => setSpots(e.target.valueAsNumber)}
-          disabled={madeId !== null}
+          disabled={locked}
           className={inputClass}
         />
       </Field>
 
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={leaderboard} disabled={madeId !== null} onChange={(e) => setLeaderboard(e.target.checked)} />
+        <input type="checkbox" checked={leaderboard} disabled={locked} onChange={(e) => setLeaderboard(e.target.checked)} />
         Show a public leaderboard
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
           checked={verify}
-          disabled={madeId !== null}
+          disabled={locked}
           onChange={(e) => {
             setVerify(e.target.checked);
             setVerifyTouched(true);
@@ -315,7 +319,10 @@ export function NewLaunchForm({
 
       {madeId ? (
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
-          <p>{linkFailed ? (ideas ? WORK_COPY.ideaLinkFailed : WORK_COPY.launchLinkFailed) : withOffer ? ideaMessages(ideas).restNotSaved : ideaMessages(ideas).hypothesisNotSaved}</p>
+          <div className="space-y-1">
+            {linkFailed ? <p>{ideas ? WORK_COPY.ideaLinkFailed : WORK_COPY.launchLinkFailed}</p> : null}
+            {withOffer && rest ? <p>{ideaMessages(ideas).restNotSaved}</p> : linkFailed ? null : <p>{ideaMessages(ideas).hypothesisNotSaved}</p>}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {linkFailed ? (
               <button
@@ -326,7 +333,8 @@ export function NewLaunchForm({
               >
                 {WORK_COPY.linkTaskAgain}
               </button>
-            ) : withOffer && rest ? (
+            ) : null}
+            {withOffer && rest ? (
               <button
                 type="button"
                 onClick={() => void saveRestAgain()}

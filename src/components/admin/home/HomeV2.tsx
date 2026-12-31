@@ -264,7 +264,7 @@ export async function HomeV2() {
   const ideas = isIdeaWordsEnabled();
   const words = growthOptions(signals, tenant?.businessProfile?.answers);
   const growth = computeGrowth(signals, words);
-  // The tiles and prompts: a shop or a service has no journeys to show once every stage is running.
+  // The tiles and prompts: a brand with no app has no journeys to show once every stage is running.
   const fits = homeStage(growth, words);
   const current = growth.stages.find((s) => s.key === growth.current) ?? null;
   const position = current ? growth.stages.indexOf(current) + 1 : 0;

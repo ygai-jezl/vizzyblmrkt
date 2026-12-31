@@ -58,7 +58,7 @@ describe("saving what an idea is", () => {
   it("clears a line with null or blanks, and never leaves an old one behind", async () => {
     const db = world();
     await save(db, madeUp("shirts").offer);
-    await save(db, { what: "Shirts", price: "   ", audience: null, yes: null, then: [], claimsOff: madeUp("shirts").offer.claims!.map((c) => c.word) }, T2);
+    await save(db, { what: "Shirts", price: "   ", audience: null, yes: null, then: [], claimsOff: madeUp("shirts").offer.claims!.map(({ word, proof }) => ({ word, proof })) }, T2);
     expect(storedOffer(db)).toMatchObject({ what: "Shirts", price: null, audience: null, yes: null, then: null, claims: null });
   });
 
@@ -125,7 +125,7 @@ describe("a word that needs proof", () => {
     const key = wordsKey({ what: "Organic milkshakes" }, name);
     const start = mergeOffer(undefined, { what: "Organic milkshakes", claimsFound: ["organic"], looked: key }, who, name);
     expect(isUnchecked(start, name)).toBe(false);
-    const off = mergeOffer(start, { what: "Milkshakes", claimsOff: ["organic"] }, who, name);
+    const off = mergeOffer(start, { what: "Milkshakes", claimsOff: [claim("organic", null)] }, who, name);
     expect(off.claims).toBeNull();
     const again = mergeOffer(off, { what: "Organic milkshakes" }, who, name);
     expect(isUnchecked(again, name)).toBe(true);
@@ -134,11 +134,18 @@ describe("a word that needs proof", () => {
   it("a word stays on the list while the lines or the name say it, whatever an older page shows", () => {
     const start = mergeOffer(undefined, { what: "Milkshakes", claimsFound: ["organic"] }, who, "Shakes");
     const theirs = { what: "Organic milkshakes", looked: wordsKey({ what: "Organic milkshakes" }, "Shakes") };
-    const both = mergeOffer(mergeOffer(start, theirs, who, "Shakes"), { claimsOff: ["organic"] }, { userId: "usr_other", nowIso: T2 }, "Shakes");
+    const both = mergeOffer(mergeOffer(start, theirs, who, "Shakes"), { claimsOff: [claim("organic", null)] }, { userId: "usr_other", nowIso: T2 }, "Shakes");
     expect(both.claims).toMatchObject([{ word: "organic", proof: null }]);
     expect(isUnchecked(both, "Shakes")).toBe(false);
-    expect(mergeOffer(start, { claimsOff: ["organic"] }, who, "Organic shakes").claims).toHaveLength(1);
-    expect(mergeOffer(start, { claimsOff: ["organic"] }, who, "Shakes").claims).toBeNull();
+    expect(mergeOffer(start, { claimsOff: [claim("organic", null)] }, who, "Organic shakes").claims).toHaveLength(1);
+    expect(mergeOffer(start, { claimsOff: [claim("organic", null)] }, who, "Shakes").claims).toBeNull();
+  });
+
+  it("a word somebody has proved since stays, though an older page takes it off", () => {
+    const start = mergeOffer(undefined, { what: "Milkshakes", claimsFound: ["vegan"] }, who, "Shakes");
+    const proved = mergeOffer(start, { claims: [claim("vegan", "On the label")] }, { userId: "usr_other", nowIso: T2 }, "Shakes");
+    expect(mergeOffer(proved, { claimsOff: [claim("vegan", null)] }, who, "Shakes").claims).toEqual(proved.claims);
+    expect(mergeOffer(proved, { claimsOff: [claim("Vegan", "On the label")] }, who, "Shakes").claims).toBeNull();
   });
 
   it("says the words haven't been looked at once they, or the idea's name, are any others", () => {
@@ -182,7 +189,7 @@ describe("a word that needs proof", () => {
     expect(over.claims).toHaveLength(OFFER_LIMITS.claims);
     expect(isUnchecked(over, "")).toBe(true);
     // One taken off makes room again.
-    expect(isUnchecked(mergeOffer(over, { claimsOff: ["Word 0"], claims: many(1, 100), looked }, who), "")).toBe(false);
+    expect(isUnchecked(mergeOffer(over, { claimsOff: [claim("Word 0", null)], claims: many(1, 100), looked }, who), "")).toBe(false);
   });
 });
 
@@ -286,10 +293,14 @@ describe("what the brand's ideas say they are", () => {
     expect(ideasRun([only])).toBe("shop");
   });
 
-  it("is nothing where they differ, where one is none of the three, or with the switch off", () => {
+  it("agrees there is no app when one is none of the three, such as a festival", () => {
+    expect(ideasRun([idea("biscuits"), idea("festival")])).toBe("shop");
+    expect(ideasRun([idea("festival"), idea("charity")])).toBe("none");
+    expect(ideasRun([idea("festival"), idea("app")])).toBeUndefined();
+  });
+
+  it("is nothing where one is an app and another isn't, or with the switch off", () => {
     expect(ideasRun([idea("biscuits"), idea("app")])).toBeUndefined();
-    expect(ideasRun([idea("biscuits"), idea("festival")])).toBeUndefined();
-    expect(ideasRun([idea("festival"), idea("charity")])).toBeUndefined();
     expect(ideasRun([])).toBeUndefined();
     vi.stubEnv("IDEA_OFFER_ENABLED", "");
     expect(ideasRun([idea("biscuits")])).toBeUndefined();

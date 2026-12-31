@@ -1,14 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { IdeaOffer as Offer } from "@/lib/types/campaign";
 import type { OfferChange } from "@/lib/ideas/offer";
 import { changeOf, EMPTY_FORM, formOf, saysSomething, type OfferForm } from "@/lib/ideas/offerForm";
 import { foundText, OFFER_COPY } from "@/lib/ideas/offerWords";
 import { isUnchecked } from "@/lib/ideas/wordsKey";
 import { Banner, Button } from "../connect/ui";
-import { IdeaLines, LinesRead, readyToSave, useReading } from "./IdeaLines";
+import { IdeaLines, LinesRead, Problem, readyToSave, useReading } from "./IdeaLines";
 import { WhatAreYouMaking } from "./WhatAreYouMaking";
+
+/** What somebody is typing on the card: the lines being changed, or the one sentence they start with. */
+export interface OfferTyped {
+  /** The lines, and as they were when that began: only what differs is saved. */
+  open: { form: OfferForm; was: Offer | null } | null;
+  sentence: string;
+}
+export const NOTHING_TYPED: OfferTyped = { open: null, sentence: "" };
 
 /**
  * What the idea is, on its card (IDEA_OFFER_ENABLED, Work task 87). Everyone on the team reads the lines;
@@ -19,6 +27,8 @@ export function IdeaOffer({
   name,
   standIn,
   canEdit,
+  typed: { open, sentence },
+  onTyped,
   onSave,
 }: {
   offer: Offer | undefined;
@@ -27,13 +37,14 @@ export function IdeaOffer({
   /** What we use for Who it's for until someone says, as a sentence. */
   standIn: string | null;
   canEdit: boolean;
+  typed: OfferTyped;
+  onTyped: Dispatch<SetStateAction<OfferTyped>>;
   /** Saves the change and gives back the lines as they are now, or null when it didn't save. */
   onSave: (change: OfferChange) => Promise<Offer | null>;
 }) {
   const none = !offer || !(offer.run !== undefined || offer.what || offer.audience || offer.price || offer.yes || offer.then?.length || offer.claims?.length);
-  /** The lines being changed, and as they were when that began: only what differs is saved. */
-  const [open, setOpen] = useState<{ form: OfferForm; was: Offer | null } | null>(null);
-  const [sentence, setSentence] = useState("");
+  const setOpen = (next: OfferTyped["open"]) => onTyped((t) => ({ ...t, open: next }));
+  const setSentence = (next: string) => onTyped((t) => ({ ...t, sentence: next }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asks, setAsks] = useState<string[]>([]);
@@ -41,8 +52,16 @@ export function IdeaOffer({
   const was = open ? open.was : (offer ?? null);
   const setForm = (form: OfferForm) => setOpen({ form, was });
   const reading = useReading(open?.form ?? EMPTY_FORM, name, setForm);
+  // Closing the lines takes the button that was pressed with it, so the keyboard goes on from the one that opens them.
+  const again = useRef<HTMLDivElement>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    if (open === null && closed.current) again.current?.querySelector("button")?.focus({ preventScroll: true });
+    closed.current = false;
+  }, [open]);
 
   function close() {
+    closed.current = true;
     setOpen(null);
     setAsks([]);
     setError(null);
@@ -50,9 +69,12 @@ export function IdeaOffer({
   }
 
   /** Saved. A word just found is asked about there and then, and with none the lines close. */
-  function ask(found: string[], saved: Offer) {
+  function ask(found: string[], saved: Offer, change: OfferChange) {
     reading.clear();
     setAsks(found);
+    // Looked at under another name, or beside lines a colleague has changed since: it still isn't checked.
+    if (change.looked && saved.looked !== change.looked) setError(OFFER_COPY.moved);
+    closed.current = !found.length;
     setOpen(found.length ? { form: formOf(saved), was: saved } : null);
   }
 
@@ -68,7 +90,7 @@ export function IdeaOffer({
     if (!moved) return close();
     // Not saved: the card says so, and what they typed stays here.
     if (!saved) return setForm(ready.form);
-    ask(ready.found, saved);
+    ask(ready.found, saved, ready.change);
   }
 
   async function checkNow() {
@@ -78,7 +100,7 @@ export function IdeaOffer({
     if (why) setError(why);
     const saved = !why && saysSomething(change) ? await onSave(change) : null;
     setBusy(false);
-    if (saved) ask(found, saved);
+    if (saved) ask(found, saved, change);
   }
 
   if (canEdit && open === null && none) {
@@ -89,8 +111,8 @@ export function IdeaOffer({
     const allSaved = asks.length > 0 && !saysSomething(changeOf(open.form, name, open.was));
     return (
       <div className="space-y-3 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
-        {asks.length ? <Banner tone="info">{foundText(asks)}</Banner> : null}
-        {error ? <Banner tone="err">{error}</Banner> : null}
+        <div role="status">{asks.length ? <Banner tone="info">{foundText(asks)}</Banner> : null}</div>
+        <Problem>{error}</Problem>
         <IdeaLines form={open.form} name={name} disabled={working} reading={reading} onChange={setForm} />
         <div className="flex gap-2">
           <Button tone="primary" onClick={() => void save()} disabled={working}>
@@ -116,8 +138,12 @@ export function IdeaOffer({
           ) : null}
         </div>
       ) : null}
-      {error ? <Banner tone="err">{error}</Banner> : null}
-      {canEdit ? <Button onClick={() => setOpen({ form: formOf(offer), was: offer ?? null })}>Change the lines</Button> : null}
+      <Problem>{error}</Problem>
+      {canEdit ? (
+        <div ref={again}>
+          <Button onClick={() => setOpen({ form: formOf(offer), was: offer ?? null })}>Change the lines</Button>
+        </div>
+      ) : null}
     </div>
   );
 }

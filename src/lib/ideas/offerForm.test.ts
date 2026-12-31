@@ -25,7 +25,7 @@ describe("the lines while they're typed", () => {
     const form = formOf(was);
     expect(changeOf({ ...form, price: "£40 a crate" }, "", was)).toEqual({ price: "£40 a crate" });
     expect(changeOf({ ...form, price: "" }, "", was)).toEqual({ price: null });
-    expect(changeOf({ ...form, claims: [{ word: "Organic", has: true, proof: "Certified" }] }, "", was)).toEqual({ claims: [{ word: "Organic", proof: "Certified" }], claimsOff: ["vegan"] });
+    expect(changeOf({ ...form, claims: [{ word: "Organic", has: true, proof: "Certified" }] }, "", was)).toEqual({ claims: [{ word: "Organic", proof: "Certified" }], claimsOff: [{ word: "vegan", proof: "On the label" }] });
     expect(changeOf({ ...form, run: null }, "", was)).toEqual({ run: null });
   });
 
@@ -47,7 +47,8 @@ describe("the lines while they're typed", () => {
   });
 
   it("keeps a yes only with a number, and says when one is missing", () => {
-    expect(["30", "1,200", "1 200", "0", "30 people", "1.5", "-3", ""].map((yesCount) => yesCountOf({ yesCount }))).toEqual([30, 1200, 1200, null, null, null, null, null]);
+    expect(["30", "1200", "1,200", "1 200", "1.200", "1’200", "1.000.000"].map((yesCount) => yesCountOf({ yesCount }))).toEqual([30, 1200, 1200, 1200, 1200, 1200, 1_000_000]);
+    expect(["0", "30 people", "1.5", "1,5", "12.00", "-3", ""].map((yesCount) => yesCountOf({ yesCount }))).toEqual(Array(7).fill(null));
     expect(yesNeedsNumber(typed({ yesWords: "people order" }))).toBe(true);
     expect(yesNeedsNumber(typed({ yesCount: "lots" }))).toBe(true);
     expect(yesNeedsNumber(typed({ yesCount: "30" }))).toBe(false);
@@ -91,7 +92,21 @@ describe("words that need proof", () => {
   it("goes with what was looked at when one is taken off, though the words are the same", () => {
     const words = { what: "Milkshakes", looked: wordsKey({ what: "Milkshakes" }, "Shakes") };
     const was: IdeaOffer = { ...words, claims: [{ word: "organic", proof: null, by: null, at: "" }] };
-    expect(changeOf({ ...formOf(was), claims: [] }, "Shakes", was)).toEqual({ claimsOff: ["organic"], looked: words.looked });
+    expect(changeOf({ ...formOf(was), claims: [] }, "Shakes", was)).toEqual({ claimsOff: [{ word: "organic", proof: null }], looked: words.looked });
+  });
+
+  it("goes with a save that says they were looked at while the lines still say it, as a colleague may have taken it off", () => {
+    const name = "Shakes";
+    const opened = mergeOffer(undefined, { what: "Organic milkshakes", claimsFound: ["organic"], looked: wordsKey({ what: "Organic milkshakes" }, name) }, who, name);
+    const theirs = mergeOffer(opened, changeOf({ ...formOf(opened), what: "Milkshakes", claims: [], looked: wordsKey({ what: "Milkshakes" }, name) }, name, opened), who, name);
+    expect(theirs.claims).toBeNull();
+    // This page still lists it, types it again, and Vizzy looks and finds it.
+    const what = "Organic milkshakes in jars";
+    const change = changeOf({ ...formOf(opened), what, looked: wordsKey({ what }, name) }, name, opened);
+    expect(change).toMatchObject({ what, claimsFound: ["organic"] });
+    expect(mergeOffer(theirs, change, who, name)).toMatchObject({ what, claims: [{ word: "organic", proof: null }] });
+    // One nothing says any more isn't brought back.
+    expect(changeOf({ ...formOf(opened), what: "Shakes", looked: wordsKey({ what: "Shakes" }, name) }, name, opened)).not.toHaveProperty("claimsFound");
   });
 
   it("an answer is never lost when Vizzy looks again, and a new word starts with none", () => {
@@ -116,6 +131,11 @@ describe("what Vizzy read, in the form", () => {
   it("keeps what was typed where it found nothing, which then hasn't been looked at", () => {
     const form = withDraft(typed({ price: "£42, certified", then: [{ id: "st_aaaaaaaa", label: "First crate" }] }), DRAFT, "Shakes");
     expect(form).toMatchObject({ price: "£42, certified", then: [{ id: "st_aaaaaaaa", label: "First crate" }], looked: null });
+  });
+
+  it("keeps what somebody said it is closest to, None of these too", () => {
+    expect(withDraft(typed({ run: "app" }), DRAFT, "").run).toBe("app");
+    expect(withDraft(typed({ run: null }), DRAFT, "").run).toBeNull();
   });
 
   it("an idea nobody has looked at since its words changed starts as not looked at", () => {

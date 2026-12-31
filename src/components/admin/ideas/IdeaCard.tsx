@@ -10,7 +10,7 @@ import { useWords } from "../nav/WordsProvider";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 import { Chip, chipToneClass } from "../people/Chip";
-import { IdeaOffer } from "./IdeaOffer";
+import { IdeaOffer, NOTHING_TYPED, type OfferTyped } from "./IdeaOffer";
 
 /**
  * A launch's idea on its Overview (LAUNCH_IDEAS_ENABLED): the status (saved on click, with who set
@@ -82,6 +82,8 @@ export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerI
   const [error, setError] = useState<string | null>(null);
   // The admin's own pick in the picker, if they made one.
   const [chosen, setChosen] = useState<string | null>(null);
+  // Here and not with the lines, which leave while it is just a list.
+  const [typed, setTyped] = useState<OfferTyped>(NOTHING_TYPED);
   const product = handoffPick(handoff, chosen, idea.productConnectionId);
 
   async function patch(body: Record<string, unknown>): Promise<IdeaReply | null> {
@@ -204,7 +206,7 @@ export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerI
       {closed ? <Banner tone="info">Waitlist closed. Nobody new can join and its emails are paused. It&apos;s under Archived on the list now.</Banner> : null}
 
       {says ? (
-        <IdeaOffer offer={idea.offer} name={says.name} standIn={says.standIn} canEdit={canEdit} onSave={async (offer) => (await patch({ offer }))?.idea?.offer ?? null} />
+        <IdeaOffer offer={idea.offer} name={says.name} standIn={says.standIn} canEdit={canEdit} typed={typed} onTyped={setTyped} onSave={async (offer) => (await patch({ offer }))?.idea?.offer ?? null} />
       ) : null}
 
       <TextPart

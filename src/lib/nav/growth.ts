@@ -18,12 +18,12 @@
  * Idea and its first step "Create an idea". Stage 4 stays "Launch product", and the keys and help
  * anchors keep "launch".
  *
- * A shop or a service (`opts.run`, IDEA_OFFER_ENABLED) has no app to connect, so the last two stages
+ * A shop, a service or a festival (`opts.run`, IDEA_OFFER_ENABLED) has no app to connect, so the last two stages
  * leave its path until it connects something or builds a journey. `growthOptions` (growthOptions.ts)
  * works out both options, so Home, the sidebar's dots, Vizzy and Your next action agree.
  */
 
-import type { ProfileRun } from "@/lib/types/businessProfile";
+import type { BrandRun } from "@/lib/types/businessProfile";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { ideaWord, programmeWord } from "./terms";
 
@@ -43,7 +43,7 @@ export interface GrowthSignals {
    */
   ideaPage?: "waits" | "live";
   /** What the brand's open ideas say they are, where they agree (IDEA_OFFER_ENABLED); absent otherwise. */
-  ideasRun?: ProfileRun;
+  ideasRun?: BrandRun;
   /** Any launch's welcome (nurture) journey is active. */
   welcomeEmailLive: boolean;
   /** Verified + unverified signups across launches; null when unknown. */
@@ -203,12 +203,12 @@ export interface GrowthOptions {
   /** Launches are called Ideas (isIdeaWordsEnabled(), worked out on the server). */
   ideas?: boolean;
   /** What the brand runs, once it or its ideas say (IDEA_OFFER_ENABLED). */
-  run?: ProfileRun;
+  run?: BrandRun;
 }
 
-/** Whether the path has Launch product and Onboard & retain: not for a shop or a service with nothing connected yet. */
+/** Whether the path has Launch product and Onboard & retain: not for a brand that says it has no app, until it connects something. */
 function hasProductStages(s: Pick<GrowthSignals, "lifecycle" | "products" | "journeys">, o: GrowthOptions): boolean {
-  return s.lifecycle && (s.products > 0 || s.journeys > 0 || !(o.run === "shop" || o.run === "service"));
+  return s.lifecycle && (s.products > 0 || s.journeys > 0 || !o.run || o.run === "app");
 }
 
 /** "Create an idea" or "Create a launch": the launch stage's first step, also what other steps need first. */
@@ -454,7 +454,7 @@ export function computeGrowth(s: GrowthSignals, opts: GrowthOptions = {}): Growt
 
 /**
  * The stage Home's tiles and prompts fit: the current one, and null once every stage is done, which
- * reads as Onboard & retain. A shop or a service without that stage keeps to its audience instead.
+ * reads as Onboard & retain. A brand without that stage keeps to its audience instead.
  */
 export function homeStage(growth: Pick<Growth, "stages" | "current">, opts: GrowthOptions): StageKey | null {
   if (growth.current || !opts.run) return growth.current;

@@ -78,7 +78,7 @@ describe("who an idea is for and its tone, picked in the form", () => {
     const labels = [...host.querySelectorAll("label")].map((l) => l.textContent);
     expect(labels).not.toContain("Who it's for");
     expect(labels).not.toContain("Target count");
-    expect(host.textContent).toContain("are on this idea's Overview now.");
+    expect(host.textContent).toContain("are on this idea's Overview now. The target count here was 250.");
     expect(host.querySelector('a[href="/admin/launches/biscuits"]')).not.toBeNull();
     expect(await save()).toEqual(PICKED);
     expect(sent.at(-1)!.targetCount).toBe(250);

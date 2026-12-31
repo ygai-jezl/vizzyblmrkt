@@ -144,6 +144,9 @@ describe("a week the brand was stopped for some of", () => {
     await seedStripe(KILN, db);
     const brand = stopped(["2026-12-08T09:00:00.000Z", "2026-12-08T10:00:00.000Z"]);
     expect(await countWeek(KILN, brand, PAYMENTS, WEEK, deps())).toEqual({ state: "counted", value: 700, currency: "GBP" });
+    await seedSite(KILN, db);
+    const site = deps({ catalog: siteCatalog, live: siteLive([{ action: "order_placed", on: "2026-12-07" }, { action: "order_placed", on: "2026-12-09" }], { now: NOW }) });
+    expect(await countWeek(KILN, brand, { ...ORDERS, at }, WEEK, site)).toMatchObject({ state: "counted", value: 2 });
   });
 });
 

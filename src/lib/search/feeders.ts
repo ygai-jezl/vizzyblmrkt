@@ -595,7 +595,7 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   await read(["repo_map"], async () => {
     const out: SearchStub[] = [];
     for (const conn of await repo.productConnections.find({ limit: 50 })) {
-      // Never a proposal from Base44's AI that no one reviewed (mapIsUsable).
+      // Never a proposal from an app builder's AI that no one reviewed (mapIsUsable).
       const latest = await latestUsableMap(ctx, conn.id);
       const src = latest ? repoMapSource(latest) : null;
       if (src) out.push(stubOf(src));

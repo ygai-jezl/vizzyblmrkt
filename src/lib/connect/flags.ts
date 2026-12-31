@@ -1,4 +1,5 @@
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isMcpSignInEnabled } from "@/lib/work/flags";
 import { isApiV2Enabled } from "./v2/flags";
 
 /**
@@ -39,4 +40,15 @@ export function isN8nConnectEnabled(): boolean {
  */
 export function isBase44McpEnabled(): boolean {
   return process.env.BASE44_MCP_ENABLED === "true" && isBase44ConnectEnabled() && isSitesMcpEnabled();
+}
+
+/**
+ * YouGrow inside Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED): Lovable signs in to YouGrow, with no
+ * key, and its Allow page has a tick for the products a brand built in Lovable. Ticked, the Sites server
+ * has get_connect_kit, check_connection and propose_catalog for them. Needs Built with Lovable (the
+ * connections these tools read), the Sites server (where they live) and apps signing in (how Lovable
+ * connects). Off: Lovable signs in as any other app does, and one that had Products no longer opens it.
+ */
+export function isLovableMcpEnabled(): boolean {
+  return process.env.LOVABLE_MCP_ENABLED === "true" && isLovableConnectEnabled() && isSitesMcpEnabled() && isMcpSignInEnabled();
 }

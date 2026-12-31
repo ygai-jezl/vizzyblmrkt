@@ -65,11 +65,13 @@ async function stateOf(person: Person) {
 
 async function callYouGrow(secret: string | undefined, method: string, path: string, body?: unknown) {
   if (!secret) throw new Error("${LOVABLE_SECRET} is not set");
+  // Erasing someone takes longer than sending them: YouGrow clears them out of everywhere it keeps them.
+  const waitFor = path === "batch" ? 60_000 : method === "DELETE" ? 30_000 : 10_000;
   const res = await fetch(\`\${ORIGIN}/api/v2/users/\${path}\`, {
     method,
     headers: { authorization: \`Basic \${btoa(\`\${KEY_ID}:\${secret}\`)}\`, "content-type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "batch" ? 60_000 : 10_000),
+    signal: AbortSignal.timeout(waitFor),
   });
   if (!res.ok) throw new Error(\`\${res.status} \${(await res.text()).slice(0, 300)}\`);
   return res;
@@ -145,6 +147,13 @@ export const ${LOVABLE_FUNCTION} = createServerFn({ method: "POST" })
   });`;
 }
 
+/**
+ * The top of each edge function. Supabase retires its anon and service_role keys in early 2027
+ * (supabase.com/docs/guides/api/api-keys), and the two names every example reads hold those. A function that
+ * reads only them would one day find no one signed in and send no one, so it takes the newer ones first. A
+ * self hosted Supabase can have the newer name with an empty key in it, and a changed key can have a name of
+ * its own.
+ */
 const edgeHead = (imports: string) => `import { createClient } from "npm:@supabase/supabase-js@2";
 import { ${imports} } from "../_shared/yougrow.ts";
 
@@ -153,7 +162,12 @@ const cors = (req: Request) => ({
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": req.headers.get("Access-Control-Request-Headers") ?? "authorization, content-type",
 });
-const tokenOf = (req: Request) => (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");`;
+const tokenOf = (req: Request) => (req.headers.get("Authorization") ?? "").replace(/^Bearer\\s+/i, "");
+// One of this app's own keys, which its backend gives every function: the newer kind where there is one.
+const appKey = (newer: string, older: string) => {
+  const keys = JSON.parse(Deno.env.get(newer) || "{}");
+  return keys.default || Object.values(keys)[0] || Deno.env.get(older);
+};`;
 
 /** An older app: an edge function, on the built-in backend. */
 export function lovableOlderCode(): string {
@@ -163,7 +177,7 @@ export function lovableOlderCode(): string {
 Deno.serve(async (req) => {
   const headers = cors(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers });
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, appKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY"));
   const { data } = await supabase.auth.getUser(tokenOf(req));
   if (!data.user) return Response.json({ error: "sign_in_first" }, { status: 401, headers });
   return Response.json({ ok: await sendPerson(Deno.env.get("${LOVABLE_SECRET}"), data.user) }, { headers });
@@ -235,7 +249,7 @@ ${owner}
 Deno.serve(async (req) => {
   const headers = cors(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers });
-  const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const admin = createClient(Deno.env.get("SUPABASE_URL")!, appKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY"));
   const { data: me } = await admin.auth.getUser(tokenOf(req));
   if (me.user?.id !== OWNER_ID) return Response.json({ error: "owner_only" }, { status: 403, headers });
 
@@ -256,18 +270,24 @@ await removePerson(process.env.${LOVABLE_SECRET}, userId); // An older app: Deno
 }
 
 /**
- * The waitlist's script in every page's head, on each stack, with the tag that proves a lovable.app
- * address when there is one. A newer app has no index.html: its root route's `head()` writes the head,
- * and the server sends it with the page, so the tag check finds it there (lovableCode.test.ts).
+ * The waitlist's script in every page's head, on each stack, with the brand's look when one is picked
+ * (`css`) and the tag that proves a lovable.app address when there is one. A newer app has no index.html:
+ * its root route's `head()` writes the head, and the server sends it with the page, so the tag check
+ * finds it there (lovableCode.test.ts).
  */
-export function lovableHeadCode(stack: "newer" | "older", o: { script: string; tag?: { name: string; content: string } }): string {
+export function lovableHeadCode(stack: "newer" | "older", o: { script: string; css?: string | null; tag?: { name: string; content: string } }): string {
   if (stack === "older") {
-    return [...(o.tag ? [`<meta name="${o.tag.name}" content="${o.tag.content}">`] : []), `<script src="${o.script}" defer></script>`].join("\n");
+    return [
+      ...(o.tag ? [`<meta name="${o.tag.name}" content="${o.tag.content}">`] : []),
+      ...(o.css ? [`<link rel="stylesheet" href="${o.css}">`] : []),
+      `<script src="${o.script}" defer></script>`,
+    ].join("\n");
   }
   return [
     "// Add these to what the root route's head() already gives.",
     "head: () => ({",
     ...(o.tag ? [`  meta: [{ name: "${o.tag.name}", content: "${o.tag.content}" }],`] : []),
+    ...(o.css ? [`  links: [{ rel: "stylesheet", href: "${o.css}" }],`] : []),
     `  scripts: [{ src: "${o.script}", defer: true }],`,
     "}),",
   ].join("\n");

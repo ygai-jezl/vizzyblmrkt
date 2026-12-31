@@ -10,7 +10,7 @@ import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
+import { PRODUCTS_WORDS, SHARED_DAILY_CAP } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
@@ -168,8 +168,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it, so add it only
             to a workspace your own team uses. It&apos;s on <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other
             keys, where you can stop it. If Base44&apos;s AI proposes your app&apos;s steps, they wait on your product&apos;s{" "}
-            <strong>Learn from repo</strong> tab, marked <strong>{W.learn.from}</strong>. Tick what&apos;s right, then add it to the
-            catalog: nothing changes until you do.
+            <strong>Learn from repo</strong> tab, marked <strong>{W.learn.from}</strong>. New ones come ticked: untick what isn&apos;t
+            right, then add the rest to the catalog. Nothing changes until you do.
           </P>
         </>
       ) : null}
@@ -291,7 +291,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
                 ],
                 [PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Base44&apos;s AI again.</>],
                 [PRODUCTS_WORDS.learning, "Nothing to do: ask Base44's AI again once Learn from repo has finished."],
-                [PRODUCTS_WORDS.dailyCap, "Nothing to do: review the proposal that's waiting, or ask again tomorrow."],
+                // With Lovable's AI on too, the two share the day's limit, so its message names neither.
+                [builders.lovableAi ? SHARED_DAILY_CAP : PRODUCTS_WORDS.dailyCap, "Nothing to do: review the proposal that's waiting, or ask again tomorrow."],
               ] as Array<[string, ReactNode]>)
             : []),
           [

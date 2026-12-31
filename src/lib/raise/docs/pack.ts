@@ -141,7 +141,7 @@ async function siteDefault(ctx: TenantContext, question: string, db?: FirestoreL
 async function repoDefault(ctx: TenantContext, db?: FirestoreLike): Promise<RepoMap[]> {
   const out: RepoMap[] = [];
   for (const conn of await forTenant(ctx, db).productConnections.find({ limit: 20 })) {
-    // Never a proposal from Base44's AI that no one reviewed (mapIsUsable).
+    // Never a proposal from an app builder's AI that no one reviewed (mapIsUsable).
     const latest = await latestUsableMap(ctx, conn.id, db);
     const map = latest ? readMap(latest) : null;
     if (latest && map) out.push({ name: latest.productName || "your product", connectionId: conn.id, map, at: latest.finishedAt ?? latest.createdAt });

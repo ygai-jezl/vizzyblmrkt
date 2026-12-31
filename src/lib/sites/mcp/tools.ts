@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
-import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
+import { aiBuilderOf, isBuilderAiOn } from "@/lib/connect/builders/on";
 import type { BuiltPageStores, TenantContext } from "@/lib/tenant";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { PageReader } from "../pageCheck";
@@ -12,7 +12,7 @@ import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { tenantMayHost } from "../built/access";
 import { UPLOAD_WORDS } from "../built/words";
 import { isSitesHostingEnabled } from "../flags";
-import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
+import { PRODUCTS_FOR, PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_TOOL_NOTE } from "./words";
 
 /**
  * The Sites tools (slice 4): what YouGrow's Sites server offers an AI editor such as Antigravity,
@@ -58,12 +58,17 @@ export interface SitesTool<I extends z.ZodType = z.ZodType> {
   description: string;
   kind: "read" | "write";
   /**
-   * "products": a Products tool (Work task 34), for a key with Products ticked. With
-   * BASE44_MCP_ENABLED or LIFECYCLE_ENABLED off, the server doesn't offer it at all.
+   * "products": a Products tool (Work tasks 34 and 85), for the AI of the app builder in `builder`, with
+   * Products ticked. While that builder's AI is off here, the server doesn't offer it at all.
    * "hosting": a hosting tool (Work task 28), for a brand this copy lets host. With
    * SITES_HOSTING_ENABLED off, the server doesn't offer it at all.
    */
   needs?: "products" | "hosting";
+  /**
+   * The app builder a Products tool is for. Each has its own three, under the same names, which read only
+   * the products built with it. The caller's builder picks which it gets, so no caller sees two of a name.
+   */
+  builder?: BuiltWithPlatform;
   input: I;
   run: (call: SitesCall, args: z.infer<I>) => Promise<SitesAnswer>;
 }
@@ -84,32 +89,43 @@ const invalid = (error: z.ZodError): SitesRefusal => ({
   issues: error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "input"}: ${i.message}`),
 });
 
-/** Whether this copy offers the Products tools: Base44 inside its AI, and product connections, both on. */
-export function productsToolsOn(): boolean {
-  return isBase44McpEnabled() && isLifecycleEnabled();
+/** Whether this copy offers the tool at all, whoever asks. */
+const offered = (t: SitesTool) => (t.needs === "products" ? t.builder !== undefined && isBuilderAiOn(t.builder) : t.needs === "hosting" ? isSitesHostingEnabled() : true);
+
+/** The builder whose products the call may read: the one whose AI is calling, with Products ticked. Null for any other. */
+export function productsBuilderFor(call: Pick<SitesCall, "key">): BuiltWithPlatform | null {
+  return keyOpens(call.key, "products") ? (aiBuilderOf(call.key)?.id ?? null) : null;
 }
 
-/** Whether this copy offers the tool at all, whoever asks. */
-const offered = (t: SitesTool) => (t.needs === "products" ? productsToolsOn() : t.needs === "hosting" ? isSitesHostingEnabled() : true);
-
 /**
- * Whether the key may use the tool for what it opens: a Products tool needs a Base44 key with
- * Products ticked, and a hosting tool a brand this copy lets host. Base44 hosts its own apps, so its
- * keys get no hosting tools.
+ * Whether the key may use the tool for what it opens: a Products tool needs the AI of the builder it is
+ * for, with Products ticked, and a hosting tool a brand this copy lets host. Base44 hosts its own apps,
+ * so its keys get no hosting tools.
  */
 function opensTool(call: Pick<SitesCall, "key" | "brand">, t: SitesTool): boolean {
-  if (t.needs === "products") return call.key.app === "base44" && keyOpens(call.key, "products");
+  if (t.needs === "products") return t.builder !== undefined && t.builder === productsBuilderFor(call);
   if (t.needs === "hosting") return hostsFor(call);
   return true;
+}
+
+/**
+ * The tool a call names, or null. Each builder's AI has its own Products tools under the same names, so
+ * the caller's own comes first. A connection marked as one builder's never gets another's answer: while
+ * its own are switched off there is no such tool, and a key for another builder is no help to it.
+ */
+function toolNamed(call: Pick<SitesCall, "key">, tools: readonly SitesTool[], name: string): SitesTool | null {
+  const mark = call.key.signIn?.builder;
+  const named = tools.filter((t) => t.name === name && offered(t) && (!mark || !t.builder || t.builder === mark));
+  const own = aiBuilderOf(call.key)?.id;
+  return named.find((t) => t.builder !== undefined && t.builder === own) ?? named[0] ?? null;
 }
 
 /** Whether the hosting tools are there for the key: its instructions say so only then. */
 export const hostsFor = (call: Pick<SitesCall, "key" | "brand">): boolean => call.key.app !== "base44" && tenantMayHost(call.brand);
 
 /**
- * The tools a key sees: the reads, and the writes when it may write back now; a Products tool only
- * when this copy offers them and the key has Products ticked; a hosting tool only for a brand that
- * may host.
+ * The tools a key sees: the reads, and the writes when it may write back now; a Products tool only for
+ * the AI of the builder it is for, with Products ticked; a hosting tool only for a brand that may host.
  */
 export async function sitesToolsFor(call: Pick<SitesCall, "access" | "key" | "brand">, tools: readonly SitesTool[]): Promise<readonly SitesTool[]> {
   const writes = (await call.access()) === "write";
@@ -122,12 +138,20 @@ export async function sitesToolsFor(call: Pick<SitesCall, "access" | "key" | "br
  * null, and so does a Products or a hosting tool while this copy doesn't offer them.
  */
 export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[], name: string, args: Record<string, unknown>): Promise<SitesAnswer | null> {
-  const t = tools.find((x) => x.name === name);
-  if (!t || !offered(t)) return null;
-  if (!opensTool(call, t)) return t.needs === "hosting" ? { ok: false, status: 403, error: "not_allowed", message: UPLOAD_WORDS.notAllowed } : { ok: false, status: 403, error: "no_products", message: PRODUCTS_WORDS.noProducts };
+  const t = toolNamed(call, tools, name);
+  if (!t) return null;
+  if (!opensTool(call, t)) {
+    if (t.needs === "hosting") return { ok: false, status: 403, error: "not_allowed", message: UPLOAD_WORDS.notAllowed };
+    const words = (t.builder && PRODUCTS_FOR[t.builder]?.words) ?? PRODUCTS_WORDS;
+    return { ok: false, status: 403, error: "no_products", message: words.noProducts };
+  }
   if (t.kind === "write") {
     const access = await call.access();
-    if (access !== "write") return { ok: false, status: 403, error: access, message: KEY_CALL_MESSAGES[access] };
+    if (access !== "write") {
+      // A builder's AI that signed in has no Work key to make again, so it hears what to do in its own words.
+      const own = t.builder ? PRODUCTS_FOR[t.builder]?.words.readOnly : undefined;
+      return { ok: false, status: 403, error: access, message: own ?? KEY_CALL_MESSAGES[access] };
+    }
     // The same write limit as Work's tools, under the same name, so a key's writes count once across both servers.
     const limit = call.deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: call.deps.controlDb }));
     if (await limit(`key:${call.key.id}`, KEY_WRITE_LIMIT)) return { ok: false, status: 429, error: "writes_limited", message: KEY_CALL_MESSAGES.writes_limited };

@@ -44,6 +44,10 @@ export const ALLOW_WORDS = {
   titleChecked: "Connect an app to YouGrow",
   address: "Its address",
   addressWhy: "Anyone who can put a file at this address can act as this app. Allow it only if you know the address.",
+  /** After addressWhy while the Products tick shows (ADR-0061): someone else could have begun the sign in and sent the link. */
+  addedYourself: "And only if you added it yourself just now.",
+  /** While the Products tick shows (ADR-0061): a stranger's server, added in the builder, can send people here and be handed what they allow. */
+  addedAddress: (builder: string, address: string) => `The address you added in ${builder} must be ${address}. If you added another one, press Cancel: whoever runs it would get what you allow here.`,
   callsItself: (name: string) => `It calls itself “${name}”. YouGrow checked its address, not its name.`,
   unverified: "Unverified",
   unverifiedWhy: "YouGrow can't check who made this app: it named itself. Allow it only if you added it yourself just now.",
@@ -57,6 +61,9 @@ export const ALLOW_WORDS = {
   readOnlyBrand: "Read only on this brand's plan",
   connected: (servers: string, server: string) => `Already connected to ${servers} here. Allow adds ${server} to the same connection, and the access you pick covers both.`,
   itCan: "It can",
+  /** The tick for an app builder's AI (Work task 85): only the sign in that goes back to that builder shows it. */
+  products: "Products",
+  productsTick: (builder: string) => `Let it help with the products you built in ${builder}.`,
   access: "Access",
   readWrite: "Read and make changes",
   readOnly: "Read only",
@@ -101,5 +108,11 @@ export const SIGN_IN_CAN: Record<SignInServer, { read: readonly string[]; write:
     never: "It can't approve, close or delete anything: those stay with people.",
   },
 };
+
+/** What an app builder's AI can do as well while Products is ticked (Work task 85): the second only when it makes changes. */
+export const PRODUCTS_CAN = {
+  read: (builder: string) => `Read and check this brand's ${builder} products.`,
+  write: "Propose their getting started steps for you to review, if you're an admin.",
+} as const;
 
 export const SERVER_NAME: Record<SignInServer, string> = { sites: "Sites", work: "Work" };

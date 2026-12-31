@@ -787,7 +787,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         </li>
       </UL>
 
-      {mcpSignIn ? <SignedInApps /> : null}
+      {mcpSignIn ? <SignedInApps lovableAi={builders.lovableAi === true} /> : null}
 
       <H2 id="limits">Limits</H2>
       <Pairs
@@ -909,8 +909,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
 const DISCONNECT_EXAMPLE = disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" });
 const days = (ms: number) => n(ms / 86_400_000);
 
-/** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9). */
-function SignedInApps() {
+/** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9), and Lovable's AI among them (LOVABLE_MCP_ENABLED). */
+function SignedInApps({ lovableAi }: { lovableAi: boolean }) {
   return (
     <>
       <H2 id="connected-apps">Apps that sign in</H2>
@@ -955,6 +955,14 @@ function SignedInApps() {
           If a copy of a sign in is used after the app moved on, YouGrow takes it as stolen and ends the connection. Two windows of
           one app sharing a sign in can do this too, if both renew it at once. Sign in again in the app to connect it again.
         </li>
+        {lovableAi ? (
+          <li>
+            Lovable&apos;s AI signs in this way too. When it signs in to Sites, its page has a tick for{" "}
+            <strong>{ALLOW_WORDS.products}</strong>, which no other app&apos;s has: &quot;{ALLOW_WORDS.productsTick("Lovable")}&quot; The
+            steps are in{" "}
+            <Open href="/help/grow-your-lovable-app#lovable-ai">Grow your Lovable app</Open>.
+          </li>
+        ) : null}
         <li>If you press {ALLOW_WORDS.cancel}, nothing is connected and the app is told so.</li>
         <li>Apps sign in at your copy of YouGrow&apos;s main address. Added at any other address of it, the servers ask for a key instead.</li>
       </UL>

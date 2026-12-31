@@ -170,15 +170,17 @@ async function actingAs(key: WorkKey, now: Date, deps: WorkKeyAuthDeps, via: "ke
 }
 
 /**
- * A sign in token for `server`, to its connection. A connection cached before it was joined to
- * this server is read again once, so a second server's token works on every instance at once.
+ * A sign in token for `server`, to its connection. A token made since the connection was last read here
+ * may come from a sign in that changed it, so it is read again once: a second server's token works on
+ * every instance at once, and so does what the person chose this time (its access, Products).
  */
 async function authenticateSignIn(bearer: string, server: SignInServer, now: Date, deps: WorkKeyAuthDeps): Promise<WorkKeyAuth> {
   const nowMs = now.getTime();
   const token = await tokenById(fingerprint(bearer), nowMs, deps.controlDb);
   if (!token || token.kind !== "access" || token.server !== server || Date.parse(token.expiresAt) <= nowMs) return refused("sign_in_ended");
   let key = await keyById(token.grantId, nowMs, deps.controlDb);
-  if (key && !keyOpens(key, server)) {
+  const readAt = (keyCache.get(token.grantId)?.until ?? nowMs) - KEY_CACHE_MS;
+  if (key && (!keyOpens(key, server) || Date.parse(token.createdAt) > readAt)) {
     key = await getWorkKey(token.grantId, deps.controlDb);
     remember(token.grantId, key, nowMs + (key ? KEY_CACHE_MS : UNKNOWN_KEY_CACHE_MS));
   }

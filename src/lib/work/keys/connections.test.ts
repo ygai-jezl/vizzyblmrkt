@@ -7,6 +7,7 @@ import { storedConnection, storedKey, storedToken } from "../testing/keys";
 import { __resetWorkKeyCaches, authenticateWorkKey } from "./auth";
 import { keysScreen } from "./screen";
 import { listWorkKeys, makeWorkKey, MakeWorkKeyBodySchema, revokeWorkKey, type WorkKeyDeps } from "./service";
+import { keyOpensLine } from "./words";
 
 // Apps connected by signing in (website builder 9, MCP_SIGN_IN_ENABLED) on the Work keys page and
 // its service, on the made up world: Lumen, owned by Nina, with Lumen Notes (Sam a member) and
@@ -52,6 +53,17 @@ describe("the page lists connected apps apart from keys", () => {
     });
     // Nothing about a token, a hash or a key's last characters reaches the page.
     expect(JSON.stringify(s.apps)).not.toMatch(/yg[aroq]_|hash|hint/);
+  });
+
+  it("says what Lovable's opens in one list, with Products beside the servers (Work task 85)", async () => {
+    const signIn = { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev", builder: "lovable" };
+    await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Lovable", permissions: ["sites", "products"], signIn } });
+    await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Lovable too", permissions: ["work", "sites", "products"], signIn } });
+    const s = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
+    expect(s.apps?.map((a) => a.meta).sort()).toEqual(["Sites and Products · Read and make changes · Lumen Notes", "Work, Sites and Products · Read and make changes · Lumen Notes"]);
+    expect(keyOpensLine(["work", "sites", "products"])).toContain("Work, Sites and Products");
+    expect(keyOpensLine(["work", "sites", "products"])).not.toContain("not Work");
+    expect(keyOpensLine(["sites", "products"])).toContain("not Work");
   });
 
   it("leaves out apps that were disconnected or are past their year", async () => {

@@ -125,7 +125,8 @@ describe("the Lovable prompt", () => {
   it("asks for nothing that needs the app published before the hand off, which asks for it", () => {
     const p = buildLovablePrompt(input);
     const handOff = p.indexOf("Hand off");
-    expect(p.slice(0, handOff)).not.toMatch(/publish/i);
+    // SUPABASE_PUBLISHABLE_KEYS, in an older app's code, is a name and not a step.
+    expect(p.slice(0, handOff)).not.toMatch(/publish(?!able)/i);
     expect(p.slice(handOff)).toContain("Tell me to publish, since the live app has the secret and the new code only after that");
     expect(p.slice(handOff)).toContain("If there is a mobile app, tell me it sends people only once I've put out a new version of it and they've installed it.");
     expect(p).toContain("a new test account, signed in to the preview, shows in YouGrow");

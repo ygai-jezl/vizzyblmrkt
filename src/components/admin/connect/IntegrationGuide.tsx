@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, Info } from "lucide-react";
 import { builderOf, builderPromptOf } from "@/lib/connect/builders";
+import type { BuilderSignIn } from "@/lib/connect/builders/signIn";
 import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/connect/integrationGuide";
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
@@ -60,12 +61,15 @@ function FieldList({ fields }: { fields: GuideField[] }) {
 export function IntegrationGuide({
   connection,
   base44Ai = null,
+  signIn = {},
   canEdit = false,
   logo = false,
   onSaved,
 }: {
   connection: PublicConnection;
   base44Ai?: Base44Ai | null;
+  /** The address a builder's AI adds to sign in, for the ones that do. */
+  signIn?: BuilderSignIn;
   /** Make a new secret, in a builder's panel. */
   canEdit?: boolean;
   /** A builder's own logo beside its panel's title (newBuildersOn). */
@@ -93,7 +97,15 @@ export function IntegrationGuide({
   return (
     <div className="space-y-4">
       {builder ? (
-        <BuilderConnection builder={builder} connection={connection} canEdit={canEdit} ai={builder.id === "base44" ? base44Ai : null} logo={logo} onSaved={onSaved} />
+        <BuilderConnection
+          builder={builder}
+          connection={connection}
+          canEdit={canEdit}
+          ai={builder.id === "base44" ? base44Ai : null}
+          signInAt={signIn[builder.id] ?? null}
+          logo={logo}
+          onSaved={onSaved}
+        />
       ) : null}
       <Section
         title="Integration guide"

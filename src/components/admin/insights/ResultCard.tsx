@@ -156,9 +156,11 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
           {week.missing ? (
             <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
               {W.noNumber}. {missingInWords(week.missing, timeZone)}{" "}
-              <Link href={week.missing.href} className={LINK}>
-                {W.checkTool}
-              </Link>
+              {week.missing.href ? (
+                <Link href={week.missing.href} className={LINK}>
+                  {W.checkTool}
+                </Link>
+              ) : null}
             </p>
           ) : null}
           {countNotes(week).map((note) => (

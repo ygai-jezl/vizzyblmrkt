@@ -109,6 +109,7 @@ describe("a week in words", () => {
     expect(say("never_sent")).toBe("Stripe hasn't sent this yet, so there's nothing to count.");
     expect(say("currency")).toBe("Stripe gave amounts in more than one currency, or in none, so they can't be added up.");
     expect(say("partial")).toBe("Stripe answered, but not with every day of the week.");
+    expect(say("brand_stopped")).toBe("Your brand was stopped for some of that week, so a count would be too low.");
   });
 
   it("says a week's own reason of the day it was looked at, as it may have been put right since", () => {
@@ -121,10 +122,11 @@ describe("a week in words", () => {
     expect(say("test_copy")).toBe("When we looked on 18 November, Kiln Club was marked as a test copy, so what happened in it wasn't counted.");
     expect(say("never_sent")).toBe("When we looked on 18 November, Kiln Club hadn't sent this yet, so there was nothing to count.");
     // These are of the week itself, or never change.
-    expect([say("gone", "2026-11-09T09:00:00.000Z"), say("currency"), say("partial")]).toEqual([
+    expect([say("gone", "2026-11-09T09:00:00.000Z"), say("currency"), say("partial"), say("brand_stopped")]).toEqual([
       "Kiln Club was disconnected on 9 November. If it's connected again, pick your number again.",
       "Kiln Club gave amounts in more than one currency, or in none, so they can't be added up.",
       "Kiln Club answered, but not with every day of the week.",
+      "Your brand was stopped for some of that week, so a count would be too low.",
     ]);
     expect(say("failed", "2025-10-06T09:00:00.000Z")).toContain("since 6 October 2025.");
   });

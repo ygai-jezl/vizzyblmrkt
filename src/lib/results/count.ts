@@ -9,6 +9,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ProductConnection } from "@/lib/types/productConnection";
+import type { Tenant } from "@/lib/types/tenant";
 import { PAYMENTS_SOURCE, type OptionDeps } from "./options";
 import { countSignups } from "./signups";
 import { weekOf, type ResultWeek } from "./week";
@@ -40,7 +41,9 @@ export type MissingWhy =
   /** It gave amounts in no currency, or in more than one. */
   | "currency"
   /** It answered, but not with every day of the week. */
-  | "partial";
+  | "partial"
+  /** The brand was stopped for some of the week, and nothing that came to YouGrow then was kept. */
+  | "brand_stopped";
 
 export interface WeekMissing {
   /** The tool's or the product's name. */
@@ -48,8 +51,8 @@ export interface WeekMissing {
   why: MissingWhy;
   /** Since when, where that is known. */
   since: string | null;
-  /** Where to put it right. */
-  href: string;
+  /** Where to put it right. Null when nobody here can. */
+  href: string | null;
 }
 
 export type WeekCount =
@@ -71,6 +74,12 @@ export interface CountDeps extends OptionDeps {
   /** Whether it may not be because the tool took so long over what it was asked before: its doing, not YouGrow's. */
   tooSlow?: () => boolean;
 }
+
+/** What counting a week needs to know of the brand. */
+export type CountedBrand = Pick<Tenant, "createdAt" | "stops">;
+
+/** Whether the brand was stopped at any time in a week and started again since. */
+const stoppedIn = ({ stops = [] }: CountedBrand, week: ResultWeek): boolean => stops.some((s) => s.from < week.end && s.to > week.start);
 
 /** Whether a week could be counted from something that began at a moment: whole, from a day part way through, or not at all. */
 function countedSince(began: string, week: ResultWeek): { countedFrom?: string } | null {
@@ -177,8 +186,10 @@ async function paymentsIn(ctx: TenantContext, pick: ResultPick, connectionId: st
 }
 
 /** The brand's number in one week. Throws when our own records couldn't be read. */
-export function countWeek(ctx: TenantContext, brand: { createdAt: string }, pick: ResultPick, week: ResultWeek, deps: CountDeps = {}): Promise<WeekCount> {
+export async function countWeek(ctx: TenantContext, brand: CountedBrand, pick: ResultPick, week: ResultWeek, deps: CountDeps = {}): Promise<WeekCount> {
   const n = pick.number;
-  if (n.kind === "signups") return signupsIn(ctx, brand.createdAt, week, deps);
-  return n.kind === "event" ? eventsIn(ctx, pick, n, week, deps) : paymentsIn(ctx, pick, n.connectionId, week, deps);
+  if (n.kind === "payments") return paymentsIn(ctx, pick, n.connectionId, week, deps);
+  const count = await (n.kind === "signups" ? signupsIn(ctx, brand.createdAt, week, deps) : eventsIn(ctx, pick, n, week, deps));
+  // YouGrow takes these in itself, and took none while the brand was stopped. A tool goes on counting its own.
+  return count.state === "counted" && stoppedIn(brand, week) ? { state: "missing", missing: { tool: pick.source, why: "brand_stopped", since: null, href: null } } : count;
 }

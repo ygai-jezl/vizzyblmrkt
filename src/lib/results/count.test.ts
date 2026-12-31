@@ -106,6 +106,45 @@ describe("sign-ups in a week", () => {
   });
 });
 
+describe("a week the brand was stopped for some of", () => {
+  const stopped = (...stops: Array<[from: string, to: string]>) => ({ ...BRAND, stops: stops.map(([from, to]) => ({ from, to })) });
+  const none = (tool: string) => ({ state: "missing", missing: { tool, why: "brand_stopped", since: null, href: null } });
+  beforeEach(() => {
+    seedApp(db);
+    signup("2026-12-10T12:00:00.000Z");
+    booking("2026-10-20T12:00:00.000Z");
+    booking("2026-12-10T12:00:00.000Z");
+  });
+
+  it("has no number for what YouGrow takes in itself, however short the stop was", async () => {
+    for (const stop of [["2026-12-08T09:00:00.000Z", "2026-12-08T09:10:00.000Z"], ["2026-11-02T09:00:00.000Z", "2026-12-07T00:00:00.001Z"], ["2026-12-13T23:59:59.999Z", "2026-12-15T09:00:00.000Z"], ["2026-11-02T09:00:00.000Z", "2026-12-15T09:00:00.000Z"]] as const) {
+      expect(await countWeek(KILN, stopped([...stop]), SIGNUPS, WEEK, deps()), stop[0]).toEqual(none("YouGrow"));
+      expect(await countWeek(KILN, stopped([...stop]), EVENT, WEEK, deps()), stop[0]).toEqual(none("Kiln Club"));
+    }
+    // An older stop beside it changes nothing.
+    expect(await countWeek(KILN, stopped(["2026-10-01T09:00:00.000Z", "2026-10-02T09:00:00.000Z"], ["2026-12-08T09:00:00.000Z", "2026-12-08T10:00:00.000Z"]), SIGNUPS, WEEK, deps())).toEqual(none("YouGrow"));
+  });
+
+  it("is counted when the stop ended as it began, or began as it ended", async () => {
+    const brand = stopped(["2026-12-01T09:00:00.000Z", "2026-12-07T00:00:00.000Z"], ["2026-12-14T00:00:00.000Z", "2026-12-15T09:00:00.000Z"]);
+    expect(await countWeek(KILN, brand, SIGNUPS, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+    expect(await countWeek(KILN, brand, EVENT, WEEK, deps())).toEqual({ state: "counted", value: 1 });
+  });
+
+  it("keeps the reason it would have had anyway", async () => {
+    const brand = stopped(["2026-12-08T09:00:00.000Z", "2026-12-08T10:00:00.000Z"]);
+    expect(await countWeek(KILN, { ...brand, createdAt: "2026-12-14T00:00:00.000Z" }, SIGNUPS, WEEK, deps())).toEqual({ state: "before" });
+    seedApp(db, CLUB, { status: "revoked", updatedAt: "2026-12-09T10:00:00.000Z" });
+    expect(await countWeek(KILN, brand, EVENT, WEEK, deps())).toMatchObject({ state: "missing", missing: { why: "gone" } });
+  });
+
+  it("still has what a tool counted, as that went on", async () => {
+    await seedStripe(KILN, db);
+    const brand = stopped(["2026-12-08T09:00:00.000Z", "2026-12-08T10:00:00.000Z"]);
+    expect(await countWeek(KILN, brand, PAYMENTS, WEEK, deps())).toEqual({ state: "counted", value: 700, currency: "GBP" });
+  });
+});
+
 describe("an app's own event in a week", () => {
   beforeEach(() => {
     seedApp(db);

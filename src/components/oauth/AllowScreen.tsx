@@ -13,6 +13,7 @@ import {
   PAGE_REFUSAL_TITLE,
   PAGE_REFUSALS,
   pageRefusalForMaker,
+  PRODUCTS_CAN,
   SERVER_NAME,
   SIGN_IN_CAN,
   STALE_WORDS,
@@ -47,6 +48,10 @@ export interface AllowScreenProps {
   server: SignInServer;
   /** Brands here keep rules for their coding agents (WORK_RULES_ENABLED), and an app that writes to Work may suggest one. */
   rules?: boolean;
+  /** The app builder this sign in goes back to, by name, when it may help with the products built there; null shows no tick. */
+  products?: string | null;
+  /** The server's own address on this copy: what the person should have added in that builder. */
+  address: string;
   brands: AllowBrand[];
   request: string;
   /** Who is signed in, as their address. */
@@ -78,7 +83,7 @@ async function send(body: Record<string, unknown>): Promise<{ redirect: string }
 }
 
 export function AllowScreen(props: AllowScreenProps) {
-  const { app, back, server, brands, request } = props;
+  const { app, back, server, brands, request, products = null } = props;
   const title = appTitle(app);
   const [brandId, setBrandId] = useState(brands[0]?.id ?? "");
   const brand = brands.find((b) => b.id === brandId) ?? brands[0];
@@ -86,6 +91,9 @@ export function AllowScreen(props: AllowScreenProps) {
   const [picked, setPicked] = useState<boolean | null>(null);
   const wantsWrite = picked ?? (brand?.access ? brand.access === "read_write" : true);
   const setWantsWrite = setPicked;
+  // The same for Products: on the first time, since it's what the person came for, then as they left it.
+  const [ticked, setTicked] = useState<boolean | null>(null);
+  const wantsProducts = products !== null && (ticked ?? brand?.products ?? true);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<AllowRefusal | null>(null);
   const notYou = useSignOut(props.here);
@@ -119,6 +127,13 @@ export function AllowScreen(props: AllowScreenProps) {
   }
 
   const already = brand?.connected.filter((s) => s !== server) ?? [];
+  const writes = access === "read_write";
+  const lines = [
+    ...can.read,
+    ...(writes ? can.write : []),
+    ...(writes && server === "work" && props.rules ? [KEY_CAN_RULES_WORDS.write] : []),
+    ...(products && wantsProducts ? [PRODUCTS_CAN.read(products), ...(writes ? [PRODUCTS_CAN.write] : [])] : []),
+  ];
 
   return (
     <AuthCard title={title}>
@@ -131,7 +146,7 @@ export function AllowScreen(props: AllowScreenProps) {
               {app.path ?? ""}
             </p>
             {app.name ? <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.callsItself(app.name)}</p> : null}
-            <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.addressWhy}</p>
+            <p className="mt-2 text-neutral-600 dark:text-neutral-400">{products ? `${ALLOW_WORDS.addressWhy} ${ALLOW_WORDS.addedYourself}` : ALLOW_WORDS.addressWhy}</p>
           </>
         ) : (
           <>
@@ -142,6 +157,7 @@ export function AllowScreen(props: AllowScreenProps) {
             <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.unverifiedWhy}</p>
           </>
         )}
+        {products ? <p className="mt-2 break-words text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.addedAddress(products, props.address)}</p> : null}
         <p className="mt-2 text-neutral-600 dark:text-neutral-400">{back.local ? ALLOW_WORDS.local : ALLOW_WORDS.sendsBack(back.host)}</p>
       </section>
 
@@ -165,6 +181,7 @@ export function AllowScreen(props: AllowScreenProps) {
                 onChange={() => {
                   setBrandId(b.id);
                   setPicked(null);
+                  setTicked(null);
                 }}
                 disabled={busy}
               />
@@ -184,12 +201,22 @@ export function AllowScreen(props: AllowScreenProps) {
       <section className={BOX} aria-label={ALLOW_WORDS.itCan}>
         <p className="mb-2 font-medium">{ALLOW_WORDS.itCan}</p>
         <ul className="space-y-1">
-          {[...can.read, ...(access === "read_write" ? [...can.write, ...(server === "work" && props.rules ? [KEY_CAN_RULES_WORDS.write] : [])] : [])].map((line) => (
+          {lines.map((line) => (
             <li key={line}>✓ {line}</li>
           ))}
         </ul>
         <p className="mt-2 text-neutral-600 dark:text-neutral-400">{can.never}</p>
       </section>
+
+      {products ? (
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-sm font-medium">{ALLOW_WORDS.products}</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={wantsProducts} onChange={(e) => setTicked(e.target.checked)} disabled={busy} />
+            {ALLOW_WORDS.productsTick(products)}
+          </label>
+        </fieldset>
+      ) : null}
 
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">{ALLOW_WORDS.access}</legend>
@@ -201,6 +228,8 @@ export function AllowScreen(props: AllowScreenProps) {
           <input type="radio" name={accessGroup} checked={access === "read"} onChange={() => setWantsWrite(false)} disabled={busy} />
           {ALLOW_WORDS.readOnly}
         </label>
+        {/* Why Read and make changes is greyed out, for the one sign in whose steps ask for it. */}
+        {products && readOnly ? <p className="text-xs text-neutral-500">{ALLOW_WORDS.readOnlyBrand}</p> : null}
         <p className="text-xs text-neutral-500">{ALLOW_WORDS.actsAsYou}</p>
       </fieldset>
 
@@ -214,7 +243,7 @@ export function AllowScreen(props: AllowScreenProps) {
         <button type="button" className={SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => go({ deny: true })}>
           {ALLOW_WORDS.cancel}
         </button>
-        <button type="button" className={PRIMARY_BUTTON_CLASS} disabled={busy || !brand} onClick={() => go({ brandId: brand!.id, access })}>
+        <button type="button" className={PRIMARY_BUTTON_CLASS} disabled={busy || !brand} onClick={() => go({ brandId: brand!.id, access, ...(products ? { products: wantsProducts } : {}) })}>
           {busy ? ALLOW_WORDS.working : ALLOW_WORDS.allow}
         </button>
       </div>

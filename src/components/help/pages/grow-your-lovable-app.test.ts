@@ -1,6 +1,7 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOVABLE } from "@/lib/connect/builders/lovable";
-import { BUILT_WORDS } from "@/lib/connect/builders/words";
+import { BUILT_WORDS, proposedWords } from "@/lib/connect/builders/words";
 import { lovableHeadCode } from "@/lib/connect/lovableCode";
 import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { buildLovablePrompt } from "@/lib/connect/lovablePrompt";
@@ -8,17 +9,25 @@ import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpPage, isHelpPageShown, nextHelpPage } from "@/lib/help/pages";
+import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
+import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
+import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
+import ConnectAnAiAppHelp from "./connect-an-ai-app";
 import ConnectYourProductHelp from "./connect-your-product";
 import GrowYourBase44AppHelp from "./grow-your-base44-app";
 import GrowYourLovableAppHelp, { LOVABLE_PART, LOVABLE_SCRIPT } from "./grow-your-lovable-app";
 import WaitlistOnAnyPageHelp from "./waitlist-on-any-page";
+import WorkKeysHelp from "./work-keys";
 
 // Grow your Lovable app (Work task 85, LOVABLE_CONNECT_ENABLED): shown only with the switch on, in the
 // screens' own words, and the pages beside it name Lovable only then.
 
 const md = (body: () => unknown) => docToMarkdown(body() as Parameters<typeof docToMarkdown>[0], "https://app.example.com");
+/** What Lovable's AI needs to sign in, besides Built with Lovable, and then its own switch. */
+const SIGN_IN_ON = ["SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
+const aiOn = () => [...SIGN_IN_ON, "LOVABLE_MCP_ENABLED"].forEach((k) => vi.stubEnv(k, "true"));
 
 beforeEach(() => {
   for (const k of ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED", "SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED"]) vi.stubEnv(k, "true");
@@ -128,8 +137,53 @@ describe("Grow your Lovable app", () => {
     for (const label of [PAGE_ADDRESS_WORDS.title, PAGE_ADDRESS_WORDS.add, PAGE_ADDRESS_WORDS.copyTag, PAGE_ADDRESS_WORDS.check, PAGE_ADDRESS_WORDS.states.proven]) expect(on, label).toContain(label);
   });
 
+  it("walks Lovable's AI signing in only with LOVABLE_MCP_ENABLED on, in the panel's and the Allow page's words", () => {
+    const TITLE = "## Let Lovable's AI propose your app's steps";
+    SIGN_IN_ON.forEach((k) => vi.stubEnv(k, "true"));
+    expect(md(() => GrowYourLovableAppHelp())).not.toContain(TITLE);
+    aiOn();
+    const text = md(() => GrowYourLovableAppHelp());
+    const section = text.slice(text.indexOf(TITLE), text.indexOf("## Moved your app to Lovable?"));
+    const S = LOVABLE_WORDS.panel.signIn;
+    expect(section).toContain(S.body);
+    for (const label of [S.title, S.address, "Connectors", "Add custom", "MCP server", "Server URL", "OAuth", "Add & authorize", ALLOW_WORDS.products, ALLOW_WORDS.access, ALLOW_WORDS.readWrite, ALLOW_WORDS.readOnly, ALLOW_WORDS.allow, proposedWords(LOVABLE.label).from, CONNECTED_APPS_COPY.disconnect]) {
+      expect(section, label).toContain(`**${label}**`);
+    }
+    // What to look for before Allow: the one thing on that page Lovable can't be copied on.
+    const back = ALLOW_WORDS.sendsBack(new URL(LOVABLE.signInReturn!).hostname);
+    expect(section).toContain(`Check that the page says "${back}", Lovable's own address.`);
+    expect(section).toContain(`It also names the address you should have added in Lovable: if yours is a different one, press **${ALLOW_WORDS.cancel}**.`);
+    // In the order they're done: copy the address, add it in Lovable, allow it here, then ask.
+    const at = [S.address, "Add custom", back, `**${ALLOW_WORDS.allow}**`, "Check my YouGrow connection"].map((w) => section.indexOf(w));
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(section).toContain(`pick **${ALLOW_WORDS.readWrite}**: with **${ALLOW_WORDS.readOnly}** it can check, but not propose.`);
+    // What it is held to: a person's review, their role and their brand. No key or secret is part of it.
+    expect(section).toContain("New ones come ticked: untick what isn't right. Fill in **Your app's web address**, so the buttons in your emails have a link. Then press **Add selected to the catalog**. Nothing changes until you do.");
+    // Then the app sends the steps, which is the last thing to ask for.
+    expect(section.indexOf("Get the YouGrow connect kit again")).toBeGreaterThan(section.indexOf("**Add selected to the catalog**"));
+    // Adding it again starts by taking it out in both places.
+    expect(section).toContain(`unticked or picked **${ALLOW_WORDS.readOnly}**? Press **${CONNECTED_APPS_COPY.disconnect}** beside it on Work keys, take YouGrow out of Lovable's Connectors`);
+    expect(section).toContain("it can propose only if you're an admin");
+    expect(section).not.toMatch(new RegExp(`${LOVABLE_SECRET}|ygs_|Bearer`));
+    // On Free it can only check, and stopping it leaves the app's sign ups coming.
+    expect(section).toContain(`such as Free, **${ALLOW_WORDS.access}** is fixed to **${ALLOW_WORDS.readOnly}**`);
+    expect(section).toContain("Your app keeps sending its sign ups.");
+  });
+
+  it("says what to do about each thing Lovable's AI may pass on, only while it signs in", () => {
+    const { noProducts, noApp, codeMapWaiting, learning, dailyCap } = LOVABLE_PRODUCTS_WORDS;
+    const table = () => {
+      const text = md(() => GrowYourLovableAppHelp());
+      return text.slice(text.indexOf("## If you see a message"));
+    };
+    for (const line of [noProducts, noApp, codeMapWaiting, learning, dailyCap]) expect(table(), line).not.toContain(line);
+    aiOn();
+    for (const line of [noProducts, noApp, codeMapWaiting, learning, dailyCap]) expect(table(), line).toContain(line);
+  });
+
   it("keeps to the house style", () => {
     vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    aiOn();
     const prose = md(() => GrowYourLovableAppHelp()).replace(/```[\s\S]*?```/g, "");
     for (const line of prose.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
@@ -148,6 +202,27 @@ describe("the pages beside it", () => {
     expect(md(pages.anyPage)).toContain("/help/grow-your-lovable-app.md");
     expect(md(pages.anyPage)).toContain("yourapp.base44.app or yourapp.lovable.app");
     expect(md(pages.base44)).toContain(`Choose Base44 under ${BUILT_WORDS.setting.label} on its Settings tab.`);
+  });
+
+  it("say Lovable's AI signs in, with a link to its steps, only while it does", () => {
+    const signIn = { workKeys: () => WorkKeysHelp(), aiApp: () => ConnectAnAiAppHelp() };
+    SIGN_IN_ON.forEach((k) => vi.stubEnv(k, "true"));
+    for (const [name, page] of Object.entries(signIn)) expect(md(page), name).not.toMatch(/lovable/i);
+    aiOn();
+    // Straight to its section, not the top of a long page.
+    for (const [name, page] of Object.entries(signIn)) {
+      expect(md(page), name).toContain("(https://app.example.com/help/grow-your-lovable-app.md)");
+      expect(renderToStaticMarkup(page()), name).toContain('href="/help/grow-your-lovable-app#lovable-ai"');
+    }
+    expect(md(signIn.workKeys)).toContain(`"${ALLOW_WORDS.productsTick(LOVABLE.label)}"`);
+  });
+
+  it("quote the day's limit on proposals as Base44's AI hears it, which names neither once Lovable's shares it", () => {
+    for (const k of [...SIGN_IN_ON, "BASE44_MCP_ENABLED"]) vi.stubEnv(k, "true");
+    expect(md(pages.base44)).toContain(PRODUCTS_WORDS.dailyCap);
+    aiOn();
+    expect(md(pages.base44)).toContain(SHARED_DAILY_CAP);
+    expect(md(pages.base44)).not.toContain(PRODUCTS_WORDS.dailyCap);
   });
 
   it("say nothing of it with the switch off: only that a waitlist fits a Lovable page, as before", () => {

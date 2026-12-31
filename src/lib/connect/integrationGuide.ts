@@ -78,7 +78,7 @@ export interface IntegrationGuide {
   agentPrompt: string;
   /** For a product built with an app builder whose switch is on: ready to paste into its AI chat, or its workflow. No secrets. */
   builderPrompt: BuilderPrompt | null;
-  /** The same prompt for a Base44 product: get_connect_kit gives it, and a page loaded before builderPrompt reads it. */
+  /** The same prompt for a Base44 product, for a page loaded before builderPrompt. */
   base44Prompt: string | null;
   warnings: string[];
   fromRepo: boolean;

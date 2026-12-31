@@ -327,7 +327,7 @@ export function LearnFromRepo({
             </Banner>
           ) : null}
 
-          {proposed ? <Banner tone="info">{P.note}</Banner> : null}
+          {proposed ? <Banner tone="info">{canEdit ? P.note : P.memberNote}</Banner> : null}
 
           {items.steps.length === 0 && latest && !RUNNING.has(latest.status) && !proposed ? (
             <Banner tone="info">

@@ -10,7 +10,7 @@ import { __resetWorkKeyCaches, authenticateWorkKey, forgetWorkKey, noteWorkKeyUs
 import { storedConnection, storedKey, storedToken } from "../testing/keys";
 import { REFRESH_TOKEN_PREFIX, newSecret } from "@/lib/oauth/types";
 import { newWorkKey, workKeyChecksum, workKeyHash, workKeyHint } from "./token";
-import type { WorkKey } from "./types";
+import { keyPermissions, type WorkKey } from "./types";
 
 // A Work key's calls, on a made up world (src/lib/work/testing/world.ts): Lumen, owned by Nina, with
 // Lumen Notes in the United States and Lumen Europe; Fernhill Plants. Keys are made by the code
@@ -308,13 +308,34 @@ describe("a sign in token (website builder 9)", () => {
   it("takes a token for a server the connection was just joined to, though the connection was cached before", async () => {
     const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
     expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
-    await widenSignInConnection(key.id, { permissions: ["work", "sites"], access: "read_write" }, w.control);
+    await widenSignInConnection(key.id, { server: "work", access: "read_write" }, w.control);
     const work = `Bearer ${await storedToken(w.control, key.id, "work")}`;
     expect(await authenticateWorkKey(work, deps, { signIn: "work" })).toMatchObject({ ok: true, via: "sign_in" });
     // A token for a server the connection doesn't open is refused, read fresh or not.
     const lone = await storedConnection(w.control, NINA, LUMEN_US, "sites");
     const stray = `Bearer ${await storedToken(w.control, lone.key.id, "work")}`;
     expect(await authenticateWorkKey(stray, deps, { signIn: "work" })).toEqual(SIGNED_OUT);
+  });
+
+  it("holds what the person chose this time at once, for the token that sign in gave, though another instance took it", async () => {
+    const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { permissions: ["sites", "products"] } });
+    const opens = async (h: string) => {
+      const r = await authenticateWorkKey(h, deps, { signIn: "sites" });
+      return r.ok ? [r.key.access, ...keyPermissions(r.key)] : r.error;
+    };
+    const [before, after] = [["read_write", "sites", "products"], ["read", "sites"]];
+    expect(await opens(header)).toEqual(before);
+    // Signed in again on another instance: Products off and Read only. This one isn't told.
+    await widenSignInConnection(key.id, { server: "sites", access: "read", products: false }, w.control);
+    const next = `Bearer ${await storedToken(w.control, key.id, "sites", { createdAt: "2026-11-20T09:00:10.000Z" })}`;
+    w.at("2026-11-20T09:00:20.000Z");
+    expect(await opens(header)).toEqual(before);
+    const reads = w.control.collectionCalls("work_keys");
+    expect(await opens(next)).toEqual(after);
+    // Read again once, then cached for every token of the connection.
+    expect(await opens(next)).toEqual(after);
+    expect(await opens(header)).toEqual(after);
+    expect(w.control.collectionCalls("work_keys")).toBe(reads + 1);
   });
 
   it("checks the person and the brand live, as for a key", async () => {

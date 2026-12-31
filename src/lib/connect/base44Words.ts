@@ -121,7 +121,7 @@ export const BASE44_WORDS = {
     addWait: "Make the key first. Then these are the settings to fill in.",
     askTitle: "Ask Base44's AI",
     prompt: "Use YouGrow to look at my app and propose its getting started steps and facts, for me to review in YouGrow.",
-    askText: "Base44's AI sends what it proposes to YouGrow. Nothing changes until you tick what's right on Learn from repo.",
+    askText: "Base44's AI sends what it proposes to YouGrow. Nothing changes until you review it on Learn from repo and add it to the catalog.",
     copy: "Copy",
     copied: "Copied",
   },

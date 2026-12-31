@@ -7,6 +7,7 @@ import { checkAuthorizeRequest, isFreshSignIn, openAllow, type AuthorizeQuery } 
 import { clientPagePath } from "@/lib/oauth/clientMetadata";
 import { copyOrigins, issuerOf } from "@/lib/oauth/metadata";
 import { isLoopbackHost, redirectHost } from "@/lib/oauth/redirects";
+import { resourceUrl } from "@/lib/oauth/resources";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/types";
 import { isRateLimited } from "@/lib/tenant";
 import { isMcpSignInEnabled, isWorkRulesEnabled } from "@/lib/work/flags";
@@ -81,6 +82,8 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
       back={{ host: backHost, local: isLoopbackHost(backHost) }}
       server={request.server}
       rules={isWorkRulesEnabled()}
+      products={page.products}
+      address={resourceUrl(issuerOf(asked), request.server)}
       brands={page.brands}
       request={page.request}
       signedInAs={session.home.email ?? session.home.userId}

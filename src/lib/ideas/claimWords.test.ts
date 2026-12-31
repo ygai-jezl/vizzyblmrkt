@@ -127,6 +127,8 @@ describe("finding a word that needs proof", () => {
     // What was done to it.
     ["certified", "With organic certification"],
     ["recycled", "Recyclable cups"],
+    ["certified", "Ask to see our certificate"],
+    ["guaranteed", "Every box comes with our guarantee"],
   ])("finds %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word])).toEqual([word]);
   });
@@ -217,6 +219,9 @@ describe("finding a word that needs proof", () => {
     expect(claimsSaid("Hemden aus Bio-Baumwolle", ["bio"], { proven: ["Bio-Baumwolle"] })).toEqual([]);
     expect(claimsSaid("Eco paint in eco packaging", ["eco"], { proven: ["eco packaging"] })).toEqual(["eco"]);
     expect(claimsSaid("Eco-friendly paint", ["eco-friendly"], { proven: ["eco"] })).toEqual(["eco-friendly"]);
+    // The same word, written another way, has the same proof.
+    expect(claimsSaid("Handmade bowls", ["hand-made"], { proven: ["Handmade"] })).toEqual([]);
+    expect(claimsSaid("Fairtrade coffee", ["Fairtrade"], { proven: ["fair trade"] })).toEqual([]);
     // The other way round: proof for the word says nothing of the longer claim.
     expect(claimsSaid("Certified organic oats", ["certified organic"], { proven: ["organic"] })).toEqual(["certified organic"]);
     expect(withoutClaims("Organic cotton shirts, organic dyes", ["organic"], proven)).toBe("Organic cotton shirts, dyes");

@@ -194,8 +194,10 @@ function withForms(raw: string): string {
   const stem = word.replace(/ically$/, "ic").replace(/ally$/, "al");
   if ([...stem].length <= 6 && !/^\p{Script=Greek}{5,}$/u.test(stem)) return `${listed(stem === word ? raw : stem)}${NOT_BEFORE}`;
   // What was done to it, and never the verb: "registered" isn't "Register your interest", nor "imported" important.
+  const kept = /^(.{4,}ee)d$/.exec(stem);
+  if (kept) return either(open(kept[1]!), ...two);
   const done = /^(.{5,})ed$/.exec(stem);
-  if (done) return either(`${done[1]}(?:ed(?:ly|ness)?|als?|c?ations?|ab(?:le|ly|ility))${NOT_BEFORE}`, ...two);
+  if (done) return either(`${done[1]}(?:ed(?:ly|ness)?|als?|c?at(?:es?|ions?)|ab(?:le|ly|ility))${NOT_BEFORE}`, ...two);
   const ways: string[] = [];
   const cyrillic = CYRILLIC.exec(stem);
   if (cyrillic) ways.push(`${cyrillic[1]}${CYRILLIC_ENDINGS}${NOT_BEFORE}`);
@@ -280,8 +282,8 @@ function placesOf(folded: Folded, word: string, { names = [], proven = [] }: Sta
   }
   for (const phrase of proven) {
     const whole = patternOf(phrase, true);
-    // Nor does proof for "eco" say anything of "eco-friendly", which holds more than it.
-    if (whole && plainOf(phrase) !== same && plainOf(phrase).match(pattern) && !same.match(whole)) left = hide(left, whole);
+    // Nor does proof for "eco" say anything of "eco-friendly", which holds more than it. Another way to write the same word, it does.
+    if (whole && plainOf(phrase) !== same && plainOf(phrase).match(pattern) && (same.match(whole)?.[0] ?? same) === same) left = hide(left, whole);
   }
   // "CE" and "US" are claims, "ce" and "us" are words.
   const shouted = /^\p{Lu}{2}$/u.test(word.trim());

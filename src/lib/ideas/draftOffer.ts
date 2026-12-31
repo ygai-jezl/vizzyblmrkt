@@ -170,9 +170,12 @@ function numberOf(word: string): number | null {
  */
 function ownYes(sentence: string, count: number, answer: string): { yes: NonNullable<IdeaOffer["yes"]> | null; words: string | null } {
   // The number may come with its words: "30 people order a box".
-  const text = numberOf(answer.split(" ")[0]!) === count ? answer.replace(/^\S+\s*/, "") : answer;
-  const slices = count >= 1 ? ownSlices(sentence, text) : [];
-  const said = slices.find(({ before }) => numberOf(before?.text ?? "") === count);
+  const [, number = "", rest = ""] = /^([\d.,]+)\s*(\D.*)$/su.exec(answer) ?? [];
+  const slicesOf = (text: string) => (count >= 1 ? ownSlices(sentence, text) : []);
+  const after = (s: Slice) => numberOf(s.before?.text ?? "") === count;
+  const whole = slicesOf(answer);
+  const slices = whole.some(after) || numberOf(number) !== count ? whole : slicesOf(rest);
+  const said = slices.find(after);
   const words = trimmed(said?.text ?? "");
   if (words && words.length <= OFFER_LIMITS.yesWords && count <= OFFER_LIMITS.yesCount) return { yes: { count, words }, words };
   // One word on its own, after no number, may be any word of theirs.

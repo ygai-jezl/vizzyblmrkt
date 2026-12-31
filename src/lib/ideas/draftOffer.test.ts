@@ -101,6 +101,8 @@ describe("what a founder's sentence gives", () => {
     expect(yes("Worth it if £30 people order a box", 30, "people order a box")).toBeNull();
     expect(yes("Worth it if 2.5 people order", 25, "people order")).toBeNull();
     expect(yes("20 people taste it, (30 people order a box)", 30, "people order a box")).toEqual({ count: 30, words: "people order a box" });
+    expect(yes("Worth it if 100 100 gram bags sell", 100, "100 gram bags sell")).toEqual({ count: 100, words: "100 gram bags sell" });
+    expect(yes("30人が注文したら始める", 30, "30人が注文")).toEqual({ count: 30, words: "人が注文" });
     expect(yes("20 people come, then 30 people come", 30, "people come")).toEqual({ count: 30, words: "people come" });
   });
 

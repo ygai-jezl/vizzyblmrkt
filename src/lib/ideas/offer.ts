@@ -140,9 +140,9 @@ export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): Bran
   return [...said].find((run) => run !== null) ?? (said.size ? "none" : undefined);
 }
 
-/** Whether an idea has said it has no app, so nobody can be invited into one until something is connected. */
-export function hasNoApp(campaign: Pick<Campaign, "idea">): boolean {
-  const run = ideasRun([campaign]);
+/** Whether an idea has said it has no app, so nobody can be invited into one until something is connected. Parked or killed, it still has none. */
+export function hasNoApp({ idea }: Pick<Campaign, "idea">): boolean {
+  const run = isIdeaOfferEnabled() && !idea?.justAList ? idea?.offer?.run : undefined;
   return run !== undefined && run !== "app";
 }
 

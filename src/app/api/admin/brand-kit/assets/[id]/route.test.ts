@@ -11,7 +11,7 @@ const assets = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/admin/brandAssets", () => assets);
 const store = vi.hoisted(() => ({ deleteBrandAssetBytes: vi.fn(async () => {}) }));
-vi.mock("@/lib/tenant/brandAssetStore", () => store);
+vi.mock("@/lib/tenant/brandAssetStore", async (original) => ({ ...(await original<object>()), ...store }));
 
 const { PATCH, DELETE } = await import("./route");
 

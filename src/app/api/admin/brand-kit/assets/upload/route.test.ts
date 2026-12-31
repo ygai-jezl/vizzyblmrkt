@@ -8,7 +8,7 @@ const store = vi.hoisted(() => ({
   storeBrandAsset: vi.fn(async (_t: string, _c: string, bytes: Buffer, mime: string) => ({ ok: true, filename: "f.png", mimeType: mime, size: bytes.length })),
   MAX_ASSET_BYTES: 8 * 1024 * 1024,
 }));
-vi.mock("@/lib/tenant/brandAssetStore", () => store);
+vi.mock("@/lib/tenant/brandAssetStore", async (original) => ({ ...(await original<object>()), ...store }));
 const assets = vi.hoisted(() => ({
   recordBrandAsset: vi.fn(async (_s: unknown, row: Record<string, unknown>) => ({ id: "a1", ...row })),
   countBrandAssetsUpTo: vi.fn(async () => 0),

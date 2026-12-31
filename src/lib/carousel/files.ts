@@ -39,7 +39,8 @@ export async function drawSlide(carousel: Carousel, index: number, brand: SlideB
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: carousel.slides.length }, brand, pictures);
     const png = await paintSlide(marks, brand.fonts);
-    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, slide.alt) }, missing, gone };
+    const alt = slide.alt || [...pictures.values()].flatMap(({ shows }) => (shows ? [shows.replace(/[.\s]*$/, ".")] : [])).join(" ");
+    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, alt) }, missing, gone };
   });
 }
 

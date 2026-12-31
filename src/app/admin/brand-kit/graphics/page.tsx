@@ -37,7 +37,7 @@ export default async function BrandKitGraphicsPage() {
           your generated imagery stays on brand.
         </p>
       </div>
-      <BrandAssetLibrary category="graphic" initialAssets={assets} tenantId={ctx.tenantId} />
+      <BrandAssetLibrary category="graphic" initialAssets={assets} />
     </div>
   );
 }

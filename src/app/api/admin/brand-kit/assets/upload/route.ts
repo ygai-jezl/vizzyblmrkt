@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
+import { mayMakeCarousels } from "@/lib/carousel/access";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isAllowedScreenshotType, sniffImageMime } from "@/lib/workspace/assetStore";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
-import { storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
+import { folderOf, storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
 import {
   recordBrandAsset,
   countBrandAssetsUpTo,
   MAX_ASSETS_PER_CATEGORY,
 } from "@/lib/admin/brandAssets";
-import { BrandAssetCategorySchema } from "@/lib/types/brandAsset";
+import { BrandAssetCategorySchema, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 
@@ -22,6 +25,10 @@ export const dynamic = "force-dynamic";
  * recorded. Same-origin only; type is trusted from the
  * magic-byte sniff inside storeBrandAsset, not the client. Raster-only so the bytes can be fed to
  * the image model as visual references.
+ *
+ * While CAROUSELS_ENABLED is on, a new screenshot is private to its brand, a slide must be able to
+ * open it, and a brand that may make carousels can say what it shows (`shows`) and that its data is
+ * made up (`madeUp`).
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
@@ -70,6 +77,8 @@ export async function POST(req: Request) {
     );
   }
 
+  const carousels = screenshot && isCarouselsEnabled();
+  const kept = { category: category.data, ...(carousels ? { private: true } : {}) };
   let bytes = Buffer.from(await file.arrayBuffer());
   let size: { width: number; height: number } | null = null;
   if (screenshot) {
@@ -79,6 +88,11 @@ export async function POST(req: Request) {
     if (!sniffed || !PNG_OR_JPEG.has(sniffed)) {
       return NextResponse.json({ error: "bad_type", message: "Upload a PNG or JPG screenshot." }, { status: 400 });
     }
+    if (carousels) {
+      const upright = await turnedUpright(bytes);
+      if ("error" in upright) return NextResponse.json(upright, { status: upright.error === "busy" ? 429 : 400 });
+      bytes = upright.bytes;
+    }
     const stripped = stripImageMetadata(bytes);
     if (stripped) bytes = Buffer.from(stripped);
     size = readImageSize(bytes);
@@ -86,7 +100,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "bad_type", message: "That screenshot couldn't be read. Try another PNG or JPG." }, { status: 400 });
     }
   }
-  const stored = await storeBrandAsset(ctx.tenantId, category.data, bytes, file.type);
+  const stored = await storeBrandAsset(ctx.tenantId, folderOf(kept), bytes, file.type);
   if (!stored.ok) {
     if (stored.reason === "too_large") {
       return NextResponse.json(
@@ -114,7 +128,8 @@ export async function POST(req: Request) {
     asset = await recordBrandAsset(
       { tenantId: ctx.tenantId, region: ctx.region },
       {
-        category: category.data,
+        ...kept,
+        ...(carousels && (await mayMakeCarousels(ctx)) ? factsOf(form!) : {}),
         filename: stored.filename,
         mimeType: stored.mimeType,
         title,
@@ -131,4 +146,23 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ asset });
+}
+
+/** What whoever adds a screenshot says about it. */
+function factsOf(form: FormData): { shows?: string; madeUp?: true } {
+  const shows = form.get("shows");
+  return {
+    ...(typeof shows === "string" && shows.trim() ? { shows: shows.trim().slice(0, SCREENSHOT_SHOWS_MAX) } : {}),
+    ...(form.get("madeUp") === "true" ? { madeUp: true } : {}),
+  };
+}
+
+/** The screenshot as a slide can show it. A phone's photo is often stored on its side, and the note to turn it goes with the rest of its metadata. */
+async function turnedUpright(bytes: Buffer): Promise<{ bytes: Buffer<ArrayBuffer> } | { error: string; message: string }> {
+  const [{ uprightFile }, { DrawingBusyError }] = await Promise.all([import("@/lib/carousel/draw/images"), import("@/lib/carousel/draw/queue")]);
+  try {
+    return { bytes: Buffer.from(await uprightFile(bytes)) };
+  } catch (err) {
+    return err instanceof DrawingBusyError ? { error: "busy", message: SCREENSHOT_WORDS.busy } : { error: "cant_open", message: SCREENSHOT_WORDS.cantOpen };
+  }
 }

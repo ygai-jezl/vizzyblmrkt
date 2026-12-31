@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
+import { mayMakeCarousels } from "@/lib/carousel/access";
+import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
@@ -12,10 +14,12 @@ export const dynamic = "force-dynamic";
 /**
  * Brand › Screenshots: screens of the brand's product that template
  * styles build from (Product noir). Also filled from the style picker, at the moment someone
- * makes an image in a style that needs them. Never sent to the image model as references.
+ * makes an image in a style that needs them. Never sent to the image model as references. A brand
+ * that may make carousels cuts its slides' pictures from them too.
  */
 export default async function BrandKitScreenshotsPage() {
   const ctx = await requireAdminContext();
+  const forCarousels = await mayMakeCarousels(ctx);
 
   let assets: BrandAsset[] = [];
   try {
@@ -35,11 +39,12 @@ export default async function BrandKitScreenshotsPage() {
         </Link>
         <h1 className="mt-1 text-lg font-semibold">Screenshots</h1>
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          Screens of your product, used by template styles such as Product noir. PNG or JPG. Crop out customer
-          names, emails and private numbers first.
+          {forCarousels
+            ? SCREENSHOT_WORDS.intro
+            : "Screens of your product, used by template styles such as Product noir. PNG or JPG. Crop out customer names, emails and private numbers first."}
         </p>
       </div>
-      <BrandAssetLibrary category="screenshot" initialAssets={assets} tenantId={ctx.tenantId} />
+      <BrandAssetLibrary category="screenshot" initialAssets={assets} forCarousels={forCarousels} />
     </div>
   );
 }

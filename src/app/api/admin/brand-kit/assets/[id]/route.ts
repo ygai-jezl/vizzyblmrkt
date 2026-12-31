@@ -1,16 +1,21 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
+import { mayMakeCarousels } from "@/lib/carousel/access";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getBrandAsset, updateBrandAsset, deleteBrandAsset } from "@/lib/admin/brandAssets";
-import { deleteBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
-import { isLibraryAsset } from "@/lib/types/brandAsset";
+import { deleteBrandAssetBytes, folderOf, removeBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
+import { isLibraryAsset, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const ChangeSchema = z.object({ title: z.string().optional(), shows: z.string().trim().max(SCREENSHOT_SHOWS_MAX).optional(), madeUp: z.boolean().optional() });
+
 /**
- * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. The Brand libraries only: an
- * email header image (`category: "header"`) belongs to Email style and an idea page picture
+ * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. A brand that may make carousels
+ * can also say what a screenshot shows, and whether its data is made up. The Brand libraries only:
+ * an email header image (`category: "header"`) belongs to Email style and an idea page picture
  * (`page`) to the page editor, so each answers 404 here, as it does to DELETE.
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -19,12 +24,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
-  const body = (await req.json().catch(() => ({}))) as { title?: unknown };
-  if (typeof body.title !== "string") {
+  const sent = ChangeSchema.safeParse(await req.json().catch(() => null));
+  const { title: named, ...facts } = sent.success ? sent.data : {};
+  const aboutIt = Object.keys(facts).length > 0;
+  if (named === undefined && !aboutIt) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   }
-  const title = body.title.trim().slice(0, 200);
-  if (!title) {
+  const title = named?.trim().slice(0, 200);
+  if (title === "") {
     return NextResponse.json(
       { error: "invalid_input", message: "Name can't be empty." },
       { status: 400 },
@@ -34,7 +41,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!existing || !isLibraryAsset(existing.category)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
-  const asset = await updateBrandAsset(ctx, id, { title });
+  if (aboutIt && !(existing.category === "screenshot" && (await mayMakeCarousels(ctx)))) {
+    return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  }
+  const asset = await updateBrandAsset(ctx, id, { ...(title ? { title } : {}), ...facts });
   if (!asset) return NextResponse.json({ error: "not_found" }, { status: 404 });
   return NextResponse.json({ asset });
 }
@@ -56,7 +66,11 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
+  // A private screenshot can show a customer's details, so its file goes first: when that fails, it's still listed and can be tried again.
+  if (asset.private && !(await removeBrandAssetBytes(ctx.tenantId, folderOf(asset), asset.filename))) {
+    return NextResponse.json({ error: "delete_failed" }, { status: 502 });
+  }
   await deleteBrandAsset(ctx, id);
-  await deleteBrandAssetBytes(ctx.tenantId, asset.category, asset.filename);
+  if (!asset.private) await deleteBrandAssetBytes(ctx.tenantId, asset.category, asset.filename);
   return NextResponse.json({ ok: true });
 }

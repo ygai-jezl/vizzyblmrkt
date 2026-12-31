@@ -9,7 +9,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant, TextStyleRole } from "@/lib/types/tenant";
 import { openFont, type FontFile, type SlideFont } from "./draw/fonts";
 import { withSpares } from "./draw/spare";
-import { capitals, SWIPE, type SlideBrand } from "./layout";
+import { capitals, madeUpNote, SWIPE, type SlideBrand } from "./layout";
 import { logoOn, openLogo, type OpenLogo } from "./logo";
 import { firstAccent, lookFor } from "./look";
 import { FONT_ROLES, type FontRole } from "./typeset";
@@ -20,7 +20,7 @@ export async function loadSlideBrand(ctx: TenantContext, tenant: Tenant | null, 
   const looks = { dark: lookFor(colors, "dark"), light: lookFor(colors, "light") };
   const name = tenant?.tenantName?.trim() || "Your brand";
   const language = writingLanguageOf(tenant);
-  const [fonts, logo] = await Promise.all([openFonts(await fontSources(ctx, tenant), [name, ...words, capitals(SWIPE[language] ?? "", language)], language), logoOf(ctx, tenant)]);
+  const [fonts, logo] = await Promise.all([openFonts(await fontSources(ctx, tenant), [name, ...words, capitals(SWIPE[language] ?? "", language), madeUpNote(language)], language), logoOf(ctx, tenant)]);
   return {
     name,
     language,

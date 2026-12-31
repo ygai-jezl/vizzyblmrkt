@@ -5,7 +5,7 @@ import type { Look, Tone } from "./look";
 import {
   BODY, CAPTION, COLUMN, FIGURE, HEADLINE, LABEL, LEAD, MARGIN, NAME, readMarks, SECOND, TITLE, typesetter, type Block, type FontRole, type Style, type Typesetter,
 } from "./typeset";
-import { SLIDE_SIZE, type CarouselSlide, type Cut, type SlideKind } from "./types";
+import { cutsOn, SLIDE_SIZE, type CarouselSlide, type Cut, type SlideKind } from "./types";
 
 /**
  * Works out where everything on a slide goes, from its words, its pictures and the brand's fonts.
@@ -47,7 +47,16 @@ const TOP = 150;
 const TONES: Record<SlideKind, Tone> = { cover: "dark", screens: "dark", phone: "dark", numbers: "light", words: "dark", close: "dark" };
 export const toneOf = (slide: CarouselSlide): Tone => slide.tone ?? TONES[slide.kind];
 
-export function layOut(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, pictures: ReadonlyMap<string, Picture>): LaidOut {
+/** The small note of a slide that shows made-up names and numbers, when nobody wrote one. In a language that isn't here it's in English: it has to be said. */
+export const MADE_UP: Readonly<Record<string, string>> = {
+  en: "Made-up data", es: "Datos inventados", fr: "Données fictives", de: "Erfundene Daten", it: "Dati inventati", pt: "Dados fictícios", nl: "Verzonnen gegevens", pl: "Zmyślone dane", ro: "Date fictive",
+  ru: "Вымышленные данные", uk: "Вигадані дані", tr: "Kurgusal veriler", vi: "Dữ liệu hư cấu", id: "Data rekaan", ja: "架空のデータ", ko: "가상의 데이터", zh: "虚构数据",
+};
+export const madeUpNote = (language: string) => MADE_UP[language] ?? MADE_UP.en!;
+
+export function layOut(written: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, pictures: ReadonlyMap<string, Picture>): LaidOut {
+  const madeUp = cutsOn(written).some((cut) => pictures.get(cut.picture)?.madeUp);
+  const slide = madeUp && !("note" in written && written.note) ? { ...written, note: madeUpNote(brand.language) } : written;
   const tone = toneOf(slide);
   const page: Page = { look: brand.looks[tone], logo: brand.logos[tone], name: brand.name, language: brand.language, type: typesetter(brand.fonts), pictures, gone: new Set() };
   const marks = [...heading(slide, place, page), ...body(slide, page)];

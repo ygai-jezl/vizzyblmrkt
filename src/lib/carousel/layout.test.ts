@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Picture } from "./crop";
 import { openFont, type SlideFont } from "./draw/fonts";
 import { paintSlide, type Mark } from "./draw/paint";
-import { layOut, type LaidOut, type Logo, type SlideBrand } from "./layout";
+import { layOut, MADE_UP, SWIPE, type LaidOut, type Logo, type SlideBrand } from "./layout";
 import { lookFor } from "./look";
 import { CAROUSEL_LIMITS, SLIDE_SIZE, SlideSchema } from "./types";
 import { MARGIN } from "./typeset";
@@ -355,6 +355,23 @@ describe("a slide's pictures", () => {
     expect(screen(all("phone")).y + screen(all("phone")).height).toBeGreaterThan(H);
     const short = screen({ picture: "phone", area: { x: 0, y: 0, width: 1170, height: 900 } });
     expect(short.y + short.height).toBeCloseTo(H);
+  });
+
+  it("says its data is made up when a picture's is, in the brand's language, unless somebody said it in their own words", () => {
+    const shot = new Map([...pictures, ["laptop", { ...picture(2880, 1800), madeUp: true }]]);
+    const saidOn = (slide: object, language = "en", from = shot) => said(layOut(SlideSchema.parse({ id: "s", ...words, ...slide }), { number: 2, of: 7 }, { ...acme, language }, from));
+    for (const slide of [{ kind: "screens", cuts: [cut(1400, 800)] }, { kind: "cover", cut: cut(1400, 800) }, { kind: "phone", cut: cut(1400, 800) }]) {
+      expect(saidOn(slide)).toContain("Made-up data");
+      expect(saidOn(slide, "fr")).toContain("Données fictives");
+      expect(saidOn(slide, "sw")).toContain("Made-up data");
+      const own = saidOn({ ...slide, note: "Acme is made up." });
+      expect([own.includes("Acme is made up."), own.includes("Made-up data")]).toEqual([true, false]);
+      expect(saidOn(slide, "en", pictures)).not.toContain("Made-up data");
+    }
+    // Only for a picture the slide shows.
+    expect(saidOn({ kind: "screens", cuts: [all("phone")] })).not.toContain("Made-up data");
+    expect(saidOn({ kind: "screens" })).not.toContain("Made-up data");
+    expect(Object.keys(MADE_UP).sort()).toEqual(Object.keys(SWIPE).sort());
   });
 
   it("says which pictures are gone, and gives the words the slide when none is left", () => {

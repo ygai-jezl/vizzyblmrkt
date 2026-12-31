@@ -79,6 +79,18 @@ describe("a carousel's files", () => {
     expect((await drawSlide(carousel, 1, brand, plain)).page.lines.at(-1)!.text).toBe("The oven");
   });
 
+  it("goes by what Brand says its pictures show when the slide doesn't say", async () => {
+    const cut = (picture: string) => ({ picture, area: { x: 0, y: 0, width: 9, height: 9 } });
+    const shows: Record<string, string> = { one: "The oven, at dawn.", two: "", three: "Two loaves" };
+    const last = async (more: object) => {
+      const slides = [{ id: "a", kind: "screens", headline: "Hi", cuts: [cut("one"), cut("two"), cut("three")], ...more }];
+      return (await drawSlide(CarouselSchema.parse({ version: 1, title: "Hi", slides }), 0, brand, async (id) => ({ ...(await plain()), shows: shows[id] }))).page.lines.at(-1)!.text;
+    };
+    expect(await last({})).toBe("The oven, at dawn. Two loaves.");
+    expect(await last({ alt: "Our bakery" })).toBe("Our bakery");
+    expect(await last({ cuts: [cut("two")] })).toBe("Hi");
+  });
+
   it("opens a slide's own pictures, each once, and only when its turn comes", async () => {
     const cut = (picture: string) => ({ picture, area: { x: 0, y: 0, width: 9, height: 9 } });
     const slides = [

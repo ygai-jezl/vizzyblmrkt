@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openCut, placeCut, type Picture } from "./crop";
+import { densityOf, openCut, placeCut, type Picture } from "./crop";
 import { SLIDE_SIZE, type Area } from "./types";
 
 const area = (x: number, y: number, width: number, height: number): Area => ({ x, y, width, height });
@@ -72,4 +72,23 @@ describe("a part in its place", () => {
     }
     expect(rings).toBe(720);
   });
+});
+
+describe("how sharp a picture's screen was", () => {
+  it.each([
+    ["a laptop at twice its size", 2880, 1800, 2],
+    ["another", 3024, 1964, 2],
+    ["one larger", 3456, 2234, 2],
+    ["a plain screen", 1920, 1080, 1],
+    ["a small part of one", 600, 300, 1],
+    ["one taken four times as sharp", 5760, 3600, 4],
+    ["a long page at twice its size", 2880, 9000, 2],
+    ["a long page on a plain screen", 1280, 6000, 1],
+    ["a tall part of one", 2000, 4000, 1],
+    ["a phone", 1170, 2532, 3],
+    ["another phone", 1080, 2400, 3],
+    ["an older phone", 750, 1334, 2],
+    ["a photo", 4032, 3024, 3],
+    ["next to nothing", 2, 2, 1],
+  ])("is told by its size: %s", (_, width, height, density) => expect(densityOf({ width, height })).toBe(density));
 });

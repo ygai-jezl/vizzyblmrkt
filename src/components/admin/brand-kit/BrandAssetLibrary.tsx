@@ -12,8 +12,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { BrandAsset, BrandAssetCategory } from "@/lib/types/brandAsset";
-import { brandAssetPublicUrl } from "@/lib/content/brandKit";
+import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { brandAssetUrl } from "@/lib/content/brandKit";
 import { Modal } from "@/components/admin/email/Modal";
+import { ScreenshotFactsFields } from "./ScreenshotFacts";
 
 type View = "grid" | "list";
 
@@ -53,15 +55,17 @@ const NOUN: Record<BrandAssetCategory, string> = { icon: "icon", graphic: "graph
  * grid/list views, rename + delete. Parameterised by `category` (icons + graphics share this
  * component and the `brand_assets` collection). Modelled on LogosGallery, minus the primary-logo
  * machinery. Anything uploaded here is fed to image generation as a visual reference (server-side).
+ * With `forCarousels` (screenshots, for a brand that may make carousels) each one also says what it
+ * shows and whether its data is made up.
  */
 export function BrandAssetLibrary({
   category,
   initialAssets,
-  tenantId,
+  forCarousels = false,
 }: {
   category: BrandAssetCategory;
   initialAssets: BrandAsset[];
-  tenantId: string;
+  forCarousels?: boolean;
 }) {
   const [rows, setRows] = useState<BrandAsset[]>(initialAssets);
   const [view, setView] = useState<View>("grid");
@@ -100,21 +104,19 @@ export function BrandAssetLibrary({
     }
   }
 
-  async function onRename(id: string, title: string) {
-    const next = title.trim();
-    if (!next) return;
+  async function onChange(id: string, change: AssetChange) {
     setError(null);
     try {
       const res = await fetch(`/api/admin/brand-kit/assets/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: next }),
+        body: JSON.stringify(change),
       });
       if (!res.ok) throw new Error();
-      setRows((prev) => prev.map((a) => (a.id === id ? { ...a, title: next } : a)));
+      setRows((prev) => prev.map((a) => (a.id === id ? { ...a, ...change } : a)));
       setRenameFor(null);
     } catch {
-      setError(`Couldn't rename the ${noun} — try again.`);
+      setError(forCarousels ? SCREENSHOT_WORDS.notSaved : `Couldn't rename the ${noun} — try again.`);
     }
   }
 
@@ -179,14 +181,14 @@ export function BrandAssetLibrary({
       {error ? <p className="text-xs text-red-600 dark:text-red-400">{error}</p> : null}
 
       {rows.length === 0 ? (
-        <EmptyState noun={noun} onAdd={pick} busy={busy} />
+        <EmptyState noun={noun} forCarousels={forCarousels} onAdd={pick} busy={busy} />
       ) : view === "grid" ? (
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {rows.map((asset) => (
             <AssetGridCard
               key={asset.id}
               asset={asset}
-              tenantId={tenantId}
+              forCarousels={forCarousels}
               menuOpen={openMenuId === asset.id}
               onToggleMenu={() => setOpenMenuId((cur) => (cur === asset.id ? null : asset.id))}
               onCloseMenu={() => setOpenMenuId(null)}
@@ -214,8 +216,11 @@ export function BrandAssetLibrary({
                 >
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2.5">
-                      <AssetThumb asset={asset} tenantId={tenantId} className="h-8 w-8 shrink-0 rounded" />
-                      <span className="truncate font-medium">{asset.title}</span>
+                      <AssetThumb asset={asset} className="h-8 w-8 shrink-0 rounded" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{asset.title}</span>
+                        {forCarousels ? <AboutScreenshot asset={asset} onEdit={() => setRenameFor(asset)} /> : null}
+                      </span>
                     </div>
                   </td>
                   <td className="px-3 py-2 text-neutral-500">Image</td>
@@ -224,6 +229,7 @@ export function BrandAssetLibrary({
                   </td>
                   <td className="px-3 py-2 text-right">
                     <AssetMenu
+                      renameLabel={forCarousels ? SCREENSHOT_WORDS.edit : "Rename"}
                       open={openMenuId === asset.id}
                       onToggle={() => setOpenMenuId((cur) => (cur === asset.id ? null : asset.id))}
                       onClose={() => setOpenMenuId(null)}
@@ -241,21 +247,43 @@ export function BrandAssetLibrary({
       {renameFor ? (
         <RenameModal
           asset={renameFor}
+          forCarousels={forCarousels}
           onClose={() => setRenameFor(null)}
-          onSave={(title) => onRename(renameFor.id, title)}
+          onSave={(change) => onChange(renameFor.id, change)}
         />
       ) : null}
     </div>
   );
 }
 
+/** What somebody changes of an asset: its name, and for a screenshot what a slide needs to know. */
+type AssetChange = Partial<Pick<BrandAsset, "title" | "shows" | "madeUp">>;
+
+/** What a screenshot says about itself, under its name. */
+function AboutScreenshot({ asset, onEdit }: { asset: BrandAsset; onEdit: () => void }) {
+  const quiet = "text-xs text-neutral-500 dark:text-neutral-400";
+  return (
+    <span className="block space-y-1">
+      {asset.shows ? (
+        <span className={`line-clamp-2 ${quiet}`}>{asset.shows}</span>
+      ) : (
+        <button type="button" onClick={onEdit} className="block text-xs font-medium text-purple-700 hover:underline dark:text-purple-300">
+          {SCREENSHOT_WORDS.sayWhat}
+        </button>
+      )}
+      {asset.madeUp ? (
+        <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-950/50 dark:text-amber-200">{SCREENSHOT_WORDS.madeUpMark}</span>
+      ) : null}
+      {asset.private ? null : <span className={`block ${quiet}`}>{SCREENSHOT_WORDS.openLink}</span>}
+    </span>
+  );
+}
+
 function AssetThumb({
   asset,
-  tenantId,
   className,
 }: {
   asset: BrandAsset;
-  tenantId: string;
   className?: string;
 }) {
   const [broken, setBroken] = useState(false);
@@ -269,8 +297,8 @@ function AssetThumb({
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={brandAssetPublicUrl(tenantId, asset.category, asset.filename)}
-          alt={asset.title}
+          src={brandAssetUrl(asset)}
+          alt={asset.shows || asset.title}
           loading="lazy"
           onError={() => setBroken(true)}
           className="max-h-full max-w-full object-contain p-0.5"
@@ -282,7 +310,7 @@ function AssetThumb({
 
 function AssetGridCard({
   asset,
-  tenantId,
+  forCarousels,
   menuOpen,
   onToggleMenu,
   onCloseMenu,
@@ -290,7 +318,7 @@ function AssetGridCard({
   onDelete,
 }: {
   asset: BrandAsset;
-  tenantId: string;
+  forCarousels: boolean;
   menuOpen: boolean;
   onToggleMenu: () => void;
   onCloseMenu: () => void;
@@ -300,9 +328,10 @@ function AssetGridCard({
   return (
     <div className="group relative overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-800">
       <div className="relative aspect-square">
-        <AssetThumb asset={asset} tenantId={tenantId} className="h-full w-full" />
+        <AssetThumb asset={asset} className="h-full w-full" />
         <div className="absolute right-1.5 top-1.5">
           <AssetMenu
+            renameLabel={forCarousels ? SCREENSHOT_WORDS.edit : "Rename"}
             open={menuOpen}
             onToggle={onToggleMenu}
             onClose={onCloseMenu}
@@ -316,18 +345,21 @@ function AssetGridCard({
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
           Image • {formatBytes(asset.byteSize)}
         </p>
+        {forCarousels ? <AboutScreenshot asset={asset} onEdit={onRename} /> : null}
       </div>
     </div>
   );
 }
 
 function AssetMenu({
+  renameLabel,
   open,
   onToggle,
   onClose,
   onRename,
   onDelete,
 }: {
+  renameLabel: string;
   open: boolean;
   onToggle: () => void;
   onClose: () => void;
@@ -369,7 +401,7 @@ function AssetMenu({
               }}
               className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-neutral-50 dark:hover:bg-neutral-900"
             >
-              <Pencil size={14} /> Rename
+              <Pencil size={14} /> {renameLabel}
             </button>
             <button
               type="button"
@@ -389,7 +421,7 @@ function AssetMenu({
   );
 }
 
-function EmptyState({ noun, onAdd, busy }: { noun: string; onAdd: () => void; busy: boolean }) {
+function EmptyState({ noun, forCarousels, onAdd, busy }: { noun: string; forCarousels: boolean; onAdd: () => void; busy: boolean }) {
   const screenshots = noun === "screenshot";
   return (
     <div className="grid place-items-center rounded-xl border border-dashed border-neutral-300 px-6 py-16 text-center dark:border-neutral-700">
@@ -398,7 +430,9 @@ function EmptyState({ noun, onAdd, busy }: { noun: string; onAdd: () => void; bu
       </div>
       <p className="text-base font-semibold">Stay on brand, your way</p>
       <p className="mt-1 max-w-md text-sm text-neutral-500 dark:text-neutral-400">
-        {screenshots
+        {forCarousels
+          ? SCREENSHOT_WORDS.empty
+          : screenshots
           ? "Add screens of your product (PNG or JPG). Product noir images are built from them. Crop out customer names, emails and private numbers first."
           : `Add brand ${noun}s for consistency across your generated content. They're reused automatically as visual references when your brand images are created.`}
       </p>
@@ -416,20 +450,23 @@ function EmptyState({ noun, onAdd, busy }: { noun: string; onAdd: () => void; bu
 
 function RenameModal({
   asset,
+  forCarousels,
   onClose,
   onSave,
 }: {
   asset: BrandAsset;
+  forCarousels: boolean;
   onClose: () => void;
-  onSave: (title: string) => void;
+  onSave: (change: AssetChange) => void;
 }) {
   const [value, setValue] = useState(asset.title);
+  const [facts, setFacts] = useState({ shows: asset.shows ?? "", madeUp: asset.madeUp ?? false });
   return (
-    <Modal open onClose={onClose} title="Rename asset">
+    <Modal open onClose={onClose} title={forCarousels ? SCREENSHOT_WORDS.edit : "Rename asset"}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(value);
+          onSave({ title: value.trim(), ...(forCarousels ? { shows: facts.shows.trim(), madeUp: facts.madeUp } : {}) });
         }}
         className="space-y-4"
       >
@@ -439,7 +476,9 @@ function RenameModal({
           onChange={(e) => setValue(e.target.value.slice(0, 200))}
           className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
           placeholder="Asset name"
+          aria-label={SCREENSHOT_WORDS.name}
         />
+        {forCarousels ? <ScreenshotFactsFields value={facts} onChange={setFacts} /> : null}
         <div className="flex justify-end gap-2">
           <button
             type="button"

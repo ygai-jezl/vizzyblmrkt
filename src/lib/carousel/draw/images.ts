@@ -1,4 +1,5 @@
 import sharp, { type Metadata, type Sharp } from "sharp";
+import { inTurn } from "./queue";
 
 // The server has about one core, shared with everyone it is answering: one thread a picture, and
 // nothing kept from one picture to the next.
@@ -60,4 +61,17 @@ export async function openImage(file: Uint8Array): Promise<Sharp> {
   if (unpacked(about) > MAX_UNPACKED) throw new Error("This picture is too large to open.");
   if (about.format === "jpeg" && scansIn(bytes) > MAX_SCANS) throw new Error("This picture takes too long to open.");
   return image;
+}
+
+/** How large a picture is, the right way up. Throws as openImage does. */
+export async function uprightSize(file: Uint8Array): Promise<{ width: number; height: number }> {
+  const { width, height } = (await (await openImage(file)).metadata()).autoOrient;
+  return { width, height };
+}
+
+/** The same picture the right way up in its own pixels, to keep without the note that says how to turn it. Throws as openImage does, and when too many slides are waiting. */
+export async function uprightFile(file: Uint8Array): Promise<Uint8Array> {
+  const image = await openImage(file);
+  const { orientation = 1 } = await image.metadata();
+  return orientation === 1 ? file : inTurn(() => image.jpeg({ quality: 90, force: false }).toBuffer());
 }

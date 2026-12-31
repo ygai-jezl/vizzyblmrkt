@@ -18,6 +18,7 @@ vi.mock("@/lib/admin/brandLogos", () => logos);
 const files = vi.hoisted(() => ({ readBrandLogo: vi.fn() }));
 vi.mock("@/lib/tenant/brandLogo", () => files);
 const { loadSlideBrand, slideAccent } = await import("./brand");
+const { madeUpNote } = await import("./layout");
 const { DrawingBusyError, inTurn } = await import("./draw/queue");
 
 const ctx = { tenantId: "ten_A", region: "us" as const, source: "system" as const };
@@ -27,10 +28,12 @@ const bundledFont = (name: string) => readFileSync(join(process.cwd(), "public/e
 const upload = (more: Partial<BrandFont>): BrandFont => ({ id: "f", tenantId: "ten_A", family: "Lora", filename: "a.woff", mimeType: "font/woff", title: "Lora", byteSize: 1, weight: 700, italic: false, inspectedAt: "t", createdAt: "t", ...more });
 /** A shape with so many corners. */
 const shape = (corners: number) => outline(Array.from({ length: corners }, (_, i) => [i < corners / 2 ? 0 : 1000, i, true]));
+/** What says that a slide's data is made up, and its capitals but for the Turkish İ. */
+const note = (language: string) => madeUpNote(language) + madeUpNote(language).toUpperCase();
 /** What the layout can write by itself in English. */
-const OWN = "SWIPE →0123456789/.,*";
+const OWN = `SWIPE →0123456789/.,*${note("en")}`;
 /** A font whose every letter is so many thousandths of the size wide. */
-const wide = (advance: number, characters: string, corners = 4) => fontFile("TrueType", [...characters].map((character) => ({ character, advance, outline: shape(corners) })));
+const wide = (advance: number, characters: string, corners = 4) => fontFile("TrueType", [...new Set(characters)].map((character) => ({ character, advance, outline: shape(corners) })));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -103,7 +106,7 @@ describe("the fonts slides are set in", () => {
     google.googleFontTtf.mockClear();
     const { fonts } = await loadSlideBrand(ctx, acme, ["Bake it", "Łódź"]);
     expect(google.googleFontTtf.mock.calls.filter(([family]) => family === "Inter").map(([, weight]) => weight).sort()).toEqual([400, 400, 700, 700, 700, 700]);
-    expect([fonts.body.width("Bake", 100), fonts.body.width("Łódź", 100)]).toEqual([240, 360]);
+    expect([fonts.body.width("Bake", 100), fonts.body.width("Łódź", 100)]).toEqual([240, 330]); // the d is its own
     expect(fonts.headline.missing("Bake Łódź 日")).toEqual(["日"]);
     // The brand's own name is on every slide.
     google.googleFontTtf.mockClear();
@@ -119,7 +122,7 @@ describe("the fonts slides are set in", () => {
     }
   });
 
-  it("have the capitals of the brand's own language, and what a cover says in it", async () => {
+  it("have the capitals of the brand's own language, and what the layout says in it", async () => {
     vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
     const lacked = async (defaultLocale: string, own: string) => {
       google.googleFontTtf.mockClear();
@@ -129,10 +132,11 @@ describe("the fonts slides are set in", () => {
     };
     const english = `${OWN}BAKTbakeit`;
     expect(await lacked("en-GB", english)).toEqual(["en", false]);
-    expect(await lacked("tr", `${english}YDR`)).toEqual(["tr", true]); // a Turkish i is İ in capitals
-    expect(await lacked("tr", `${english}YDRİ`)).toEqual(["tr", false]);
-    expect(await lacked("de", english)).toEqual(["de", true]); // WISCHEN
-    expect(await lacked("de", `${english}CHN`)).toEqual(["de", false]);
+    expect(await lacked("tr", `${english}YDR${note("tr")}`)).toEqual(["tr", true]); // a Turkish i is İ in capitals
+    expect(await lacked("tr", `${english}YDR${note("tr")}İ`)).toEqual(["tr", false]);
+    expect(await lacked("de", `${english}${note("de")}`)).toEqual(["de", true]); // WISCHEN
+    expect(await lacked("de", `${english}CHN`)).toEqual(["de", true]); // Erfundene Daten
+    expect(await lacked("de", `${english}CHN${note("de")}`)).toEqual(["de", false]);
   });
 });
 

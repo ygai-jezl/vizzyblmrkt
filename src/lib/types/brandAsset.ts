@@ -40,6 +40,8 @@ export function isLibraryAsset(kind: BrandAssetKind): kind is BrandAssetCategory
   return BrandAssetCategorySchema.safeParse(kind).success;
 }
 
+export const SCREENSHOT_SHOWS_MAX = 200;
+
 export const BrandAssetSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -53,6 +55,12 @@ export const BrandAssetSchema = z.object({
   /** The file's pixel size, read from its own header at upload. Header, screenshot and page rows only. */
   width: z.number().int().min(1).optional(),
   height: z.number().int().min(1).optional(),
+  /** A screenshot's: what it shows, in the brand's own words. Slides that show it carry them, for people who can't see it and for agents. */
+  shows: z.string().max(SCREENSHOT_SHOWS_MAX).optional(),
+  /** A screenshot's: its names and numbers are made up, so every slide that shows it says so. */
+  madeUp: z.boolean().optional(),
+  /** Kept where only the brand's own people can open it. Every screenshot added while CAROUSELS_ENABLED is on is; links to earlier ones still open. */
+  private: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type BrandAsset = z.infer<typeof BrandAssetSchema>;

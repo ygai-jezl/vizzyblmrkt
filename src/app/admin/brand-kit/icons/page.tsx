@@ -37,7 +37,7 @@ export default async function BrandKitIconsPage() {
           imagery stays on brand.
         </p>
       </div>
-      <BrandAssetLibrary category="icon" initialAssets={assets} tenantId={ctx.tenantId} />
+      <BrandAssetLibrary category="icon" initialAssets={assets} />
     </div>
   );
 }

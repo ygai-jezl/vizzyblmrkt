@@ -15,6 +15,16 @@ export interface Picture {
   height: number;
   /** How many of its pixels across make one of the page's: 2 for a picture of most laptops and phones. */
   density: number;
+  /** What it shows, in the brand's words. */
+  shows?: string;
+  /** Its names and numbers are made up. */
+  madeUp?: boolean;
+}
+
+/** A picture doesn't say how sharp its screen was, so its size has to tell: a phone's is about 390 across, whatever its pixels, and a computer's about 1,440. */
+export function densityOf({ width, height }: { width: number; height: number }): number {
+  const phone = width <= 1440 && height > width * 1.7 && height < width * 2.4;
+  return Math.max(1, Math.round(width / (phone ? 390 : 1440)));
 }
 
 /** A cut kept inside its picture. */

@@ -14,7 +14,7 @@ import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFa
  *   accountSummaries.list (GET analyticsadmin.googleapis.com/v1beta/accountSummaries, up to 200
  *   accounts a page, at most 3 pages), each with its account and type.
  * - propertyCheck (verify): with no property picked it proves the token works; with one, that the
- *   property is still in that list.
+ *   property is still in that list, and what it is called there.
  * - runReport reads the Data API's properties.runReport (POST analyticsdata.googleapis.com/v1beta/
  *   {property}:runReport) by date, page (unifiedPagePathScreen) or landing page (landingPage),
  *   each a path without its query string (an app's screen class isn't a path, so it is left out
@@ -134,7 +134,10 @@ export const propertyCheck: VerifyHook = async (input, deps) => {
   const r = await listProperties(input, deps);
   if (!r.ok) return r;
   if (!input.account) return { ok: true };
-  return r.properties.some((p) => p.id === input.account) ? { ok: true } : { ok: false, code: "account_refused", retryAfterSec: null };
+  const picked = r.properties.find((p) => p.id === input.account);
+  if (!picked) return { ok: false, code: "account_refused", retryAfterSec: null };
+  // One Google gives no name is listed by its number, which isn't a name.
+  return { ok: true, ...(picked.label === picked.id ? {} : { label: picked.label }) };
 };
 
 /** One of Google's values as a number of things, or null when it isn't one. */
@@ -276,6 +279,8 @@ export async function reportOver(
 export function asidesOf(body: ReportBody): { notes: string[]; inexact: boolean } {
   const meta = (body.metadata ?? {}) as { subjectToThresholding?: unknown; dataLossFromOtherRow?: unknown; samplingMetadatas?: unknown };
   const heldBack = meta.subjectToThresholding === true;
+  // Google sets it whether or not the rows asked for lost any, so then they may have.
+  const inOther = meta.dataLossFromOtherRow === true;
   const sampled = Array.isArray(meta.samplingMetadatas) && meta.samplingMetadatas.length > 0;
   const quota = (body.propertyQuota ?? {}) as { tokensPerDay?: unknown; tokensPerHour?: unknown };
   const [day, hour] = [remaining(quota.tokensPerDay), remaining(quota.tokensPerHour)];
@@ -283,11 +288,11 @@ export function asidesOf(body: ReportBody): { notes: string[]; inexact: boolean 
   return {
     notes: [
       ...(heldBack ? [THRESHOLD_NOTE] : []),
-      ...(meta.dataLossFromOtherRow === true ? [OTHER_NOTE] : []),
+      ...(inOther ? [OTHER_NOTE] : []),
       ...(sampled ? [SAMPLED_NOTE] : []),
       ...(low ? [QUOTA_NOTE] : []),
     ],
-    inexact: heldBack || sampled,
+    inexact: heldBack || inOther || sampled,
   };
 }
 

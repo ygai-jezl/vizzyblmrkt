@@ -67,8 +67,19 @@ describe("a week of a brand's number", () => {
     await writeResultWeek(KILN, week({ number: { kind: "payments", connectionId: "dcn_other" } }), AT, db);
     await writeResultWeek(KILN, week(), AT, db);
     await writeResultWeek(OTHER, week({ number: STRIPE }), AT, db);
-    expect(await eraseResultWeeks(KILN, "dcn_stripe", db)).toBe(2);
+    expect(await eraseResultWeeks(KILN, "dcn_stripe", "all", db)).toBe(2);
     expect((await forTenant(KILN, db).resultWeeks.find()).map((r) => r.number)).toEqual(expect.arrayContaining([SIGNUPS, { kind: "payments", connectionId: "dcn_other" }]));
+    expect([await forTenant(KILN, db).resultWeeks.count(), await forTenant(OTHER, db).resultWeeks.count()]).toEqual([2, 1]);
+  });
+
+  it("goes with the account it was counted from, when its connection reads another now", async () => {
+    const ORDERS: ResultNumber = { kind: "action", connectionId: "dcn_site", action: "order_placed" };
+    for (const [w, gen] of [["2026-W44", 0], ["2026-W45", 1], ["2026-W46", 1], ["2026-W47", 2]] as const) await writeResultWeek(KILN, week({ number: ORDERS, week: w, gen }), AT, db);
+    await writeResultWeek(KILN, week({ number: { ...ORDERS, connectionId: "dcn_other" }, gen: 1 }), AT, db);
+    await writeResultWeek(OTHER, week({ number: ORDERS, gen: 1 }), AT, db);
+    expect(await eraseResultWeeks(KILN, "dcn_site", [], db)).toBe(0);
+    expect(await eraseResultWeeks(KILN, "dcn_site", [1, 0, 1], db)).toBe(3);
+    expect([...(await readResultWeeks(KILN, ORDERS, ["2026-W44", "2026-W45", "2026-W46", "2026-W47"], db)).keys()]).toEqual(["2026-W47"]);
     expect([await forTenant(KILN, db).resultWeeks.count(), await forTenant(OTHER, db).resultWeeks.count()]).toEqual([2, 1]);
   });
 });

@@ -323,8 +323,8 @@ export default function ConnectedDataHelp({
             {siteActions && brandResult ? (
               <li>
                 How often one thing is done on your site, such as a booking or an order, week by week, when you pick it as the one number you
-                want more of. YouGrow asks Google Analytics about each week by itself and keeps its total until you disconnect it (
-                <Open href="/help/see-what-moved">See what moved</Open>).
+                want more of. YouGrow asks Google Analytics about each week by itself and keeps its total until you disconnect it or change
+                its property (<Open href="/help/see-what-moved">See what moved</Open>).
               </li>
             ) : null}
             {chartmogul ? (

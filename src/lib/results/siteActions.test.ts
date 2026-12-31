@@ -80,6 +80,8 @@ describe("what a site marks", () => {
     const sampled = (what: AskedOf) =>
       what === "action" ? answer({ rows: [{ dimensionValues: [{ value: "order_placed" }], metricValues: [{ value: "1240" }] }], rowCount: 1, metadata: { timeZone: "Europe/London", subjectToThresholding: true } }) : undefined;
     expect(await said([did("order_placed")], { on: sampled })).toEqual([["Order placed", "About 1,240 last week"]]);
+    // One it gives none of may have had some held back, so it isn't said to have had none.
+    expect(await said([], { marked: ["purchase"], on: (what) => (what === "action" ? answer({ metadata: { timeZone: "Europe/London", subjectToThresholding: true } }) : undefined) })).toEqual([["Purchase", `${GA} gave none for that week and says that isn't exact, so we can't tell.`]]);
   });
 });
 
@@ -101,6 +103,15 @@ describe("an account that can't be read", () => {
     ["its answer can't be read, which is never a none", { on: (what) => (what === "action" ? answer({ rows: [{ dimensionValues: [{ value: "order_placed" }], metricValues: [] }] }) : undefined) }],
   ])("is never a site that marks nothing: %s", async (_how, site) => {
     expect(await list(SHOP, site)).toEqual([{ connectionId: SITE_CONNECTION, source: GA, actions: [], problem: { said: `We couldn't read ${GA}.`, href: HREF } }]);
+  });
+
+  it("says that this copy doesn't read it when whoever runs it has turned that off, with nothing for them to put right", async () => {
+    // The stream isn't offered, so Google is never asked and the connection isn't to blame.
+    const [off] = await list(SHOP, {}, { catalog: () => siteCatalog().map((m) => ({ ...m, produces: m.produces.filter((p) => p.stream !== "site_actions") })) });
+    const problem = { said: `This copy of YouGrow doesn't read this from ${GA} just now. Whoever runs it can turn it on.` };
+    expect(off).toEqual({ connectionId: SITE_CONNECTION, source: GA, actions: [], problem });
+    vi.stubEnv("CONNECTORS_ENABLED", "");
+    expect((await list())[0]!.problem).toEqual(problem);
   });
 
   it("asks to look again when it was YouGrow that couldn't ask, with nothing for them to put right", async () => {

@@ -1,6 +1,7 @@
 import { LIVE_LIMITS } from "@/lib/connectors/manifest";
 import { emailEventId } from "@/lib/email/events";
 import { isLinkCode } from "@/lib/linkTags/code";
+import { linksOffYouGrow } from "@/lib/linkTags/load";
 import { journeyEmailsWithCodes, sentWithCodes } from "@/lib/linkTags/names";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -21,9 +22,9 @@ import { broadcastOut, INVESTOR_UPDATES, journeysOf, pageAt, postOut, type WeekO
  *   read from the page they signed up on, and from the one they came straight from.
  * - An app's own event: by a click in one of the brand's emails, by the same person, in the day before
  *   they did it. An app can't see which post or newsletter somebody came from, so those get no count.
- * - Something done on the brand's site: by the tag on the link its visit began with, else by the article
- *   that visit began on, as the tool that counts it says. A newsletter's readers and a journey's people
- *   do these too, so here a tag in an email counts as a post's does.
+ * - Something done on the brand's site: by the tag on the link its visit is put down to, else by the
+ *   article that visit began on, as the tool that counts it says. A newsletter's readers and a journey's
+ *   people do these too, so here a tag in an email counts as a post's does.
  * - Payments: the tool doesn't say how anybody got there, so none are traced.
  *
  * A click alone is never a result: only what the number itself counted is looked at, each thing once,
@@ -53,6 +54,8 @@ export interface WeekTrace {
   more: { things: number; came: number } | null;
   /** There was more than is read here, so something may be missing. */
   capped: boolean;
+  /** The number's own tool says that what brought them isn't exact, so something may be missing. */
+  inexactTrace?: true;
 }
 
 /** What came from each thing, before it is laid out for a card. */
@@ -60,6 +63,8 @@ interface Traced {
   tally: Tally;
   /** There were more than is read here. */
   capped: boolean;
+  /** The tool says its answer isn't exact. */
+  inexact?: boolean;
   /** Whether somebody who came from this could be seen to have. */
   traceable: (item: WentOut) => boolean;
   /** What somebody counted for another thing was seen at too, by its key: with nobody of its own, none wouldn't be so of it. */
@@ -219,8 +224,28 @@ async function traceEvents(ctx: TenantContext, number: { connectionId: string; e
 
 // ── Something done on the site ───────────────────────────────────────────────
 
-/** The path of a page, as pageAt writes it: a tool says which page a visit began on without its host. Empty for a front page. */
-const pathOf = (page: string | null) => /\/.*$/.exec(page ?? "")?.[0] ?? "";
+/**
+ * The path of a page, as pageAt writes it: a tool says which page a visit began on without its host. Empty for a
+ * front page. One way of writing it, as a site can give one page by several: capitals, codes for its letters, a slash twice.
+ */
+function pathOf(page: string | null): string {
+  const path = /\/.*$/.exec(page ?? "")?.[0] ?? "";
+  let read = path;
+  try {
+    read = decodeURIComponent(path);
+  } catch {
+    // Codes that make no letter: compared as they are.
+  }
+  return read.normalize("NFC").toLowerCase().replace(/\/{2,}/g, "/");
+}
+
+/** Everything in something sent that can hold a link. */
+async function writtenIn(ctx: TenantContext, { kind, id }: WentOut, db?: FirestoreLike): Promise<Array<string | null | undefined>> {
+  const repos = forTenant(ctx, db);
+  if (kind !== "linkedin" && kind !== "x") return [(await repos.broadcasts.getById(id))?.body];
+  const post = await repos.scheduledPosts.getById(id);
+  return [post?.body, post?.renderedVariant, ...(post?.threadParts ?? []), post?.autoPlug?.commentBody];
+}
 
 async function traceActions(ctx: TenantContext, tool: ToolOf, action: string, value: number, week: ResultWeek, out: WeekOut, deps: CountDeps): Promise<Traced | NotRead> {
   const answer = value ? await askTool(ctx, tool, ACTIONS_SOURCE.use, { measures: ACTIONS_SOURCE.measures, by: "tag", action, period: week, limit: LIVE_LIMITS.maxRows }, deps) : null;
@@ -242,8 +267,12 @@ async function traceActions(ctx: TenantContext, tool: ToolOf, action: string, va
     others.forEach((i) => also.add(keyOf(i)));
   }
   const pages = new Set([...byPath.values()].flatMap((a) => (a ? [a.id] : [])));
-  return { tally, capped: answer?.read.more ?? false, traceable: (i) => (i.kind === "article" ? pages.has(i.id) : !!i.code), also };
+  return { tally, capped: answer?.read.more ?? false, inexact: answer?.read.inexact ?? false, traceable: (i) => (i.kind === "article" ? pages.has(i.id) : !!i.code), also };
 }
+
+/** The same things, with no count beside one whose links open only pages YouGrow serves: a tool on the brand's own site can't see who came by them. */
+const whereSeen = (ctx: TenantContext, items: readonly WeekItem[], db?: FirestoreLike): Promise<WeekItem[]> =>
+  Promise.all(items.map(async (i) => (i.came === 0 && i.code && !linksOffYouGrow(await writtenIn(ctx, i, db)) ? { ...i, came: null } : i)));
 
 // ── The week ─────────────────────────────────────────────────────────────────
 
@@ -274,16 +303,19 @@ export async function cameFrom(ctx: TenantContext, { number, source }: Pick<Resu
         ? await traceEvents(ctx, number, week, out, deps.db)
         : await traceActions(ctx, { connectionId: number.connectionId, source }, number.action, count.value, week, out, deps);
   if ("missing" in found) return { ...untraced, unread: found };
-  const { tally, capped, traceable, also } = found;
+  const { tally, capped, inexact = false, traceable, also } = found;
   const start = Date.parse(week.start);
   const items = [...tally].map(([key, { item, own, n }]): WeekItem => ({
     ...item,
     // Of a week with none at all, none is true of everything.
-    came: n > 0 || count.value === 0 || (!capped && traceable(item) && !also.has(key)) ? n : null,
+    came: n > 0 || count.value === 0 || (!capped && !inexact && traceable(item) && !also.has(key)) ? n : null,
     ...(own || time(item) >= start ? {} : { earlier: true as const }),
   }));
   const traced = items.reduce((n, i) => n + (i.came ?? 0), 0);
   // Somebody was removed between the two reads: counted again the next time.
   if (traced > count.value) throw new Error("the week's number changed while it was being traced");
-  return { ...arranged(items), traced, capped: out.capped || capped };
+  const laid = arranged(items);
+  // Only those that are shown, so a brand that posts a lot asks for no more than a card holds.
+  const shown = number.kind === "action" && count.value ? await whereSeen(ctx, laid.items, deps.db) : laid.items;
+  return { items: shown, more: laid.more, traced, capped: out.capped || capped, ...(inexact ? { inexactTrace: true as const } : {}) };
 }

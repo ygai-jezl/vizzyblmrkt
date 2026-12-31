@@ -1,5 +1,5 @@
 import type { WeekTrace } from "@/lib/results/cameFrom";
-import type { WeekMissing } from "@/lib/results/count";
+import type { WeekCount, WeekMissing } from "@/lib/results/count";
 import type { ResultNumber } from "./brandResult";
 
 /**
@@ -22,6 +22,11 @@ export interface ResultWeekDoc extends WeekTrace {
   number: ResultNumber;
   name: string;
   source: string;
+  /**
+   * For a number from a tool: which of the accounts its connection has read this is from
+   * (CollectState.gen), so that Change property deletes the weeks of the one before.
+   */
+  gen?: number;
   /** `waiting` until it is counted, or its tool has had its chances. `kept` is for good: it never changes again. */
   state: "waiting" | "kept";
   /** How many times it has waited a day for its tool. */
@@ -30,6 +35,11 @@ export interface ResultWeekDoc extends WeekTrace {
   retryAt: string | null;
   /** Null while it waits, and for good when its tool couldn't be read. */
   value: number | null;
+  /**
+   * The number as its tool gave it, on a row that waits only for what brought it: what is kept if the
+   * tool can't be read again. Null once it is kept.
+   */
+  held?: Omit<Extract<WeekCount, { state: "counted" }>, "state"> | null;
   /** For money. */
   currency?: string;
   /** The day counting could start, when that is part way through the week. */

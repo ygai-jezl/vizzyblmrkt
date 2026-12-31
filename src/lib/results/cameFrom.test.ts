@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answer as google } from "@/lib/connectors/testing/providers";
 import { seedSite, siteCatalog, siteLive, type AskedOf, type Did, type MadeUpSite } from "@/lib/connectors/testing/siteActions";
-import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultNumber } from "@/lib/types/brandResult";
@@ -420,7 +420,7 @@ describe("something done on the brand's site", () => {
     return { ...t, value: count.state === "counted" ? count.value : count };
   }
 
-  it("counts each time for the link its visit began with, in a post or an email alike", async () => {
+  it("counts each time for the link its visit is put down to, in a post or an email alike", async () => {
     seedPost(db, "A team day in clay");
     seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
     seedPost(db, "No link in it", { linkTag: undefined }, "2026-11-14T09:01:00.000Z");
@@ -443,7 +443,7 @@ describe("something done on the brand's site", () => {
     expect([t.value, t.traced, t.capped, t.unread]).toEqual([12, 6, false, undefined]);
   });
 
-  it("counts it for a journey whose email the visit began with, and for what went out before the week", async () => {
+  it("counts it for a journey whose email brought the visit, and for what went out before the week", async () => {
     seedJourney(db, "lcj_first", "First class", undefined, { draft: { graph: { nodes: [{ id: "e1", type: "email", data: { subject: "Your first class" } }], edges: [] }, pools: [] } });
     seedTracked(db, "lcj_first", "u0");
     seedPost(db, "An older post", {}, "2026-10-20T09:00:00.000Z");
@@ -463,6 +463,55 @@ describe("something done on the brand's site", () => {
     expect(rows(tagged)).toEqual([["What to wear", null], ["A team day in clay", 1]]);
     // Nobody was.
     expect(rows(await traceOrders([order()]))).toEqual([["What to wear", 0], ["A team day in clay", 0]]);
+  });
+
+  it("finds an article by its path however the site writes it", async () => {
+    seedArticle(db, "What to wear", ARTICLE);
+    seedArticle(db, "Émail", `${SITE}/journal/%C3%A9mail`);
+    // Capitals, codes for its letters in small ones or in none, an accent in two parts, a slash twice.
+    const wear = ["/Journal/What-To-Wear", "//journal//what-to-wear", "/journal/what%2Dto%2dwear"];
+    const glaze = ["/journal/%c3%a9mail", "/journal/émail", `/journal/${"émail".normalize("NFD")}`];
+    const t = await traceOrders([...wear, ...glaze].map((page) => order({ page })));
+    expect([rows(t).sort(), t.value]).toEqual([[["What to wear", 3], ["Émail", 3]], 6]);
+    // Codes that make no letter are compared as they are, and never stop the week.
+    expect(rows(await traceOrders([order({ page: "/journal/%E0%A4%A" })])).map(([, came]) => came)).toEqual([0, 0]);
+  });
+
+  it("says nothing beside a post whose links open only pages YouGrow serves, where the brand's Google Analytics isn't", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://launch.example");
+    const IDEA = "https://launch.example/waitlist/cmp_studio";
+    seedPost(db, "Our launch page", { body: `Our launch page\n\n${IDEA}` });
+    seedPost(db, "Also the shop", { body: `Also the shop\n\n${IDEA}`, autoPlug: { commentBody: `Or buy a mug: ${SITE}/shop` } });
+    seedPost(db, "A thread", { channel: "x", body: "A thread", threadParts: ["One", `Two: ${SITE}/shop`] });
+    // Written several ways, it goes out as one of them.
+    seedPost(db, "Glaze week", { body: `Glaze week\n\n${IDEA}`, renderedVariant: `Mugs in blue\n\n${SITE}/shop` });
+    seedNewsletter(db, "The launch", { body: `<a href="${IDEA}">Join us</a>` });
+    seedNewsletter(db, "The shop", { body: `<a href="${SITE}/shop">Mugs</a>`, sentAt: "2026-11-11T09:00:00.000Z" });
+    const t = await traceOrders([order({ page: "/shop", times: 7 })]);
+    expect(new Map(t.items.map((i) => [i.title, i.came]))).toEqual(new Map<string, number | null>([["Our launch page", null], ["Also the shop", 0], ["A thread", 0], ["Glaze week", 0], ["The launch", null], ["The shop", 0]]));
+    // Somebody who came by one all the same is still counted for it.
+    expect(rows(await traceOrders([order({ tag: codeFor.post("Our launch page") })])).find(([title]) => title === "Our launch page")).toEqual(["Our launch page", 1]);
+    // Of a week with none at all, none is true of everything.
+    expect((await traceOrders([])).items.map((i) => i.came)).toEqual([0, 0, 0, 0, 0, 0]);
+    // What can't be read isn't guessed at.
+    const [count, out] = [{ state: "counted", value: 7 } as const, await wentOut(KILN, WEEK, db)];
+    await expect(cameFrom(KILN, PICK, count, WEEK, out, { ...depsOf([order({ times: 7 })]), db: failingDocReads(db, "campaign_scheduled_posts", ["Our launch page"]) })).rejects.toThrow("Our launch page");
+  });
+
+  it("never says none was traced to anything when Google says that what brought them isn't exact", async () => {
+    seedPost(db, "A team day in clay");
+    seedPost(db, "Glaze week", {}, "2026-11-13T09:01:00.000Z");
+    seedArticle(db, "What to wear", ARTICLE);
+    const did = [order({ times: 40, tag: codeFor.post("A team day in clay") })];
+    const answered = (n: number, how: Record<string, unknown>) => (what: AskedOf) =>
+      what === "tag" ? google({ rows: [{ dimensionValues: [{ value: codeFor.post("A team day in clay") }, { value: "/shop" }], metricValues: [{ value: String(n) }] }], rowCount: 1, metadata: { timeZone: "Europe/London", ...how } }) : undefined;
+    for (const how of [{ subjectToThresholding: true }, { dataLossFromOtherRow: true }, { samplingMetadatas: [{ samplesReadCount: "1", samplingSpaceSize: "9" }] }]) {
+      const t = await traceOrders(did, { on: answered(30, how) });
+      expect([rows(t), t.value, t.traced, t.inexactTrace]).toEqual([[["What to wear", null], ["A team day in clay", 30], ["Glaze week", null]], 40, 30, true]);
+    }
+    const exact = await traceOrders(did, { on: answered(30, {}) });
+    expect(rows(exact)).toEqual([["What to wear", 0], ["A team day in clay", 30], ["Glaze week", 0]]);
+    expect(exact).not.toHaveProperty("inexactTrace");
   });
 
   it("counts nothing for two articles whose path is the same on two of the brand's sites", async () => {

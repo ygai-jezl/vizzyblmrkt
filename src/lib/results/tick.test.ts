@@ -7,13 +7,14 @@ import { answer as google } from "@/lib/connectors/testing/providers";
 import { seedSite, SITE_CONNECTION, siteCatalog, siteLive, type Did, type MadeUpSite } from "@/lib/connectors/testing/siteActions";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
-import { eraseResultWeeks, forTenant, readResultWeeks, resultWeekId, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, eraseResultWeeks, forTenant, readResultWeeks, resultWeekId, type TenantContext } from "@/lib/tenant";
 import { listAllTenants } from "@/lib/tenant/registry";
 import { setUpList } from "@/lib/raise/updates/list";
 import { failingDocReads, failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { indexCheckingFirestore, withNoIndex, type QueryRun } from "@/lib/tenant/testing/queryIndex";
 import type { ResultPick } from "@/lib/types/brandResult";
+import { freshCollect } from "@/lib/types/dataConnection";
 import { BOOKINGS, CLUB, KILN, ORDERS, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { codeFor, seedArticle, seedBooking, seedClick, seedEmail, seedJourney, seedNewsletter, seedPost, seedSignup } from "./testing/week";
@@ -344,7 +345,7 @@ describe("a week whose tool can't be read", () => {
   it("is counted once this copy's connections are switched on again", async () => {
     vi.stubEnv("CONNECTORS_ENABLED", "");
     expect(await run(WEDNESDAY)).toMatchObject({ waiting: 1 });
-    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", value: null, missing: { tool: "Stripe", why: "failed" } });
+    expect(await row(PAYMENTS)).toMatchObject({ state: "waiting", value: null, missing: { tool: "Stripe", why: "off", href: null } });
     vi.stubEnv("CONNECTORS_ENABLED", "true");
     expect(await run(later(WEDNESDAY, 24))).toMatchObject({ kept: 1 });
     expect(await row(PAYMENTS)).toMatchObject({ value: 700, missing: null });
@@ -386,8 +387,16 @@ describe("something done on the brand's site", () => {
     db = new FakeFirestore();
     seedKiln(db, { resultPick: ACTION, timeZone: "America/New_York" });
     await seedSite(KILN, db);
-    await look(later(WEDNESDAY, 24), { on: (what) => (what === "day" ? google({ metadata: { timeZone: "Europe/London", subjectToThresholding: true } }) : undefined) });
-    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 0, inexact: true, toolZone: "Europe/London" });
+    const day = (heldBack: Record<string, unknown>) => google({ ...heldBack, metadata: { timeZone: "Europe/London", subjectToThresholding: true } });
+    const some = { rows: [{ dimensionValues: [{ value: "20261110" }], metricValues: [{ value: "6" }] }], rowCount: 1 };
+    await look(later(WEDNESDAY, 24), { on: (what) => (what === "day" ? day(some) : undefined) });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 6, inexact: true, toolZone: "Europe/London" });
+    // With none, all there were may be held back: no number, at once, as Google would say the same tomorrow.
+    db = new FakeFirestore();
+    seedKiln(db, { resultPick: ACTION });
+    await seedSite(KILN, db);
+    expect(await look(WEDNESDAY, { on: (what) => (what === "day" ? day({}) : undefined) })).toMatchObject({ kept: 1, waiting: 0 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", waits: 0, value: null, traced: null, missing: { why: "inexact", href: null } });
   });
 
   const only = (res: () => Response): Partial<MadeUpSite> => ({ on: (what) => (what === "tag" ? res() : undefined) });
@@ -395,14 +404,53 @@ describe("something done on the brand's site", () => {
   it("waits a day, twice, when only what brought it couldn't be read, and is then kept with its number alone", async () => {
     const down = only(() => google({}, 503));
     expect(await look(WEDNESDAY, down)).toEqual({ brands: 1, kept: 0, waiting: 1, failed: 0 });
-    // No number is shown while it waits: the week isn't in yet.
+    // No number is shown while it waits: the week isn't in yet. It is held for when it is.
     const waiting = await row(ACTION);
-    expect(waiting).toMatchObject({ state: "waiting", waits: 1, value: null, traced: null, missing: { tool: "Google Analytics 4", why: "failed", at: WEDNESDAY.toISOString() } });
+    expect(waiting).toMatchObject({ state: "waiting", waits: 1, value: null, held: { value: 3 }, traced: null, missing: { tool: "Google Analytics 4", why: "failed", at: WEDNESDAY.toISOString() } });
     expect(waiting).not.toHaveProperty("unread");
     const thursday = later(WEDNESDAY, 24);
     expect(await look(thursday, down)).toMatchObject({ waiting: 1 });
     expect(await look(later(thursday, 24), down)).toMatchObject({ kept: 1 });
-    expect(await row(ACTION)).toMatchObject({ state: "kept", waits: 2, value: 3, traced: null, missing: null, retryAt: null, items: [{ title: "A team day in clay", came: null }] });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", waits: 2, value: 3, held: null, traced: null, missing: null, retryAt: null, items: [{ title: "A team day in clay", came: null }] });
+  });
+
+  it("keeps a number it was given while it waited, when the tool can't be read again or somebody pauses it", async () => {
+    const [down, silent] = [{ on: () => google({}, 503) }, only(() => google({}, 503))];
+    const [thursday, friday] = [later(WEDNESDAY, 24), later(WEDNESDAY, 48)];
+    const told = { state: "kept", value: 4, toolZone: "America/New_York", held: null, traced: null, missing: null };
+    const orders: Did[] = [{ action: "order_placed", on: "2026-11-09", times: 4 }];
+    await look(WEDNESDAY, { ...silent, timeZone: "America/New_York" }, orders);
+    await look(thursday, { ...silent, timeZone: "America/New_York" }, orders);
+    expect(await look(friday, down)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject(told);
+    // The same when nobody could ask it from the second day on.
+    db = new FakeFirestore();
+    seedKiln(db, { resultPick: ACTION });
+    await seedSite(KILN, db);
+    await look(WEDNESDAY, { ...silent, timeZone: "America/New_York" }, orders);
+    await changeDataConnection(KILN, SITE_CONNECTION, () => ({ patch: { pausedAt: thursday.toISOString(), pausedBy: "usr_nia" }, activity: [] }), db);
+    expect(await look(thursday)).toMatchObject({ waiting: 1 });
+    expect(await row(ACTION)).toMatchObject({ state: "waiting", held: { value: 4 }, missing: { why: "paused" } });
+    expect(await look(friday)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject(told);
+  });
+
+  it("goes by what the tool says now rather than what it said before", async () => {
+    await look(WEDNESDAY, only(() => google({}, 503)));
+    // One more came in late.
+    expect(await look(later(WEDNESDAY, 24), {}, [...DID, { action: "order_placed", on: "2026-11-15" }])).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ state: "kept", value: 4, held: null, traced: 2 });
+  });
+
+  it("never keeps a number held from another property", async () => {
+    await look(WEDNESDAY, only(() => google({}, 503)));
+    // The property was changed, and the old one's weeks aren't gone yet.
+    await changeDataConnection(KILN, SITE_CONNECTION, () => ({ patch: { account: "properties/2000", collect: { ...freshCollect(null, 1), erasePending: [0] } }, activity: [] }), db);
+    const down = { on: () => google({}, 503) };
+    expect(await look(later(WEDNESDAY, 24), down)).toMatchObject({ waiting: 1 });
+    expect(await row(ACTION)).toMatchObject({ gen: 1, held: null, value: null });
+    expect(await look(later(WEDNESDAY, 48), down)).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ value: null, missing: { why: "failed" } });
   });
 
   it("is traced on the day the tool is back", async () => {
@@ -432,6 +480,21 @@ describe("something done on the brand's site", () => {
     };
     await look(WEDNESDAY, {}, DID, { live });
     expect(await rows()).toEqual([]);
+  });
+
+  it("goes with the property, when somebody changes it while it is being read, and is counted again from the new one", async () => {
+    const real = siteLive(DID, { now: WEDNESDAY });
+    const change = () => changeDataConnection(KILN, SITE_CONNECTION, () => ({ patch: { account: "properties/2000", collect: freshCollect(null, 1) }, activity: [] }), db);
+    let first = true;
+    const live: UseDeps["live"] = async (...args) => {
+      if (first) await change();
+      first = false;
+      return real(...args);
+    };
+    await look(WEDNESDAY, {}, DID, { live });
+    expect(await rows()).toEqual([]);
+    expect(await look(later(WEDNESDAY, 1))).toMatchObject({ kept: 1 });
+    expect(await row(ACTION)).toMatchObject({ value: 3, gen: 1 });
   });
 
   it("isn't started with less time left than Google Analytics may take, and a brand with its own number is", async () => {
@@ -612,7 +675,7 @@ describe("the time a run has", () => {
     expect(await run(later(WEDNESDAY, 1), over, 120_000)).toMatchObject({ kept: 1 });
     expect(await row(pick)).toMatchObject({ value: 700, currency: "GBP" });
     // YouGrow's own limit on how often it asks still holds.
-    await eraseResultWeeks(KILN, id, db);
+    await eraseResultWeeks(KILN, id, "all", db);
     expect(await run(later(WEDNESDAY, 2), { ...over, limit: async () => true }, 120_000)).toMatchObject({ failed: 1 });
   });
 

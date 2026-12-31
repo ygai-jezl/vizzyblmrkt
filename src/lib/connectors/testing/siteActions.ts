@@ -49,7 +49,7 @@ export async function seedSite(ctx: TenantContext, db: FirestoreLike, id = SITE_
   );
 }
 
-/** Something somebody did on the site, on a day of the property's, in a visit that began with a tag or on a page. */
+/** Something somebody did on the site, on a day of the property's, in a visit put down to a tag or that began on a page. */
 export interface Did {
   action: string;
   on: string;

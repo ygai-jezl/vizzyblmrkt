@@ -116,7 +116,13 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
         <li>
           <strong>Your number</strong>, and how far it is from the week before. A sign-up you delete before the week shows isn&apos;t in it.
           One you delete later still is. An action counts each time your app sends it, so your team&apos;s own tests of it are in there too.
-          {siteActions ? <> On your site it counts each time Google Analytics saw it, so someone who turned its cookies down may not be in it.</> : null}
+          {siteActions ? (
+            <>
+              {" "}
+              On your site it counts each time Google Analytics saw it, so someone who turned its cookies down may not be in it. If your app
+              reports to the same property, what people do there counts too.
+            </>
+          ) : null}
         </li>
         <li>
           <strong>The last {WEEKS_SHOWN} weeks</strong>, a bar for each. Point at a bar to see its number, or press{" "}
@@ -160,13 +166,15 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
             <strong>{W.site}</strong>:{" "}
             {linkTags ? (
               <>
-                it was done in a visit that began with a tagged link you posted or sent, or on your article. Here a link in a newsletter or a
-                journey email counts as one in a post does.
+                it was done by someone whose last link to your site was a tagged one you posted or sent, or in a visit that began on your
+                article. Someone who comes back by typing your address still counts for that link, for up to 90 days. Here a link in a
+                newsletter or a journey email counts as one in a post does. A post that links only to a page on YouGrow has no count, because
+                your Google Analytics isn&apos;t on that page.
               </>
             ) : (
               <>it was done in a visit that began on your article. Posts and emails have no count.</>
             )}{" "}
-            Each time it was done in that visit counts.
+            Each time it was done counts.
           </li>
         ) : null}
         <li>
@@ -174,8 +182,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
         </li>
       </UL>
       <P>
-        The real figure is often higher. Someone who comes back on their own a week later isn&apos;t in it, and for each email YouGrow keeps
-        only a person&apos;s first click.
+        The real figure is often higher. Someone who comes back on their own a week later {siteActions ? <>usually isn&apos;t</> : <>isn&apos;t</>} in
+        it, and for each email YouGrow keeps only a person&apos;s first click.
       </P>
       <P>
         So <strong>{W.noneTraced}</strong> means YouGrow saw nobody come from it, never that nobody did. In a week when your number is 0,
@@ -201,8 +209,9 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
         {siteActions ? (
           <>
             {" "}
-            For something on your site a week with none is a 0, and the card says when the last one was: a site that has stopped sending them
-            looks the same as a quiet week.
+            For something on your site a week with none is a 0, and the card says when the last one before it was: a site that has stopped
+            sending them looks the same as a quiet week. If your site first sent one part way through a week, that week is counted from that
+            day.
           </>
         ) : null}
       </P>
@@ -210,6 +219,13 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
         If you stop your team or Vizzy reading the tool your number comes from, no new week is counted, and the weeks you have stay for
         everyone to see. If you disconnect it, they are deleted with everything else YouGrow kept from it. Connected again, it counts as new, and so does an app:
         press <strong>{W.change}</strong> and pick your number again.
+        {siteActions ? (
+          <>
+            {" "}
+            If you press <strong>Change property</strong> on {GA}, the weeks counted from the old property are deleted, and the next one is
+            counted from the new.
+          </>
+        ) : null}
       </P>
 
       <H2 id="elsewhere">Where else you see it</H2>
@@ -245,15 +261,24 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), siteA
           ...(siteActions
             ? ([
                 [W.nothingMarked(GA), <>Mark it there as above. Until then you can pick one of the others.</>],
+                [W.notMarkedNow(GA), <>It counts by its name, marked or not. Mark it there again to see it in the list.</>],
                 [
-                  W.lastOne("Tuesday 9 February", GA),
+                  W.lastOne("Tuesday 9 February", "Sunday 21 February", GA),
                   <>
-                    Do it once yourself on your site, and look for it in the Realtime report in Google Analytics. If it isn&apos;t there, whoever
-                    looks after your site can put it back.
+                    If you know you had one, do it once yourself on your site, and look for it in the Realtime report in Google Analytics. If it
+                    isn&apos;t there, whoever looks after your site can put it back.
                   </>,
                 ],
-                [W.inexact(GA), <>Google worked it out from part of your visits, or left some out to protect people. Take it as about right.</>],
-                [W.notTraced(GA), <>Your number is right. Only what brought them is missing, for that week alone.</>],
+                [
+                  W.inexact(GA),
+                  <>
+                    Google worked it out from part of your visits, left some out to protect people, or put some under &quot;other&quot;. Take it as
+                    about right. It isn&apos;t set beside the week before.
+                  </>,
+                ],
+                [W.numberIn(GA), <>YouGrow asks again for up to two days. After that the week shows with its number alone.</>],
+                [W.notTraced(GA), <>Your number is right. Only what brought them is missing.</>],
+                [W.inexactTrace(GA), <>Your number is right. More may have come from each thing you sent than it says.</>],
               ] as Array<[string, ReactNode]>)
             : []),
           [W.notOffered, <>The tool or the action was changed while you were choosing. Reload the page and pick again.</>],

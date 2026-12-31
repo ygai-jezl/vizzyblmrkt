@@ -19,7 +19,9 @@ export interface NotRead {
 }
 
 /** Why an answer can't be used, though the tool gave one. */
-export const notUsed = ({ connectionId, source }: ToolOf, why: "partial" | "currency" | "failed"): NotRead => ({ missing: { tool: source, why, since: null, href: connectionHref(connectionId) } });
+export const notUsed = ({ connectionId, source }: ToolOf, why: "partial" | "currency" | "failed" | "inexact"): NotRead => ({
+  missing: { tool: source, why, since: null, href: why === "inexact" ? null : connectionHref(connectionId) },
+});
 
 /** Whether an answer is of all these days, in a shape that is read here. */
 export const covers = ({ period, unreadShape }: UseRead, days: { from: string; to: string }): boolean => !unreadShape && period !== null && period.from <= days.from && period.to >= days.to;
@@ -33,9 +35,9 @@ export const covers = ({ period, unreadShape }: UseRead, days: { from: string; t
 export async function askTool(ctx: TenantContext, tool: ToolOf, use: ConnectorUse, ask: Omit<UseAsk, "connectionIds" | "across">, deps: CountDeps): Promise<{ read: UseRead } | NotRead> {
   const { connectionId, source } = tool;
   const connections = forTenant(ctx, deps.db).dataConnections;
-  const missing = (why: MissingWhy, since: string | null, href = connectionHref(connectionId)): NotRead => ({ missing: { tool: source, why, since, href } });
+  const missing = (why: MissingWhy, since: string | null, href: string | null = connectionHref(connectionId)): NotRead => ({ missing: { tool: source, why, since, href } });
   // Switched off on this copy, it is still there for when that ends.
-  if (!isConnectorsEnabled()) return missing("failed", null);
+  if (!isConnectorsEnabled()) return missing("off", null, null);
   const connection = await connections.getById(connectionId);
   if (!connection || connection.status !== "connected") return missing("gone", connection?.disconnectedAt ?? null, "/admin/account/connections");
   if (connection.pausedAt) return missing("paused", connection.pausedAt);
@@ -53,6 +55,8 @@ export async function askTool(ctx: TenantContext, tool: ToolOf, use: ConnectorUs
   if (read && !failed) return { read };
   // Ours, or YouGrow's own limit on how often it asks: nothing is wrong with the tool, unless it was too slow.
   if (failed?.ours || (failed?.code === "busy" && !deps.tooSlow?.())) throw new Error(`${source} couldn't be asked: ${failed.code}`);
+  // Neither an answer nor a failure: nothing this copy offers now gives it, and the tool was never asked.
+  if (!failed && connection.account) return missing("off", null, null);
   const since = failed ? ((await connections.getById(connectionId))?.health.since ?? null) : null;
   return { ...missing("failed", since), ...(failed?.code === "query_refused" ? { never: true as const } : {}) };
 }

@@ -102,6 +102,8 @@ export function missingInWords(missing: WeekMissing & { at?: string }, timeZone:
   switch (why) {
     case "failed":
       return `${then || ""}${then ? "we" : "We"} couldn't read ${tool}.${since ? ` It ${then ? "hadn't" : "hasn't"} worked since ${since}.` : ""}`;
+    case "off":
+      return then ? `${then}this copy of YouGrow wasn't reading this from ${tool}. Whoever runs it can turn that on.` : W.off(tool);
     case "paused":
       if (then) return `${then}${tool} ${since ? `had been paused since ${since}` : "was paused"}.`;
       return since ? `${tool} has been paused since ${since}.` : `${tool} is paused.`;
@@ -118,6 +120,8 @@ export function missingInWords(missing: WeekMissing & { at?: string }, timeZone:
       return `${tool} gave amounts in more than one currency, or in none, so they can't be added up.`;
     case "partial":
       return `${tool} answered, but not with every day of the week.`;
+    case "inexact":
+      return `${tool} gave none for that week and says that isn't exact, so we can't tell.`;
     case "brand_stopped":
       return "Your brand was stopped for some of that week, so a count would be too low.";
   }
@@ -127,7 +131,7 @@ export function missingInWords(missing: WeekMissing & { at?: string }, timeZone:
 export function nextInWords(next: NextWeek, timeZone: string): string {
   if (next.state === "first") return `Your first week ${next.over ? "ended" : "ends"} on ${weekdayInWords(next.to)}. It shows here on ${weekdayInWords(next.on)}.`;
   if (next.state === "counting") return `We're counting the week of ${weekInWords(next)} now. It shows here soon.`;
-  return `The week of ${weekInWords(next)} isn't in yet. ${missingInWords(next.missing, timeZone)} We'll look again on ${weekdayInWords(next.again)}.`;
+  return `The week of ${weekInWords(next)} isn't in yet. ${next.numberIn ? W.numberIn(next.missing.tool) : missingInWords(next.missing, timeZone)} We'll look again on ${weekdayInWords(next.again)}.`;
 }
 
 /** "Counted from Wednesday 11 November". Null when it was counted from its Monday. */
@@ -137,11 +141,12 @@ export const countedFromInWords = (week: { countedFrom?: string }): string | nul
 export function countNotes(week: ResultWeekDoc): string[] {
   const from = countedFromInWords(week);
   const { source, toolZone, inexact, lastOn } = week;
+  const end = weekdayInWords(week.to);
   return [
     ...(from ? [from] : []),
     ...(toolZone ? [`${source} starts its days at midnight ${zoneWords(toolZone)}`] : []),
     ...(inexact ? [W.inexact(source)] : []),
-    ...(lastOn ? [W.lastOne(weekdayInWords(lastOn, week.from, week.to), source)] : lastOn === null ? [W.noneBefore(source)] : []),
+    ...(lastOn ? [W.lastOne(weekdayInWords(lastOn, week.from, week.to), end, source)] : lastOn === null ? [W.noneBefore(end, source)] : []),
   ];
 }
 

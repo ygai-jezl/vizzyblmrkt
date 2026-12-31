@@ -83,9 +83,12 @@ describe("a week in words", () => {
   });
 
   it("says when the last one was beside a week with none, so a site that stopped sending them isn't taken for a quiet one", () => {
-    expect(countNotes({ ...ORDERS, value: 0, lastOn: "2026-10-22" })).toEqual(["The last one was on Thursday 22 October. If you've had one since, your site has stopped sending them to Google Analytics 4."]);
-    expect(countNotes({ ...ORDERS, from: "2027-01-04", to: "2027-01-10", value: 0, lastOn: "2026-12-30" })[0]).toMatch(/^The last one was on Wednesday 30 December 2026\. /);
-    expect(countNotes({ ...ORDERS, value: 0, lastOn: null })).toEqual(["There were none in the 3 months before it either. If you've had one, your site isn't sending them to Google Analytics 4."]);
+    // Only of the days that were looked at: more can happen while the card is up, and that says nothing of the site.
+    expect(countNotes({ ...ORDERS, value: 0, lastOn: "2026-10-22" })).toEqual(["The last one before that week was on Thursday 22 October. If you had any between then and Sunday 15 November, they didn't reach Google Analytics 4."]);
+    expect(countNotes({ ...ORDERS, from: "2027-01-04", to: "2027-01-10", value: 0, lastOn: "2026-12-30" })).toEqual([
+      "The last one before that week was on Wednesday 30 December 2026. If you had any between then and Sunday 10 January, they didn't reach Google Analytics 4.",
+    ]);
+    expect(countNotes({ ...ORDERS, value: 0, lastOn: null })).toEqual(["There were none in the 3 months before that week either. If you had any by Sunday 15 November, they didn't reach Google Analytics 4."]);
     // Where that couldn't be seen, nothing is said of it.
     expect(countNotes({ ...ORDERS, value: 0 })).toEqual([]);
     expect(countNotes({ ...ORDERS, inexact: true, toolZone: "America/New_York" })).toEqual(["Google Analytics 4 starts its days at midnight Eastern time", "Google Analytics 4 says this number isn't exact."]);
@@ -132,7 +135,10 @@ describe("a week in words", () => {
     expect(say("never_sent")).toBe("Stripe hasn't sent this yet, so there's nothing to count.");
     expect(say("currency")).toBe("Stripe gave amounts in more than one currency, or in none, so they can't be added up.");
     expect(say("partial")).toBe("Stripe answered, but not with every day of the week.");
+    expect(say("inexact")).toBe("Stripe gave none for that week and says that isn't exact, so we can't tell.");
     expect(say("brand_stopped")).toBe("Your brand was stopped for some of that week, so a count would be too low.");
+    // Nobody at the brand can turn it on, so it says who can.
+    expect(say("off")).toBe("This copy of YouGrow doesn't read this from Stripe just now. Whoever runs it can turn it on.");
   });
 
   it("says a week's own reason of the day it was looked at, as it may have been put right since", () => {
@@ -144,11 +150,13 @@ describe("a week in words", () => {
     expect(say("not_shared")).toBe("When we looked on 18 November, Kiln Club wasn't shared with your team and Vizzy.");
     expect(say("test_copy")).toBe("When we looked on 18 November, Kiln Club was marked as a test copy, so what happened in it wasn't counted.");
     expect(say("never_sent")).toBe("When we looked on 18 November, Kiln Club hadn't sent this yet, so there was nothing to count.");
+    expect(say("off")).toBe("When we looked on 18 November, this copy of YouGrow wasn't reading this from Kiln Club. Whoever runs it can turn that on.");
     // These are of the week itself, or never change.
-    expect([say("gone", "2026-11-09T09:00:00.000Z"), say("currency"), say("partial"), say("brand_stopped")]).toEqual([
+    expect([say("gone", "2026-11-09T09:00:00.000Z"), say("currency"), say("partial"), say("inexact"), say("brand_stopped")]).toEqual([
       "Kiln Club was disconnected on 9 November. If it's connected again, pick your number again.",
       "Kiln Club gave amounts in more than one currency, or in none, so they can't be added up.",
       "Kiln Club answered, but not with every day of the week.",
+      "Kiln Club gave none for that week and says that isn't exact, so we can't tell.",
       "Your brand was stopped for some of that week, so a count would be too low.",
     ]);
     expect(say("failed", "2025-10-06T09:00:00.000Z")).toContain("since 6 October 2025.");
@@ -161,6 +169,11 @@ describe("a week in words", () => {
     expect(nextInWords({ state: "first", ...days, over: true, on: "2026-11-18" }, "Europe/London")).toBe("Your first week ended on Sunday 15 November. It shows here on Wednesday 18 November.");
     expect(nextInWords({ state: "waiting", ...days, again: "2026-11-19", missing: { tool: "Stripe", why: "failed", since: null, href: "/x", at: "2026-11-18T09:00:00.000Z" } }, "Europe/London")).toBe(
       "The week of 9 to 15 November isn't in yet. When we looked on 18 November, we couldn't read Stripe. We'll look again on Thursday 19 November.",
+    );
+    // Its number was read, so nobody is sent to put right a tool that works.
+    const missing = { tool: "Google Analytics 4", why: "failed" as const, since: null, href: "/x", at: "2026-11-18T09:00:00.000Z" };
+    expect(nextInWords({ state: "waiting", ...days, again: "2026-11-19", numberIn: true, missing }, "Europe/London")).toBe(
+      "The week of 9 to 15 November isn't in yet. Google Analytics 4 gave the number, but not what brought it. We'll look again on Thursday 19 November.",
     );
   });
 });

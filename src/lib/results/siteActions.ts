@@ -32,11 +32,19 @@ export function siteActions(ctx: TenantContext, brand: { timeZone?: string | nul
       const tool = { connectionId, source };
       try {
         const answer = await askTool(ctx, tool, ACTIONS_SOURCE.use, { measures: ACTIONS_SOURCE.measures, by: "action", period: { from: week.from, to: week.to }, limit: LIVE_LIMITS.maxRows }, { ...deps, now });
-        if ("missing" in answer) return { ...tool, actions: [], problem: { said: missingInWords(answer.missing, week.timeZone), href: answer.missing.href } };
+        if ("missing" in answer) {
+          const { href } = answer.missing;
+          return { ...tool, actions: [], problem: { said: missingInWords(answer.missing, week.timeZone), ...(href ? { href } : {}) } };
+        }
         const { read } = answer;
         const often = new Map(read.rows.flatMap(({ keys, m }) => (keys.action && typeof m.ga4Actions === "number" ? [[keys.action, m.ga4Actions] as const] : [])));
         const names = namedApart(new Map([...often.keys()].map((action) => [action, readable(action)])));
-        const countOf = (value: number): WeekCount => (covers(read, week) ? { state: "counted", value, ...(read.inexact ? { inexact: true } : {}) } : { state: "missing", ...notUsed(tool, "partial") });
+        // As a week of one of them is counted (count.ts).
+        const countOf = (value: number): WeekCount => {
+          if (!covers(read, week)) return { state: "missing", ...notUsed(tool, "partial") };
+          if (read.inexact && !value) return { state: "missing", ...notUsed(tool, "inexact") };
+          return { state: "counted", value, ...(read.inexact ? { inexact: true } : {}) };
+        };
         return { ...tool, actions: [...often].map(([action, n]) => ({ number: { kind: "action", connectionId, action }, name: names.get(action)!, source, said: lastWeekOf(countOf(n), "action", week, now) })) };
       } catch (err) {
         console.warn("[results] what the site marks is unavailable:", err instanceof Error ? err.message : err);

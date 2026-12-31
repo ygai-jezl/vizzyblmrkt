@@ -4,7 +4,7 @@ import { ga4Manifest } from "../manifests/ga4";
 import { readLive } from "../live";
 import { siteActions, PLACES_MAX } from "./googleAnalyticsActions";
 import { LIVE_HOOKS } from "./index";
-import { notFinalNote, SAMPLED_NOTE, THRESHOLD_NOTE } from "./googleAnalytics";
+import { notFinalNote, OTHER_NOTE, SAMPLED_NOTE, THRESHOLD_NOTE } from "./googleAnalytics";
 
 // Google is never called: the transport is a stub that answers like the Analytics Admin and Data
 // APIs. A made-up pottery studio's property, actions and pages.
@@ -72,7 +72,7 @@ describe("the actions a site marks", () => {
   });
 
   it("are listed once each, and a name that isn't one is left out", async () => {
-    const { transport, deps: d } = deps(answer({ keyEvents: [{ eventName: "class_booked" }, { eventName: "class_booked" }, { eventName: 7 }, null, { eventName: "a\nb" }] }), report([]));
+    const { transport, deps: d } = deps(answer({ keyEvents: [{ eventName: "class_booked" }, { eventName: "class_booked" }, { eventName: 7 }, null, { eventName: "a\nb" }, { eventName: "  " }] }), report([]));
     expect(await siteActions(input({ by: "action" }), d)).toMatchObject({ ok: true, rows: [{ action: "class_booked", ga4Actions: 0 }] });
     expect(sent(transport, 1)).toMatchObject({ limit: 1 });
   });
@@ -167,6 +167,11 @@ describe("what brought one action", () => {
     expect(await siteActions(input({ by: "tag", action: "class_booked" }), d)).toMatchObject({ ok: true, rows: [{ tag: OURS, landing: null, ga4Actions: 3 }] });
   });
 
+  it("never reads the start of a page's path as the name of a site", async () => {
+    const { deps: d } = deps(report([[["(not set)", "//classes/evening"], 4], [["(not set)", "/classes/evening"], 1]]));
+    expect(await siteActions(input({ by: "tag", action: "class_booked" }), d)).toMatchObject({ ok: true, rows: [{ tag: null, landing: "/classes/evening", ga4Actions: 5 }] });
+  });
+
   it("says when there was more than it gives: a longer list, or what Google rolls up as (other)", async () => {
     expect(await siteActions(input({ by: "tag", action: "class_booked" }), deps(report([[["(not set)", "/"], 9]], { rowCount: 501 })).deps)).toMatchObject({ ok: true, more: true });
     expect(await siteActions(input({ by: "tag", action: "class_booked" }), deps(report([[["(other)", "(other)"], 40], [["(not set)", "/"], 9]])).deps)).toMatchObject({ ok: true, rows: [{ landing: "/", ga4Actions: 9 }], more: true });
@@ -182,12 +187,16 @@ describe("numbers of a site's actions", () => {
     expect(await siteActions(input({ by: "action" }), deps(marks("class_booked"), report([[["class_booked"], ""]])).deps)).toMatchObject({ ok: false, code: "bad_response" });
   });
 
-  it("say so when Google held some back or worked them out from a sample", async () => {
+  it("say so when Google held some back, put some under (other) or worked them out from a sample", async () => {
     const day = { by: "day", action: "class_booked" };
     const held = await siteActions(input(day), deps(report([], { metadata: { ...LONDON, subjectToThresholding: true } })).deps);
     expect(held).toMatchObject({ ok: true, inexact: true, notes: [THRESHOLD_NOTE] });
     const sampled = await siteActions(input(day), deps(report([], { metadata: { ...LONDON, samplingMetadatas: [{ samplesReadCount: "10", samplingSpaceSize: "100" }] } })).deps);
     expect(sampled).toMatchObject({ ok: true, inexact: true, notes: [SAMPLED_NOTE] });
+    // Google says that rows were lost from the report, never whether it was these.
+    const lost = await siteActions(input(day), deps(report([], { metadata: { ...LONDON, dataLossFromOtherRow: true } })).deps);
+    expect(lost).toMatchObject({ ok: true, inexact: true, notes: [OTHER_NOTE] });
+    expect(await siteActions(input({ by: "tag", action: "class_booked" }), deps(report([[["yg-0123abcd", "/"], 1]], { metadata: { ...LONDON, dataLossFromOtherRow: true } })).deps)).toMatchObject({ ok: true, inexact: true });
     expect(await siteActions(input(day), deps(report([])).deps)).not.toHaveProperty("inexact");
   });
 

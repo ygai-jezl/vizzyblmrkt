@@ -14,8 +14,10 @@ import type { HookFailure, LiveHook, LiveHookResult, LiveRow } from "./types";
  * - by action: every event the property marks as a key event (the Admin API's keyEvents.list), and how
  *   often each happened. Events nobody marked aren't read;
  * - by day: how often one of them happened each day. Google leaves out a day with none, so it is a 0;
- * - by tag: what brought one of them. A visit that began with a link YouGrow tagged is told by that
- *   tag, and any other by the page it began on. A tag somebody else made isn't read into an answer.
+ * - by tag: what brought one of them. A visit put down to a link YouGrow tagged is told by that tag,
+ *   and any other by the page it began on. Google puts a visit straight to the site down to the link
+ *   before it, for up to 90 days (support.google.com/analytics/answer/9191807). A tag somebody else
+ *   made isn't read into an answer.
  *
  * How often is the Data API's eventCount for that eventName, a report its guide shows for one event by
  * date (developers.google.com/analytics/devguides/reporting/data/v1/basics). Each time counts, from
@@ -112,7 +114,8 @@ function byTag(input: Input, deps: Deps, action: string): Promise<LiveHookResult
     const places = new Map<string, { tag: string | null; landing: string | null; ga4Actions: number }>();
     for (const { at: [content = "", page = ""], n } of rows) {
       const tag = isLinkCode(content) ? content : null;
-      const landing = page.startsWith("/") && page.length <= 2000 ? cleanPagePath(page) : null;
+      // Two slashes to start with would read as the name of a site.
+      const landing = page.startsWith("/") && page.length <= 2000 ? cleanPagePath(page.replace(/^\/+/, "/")) : null;
       // Nothing says how it came, such as for a visit that began before Google Analytics could see its page.
       if (!tag && !landing) continue;
       const key = JSON.stringify([tag, landing]);

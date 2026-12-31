@@ -93,7 +93,10 @@ function accountWith(tool: string, id: string, connections: readonly DataConnect
   const own = connections.find((c) => c.id === id)!;
   const others = connections.filter((c) => c.id !== id && c.connectorId === own.connectorId);
   if (!others.length) return tool;
-  const nameOf = (c: DataConnection) => (c.label && c.label !== tool ? W.toolFor(tool, c.label) : tool);
+  const nameOf = (c: DataConnection) => {
+    const whose = c.label && c.label !== tool ? c.label : c.accountName;
+    return whose ? W.toolFor(tool, whose) : tool;
+  };
   const name = nameOf(own);
   if (name !== tool && !others.some((c) => nameOf(c) === name)) return name;
   const day = own.createdAt.slice(0, 10);

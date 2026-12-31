@@ -168,6 +168,20 @@ function isOwnPage(url: URL, own: OwnPages): boolean {
   return [...own.homes].some(([home, on]) => on === site && at.endsWith(`.${home}`));
 }
 
+/**
+ * Whether an address written here opens a page that YouGrow doesn't serve. It serves an idea's own page, on
+ * whichever address that is, and what a brand or a person has on the copy's own. `platforms`: the copy's hosts.
+ */
+export function opensElsewhere(written: string, platforms: readonly string[]): boolean {
+  const own = platforms.map(plainHost);
+  return (written.match(/https:\/\/[^\s"'<>)\]]+/gi) ?? []).some((address) => {
+    if (!URL.canParse(address)) return false;
+    const { host, pathname } = new URL(address);
+    const at = plainHost(host);
+    return !IDEA_PAGE_RE.test(pathname) && !own.some((p) => (at === p ? SOMEONES_ROUTE_RE.test(pathname) : at.endsWith(`.${p}`)));
+  });
+}
+
 // ── Links to leave alone ─────────────────────────────────────────────────────
 
 /** Our own tag, or one someone else put on for their analytics (Matomo's names too). */

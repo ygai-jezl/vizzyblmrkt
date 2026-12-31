@@ -329,13 +329,15 @@ describe("payments in a week", () => {
   it.each<[string, string, () => CountDeps | void]>([
     ["it was disconnected", "gone", () => change({ status: "disconnected", disconnectedAt: "2026-12-08T10:00:00.000Z" })],
     ["it was deleted", "gone", () => change({ tenantId: "ten_other" })],
-    ["this copy's connections are switched off", "failed", () => void vi.stubEnv("CONNECTORS_ENABLED", "")],
+    ["this copy's connections are switched off", "off", () => void vi.stubEnv("CONNECTORS_ENABLED", "")],
     ["somebody paused it", "paused", () => change({ pausedAt: "2026-12-08T10:00:00.000Z" })],
     ["it is no longer shared with the team", "not_shared", () => change({ grants: [{ to: "agent:vizzy", can: "read" }] })],
     ["it is no longer shared with Vizzy", "not_shared", () => change({ grants: [{ to: "members", can: "read" }] })],
     ["it turned YouGrow down", "failed", () => ({ live: async () => ({ ok: false, status: 409, error: "token_refused" }) })],
     ["it didn't answer", "failed", () => ({ live: async () => ({ ok: false, status: 502, error: "provider_error" }) })],
-    ["this copy no longer offers it", "failed", () => ({ catalog: () => [] })],
+    ["this copy no longer offers it", "off", () => ({ catalog: () => [] })],
+    // Somebody here can put that right, so it is never told as this copy's doing.
+    ["nobody has picked what it reads", "failed", () => change({ account: "" })],
     ["it answered in a shape we don't read", "partial", () => ({ live: answer(() => ({ rows: [], unreadShape: true })) })],
     ["it has more than it gave", "partial", () => ({ live: answer(() => ({ more: true })) })],
     ["it gave no days", "partial", () => ({ live: answer(() => ({ rows: [] })) })],
@@ -425,11 +427,29 @@ describe("something done on the site in a week", () => {
     expect(live).toHaveBeenCalledTimes(2);
   });
 
-  it("says a number isn't exact when Google says so, and of a none then doesn't say that it stopped", async () => {
-    for (const how of [{ subjectToThresholding: true }, { samplingMetadatas: [{ samplesReadCount: "1", samplingSpaceSize: "9" }] }]) {
+  it("is counted from the day of its first when the site only began to send it part way through", async () => {
+    // Nothing on the Monday, and nothing in the 3 months before: it isn't a whole week of them.
+    expect(await count([order("2026-12-10", { times: 3 }), order("2026-12-12")])).toEqual({ state: "counted", value: 4, countedFrom: "2026-12-10" });
+    // One on the Monday, or one before it, and there is nothing to say so by.
+    expect(await count([order("2026-12-07"), order("2026-12-10")])).toEqual({ state: "counted", value: 2 });
+    expect(await count([order("2026-09-05"), order("2026-12-10")])).toEqual({ state: "counted", value: 1 });
+    // As when that can't be seen, or may have been held back.
+    for (const before of [() => google({}, 500), () => held({ subjectToThresholding: true })]) {
+      let asked = 0;
+      expect(await count([order("2026-12-10")], { on: () => (++asked > 1 ? before() : undefined) })).toEqual({ state: "counted", value: 1 });
+      expect(asked).toBeGreaterThan(1);
+    }
+  });
+
+  it("says a number isn't exact when Google says so, and never calls a none like that a none", async () => {
+    // Held back for privacy, a sample of the visits, or rows it left out of what was asked for.
+    for (const how of [{ subjectToThresholding: true }, { samplingMetadatas: [{ samplesReadCount: "1", samplingSpaceSize: "9" }] }, { dataLossFromOtherRow: true }]) {
       const asked: string[] = [];
-      expect(await count([], { on: (what) => (asked.push(what), held(how)) })).toEqual({ state: "counted", value: 0, inexact: true });
+      const some = { rows: [{ dimensionValues: [{ value: "20261210" }], metricValues: [{ value: "6" }] }], rowCount: 1 };
+      expect(await count([], { on: (what) => (asked.push(what), google({ ...some, metadata: { timeZone: "Europe/London", ...how } })) })).toEqual({ state: "counted", value: 6, inexact: true });
+      // Neither whether it had stopped, nor from which day it was counted, can be told by it.
       expect(asked).toEqual(["day"]);
+      expect(await count([], { on: () => held(how) })).toEqual({ state: "missing", missing: { tool: "Google Analytics 4", why: "inexact", since: null, href: null } });
     }
   });
 

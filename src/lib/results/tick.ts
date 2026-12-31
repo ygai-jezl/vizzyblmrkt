@@ -7,7 +7,7 @@ import { toolConnection, type ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { Tenant } from "@/lib/types/tenant";
 import { cameFrom } from "./cameFrom";
-import { countWeek, type CountDeps, type MissingWhy } from "./count";
+import { countWeek, type CountDeps, type MissingWhy, type WeekCount } from "./count";
 import { isBrandResultEnabled } from "./flags";
 import { ACTIONS_SOURCE, PAYMENTS_SOURCE } from "./options";
 import type { NotRead } from "./tool";
@@ -25,8 +25,9 @@ import { readyWeek, zoneOf, type ResultWeek } from "./week";
  *
  * A tool that can't be read holds the week back a day, twice at most; the look after that keeps it
  * with the tool named. One that gave the number and couldn't say what brought it holds it back the same
- * way, and then the number is kept alone. When it is YouGrow's own records that couldn't be read, the
- * week waits an hour and nothing is held against the tool. One brand's failure never stops the rest.
+ * way, and then the number is kept alone, whether or not the tool can still be read by then. When it is
+ * YouGrow's own records that couldn't be read, the week waits an hour and nothing is held against the
+ * tool. One brand's failure never stops the rest.
  *
  * A run keeps to its time: it asks a tool nothing it might not live to hear the answer to, and says in
  * the log how many brands it left for the next one. A look cut short that way waits an hour, unless the
@@ -49,10 +50,10 @@ const HOUR_MS = 3_600_000;
 export const MAX_WAITS = 2;
 /**
  * Waiting won't change these: a connection never comes back once it is gone, what an app sends from now on
- * isn't in a week that is over, money in no one currency can't be added up, and what came while the brand
- * was stopped was never kept.
+ * isn't in a week that is over, money in no one currency can't be added up, what a tool holds back it goes
+ * on holding back, and what came while the brand was stopped was never kept.
  */
-const FOR_GOOD: readonly MissingWhy[] = ["gone", "never_sent", "currency", "brand_stopped"];
+const FOR_GOOD: readonly MissingWhy[] = ["gone", "never_sent", "currency", "inexact", "brand_stopped"];
 
 export const isResultTick = (nowMs: number): boolean => Math.floor(nowMs / TICK_MS) % EVERY === OFFSET;
 
@@ -88,38 +89,51 @@ const labelOf = ({ brand, week }: Look) => ({
   source: brand.resultPick.source,
 });
 
+/** Which of the accounts it has read a tool's connection reads now (CollectState.gen). Null when it isn't connected. */
+async function genOf(ctx: TenantContext, connectionId: string, db: ResultTickDeps["db"]): Promise<number | null> {
+  const connection = await forTenant(ctx, db).dataConnections.getById(connectionId);
+  return connection?.status === "connected" ? (connection.collect?.gen ?? 0) : null;
+}
+
 /** Counts a brand's week and writes it: kept, or waiting for its tool. `before` when there is nothing to say of it yet. */
 async function lookAt(look: Look, now: Date, deps: ResultTickDeps): Promise<ResultWeekDoc["state"] | "before"> {
   const { brand, ctx, week, row } = look;
   const pick = brand.resultPick;
-  const count = await countWeek(ctx, brand, pick, week, { ...deps, now });
-  if (count.state === "before") return "before";
+  const connectionId = toolConnection(pick.number);
+  const gen = connectionId === null ? null : await genOf(ctx, connectionId, deps.db);
+  const read = await countWeek(ctx, brand, pick, week, { ...deps, now });
+  if (read.state === "before") return "before";
+  // What the same account gave on an earlier look still stands: the week has only waited for what brought it.
+  const count: WeekCount = read.state === "missing" && row?.held && row.gen === gen ? { state: "counted", ...row.held } : read;
   const { unread, ...trace } = await cameFrom(ctx, pick, count, week, await wentOut(ctx, week, deps.db), { ...deps, now });
   /** What its tool couldn't say: the number, or only what brought it. */
   const unsaid: NotRead | undefined = count.state === "missing" ? count : unread;
   const waits = row?.waits ?? 0;
   const wait = unsaid !== undefined && !unsaid.never && !FOR_GOOD.includes(unsaid.missing.why) && waits < MAX_WAITS;
-  // A week that waits has no number yet, whichever of the two it waits for.
-  const { state: _state, ...counted } = count.state === "counted" && !wait ? count : { state: null, value: null };
+  const { state: _state, ...number } = count.state === "counted" ? count : { state: null, value: null };
+  const held = wait && number.value !== null ? number : null;
   const written = await writeResultWeek(
     ctx,
     {
       ...labelOf(look),
+      ...(gen === null ? {} : { gen }),
       ...trace,
-      ...counted,
+      // A week that waits has no number to show yet, whichever of the two it waits for.
+      ...(wait ? { value: null } : number),
+      ...(held || row?.held ? { held } : {}),
       state: wait ? "waiting" : "kept",
       waits: wait ? waits + 1 : waits,
       retryAt: wait ? new Date(now.getTime() + 24 * HOUR_MS).toISOString() : null,
-      missing: unsaid && counted.value === null ? { ...unsaid.missing, at: now.toISOString() } : null,
+      missing: unsaid && (wait || number.value === null) ? { ...unsaid.missing, at: now.toISOString() } : null,
     },
     now.toISOString(),
     deps.db,
   );
-  // Disconnect saves that it is disconnected, then deletes what came from the tool: a week written in between goes too.
-  const connectionId = toolConnection(pick.number);
-  if (connectionId && written.value !== null) {
-    const connection = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
-    if (connection?.status !== "connected") await eraseResultWeeks(ctx, connectionId, deps.db);
+  // Disconnect and Change property are saved first, and then what came from the tool is deleted: a week written in
+  // between goes too, and is counted again from what the connection reads by then.
+  if (connectionId !== null && gen !== null) {
+    const then = await genOf(ctx, connectionId, deps.db);
+    if (then !== gen) await eraseResultWeeks(ctx, connectionId, then === null ? "all" : [gen], deps.db);
   }
   return written.state;
 }

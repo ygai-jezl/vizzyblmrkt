@@ -255,6 +255,23 @@ describe("what people do on the site", () => {
     const found = await site();
     expect(found?.state === "ready" && [found.tool, ...found.accounts.map((a) => a.source).sort()]).toEqual([GA, `${GA} for Kiln blog`, `${GA} for Kiln shop`]);
   });
+
+  it("names two connected in one sitting by what the tool calls each, and by the day where it calls them nothing", async () => {
+    // A connection to Google Analytics has the tool's name for its label, whichever property it reads.
+    await seedSite(KILN, db, SITE_CONNECTION, { accountName: "Kiln shop" });
+    await seedSite(KILN, db, "dcn_madeupsitebbbbbbbbbb", { accountName: "Kiln blog" });
+    const named = async () => {
+      const found = await site();
+      return found?.state === "ready" && found.accounts.map((a) => a.source).sort();
+    };
+    expect(await named()).toEqual([`${GA} for Kiln blog`, `${GA} for Kiln shop`]);
+    own(SITE_CONNECTION, { accountName: null });
+    expect(await named()).toEqual([`${GA} (connected on 1 October 2026)`, `${GA} for Kiln blog`]);
+    // What somebody called it goes first.
+    own(SITE_CONNECTION, { accountName: "Kiln shop", label: "Our shop" });
+    expect(await named()).toEqual([`${GA} for Kiln blog`, `${GA} for Our shop`]);
+    expect(JSON.stringify(await site())).not.toContain("properties/");
+  });
 });
 
 describe("the pick, on the brand", () => {

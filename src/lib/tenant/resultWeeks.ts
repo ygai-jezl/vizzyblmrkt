@@ -2,13 +2,14 @@ import { createHash } from "node:crypto";
 import { numberKey, type ResultNumber } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import { regionalStoreFor } from "./ontologyEvents";
-import { TenantCollection } from "./repository";
+import { TenantCollection, type WhereClause } from "./repository";
 import type { FirestoreLike, TenantContext } from "./types";
 
 /**
  * The weeks of a brand's one number (BRAND_RESULT_ENABLED), and their only writer. A row may wait,
  * and once it is kept it never changes, however often the week is looked at again. What takes one
- * away is Disconnect, for the weeks counted from that tool: it promises to delete what came from it.
+ * away is Disconnect, for the weeks counted from that tool, and Change property, for those of the
+ * account it read before: both promise to delete what came from it.
  *
  * forTenant gives them read only, so a write that skips this file fails typecheck.
  */
@@ -40,7 +41,11 @@ export async function writeResultWeek(ctx: TenantContext, row: ResultWeekWrite, 
   return doc;
 }
 
-/** Deletes every week counted from one tool's connection. */
-export function eraseResultWeeks(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<number> {
-  return weeksOf(ctx, db).deleteWhere([["number.connectionId", "==", connectionId]]);
+/** Deletes the weeks counted from one tool's connection: all of them, or those of the accounts it read before, by their generations. */
+export async function eraseResultWeeks(ctx: TenantContext, connectionId: string, gens: "all" | readonly number[], db?: FirestoreLike): Promise<number> {
+  const theirs: WhereClause = ["number.connectionId", "==", connectionId];
+  if (gens === "all") return weeksOf(ctx, db).deleteWhere([theirs]);
+  let erased = 0;
+  for (const gen of new Set(gens)) erased += await weeksOf(ctx, db).deleteWhere([theirs, ["gen", "==", gen]]);
+  return erased;
 }

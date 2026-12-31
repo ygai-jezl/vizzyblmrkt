@@ -29,6 +29,8 @@ import { weekOf, type ResultWeek } from "./week";
 export type MissingWhy =
   /** The tool turned YouGrow down, or didn't answer. */
   | "failed"
+  /** This copy of YouGrow doesn't read it now, as when whoever runs the copy has turned that off. */
+  | "off"
   /** Somebody here paused it. */
   | "paused"
   /** The team and Vizzy can't both read it, so a job can't either. */
@@ -43,6 +45,8 @@ export type MissingWhy =
   | "currency"
   /** It answered, but not with every day of the week. */
   | "partial"
+  /** It gave none, and says that isn't exact: it may have held some back. */
+  | "inexact"
   /** The brand was stopped for some of the week, and nothing that came to YouGrow then was kept. */
   | "brand_stopped";
 
@@ -61,8 +65,8 @@ export type WeekCount =
    * `currency` for money. `countedFrom`: the day counting could start, when that is part way through the
    * week. `toolZone`: the time zone of the tool's days, when they start at other moments than the brand's.
    * `inexact`: the tool says its own number isn't exact. `lastOn`, for an action with none in the week: the
-   * day of the last one before it, or null when there was none in the 3 months before. Left out when that
-   * couldn't be seen.
+   * day of the last one before the week, or null when there was none in the 3 months before. Left out when
+   * that couldn't be seen.
    */
   | { state: "counted"; value: number; currency?: string; countedFrom?: string; toolZone?: string; inexact?: true; lastOn?: string | null }
   | { state: "missing"; missing: WeekMissing }
@@ -172,13 +176,29 @@ async function paymentsIn(ctx: TenantContext, tool: ToolOf, week: ResultWeek, de
   return { state: "counted", value: total.value, currency, ...otherDays(read, week) };
 }
 
-/** When the last one was, for a site with none in a week: a site that stopped sending them looks like a quiet week. */
-async function lastBefore(ctx: TenantContext, tool: ToolOf, action: string, week: ResultWeek, deps: CountDeps): Promise<{ lastOn?: string | null }> {
+/** The days with any of an action, oldest first. */
+const daysWith = (days: readonly UseRow[]): string[] => days.flatMap((d) => (d.m.ga4Actions ? [d.keys.day!] : [])).sort();
+
+/** When the last one was in the 3 months before a week, or null for none. Undefined when that can't be seen. */
+async function lastBefore(ctx: TenantContext, tool: ToolOf, action: string, week: ResultWeek, deps: CountDeps): Promise<string | null | undefined> {
   const before = { from: addDays(week.from, -LIVE_LIMITS.maxDays), to: addDays(week.from, -1) };
   // It is only a help beside a number that is already there, so the week never waits for it.
   const answer = await daily(ctx, tool, ACTIONS_SOURCE, before, deps, action).catch(() => null);
   const found = answer && "read" in answer && !answer.read.inexact ? addedUp(answer.read, before, "ga4Actions") : null;
-  return found ? { lastOn: found.days.flatMap((d) => (d.m.ga4Actions ? [d.keys.day!] : [])).sort().at(-1) ?? null } : {};
+  return found ? (daysWith(found.days).at(-1) ?? null) : undefined;
+}
+
+/**
+ * What the 3 months before a week say of it: when the last one was, of a week with none, as a site that
+ * stopped sending them looks like a quiet week. And of one with none on its Monday and none before it, that
+ * it was counted from the day of its first: the site only began to send them then.
+ */
+async function besideWeek(ctx: TenantContext, tool: ToolOf, action: string, days: readonly UseRow[], week: ResultWeek, deps: CountDeps): Promise<{ lastOn?: string | null; countedFrom?: string }> {
+  const [first] = daysWith(days);
+  if (first === week.from) return {};
+  const lastOn = await lastBefore(ctx, tool, action, week, deps);
+  if (first !== undefined) return lastOn === null ? { countedFrom: first } : {};
+  return lastOn === undefined ? {} : { lastOn };
 }
 
 async function actionIn(ctx: TenantContext, tool: ToolOf, action: string, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {
@@ -187,11 +207,13 @@ async function actionIn(ctx: TenantContext, tool: ToolOf, action: string, week: 
   const { read } = answer;
   const total = addedUp(read, week, "ga4Actions");
   if (!total) return { state: "missing", ...notUsed(tool, "partial") };
+  // What it holds back may be all there were, so a none like that is no number.
+  if (read.inexact && !total.value) return { state: "missing", ...notUsed(tool, "inexact") };
   return {
     state: "counted",
     value: total.value,
     ...otherDays(read, week),
-    ...(read.inexact ? { inexact: true as const } : total.value === 0 ? await lastBefore(ctx, tool, action, week, deps) : {}),
+    ...(read.inexact ? { inexact: true as const } : await besideWeek(ctx, tool, action, total.days, week, deps)),
   };
 }
 

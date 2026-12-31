@@ -88,6 +88,15 @@ describe("the property picker", () => {
     expect(html).toContain('href="/admin/account/connections/connected"');
     expect(text).toContain(PICKER_COPY.changeHint);
     expect(text).toContain("Only the first 3 are listed.");
+    expect(text).not.toContain("Your one number");
+  });
+
+  it("says that the number's weeks go too, where it is counted from this one and there is another to change it from", () => {
+    const current = "sc-domain:acme.example";
+    const text = textOf(form({ current, numberFrom: true }));
+    expect(text).toContain(`${PICKER_COPY.changeHint} ${PICKER_COPY.changesNumber}`);
+    expect([...dashesIn(PICKER_COPY.changesNumber), ...aiTellsIn(PICKER_COPY.changesNumber)]).toEqual([]);
+    expect(textOf(form({ numberFrom: true }))).not.toContain("Your one number");
   });
 
   it("shows the route's words when the list can't load, and waits while it loads", () => {

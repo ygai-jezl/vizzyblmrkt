@@ -24,7 +24,11 @@ function Weeks({ view }: { view: ResultView }) {
   if (weeks.filter((w) => w.value !== null).length < (weeks.at(-1)?.value == null ? 1 : 2)) return null;
   const tall = (w: WeekBefore) => ((w.currency ?? null) === currency ? (w.value ?? 0) : 0);
   const max = Math.max(1, ...weeks.map(tall));
-  const said = (w: WeekBefore) => (w.value === null ? W.noNumber : valueInWords(w.value, w.currency));
+  const said = (w: WeekBefore) => {
+    if (w.value === null) return W.noNumber;
+    const value = valueInWords(w.value, w.currency);
+    return w.inexact ? W.about(value) : value;
+  };
   const inFull = (w: WeekBefore) => [`${W.weekOf} ${dayInWords(w.from)}: ${said(w)}`, countedFromInWords(w)].filter(Boolean).join(". ");
   return (
     <figure className="mt-4 max-w-md space-y-1">
@@ -175,6 +179,7 @@ export function ResultCard({ view, isAdmin, children }: { view: ResultView; isAd
       <div className={`space-y-1 ${SMALL}`}>
         <HowTraced week={week} />
         {week.capped ? <p>{W.capped}</p> : null}
+        {week.inexactTrace ? <p>{W.inexactTrace(week.source)}</p> : null}
       </div>
       {children}
       <div className="flex flex-wrap items-center gap-4">

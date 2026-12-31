@@ -97,7 +97,7 @@ export const ga4Manifest: ConnectorManifestInput = {
     },
     {
       what: "How often an action you mark as a key event happened, by its name",
-      detail: "such as a booking or an order, by day, with the link YouGrow sent or the page that the visit began on",
+      detail: "such as a booking or an order, by day, with the link YouGrow sent that brought the visit, or the page it began on",
       direction: "read",
       where: "Read when an admin picks one as the number you want more of, then once a week. Only the week's counts are kept, never a visit.",
       needs: [SCOPE],

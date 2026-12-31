@@ -97,8 +97,9 @@ export type LiveRow = Record<string, string | number | null>;
  *   its own: absent on every row, holding something that isn't a number or nothing on any row, or
  *   money whose every amount was left out for want of a currency (their numbers are null). Absent
  *   when there are none, and never for an empty list;
- * - inexact: the provider held some small numbers back, or worked these out from a sample (a note
- *   says which), so a reader that keeps them can say so. Given by a stream of a site's actions.
+ * - inexact: the provider held some small numbers back, put some under "(other)", or worked these out
+ *   from a sample (a note says which), so a reader that keeps them can say so. Given by a stream of a
+ *   site's actions.
  */
 export type LiveHookResult =
   | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; currencyFailed?: ConnectorErrorCode; unreadShape?: true; unreadMeasures?: string[]; inexact?: true }

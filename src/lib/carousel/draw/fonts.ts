@@ -1,4 +1,5 @@
 import { glyphLookup, readTables } from "@/lib/content/imageStyle/render/sfntInfo";
+import { neighboursIn } from "./neighbours";
 import { outlineReader, type Segment } from "./outlines";
 
 /**
@@ -33,6 +34,12 @@ const LETTER_BY_LETTER =
 /** Marks with no look of their own, such as the one a phone adds after ©. */
 const UNSEEN = /\p{Default_Ignorable_Code_Point}/u;
 const SPACE = /^\s$/u;
+/** A font keeps its rules by script. A line follows the first of these it uses, else Latin. */
+const SCRIPTS: [tag: string, letters: RegExp][] = [
+  ["latn", /\p{Script=Latin}/u],
+  ["cyrl", /\p{Script=Cyrillic}/u],
+  ["grek", /\p{Script=Greek}/u],
+];
 
 /** Null when the file isn't a font we can draw with. */
 export function openFont(bytes: Uint8Array): SlideFont | null {
@@ -52,7 +59,7 @@ function readFont(bytes: Uint8Array): SlideFont | null {
   const unitsPerEm = head.getUint16(18);
   const widths = hhea.getUint16(34);
   if (!outlineOf || !glyphOf || unitsPerEm === 0 || widths === 0 || hmtx.byteLength < widths * 4) return null;
-  const advanceOf = (glyph: number) => hmtx.getUint16(Math.min(glyph, widths - 1) * 4) / unitsPerEm;
+  const advanceOf = (glyph: number) => hmtx.getUint16(Math.min(glyph, widths - 1) * 4);
 
   // Most files say how tall their letters are here; a few only in the Windows table.
   let ascent = hhea.getInt16(4);
@@ -63,54 +70,81 @@ function readFont(bytes: Uint8Array): SlideFont | null {
     descent = -os2.getInt16(70);
   }
 
-  interface Letter {
-    /** Its width, as a share of the size. */
-    advance: number;
-    shape: Segment[];
-    known: boolean;
-  }
-  const letters = new Map<string, Letter>();
-  const letter = (character: string): Letter => {
-    const seen = letters.get(character);
-    if (seen) return seen;
-    let made: Letter;
-    try {
-      const space = SPACE.test(character);
-      const glyph = glyphOf(character.codePointAt(0)!) || (space ? glyphOf(0x20) : 0);
-      const shape = space ? [] : outlineOf(glyph);
-      // A few fonts list a character and hold nothing for it.
-      made = { advance: advanceOf(glyph), shape, known: space || (glyph !== 0 && shape.length > 0 && LETTER_BY_LETTER.test(character)) };
-    } catch {
-      made = { advance: advanceOf(0), shape: [], known: false }; // one bad letter doesn't lose the font
+  const shapes = new Map<number, Segment[] | null>();
+  /** Null for a glyph with nothing to draw or that can't be read (one bad letter doesn't lose the font), and for 0, the box that stands for a letter a font lacks. */
+  const shapeOf = (glyph: number): Segment[] | null => {
+    let shape = shapes.get(glyph);
+    if (shape === undefined) {
+      try {
+        shape = glyph === 0 ? null : outlineOf(glyph);
+      } catch {
+        shape = null;
+      }
+      if (!shape?.length) shape = null;
+      shapes.set(glyph, shape);
     }
-    letters.set(character, made);
-    return made;
+    return shape;
   };
-  const read = (text: string) => [...text.normalize("NFC")].filter((c) => !UNSEEN.test(c)).map((c) => ({ character: c, ...letter(c) }));
+
+  const found = new Map<string, number | null>();
+  /** The glyph that draws a character as it should look, or null. A few fonts list a character and hold nothing for it. */
+  const glyphFor = (character: string): number | null => {
+    let glyph = found.get(character);
+    if (glyph === undefined) {
+      try {
+        const space = SPACE.test(character);
+        const own = glyphOf(character.codePointAt(0)!) || (space ? glyphOf(0x20) : 0);
+        glyph = space || (LETTER_BY_LETTER.test(character) && shapeOf(own)) ? own : null;
+      } catch {
+        glyph = null;
+      }
+      found.set(character, glyph);
+    }
+    return glyph;
+  };
+  const characters = (text: string) => [...text.normalize("NFC")].filter((c) => !UNSEEN.test(c));
+
+  const neighbours = neighboursIn(tables);
+  /** A line's glyphs, each with how far it sits from the start, in the font's units. Letters lean on their neighbours across a change of colour too. */
+  const set = (pieces: string[], spaced: boolean) => {
+    const script = SCRIPTS.find(([, letters]) => letters.test(pieces.join("")))?.[0] ?? "latn";
+    let at = 0;
+    let before: number | null = null;
+    const line = pieces.map((text) => {
+      const own = characters(text).map((c) => glyphFor(c) ?? 0);
+      const settled = neighbours.settle(own, script, spaced);
+      const drawable = settled.every((glyph) => own.includes(glyph) || shapeOf(glyph));
+      return (drawable ? settled : own).map((glyph) => {
+        if (before !== null) at += advanceOf(before) + neighbours.space(before, glyph, script);
+        before = glyph;
+        return { glyph, at };
+      });
+    });
+    return { line, end: before === null ? 0 : at + advanceOf(before) };
+  };
 
   return {
     ascent: ascent / unitsPerEm,
     descent: descent / unitsPerEm,
     width: (text, size, tracking = 0) => {
-      const line = read(text);
-      const spaces = Math.max(0, line.length - 1) * tracking;
-      return size * line.reduce((sum, l) => sum + l.advance, spaces);
+      const { line, end } = set([text], tracking !== 0);
+      return size * (end / unitsPerEm + Math.max(0, line[0]!.length - 1) * tracking);
     },
     paths: (pieces, size, x, baseline, tracking = 0) => {
       const scale = size / unitsPerEm;
-      let pen = x;
-      return pieces.map((text) => {
+      let letters = 0;
+      return set(pieces, tracking !== 0).line.map((glyphs) => {
         let d = "";
-        for (const l of read(text)) {
-          for (const [command, ...at] of l.shape) {
-            d += command + at.map((n, i) => (i % 2 ? place(baseline - n * scale) : place(pen + n * scale))).join(" ");
+        for (const { glyph, at } of glyphs) {
+          const pen = x + at * scale + letters++ * tracking * size;
+          for (const [command, ...point] of shapeOf(glyph) ?? []) {
+            d += command + point.map((n, i) => (i % 2 ? place(baseline - n * scale) : place(pen + n * scale))).join(" ");
           }
-          pen += (l.advance + tracking) * size;
         }
         return d;
       });
     },
-    missing: (text) => [...new Set(read(text).filter((l) => !l.known).map((l) => l.character))],
+    missing: (text) => [...new Set(characters(text).filter((c) => glyphFor(c) === null))],
   };
 }
 

@@ -39,8 +39,9 @@ const stateOf = (user: { created_date: string; email: string; full_name?: string
   signedUpAt: utc(user.created_date),
   email: user.email,
   firstName: user.full_name?.split(" ")[0] || null,
-  // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't.
-  // consent: user.marketing_ok ? "consent" : "none",
+  // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't, and left
+  // out for anyone who was never asked, so YouGrow keeps an answer it already has.
+  // consent: user.marketing_ok == null ? undefined : user.marketing_ok ? "consent" : "none",
   updatedAt: new Date().toISOString(),
 });`;
 
@@ -84,11 +85,15 @@ export function base44FetchCode(): string {
 if (!res.ok) console.error("YouGrow", res.status, await res.text());`;
 }
 
-/** `sendEveryoneToYouGrow`: run once by an admin, a thousand users a page. */
+/**
+ * `sendEveryoneToYouGrow`: run once by an admin, a thousand users a page. It has a `stateOf` of its own,
+ * since each function here is one file, so it has to be given what the first one was given since.
+ */
 export function base44BackfillCode(p: Base44CodeInput): string {
   return `${head(p)}
 
-// Run once, by an admin, to send the people who signed up before the connection.
+// Run once, by an admin, to send the people who signed up before the connection. First give stateOf all that
+// ${BASE44_FUNCTION} sends by now: a step left out here reads as not done.
 export default async function (req: Request): Promise<Response> {
   const base44 = createClientFromRequest(req);
   const me = await base44.auth.me().catch(() => null);
@@ -113,8 +118,14 @@ export default async function (req: Request): Promise<Response> {
 }`;
 }
 
-/** Erasing a person: in the backend function that deletes their account. */
+/**
+ * Erasing a person, in the backend function that deletes their account: here first, so a call that fails
+ * leaves an account they can delete again, and not someone in YouGrow no one knows about. An erase clears
+ * them out of everywhere YouGrow keeps them, which takes longer than the SDK waits for other calls.
+ */
 export function base44DeleteCode(): string {
-  return `// After the account is deleted in Base44:
+  return `// Just before the app deletes the account in Base44. An erase can take longer than other calls.
+const yg = new YouGrow({ keyId: KEY_ID, secret, origin: ORIGIN, timeoutMs: 30_000 });
+// If this throws, stop there: keep the account and ask them to try again, so no one stays in YouGrow by mistake.
 await yg.users.delete(user.id);`;
 }

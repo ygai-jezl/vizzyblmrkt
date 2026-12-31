@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as ideas from "@/lib/ideas/service";
 import { BLOCK_LIMITS, blockOf, PageDraftSchema } from "@/lib/sites/blocks/schema";
 import { makeSitePage } from "@/lib/sites/pages/service";
 import { getTenantById } from "@/lib/tenant";
@@ -62,6 +63,50 @@ describe("a founder's first idea", () => {
     expect(kept()).toBeUndefined();
     // How they came, and what they agreed to, stay.
     expect((await brand()).signupLink).toEqual({ id: "sul_abcdefghijklmnopqrst" });
+  });
+
+  describe("as what their idea is (IDEA_OFFER_ENABLED)", () => {
+    beforeEach(() => {
+      vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+      vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    });
+    const line = (id = "fern-lane-suppers") => region.raw("campaigns", id)?.idea as { offer?: Record<string, unknown>; offerAt?: string } | undefined;
+
+    it("is the What it is line word for word, that nobody has checked, still on the page and with no model asked", async () => {
+      expect(await make()).toBe(true);
+      expect(line()).toEqual({ offer: { what: SENTENCE, unchecked: true }, offerAt: "2027-01-04T10:01:00.000Z" });
+      expect(heroOf("fern-lane-suppers")).toMatchObject({ lede: SENTENCE });
+      expect(held(region)).toEqual(["campaigns", "site_pages"]);
+      expect(kept()).toBeUndefined();
+    });
+
+    it("holds the longest sentence they can type", async () => {
+      const long = "a".repeat(MAKING_MAX);
+      brandWith({ signupLink: { id: "sul_abcdefghijklmnopqrst", making: long } });
+      await make();
+      expect(line()?.offer?.what).toBe(long);
+    });
+
+    it("leaves the line they wrote on its card before a later try", async () => {
+// An earlier try left the idea with no page, and the founder has typed on its card since.
+      await make();
+      region.cols.get("site_pages")!.delete("fern-lane-suppers");
+      region.seed("campaigns", "fern-lane-suppers", { ...region.raw("campaigns", "fern-lane-suppers")!, idea: { offer: { what: "Suppers by post" } } });
+      brandWith();
+      expect(await make()).toBe(true);
+      expect(line()?.offer).toEqual({ what: "Suppers by post" });
+      expect(heroOf("fern-lane-suppers")).toMatchObject({ lede: "Suppers by post" });
+    });
+
+    it("is said by the next try when it couldn't be kept, with the page", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const failed = vi.spyOn(ideas, "setIdea").mockRejectedValueOnce(new Error("down"));
+      expect(await make()).toBe(true);
+      expect([line(), kept()]).toEqual([undefined, SENTENCE]);
+      failed.mockRestore();
+      expect(await make()).toBe(true);
+      expect([line()?.offer?.what, kept()]).toEqual([SENTENCE, undefined]);
+    });
   });
 
   it.each<[Region, string, boolean]>([

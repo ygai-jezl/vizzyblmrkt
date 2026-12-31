@@ -4,6 +4,8 @@ import { newIdea } from "@/lib/admin/newIdea";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { inTime } from "@/lib/brandSkills/inTime";
 import { newIdeaConfirms, startsConfirming } from "@/lib/consent/confirmByRegion";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
+import { setIdea } from "@/lib/ideas/service";
 import { runPageChecks } from "@/lib/sites/pages/checkRunner";
 import { makeSitePage } from "@/lib/sites/pages/service";
 import { forgetMaking, forTenant } from "@/lib/tenant";
@@ -19,6 +21,9 @@ import type { Tenant } from "@/lib/types/tenant";
  * the page has it, so when this fails or takes too long Home tries again (HomeV2), and asking twice, or
  * twice at the same moment, never makes a second idea or a second page. Nor does it make one beside an
  * idea they made themselves before it could: that one is their first, and the sentence is let go.
+ *
+ * With IDEA_OFFER_ENABLED the sentence is also the idea's What it is line, word for word (Work task 87).
+ * Nobody has looked at it for claims that need proof, so its card says so until somebody does.
  */
 
 /** How long it is waited for. A region that is down can keep a write trying for minutes. */
@@ -54,7 +59,7 @@ async function make(tenant: Tenant, deps: FirstIdeaDeps): Promise<boolean> {
   let there = false;
   try {
     // What the brand has already. A link only list, such as the one for investor updates, isn't an idea.
-    const ideas = (await forTenant(ctx, db).campaigns.findFields(["fromSignup", "linkOnly", "waitlistEngine"])).filter((idea) => !idea.linkOnly);
+    const ideas = (await forTenant(ctx, db).campaigns.findFields(["fromSignup", "linkOnly", "waitlistEngine", "idea"])).filter((idea) => !idea.linkOnly);
     const earlier = ideas.find((idea) => idea.fromSignup);
     if (!earlier && ideas.length > 0) {
       await forgetMaking(tenant.id, deps.controlDb);
@@ -68,6 +73,12 @@ async function make(tenant: Tenant, deps: FirstIdeaDeps): Promise<boolean> {
     );
     if (!idea.ok) throw Object.assign(new Error(idea.message), { code: idea.error });
     there = true;
+    const said = tenant.signupLink?.making;
+    // An earlier try's line, or one they wrote on its card since, stays as it is.
+    if (isIdeaOfferEnabled() && said && !earlier?.idea?.offer?.what) {
+      const line = await setIdea(ctx, idea.id, { offer: { what: said } }, { db, ...(nowMs === undefined ? {} : { nowIso: new Date(nowMs).toISOString() }) });
+      if (!line.ok) throw Object.assign(new Error(line.error), { code: line.error });
+    }
     const page = await makeSitePage(ctx, idea.id, { db, nowMs, tenant, check: (draft, campaign, brand) => runPageChecks(ctx, draft, campaign, brand, { db }) });
     // It has one already: an earlier try's, or one they made themselves meanwhile, from the same sentence.
     if (!page.ok && page.error !== "page_exists") throw Object.assign(new Error(page.error), { code: page.error });

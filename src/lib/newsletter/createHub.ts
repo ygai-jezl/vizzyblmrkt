@@ -16,7 +16,8 @@ export interface CreateNewsletterView {
   newsletter: { id: string; name: string } | null;
 }
 
-export type HubChoice = "newsletter" | "blog";
+/** "linkedin": one LinkedIn post on its own, with no hub-and-spoke around it (CAROUSELS_ENABLED). */
+export type HubChoice = "newsletter" | "blog" | "linkedin";
 
 export interface CreateHubs {
   /** The hub channels to offer, in order. */
@@ -33,9 +34,13 @@ export interface CreateHubs {
 export const weeklyHref = (id: string) => `/admin/workspace/${encodeURIComponent(id)}/weekly`;
 const settingsHref = (id: string) => `/admin/workspace/${encodeURIComponent(id)}/settings`;
 
-/** The hubs Create offers. `startOnBlog`: the wizard was opened for an article. */
-export function createHubs(view: CreateNewsletterView | null, startOnBlog: boolean): CreateHubs {
-  const both: HubChoice[] = ["newsletter", "blog"];
+/**
+ * The hubs Create offers. `startOnBlog`: the wizard was opened for an article. `ownPosts`: the brand
+ * may make a LinkedIn post that stands on its own, so it joins them, last.
+ */
+export function createHubs(view: CreateNewsletterView | null, startOnBlog: boolean, ownPosts = false): CreateHubs {
+  const own: HubChoice[] = ownPosts ? ["linkedin"] : [];
+  const both: HubChoice[] = ["newsletter", "blog", ...own];
   if (!view) return { hubs: both, defaultHub: startOnBlog ? "blog" : "newsletter", whatsNewPick: true, note: null };
   if (view.here && view.newsletter) {
     return {
@@ -46,7 +51,7 @@ export function createHubs(view: CreateNewsletterView | null, startOnBlog: boole
     };
   }
   return {
-    hubs: ["blog"],
+    hubs: ["blog", ...own],
     defaultHub: "blog",
     whatsNewPick: false,
     note: view.newsletter

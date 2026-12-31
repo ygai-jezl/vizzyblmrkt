@@ -65,6 +65,15 @@ describe("content agent API", () => {
     expect(JSON.stringify(r.body)).not.toContain("@");
   });
 
+  it("offers a LinkedIn post on its own only to a brand that may make carousels", async () => {
+    const hubs = async () => ((await agentContentContext(ctx, {}, world())).body as { allowed: { hubChannels: string[] } }).allowed.hubChannels;
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    expect(await hubs()).toEqual(["newsletter", "blog", "linkedin"]);
+    // Held back to granted brands, and this one isn't one of them.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    expect(await hubs()).toEqual(["newsletter", "blog"]);
+  });
+
   it("offers the brand map's questions to write next, with its chat switch on", async () => {
     const db = world();
     db.seed("brand_maps", "bm_ten_A", {

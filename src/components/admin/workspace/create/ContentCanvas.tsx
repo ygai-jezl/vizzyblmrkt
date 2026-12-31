@@ -49,9 +49,11 @@ import { EditModeView } from "@/components/admin/editor/EditModeView";
 import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
-import { hubSaid } from "./hubSaid";
+import { hubSaid, type HubWord } from "./hubSaid";
 import { isIssuePlan } from "@/lib/newsletter/issuesTab";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
+import { isPostPlan } from "@/lib/content/create/ownPost";
+import { OWN_POST_WORDS } from "@/lib/carousel/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -1177,6 +1179,9 @@ export function ContentCanvas({
   // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
   const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
   const isIssue = isIssuePlan(planId);
+  // A LinkedIn post on its own is only its hub too, until someone adds to it.
+  const isPost = isPostPlan(initial);
+  const hubWord: HubWord = isIssue ? "issue" : isPost ? "post" : "hub";
 
   async function genHub() {
     if (!hubCn) return;
@@ -1186,13 +1191,13 @@ export function ContentCanvas({
     const ok = await save();
     if (!ok) {
       setBusy(false);
-      setMsg(`Saving failed, so the ${isIssue ? "issue" : "hub"} wasn't generated.`);
+      setMsg(`Saving failed, so the ${hubWord} wasn't generated.`);
       return;
     }
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, isIssue));
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, hubWord));
   }
 
   async function genRest() {
@@ -1397,14 +1402,14 @@ export function ContentCanvas({
             disabled={busy}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60 dark:bg-white dark:text-neutral-900"
           >
-            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : "✨ Generate hub"}
+            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : isPost ? `✨ ${OWN_POST_WORDS.generate}` : "✨ Generate hub"}
           </button>
         ) : !hasRest ? null : (
           <button
             type="button"
             onClick={genRest}
             disabled={busy || !hubApproved}
-            title={hubApproved ? "" : "Approve the hub first"}
+            title={hubApproved ? "" : `Approve the ${isPost ? "post" : "hub"} first`}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
           >
             {busy ? "Generating…" : "✨ Generate spokes & promos"}
@@ -1425,7 +1430,7 @@ export function ContentCanvas({
           <span className="text-xs text-neutral-500">{blogNote.text}</span>
         ) : !isSequence && hasRest && hubHasBody && !hubApproved ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">
-            Review &amp; approve the hub to generate the rest.
+            Review &amp; approve the {isPost ? "post" : "hub"} to generate the rest.
           </span>
         ) : msg ? (
           <span className="text-xs text-neutral-500">{msg}</span>

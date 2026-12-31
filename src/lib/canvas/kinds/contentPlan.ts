@@ -33,6 +33,8 @@ import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { newsletterHomeFor } from "@/lib/newsletter/home";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { mayMakeCarousels } from "@/lib/carousel/access";
+import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -44,7 +46,8 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  *    for the operator to approve the hub and press Generate on the canvas. A blog
  *    hub is researched first (buyer questions, link targets, checked sources) and
  *    written to the CITABLE structure, as on the canvas; its fact check runs here
- *    when there is time, else the operator runs it on the canvas.
+ *    when there is time, else the operator runs it on the canvas. A LinkedIn post on
+ *    its own (CAROUSELS_ENABLED) is one piece, so it is written and nothing waits.
  *  - `refill`: rewrite chosen pieces from instructions. Never an approved or
  *    scheduled piece, and never a promo or spoke before the hub is approved.
  * Vizzy never approves, schedules or publishes; the tenant comes only from the
@@ -201,6 +204,10 @@ export async function authorContentPlanDraft(
   if (intake.data.topology.hubChannel === "ebook") {
     return { ok: false, status: 422, error: "ebook_in_studio", issues: ["eBooks are written in the eBook studio, not from chat."] };
   }
+  // A LinkedIn post on its own is for a brand that may make carousels (get_content_context lists it only then).
+  if (intake.data.topology.hubChannel === "linkedin" && !(await mayMakeCarousels(ctx, deps.db))) {
+    return { ok: false, status: 422, error: "invalid_intake", issues: ["topology.hubChannel: a LinkedIn post on its own isn't open to this brand yet; use a hub channel from get_content_context"] };
+  }
   // A newsletter goes into the brand's one newsletter, whichever programme is on screen
   // (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); anything else stays where it was asked for.
   const home = await newsletterHomeFor(ctx, ws, intake.data, deps.db);
@@ -337,6 +344,21 @@ export async function authorContentPlanDraft(
       (factsChecked ? "" : " (press Check facts on the canvas before you approve it)") +
       (hero === "made" ? ", with its hero image" : hero === "asked" ? " (its hero image is made when you open it)" : "")
     : null;
+  if (isPostPlan(plan)) {
+    return {
+      ok: true,
+      id: plan.id,
+      status: plan.status,
+      url,
+      summary:
+        `Drafted “${plan.name}” in ${home.name}: one ${OWN_POST}, ${result.filled.length ? "written. Read it on the canvas and approve it there." : "which still needs writing. Open it and press Generate the post."}` +
+        " Nothing is scheduled." +
+        writtenWith(plan, result.filled),
+      warnings: result.failed.map((id) => `${id}: couldn't be written`),
+      card: c,
+      saved: "none",
+    };
+  }
   const written = sequence
     ? `${result.filled.length} of ${toFill.length} emails written`
     : result.filled.length

@@ -4,7 +4,7 @@ import { EbookDocSchema } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { listTemplates } from "@/lib/tenant/workspaceContent";
 import { activeBrandVoiceText } from "./activeBrandVoice";
-import { architectEbookPlan, architectPlan, architectSequence } from "./architect";
+import { architectEbookPlan, architectPlan, architectPost, architectSequence } from "./architect";
 import { isEbookEnabled } from "./ebook";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import { contentMatrixLabel } from "@/lib/content/contentMatrix";
@@ -20,7 +20,7 @@ import type { Made } from "@/lib/types/loopStamp";
  * activeBrandVoiceText, so the brand voice wins over a programme's own voice.
  */
 
-/** A laid out graph, with the stamp its made count used where the model laid it out (an eBook's is the book's, so none). */
+/** A laid out graph, with the stamp its made count used where the model laid it out (an eBook's is the book's and one post's is code's, so none). */
 export type ArchitectResult = { ok: true; graph: ContentGraph; made?: Made } | { ok: false; status: number; error: string };
 
 export async function runArchitect(
@@ -30,6 +30,14 @@ export async function runArchitect(
   const { workspace: ws, plan } = args;
   const templates = async () =>
     (await listTemplates(ctx, ws.id)).map((t) => ({ id: t.id, channel: t.channel, blockType: t.blockType, tier: t.tier }));
+
+  // One post on its own (CAROUSELS_ENABLED): laid out here, with no model asked and nothing looked up for one.
+  const hubChannel = plan.topology.hubChannel;
+  if (hubChannel === "linkedin") {
+    const { spark, topics } = plan.scope;
+    // A template that can't be read is left for a person to choose on the canvas.
+    return { ok: true, graph: architectPost({ name: plan.name, spark, topicLabels: topics.map(contentMatrixLabel), templates: await templates().catch(() => []) }) };
+  }
 
   // Ground the architect: query = spark + topics; scoped → pre-filter by first topic.
   const scopedTopic = plan.knowledge.groundingScope === "scoped" ? plan.scope.topics[0] : undefined;
@@ -49,7 +57,6 @@ export async function runArchitect(
 
   // Three architects: an eBook plan finalizes the authored book onto a hub+spoke canvas;
   // an email sequence builds a linear drip; everything else builds the hub-and-spoke graph.
-  const hubChannel = plan.topology.hubChannel;
   if (hubChannel === "ebook") {
     // Finalize is an eBook path — the same server flag as the studio routes.
     if (!isEbookEnabled()) return { ok: false, status: 503, error: "ebook_disabled" };

@@ -17,6 +17,7 @@ import { isBrandMapChatEnabled, isBrandMapPagesEnabled, isBrandMapSituationsEnab
 import { listSituations, readSituation } from "@/lib/brandMap/situations";
 import { isBlogBrandMapEnabled } from "./blog/flags";
 import { loadArticleMap } from "./blog/mapActions";
+import { mayMakeCarousels } from "@/lib/carousel/access";
 
 /**
  * What Vizzy (the content_ops agent, nav v2 phase 4) may READ to draft or edit a
@@ -115,9 +116,10 @@ export async function agentContentContext(
   opts: { workspaceId?: string | null } = {},
   db?: FirestoreLike,
 ): Promise<ApiResult> {
-  const [found, brandMap] = await Promise.all([
+  const [found, brandMap, ownPosts] = await Promise.all([
     forTenant(ctx, db).workspaces.find({ where: [], limit: 200 }),
     isBrandMapChatEnabled() && isBlogBrandMapEnabled() ? mapSubjects(ctx, db).catch(() => null) : null,
+    mayMakeCarousels(ctx, db),
   ]);
   const all = found.filter((w) => !w.archivedAt);
   all.sort((a, b) => (a.id === opts.workspaceId ? -1 : b.id === opts.workspaceId ? 1 : 0));
@@ -153,7 +155,8 @@ export async function agentContentContext(
       allowed: {
         objectives: ContentObjective.options,
         sequenceTypes: SequenceType.options,
-        hubChannels: ["newsletter", "blog"],
+        // "linkedin" is one LinkedIn post on its own, with no other pieces (CAROUSELS_ENABLED).
+        hubChannels: ["newsletter", "blog", ...(ownPosts ? ["linkedin"] : [])],
         spokeChannels: CHANNELS.map((c) => c.id).filter((id) => id !== "standalone" && id !== "newsletter" && id !== "blog" && id !== "ebook"),
         topics: CONTENT_MATRIX_TOPICS.map((t) => ({ id: t.id, label: t.label })),
       },

@@ -71,6 +71,7 @@ import { getSitePageVersion } from "@/lib/sites/pages/service";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { whatsNewStub } from "@/lib/whatsNew/search";
 import { broadcastHref } from "@/lib/email/broadcastHref";
+import { isOwnPost } from "@/lib/content/create/ownPost";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -106,7 +107,7 @@ export function stubOf(source: SearchSource): SearchStub {
 
 const HUB_KIND: Record<string, SearchKind> = { blog: "article", newsletter: "newsletter", ebook: "ebook" };
 
-/** A content plan's hub (article, newsletter or ebook), its social posts and its email steps. */
+/** A content plan's hub (article, newsletter, ebook, or one post on its own), its social posts and its email steps. */
 export function contentPlanSources(plan: ContentPlan): SearchSource[] {
   const base = `/admin/workspace/${plan.workspaceId}/create/${plan.id}`;
   const out: SearchSource[] = [];
@@ -118,6 +119,9 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
     const chapters = (draft?.chapters ?? []).map((c) => `<h2>${c.title}</h2>${c.bodyHtml ?? ""}`).join("\n");
     const body = chapters || hub?.body || "";
     if (body.trim() || draft?.title) out.push({ kind: "ebook", ref: plan.id, title: draft?.title || plan.name, body, format: chapters ? "html" : "markdown", url: `${base}/ebook` });
+  } else if (hub?.body?.trim() && isOwnPost(plan, hub)) {
+    // A post on its own is found as a post, never as the newsletter whose place it takes.
+    out.push({ kind: "post", ref: `${plan.id}/${hub.id}`, title: plan.name, body: hub.body, format: "plain", url: base });
   } else if (hub?.body?.trim()) {
     const meta = (hub as { meta?: { metaTitle?: string } }).meta;
     out.push({ kind: hubKind, ref: plan.id, title: meta?.metaTitle || plan.name, body: hub.body, format: "markdown", url: base });

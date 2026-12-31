@@ -8,6 +8,8 @@ const BASED = { strategyAt: "2026-11-02T09:00:00.000Z", planAt: null, situationI
 const store = vi.hoisted(() => ({ picks: [] as Array<Record<string, unknown>>, runs: {} as Record<string, unknown> }));
 vi.mock("@/lib/tenant", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant")>()),
+  // The brand, for a feature held back to granted ones: this one has no grants.
+  getTenantById: async (id: string) => ({ id, name: "Acme Bakery", grantedFeatures: [] }),
   forTenant: () => ({
     workspaces: { getById: async () => ({ id: "ws1", tenantId: "ten_A", name: "Blog" }) },
     nextUp: { getById: async () => ({ picks: store.picks }) },
@@ -56,6 +58,27 @@ describe("POST content-plans from a Next up pick", () => {
     vi.stubEnv("STRATEGY_RESULTS_ENABLED", "false");
     await post(intake({ questionId: "q_aaaaaaa1" }));
     expect(savedBrief()).not.toHaveProperty("basedOn");
+  });
+});
+
+describe("POST content-plans for a LinkedIn post on its own (CAROUSELS_ENABLED)", () => {
+  const own = { name: "Why our ovens open at 4am", strategy: { objective: "brand_visibility" }, scope: { spark: "Good bread can't be hurried." }, knowledge: {}, topology: { hubChannel: "linkedin", spokeChannels: ["x"] } };
+
+  it("makes one for a brand that may, with nothing around it", async () => {
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    expect((await post(own)).status).toBe(200);
+    expect(content.createContentPlan.mock.calls.at(-1)![2]).toMatchObject({ topology: { hubChannel: "linkedin", spokeChannels: [] } });
+  });
+
+  it("refuses one for a brand it isn't open to, and with the switch off", async () => {
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    const refused = await post(own);
+    expect([refused.status, await refused.json()]).toEqual([403, { error: "not_included" }]);
+    vi.stubEnv("CAROUSELS_ENABLED", "false");
+    const off = await post(own);
+    expect([off.status, await off.json()]).toEqual([400, { error: "invalid_input", issues: ["topology.hubChannel"] }]);
+    expect(content.createContentPlan).not.toHaveBeenCalled();
   });
 });
 

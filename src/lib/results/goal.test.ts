@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { countedFromConnection, goalBy, goalNumber } from "./goal";
-import { BOOKINGS } from "./testing/kiln";
+import { BOOKINGS, ORDERS } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 
 const at = "2026-10-05T09:00:00.000Z";
@@ -31,9 +31,9 @@ describe("how they'll know, on the quarter's goal", () => {
 });
 
 describe("the connection the number is counted from", () => {
-  it("is the payments tool's alone: an app isn't a connection anyone is let read, and with the switch off there is no number", () => {
+  it("is the payments tool's, or the one that sees the site: an app isn't a connection anyone is let read, and with the switch off there is no number", () => {
     const paid: ResultPick = { number: { kind: "payments", connectionId: "dcn_stripe" }, name: "Payments taken", source: "Stripe", at };
-    expect([{ resultPick: paid }, { resultPick: BOOKED }, { resultPick: SIGNUPS }, {}, null].map(countedFromConnection)).toEqual(["dcn_stripe", null, null, null, null]);
+    expect([{ resultPick: paid }, { resultPick: { ...ORDERS, at } }, { resultPick: BOOKED }, { resultPick: SIGNUPS }, {}, null].map(countedFromConnection)).toEqual(["dcn_stripe", ORDERS.number.connectionId, null, null, null, null]);
     vi.stubEnv("BRAND_RESULT_ENABLED", "false");
     expect(countedFromConnection({ resultPick: paid })).toBeNull();
   });

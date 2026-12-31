@@ -187,6 +187,37 @@ describe("readByUse", () => {
     expect(streamForUse(answers, { measures: ["cfVisits"], by: "topic" })?.stream).toBe("now");
   });
 
+  it("reads a stream about one action on a site only for an ask that names it, or that asks for them all", () => {
+    const base = answers.produces[2]!;
+    const m = {
+      produces: [
+        { ...base, stream: "visits", liveBy: ["day" as const] },
+        { ...base, stream: "done", keys: ["day", "action", "tag"], liveBy: ["action" as const, "day" as const, "tag" as const], liveFilters: ["action" as const], mcp: undefined },
+      ],
+    };
+    const ask = { measures: ["cfVisits" as const] };
+    expect(streamForUse(m, { ...ask, by: "day" })?.stream).toBe("visits");
+    expect(streamForUse(m, { ...ask, by: "day", action: "class_booked" })?.stream).toBe("done");
+    expect(streamForUse(m, { ...ask, by: "tag", action: "class_booked" })?.stream).toBe("done");
+    expect(streamForUse(m, { ...ask, by: "tag" })).toBeNull();
+    expect(streamForUse(m, { ...ask, by: "action" })?.stream).toBe("done");
+    expect(streamForUse(m, { ...ask, by: "action", action: "class_booked" })).toBeNull();
+  });
+
+  it("names the action in what it asks, and passes on that the tool's numbers aren't exact", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const done = { ...answers.produces[2]!, stream: "done", keys: ["day"], joins: { day: "day" as const }, liveBy: ["day" as const], liveFilters: ["action" as const], mcp: undefined };
+    const site = { ...answers, produces: [done] };
+    const live = vi.fn(async (_ctx: TenantContext, _actor: unknown, _id: string, _query: unknown) => ({ ok: true as const, status: 200 as const, value: { ...liveAnswer("done", [{ day: "2026-11-20", cfVisits: 3 }]), by: "day" as const, inexact: true as const } }));
+    const { deps: d } = deps({ manifestOf: (id) => (id === site.id ? site : null), live });
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "day", period: { from: "2026-11-20", to: "2026-11-20" }, action: "class_booked" }, d);
+    expect(live.mock.calls[0]![3]).toEqual({ stream: "done", from: "2026-11-20", to: "2026-11-20", by: "day", limit: 100, action: "class_booked" });
+    expect(r.reads[0]).toMatchObject({ rows: [{ keys: { day: "2026-11-20" }, m: { cfVisits: 3 } }], inexact: true });
+    // Without the action nothing is asked for: there is no stream of them all by day.
+    expect((await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "day", period: "last_28_days" }, d)).reads).toEqual([]);
+    expect(live).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves a failed read out with its code, and goes on with the others", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });

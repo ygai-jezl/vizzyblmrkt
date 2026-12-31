@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seedSite } from "@/lib/connectors/testing/siteActions";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { runResultWeeks } from "@/lib/results/tick";
-import { KILN, seedKiln } from "@/lib/results/testing/kiln";
+import { KILN, ORDERS, seedKiln } from "@/lib/results/testing/kiln";
 import { oneNumberOn } from "@/lib/results/testing/on";
 import { seedPost, seedSignup, codeFor } from "@/lib/results/testing/week";
 import { RESULT_WORDS as W } from "@/lib/results/words";
@@ -17,6 +18,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 vi.mock("../nav/ShellProvider", () => ({ useShell: () => null }));
 const store = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock("@/lib/tenant/firestore", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+const tool = vi.hoisted(() => ({ readLiveFor: vi.fn() }));
+vi.mock("@/lib/connectors/service", async (orig) => ({ ...(await orig<typeof import("@/lib/connectors/service")>()), ...tool }));
 
 const { ResultSection } = await import("./ResultSection");
 
@@ -56,6 +59,22 @@ describe("the top of Insights", () => {
     expect(html).not.toContain(W.keep);
     // A member is asked nothing they can't answer.
     expect(await section({ role: "member" })).toContain(W.member);
+  });
+
+  it("offers something on their site where the copy reads it, and asks no tool to open", async () => {
+    expect(await section()).not.toContain(W.site);
+    for (const on of ["CONNECTORS_ENABLED", "CONNECTORS_CHAT_ENABLED", "CONNECTOR_GA4_ENABLED", "CONNECTOR_GA4_ACTIONS_ENABLED"]) vi.stubEnv(on, "true");
+    vi.stubEnv("CONNECTORS_IDENTITIES_PROJECT", "made-up-identities");
+    expect(await section()).toContain(`${W.siteHint("Google Analytics 4")}</span></span></label><a href="/admin/account/connections/google-analytics"`);
+    await seedSite(KILN, db);
+    // The number they have too: what the site marks is asked for once the page is there.
+    for (const resultPick of [undefined, { ...ORDERS, at: SIGNUPS.at }]) {
+      seedKiln(db, { resultPick });
+      const html = await section({ changing: true });
+      expect(html).toContain(W.siteHint("Google Analytics 4"));
+      expect(html).not.toContain("/connections/google-analytics");
+    }
+    expect(tool.readLiveFor).not.toHaveBeenCalled();
   });
 
   it("shows the week once it has been counted, by the job that keeps it", async () => {
@@ -112,10 +131,12 @@ describe("the tick for tagging links", () => {
     expect(box(await section({ changing: true }))).toContain("checked");
   });
 
-  it("is with the week only while it is off, and for sign-ups, which it helps to trace", async () => {
+  it("is with the week only while it is off, and for sign-ups and what is done on the site, which it helps to trace", async () => {
     vi.stubEnv("LINK_TAGS_ENABLED", "true");
-    seedKiln(db, { resultPick: SIGNUPS });
-    expect(box(await section())).not.toBeNull();
+    for (const pick of [SIGNUPS, { ...ORDERS, at: SIGNUPS.at }]) {
+      seedKiln(db, { resultPick: pick });
+      expect(box(await section()), pick.name).not.toBeNull();
+    }
     seedKiln(db, { resultPick: SIGNUPS, linkTags: { on: true } });
     expect(box(await section())).toBeNull();
     seedKiln(db, { resultPick: { ...SIGNUPS, number: { kind: "payments", connectionId: "dcn_stripe" } } });

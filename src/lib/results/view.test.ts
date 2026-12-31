@@ -79,19 +79,20 @@ describe("a week set beside the one before it", () => {
     ["its tool couldn't be read", () => week("2026-W45", null, { missing: MISSING }), null],
     ["it still waits", () => week("2026-W45", null, { state: "waiting", retryAt: at }), null],
     ["it was only counted from its Wednesday", () => week("2026-W45", 6, { countedFrom: "2026-11-04" }), null],
+    ["its tool says it isn't exact", () => week("2026-W45", 6, { inexact: true }), null],
   ])("%s", async (_name, before, expected) => {
     await before();
     await week("2026-W46", 9);
     expect(await change()).toBe(expected);
   });
 
-  it("isn't, when it was only counted from part way through, or has no number itself", async () => {
+  it.each<[string, number | null, Partial<ResultWeekWrite>]>([
+    ["was only counted from part way through", 9, { countedFrom: "2026-11-11" }],
+    ["isn't exact", 9, { inexact: true }],
+    ["has no number itself", null, { missing: MISSING }],
+  ])("isn't, when it %s", async (_how, value, over) => {
     await week("2026-W45", 6);
-    await week("2026-W46", 9, { countedFrom: "2026-11-11" });
-    expect(await change()).toBeNull();
-    db = new FakeFirestore();
-    await week("2026-W45", 6);
-    await week("2026-W46", null, { missing: MISSING });
+    await week("2026-W46", value, over);
     expect(await change()).toBeNull();
   });
 
@@ -119,10 +120,12 @@ describe("the weeks to look back over", () => {
     expect([v.week!.week, v.currency, v.weeks.map((w) => w.value)]).toEqual(["2026-W46", "GBP", [820, 700, null]]);
   });
 
-  it("say which was only counted from part way through, also once it isn't the newest", async () => {
+  it("say which was only counted from part way through, or isn't exact, also once it isn't the newest", async () => {
+    await week("2026-W44", 7, { inexact: true });
     await week("2026-W45", 2, { countedFrom: "2026-11-05" });
     await week("2026-W46", 9);
     expect((await view())!.weeks).toEqual([
+      { week: "2026-W44", from: "2026-10-26", value: 7, inexact: true },
       { week: "2026-W45", from: "2026-11-02", value: 2, countedFrom: "2026-11-05" },
       { week: "2026-W46", from: "2026-11-09", value: 9 },
     ]);
@@ -143,6 +146,13 @@ describe("while the newest week isn't in", () => {
     const next = async (timeZone: string) => (await view({ resultPick: STRIPE, timeZone }))!.next;
     expect(await next("Europe/London")).toEqual({ state: "waiting", from: "2026-11-09", to: "2026-11-15", missing: MISSING, again: "2026-11-19" });
     expect(await next("Europe/Berlin")).toMatchObject({ again: "2026-11-20" });
+  });
+
+  it("it says when the number is in and only what brought it isn't, and never shows it early", async () => {
+    await week("2026-W46", null, { state: "waiting", waits: 1, retryAt: "2026-11-19T09:30:00.000Z", missing: MISSING, held: { value: 14 }, number: STRIPE.number });
+    const v = (await view({ resultPick: STRIPE }))!;
+    expect(v).toMatchObject({ week: null, next: { state: "waiting", numberIn: true, again: "2026-11-19" } });
+    expect(JSON.stringify(v)).not.toContain("14}");
   });
 
   it("it is being counted when it is our own look that failed, or none was made yet", async () => {

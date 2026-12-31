@@ -7,7 +7,7 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { givesFiles, givesFirms, LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
+import { givesFiles, givesFirms, LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, needsAction, streamOf, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId } from "./mcp/result";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage, signedInAccountNeededMessage } from "./messages";
@@ -43,8 +43,8 @@ export const AGENT_BY = ["day", "page", "topic", "landing", "month"] as const sa
 const agentBy = (by: LiveBy) => (AGENT_BY as readonly string[]).includes(by);
 
 /** Whether Vizzy's generic reads may read a stream: numbers, not about people, for the whole account, with a grouping it knows. */
-export function agentReadable(p: Pick<ProducedStream, "shape" | "personal" | "liveBy" | "mcp">): boolean {
-  return p.shape === "numbers" && !p.personal && !needsId(p.mcp) && p.liveBy.some(agentBy);
+export function agentReadable(p: Pick<ProducedStream, "shape" | "personal" | "liveBy" | "liveFilters" | "mcp">): boolean {
+  return p.shape === "numbers" && !p.personal && !needsId(p.mcp) && p.liveBy.some((by) => agentBy(by) && !needsAction(p, by));
 }
 
 export const NO_AGENT_GRANT = "Vizzy isn't allowed to read this connection. An admin can allow it on the connection in Settings › Connections › Connected.";

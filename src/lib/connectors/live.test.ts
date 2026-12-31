@@ -74,6 +74,25 @@ describe("checkLiveRequest", () => {
   });
 });
 
+describe("a stream about one action on a site", () => {
+  const q = { stream: "site_actions", from: "2026-11-09", to: "2026-11-15" };
+
+  it("needs the action's name, except for the list of them all, and takes none anywhere else", () => {
+    expect(checkLiveRequest(ga4, { ...q, by: "day", action: "class_booked" }, NOW)).toEqual({ ok: true, query: { ...q, by: "day", limit: 100, action: "class_booked" } });
+    expect(checkLiveRequest(ga4, { ...q, by: "tag", action: "Class booked" }, NOW)).toMatchObject({ ok: true, query: { by: "tag", action: "Class booked" } });
+    expect(checkLiveRequest(ga4, { ...q, by: "action" }, NOW)).toEqual({ ok: true, query: { ...q, by: "action", limit: 100 } });
+    for (const by of ["day", "tag"]) expect(checkLiveRequest(ga4, { ...q, by }, NOW), by).toEqual({ ok: false, error: "action_needed" });
+    expect(checkLiveRequest(ga4, { ...q, by: "action", action: "class_booked" }, NOW)).toEqual({ ok: false, error: "action_not_allowed" });
+    expect(checkLiveRequest(ga4, { ...q, stream: "site_traffic", by: "day", action: "class_booked" }, NOW)).toEqual({ ok: false, error: "action_not_allowed" });
+    expect(checkLiveRequest(manifest, { ...q, stream: "zone_daily", action: "class_booked" }, NOW)).toEqual({ ok: false, error: "action_not_allowed" });
+  });
+
+  it("takes any name a site may give, and refuses an empty one, one too long or one with a line break", () => {
+    for (const action of ["purchase", "Réservation confirmée", "予約", "a".repeat(100)]) expect(checkLiveRequest(ga4, { ...q, by: "day", action }, NOW), action).toMatchObject({ ok: true, query: { action } });
+    for (const action of ["", "a".repeat(101), "class\nbooked", 7]) expect(checkLiveRequest(ga4, { ...q, by: "day", action }, NOW), String(action)).toEqual({ ok: false, error: "invalid_input" });
+  });
+});
+
 describe("readLive", () => {
   const rows = Array.from({ length: 5 }, (_, i) => ({ day: `2026-11-1${i}`, cfRequests: 10 + i, cfPageViews: 5, cfVisits: 2, secretNumber: 99, label: "x" }));
 
@@ -115,6 +134,15 @@ describe("readLive", () => {
     ]);
     expect(r.answer.totals).toEqual({ ga4Views: 15 });
     expect(r.answer.more).toBe(true);
+  });
+
+  it("says when the tool's own numbers aren't exact, and says nothing of it otherwise", async () => {
+    const query = { stream: "zone_daily", from: "2026-11-10", to: "2026-11-14", by: "day" as const, limit: 10 };
+    hook.live.mockResolvedValueOnce({ ok: true, rows, notes: [], period: PERIOD, inexact: true });
+    expect(await readLive({ ...base, query }, { now: NOW })).toMatchObject({ ok: true, answer: { inexact: true } });
+    hook.live.mockResolvedValueOnce({ ok: true, rows, notes: [], period: PERIOD });
+    const plain = await readLive({ ...base, query }, { now: NOW });
+    expect(plain.ok && plain.answer).not.toHaveProperty("inexact");
   });
 
   it("passes a hook's failure through", async () => {

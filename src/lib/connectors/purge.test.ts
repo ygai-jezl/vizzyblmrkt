@@ -96,6 +96,13 @@ describe("purgeConnections", () => {
     expect(db.raw("data_connections", ONE)).toMatchObject({ status: "disconnected", account: "0123456789abcdef0123456789abcdef", label: "Cloudflare" });
   });
 
+  it("forgets what the tool called the account it read", async () => {
+    await changeDataConnection(A, ONE, () => ({ patch: { accountName: "Kiln shop" }, activity: [] }), db);
+    await purgeConnections(A, { apply: true, by: "ops", now: new Date(T1), db });
+    expect(db.raw("data_connections", ONE)).toMatchObject({ status: "disconnected", accountName: null });
+    expect(db.raw("data_connections", TWO)).not.toHaveProperty("accountName");
+  });
+
   it("finds nothing for another brand's id, and needs a label to apply", async () => {
     const r = await purgeConnections(A, { connectionId: THEIRS, apply: true, by: "ops", db });
     expect(r).toMatchObject({ items: [], removed: [], missing: THEIRS });

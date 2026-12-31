@@ -72,7 +72,9 @@ describe("Google Analytics properties", () => {
 
   it("checks a token with no property picked, and a picked property by finding it", async () => {
     expect(await propertyCheck(input(""), deps(answer({})).deps)).toEqual({ ok: true });
-    expect(await propertyCheck(input("properties/1000"), deps(answer(SUMMARIES)).deps)).toEqual({ ok: true });
+    // With what Google calls it, and nothing for one that Google lists by its number alone.
+    expect(await propertyCheck(input("properties/1000"), deps(answer(SUMMARIES)).deps)).toEqual({ ok: true, label: "Example site" });
+    expect(await propertyCheck(input("properties/3000"), deps(answer({ accountSummaries: [{ propertySummaries: [{ property: "properties/3000" }] }] })).deps)).toEqual({ ok: true });
     expect(await propertyCheck(input("properties/9999"), deps(answer(SUMMARIES)).deps)).toMatchObject({ ok: false, code: "account_refused" });
     expect(await propertyCheck(input(), deps(answer({ error: { status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } }, 403)).deps)).toMatchObject({ code: "signin_unconfigured" });
   });

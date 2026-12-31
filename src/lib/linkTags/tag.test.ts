@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bodyToHtml, escapeHtml, htmlToText } from "@/lib/email/emailRender";
 import { isLinkCode, isShownAddressTagged } from "./code";
-import { campaignSlug, codeOf, linkCode, makeLinkTagger, ownPages, type OwnPages } from "./tag";
+import { campaignSlug, codeOf, linkCode, makeLinkTagger, opensElsewhere, ownPages, type OwnPages } from "./tag";
 
 /** Harbour Kiln, a pottery studio. Its site is harbourkiln.example; YouGrow's own address is launch.example. */
 const SEND = { kind: "post", channel: "linkedin", id: "post:ws_1:plan_1:node_1", title: "A team day in clay" } as const;
@@ -242,6 +242,37 @@ describe("whose page it is", () => {
     expect(url("https://harbourkiln.example./classes")).toBe(`https://harbourkiln.example./classes?${TAG}`);
     const own = urlFrom(makeLinkTagger(SEND, kiln({ tenant: { rootDomain: "launch.example" } })));
     expect(own("https://launch.example./waitlist/cmp_other")).toBe("https://launch.example./waitlist/cmp_other");
+  });
+});
+
+describe("whether a link opens a page YouGrow doesn't serve", () => {
+  const elsewhere = (written: string, platforms = ["launch.example"]) => opensElsewhere(written, platforms);
+
+  it.each([
+    ["an idea's page", "Join us: https://launch.example/waitlist/cmp_clay"],
+    ["the same in another language, with www. and capitals", "https://www.Launch.example/waitlist/cmp_clay/pt-br?utm_content=yg-0123abcd"],
+    ["an idea's page at the brand's own address", "https://harbourkiln.example/waitlist/cmp_clay/"],
+    ["a form, a room or a report on the copy's address", "https://launch.example/embed/cmp_clay https://launch.example/room/r_1 https://launch.example/report"],
+    ["a page on a host under the copy's", "https://harbour-kiln.launch.example/cmp_clay/"],
+    ["no address at all", "Join us on Friday at harbourkiln.example"],
+    ["one that isn't an address", "https://"],
+  ])("no: %s", (_what, written) => {
+    expect(elsewhere(written)).toBe(false);
+  });
+
+  it.each([
+    ["a page on the brand's site", "Mugs: https://harbourkiln.example/shop"],
+    ["one beside an idea's page", "https://launch.example/waitlist/cmp_clay or https://harbourkiln.example/shop"],
+    ["one in an email's HTML", `<p><a href="https://harbourkiln.example/shop">Mugs</a></p>`],
+    ["a page of the brand's own that is only kept under waitlist", "https://harbourkiln.example/waitlist/cmp_clay/thanks/you"],
+    ["the site of the brand that runs the copy", "https://launch.example/pricing"],
+    ["one whose name only ends like the copy's", "https://mylaunch.example/"],
+  ])("yes: %s", (_what, written) => {
+    expect(elsewhere(written)).toBe(true);
+  });
+
+  it("knows an idea's page when nothing says which address is the copy's own", () => {
+    expect([elsewhere("https://launch.example/waitlist/cmp_clay", []), elsewhere("https://launch.example/classes", [])]).toEqual([false, true]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meanings";
-import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy, type ProducedStream } from "./manifest";
+import { SITE_ACTION_RE } from "@/lib/types/brandResult";
+import { LIVE_BY, LIVE_LIMITS, needsAction, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy, type ProducedStream } from "./manifest";
 import { LIVE_HOOKS, LIVE_MANY_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
 import { needsId, needsPage } from "./mcp/result";
@@ -20,7 +21,8 @@ import { addDays, daysIn, isDay, LIVE_PERIODS, monthEnd, monthsIn, monthStart, p
  *   that month's total for a flow (payments), where a level (recurring revenue) stood at its end;
  * - a 512 KB body at most (the manifest's cap, enforced in safe fetch);
  * - grouped only by a dimension from the fixed list the stream allows, and filtered only by one
- *   page path, or one of the provider's own ids, where the stream allows it;
+ *   page path, one of the provider's own ids or one action on a site by its name, where the stream
+ *   allows it;
  * - page paths without query strings or fragments (cleanPagePath);
  * - every number comes back with its meaning, and a number with no meaning is dropped.
  *
@@ -53,11 +55,12 @@ export const LiveRequestSchema = z
     limit: z.coerce.number().int().min(1).max(LIVE_LIMITS.maxListRows).default(LIVE_LIMITS.maxRows),
     page: PagePathSchema.optional(),
     id: ProviderIdSchema.optional(),
+    action: z.string().regex(SITE_ACTION_RE).optional(),
   })
   .strict();
 export type LiveRequest = z.input<typeof LiveRequestSchema>;
 
-export type LiveRequestError = "invalid_input" | "unknown_stream" | "bad_dates" | "too_many_days" | "too_many_months" | "by_not_allowed" | "page_not_allowed" | "page_needed" | "id_not_allowed" | "id_needed";
+export type LiveRequestError = "invalid_input" | "unknown_stream" | "bad_dates" | "too_many_days" | "too_many_months" | "by_not_allowed" | "page_not_allowed" | "page_needed" | "id_not_allowed" | "id_needed" | "action_not_allowed" | "action_needed";
 
 /** Check a request against the manifest and the hard caps. A period, or both from and to: never both. */
 export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now: Date): { ok: true; query: LiveQuery } | { ok: false; error: LiveRequestError } {
@@ -76,7 +79,16 @@ export function checkLiveRequest(manifest: ConnectorManifest, raw: unknown, now:
   // An MCP stream whose call takes one of the provider's ids is read for that one thing only.
   if (q.id !== undefined && !(stream.liveFilters ?? []).includes("id")) return { ok: false, error: "id_not_allowed" };
   if (q.id === undefined && needsId(stream.mcp)) return { ok: false, error: "id_needed" };
-  const base = { stream: q.stream, by: q.by, limit: Math.min(q.limit, rowsCapOf(stream)), ...(q.page !== undefined ? { page: q.page } : {}), ...(q.id !== undefined ? { id: q.id } : {}) };
+  // A site's actions are read for one of them by its name, or for them all grouped by action.
+  if ((q.action !== undefined) !== needsAction(stream, q.by)) return { ok: false, error: q.action !== undefined ? "action_not_allowed" : "action_needed" };
+  const base = {
+    stream: q.stream,
+    by: q.by,
+    limit: Math.min(q.limit, rowsCapOf(stream)),
+    ...(q.page !== undefined ? { page: q.page } : {}),
+    ...(q.id !== undefined ? { id: q.id } : {}),
+    ...(q.action !== undefined ? { action: q.action } : {}),
+  };
   // A read by month is capped in whole months, a named period by the months its days touch today.
   const byMonth = q.by === "month";
   const maxMonths = Math.min(LIVE_LIMITS.maxMonths, stream.maxMonths ?? LIVE_LIMITS.maxMonths);
@@ -153,6 +165,8 @@ export interface LiveAnswer {
   unreadShape?: true;
   /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult): the answer isn't whole for them. Absent when there are none. */
   unreadMeasures?: string[];
+  /** True when the provider's own numbers aren't exact (see LiveHookResult). Absent otherwise. */
+  inexact?: true;
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -253,6 +267,7 @@ function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: Li
       ...(r.currencyFailed ? { currencyFailed: r.currencyFailed } : {}),
       ...(r.unreadShape ? { unreadShape: true as const } : {}),
       ...(r.unreadMeasures?.length ? { unreadMeasures: [...r.unreadMeasures] } : {}),
+      ...(r.inexact ? { inexact: true as const } : {}),
     },
   };
 }

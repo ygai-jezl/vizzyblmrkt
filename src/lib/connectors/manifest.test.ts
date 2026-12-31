@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS } from "@/lib/metrics/meanings";
-import { collectedStream, ConnectorManifestSchema, firmsStreamOf, givesFiles, givesFirms, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, rowsCapOf, shareMethod, streamOf, takesDaysOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
+import { collectedStream, ConnectorManifestSchema, firmsStreamOf, givesFiles, givesFirms, LIVE_BY, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, needsAction, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, rowsCapOf, shareMethod, streamOf, takesDaysOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
 import { googleDriveManifest } from "./manifests/googleDrive";
@@ -128,6 +128,29 @@ describe("connector manifests", () => {
     expect(issues({ ...m, produces: [{ ...landing, liveFilters: ["page"] }] })).toEqual([]);
     expect(issues({ ...m, produces: [{ ...stream, timeZone: "Mars/Olympus" }] }).join()).toContain("IANA time zone");
     expect(streamOf(parseManifest(searchConsoleManifest), "search_performance")).toMatchObject({ timeZone: "America/Los_Angeles", liveFilters: ["page"] });
+  });
+
+  it("reads what brought an action only for one action at a time", () => {
+    const m = clone(ga4Manifest);
+    const at = m.produces.findIndex((p) => p.stream === "site_actions");
+    const withStream = (over: object) => ({ ...m, produces: m.produces.map((p, i) => (i === at ? { ...p, ...over } : p)) });
+    expect(issues(withStream({}))).toEqual([]);
+    expect(issues(withStream({ liveFilters: undefined })).join()).toContain("a stream read by tag is about one action: it needs liveFilters action");
+    // Without tags, a stream may give every action by name and nothing else.
+    expect(issues(withStream({ liveFilters: undefined, liveBy: ["action"] }))).toEqual([]);
+    const [actions, traffic] = [streamOf(parseManifest(ga4Manifest), "site_actions")!, streamOf(parseManifest(ga4Manifest), "site_traffic")!];
+    expect(LIVE_BY.filter((by) => needsAction(actions, by))).toEqual(LIVE_BY.filter((by) => by !== "action"));
+    expect(LIVE_BY.some((by) => needsAction(traffic, by))).toBe(false);
+  });
+
+  it("says what a stream with a switch of its own reads in a line that comes and goes with it", () => {
+    const m = clone(ga4Manifest);
+    const both = "a stream with a switch and a shares line that names it come together";
+    expect(issues({ ...m, shares: m.shares.filter((s) => !s.stream) }).join()).toContain(both);
+    expect(issues({ ...m, shares: m.shares.map((s) => (s.stream ? { ...s, stream: "orders" } : s)) }).join()).toContain(both);
+    expect(issues({ ...m, produces: m.produces.map((p) => ({ ...p, switch: undefined })) }).join()).toContain(both);
+    expect(issues({ ...m, produces: m.produces.map((p) => (p.switch ? { ...p, switch: "SOMETHING_ELSE" } : p)) }).length).toBeGreaterThan(0);
+    expect(issues({ ...m, shares: m.shares.map((s) => (s.stream ? { ...s, direction: "never" } : s)) }).join()).toContain("only a read line is about a stream");
   });
 
   it("refuses a permission or scope with no shares line, and shares with no Never line", () => {

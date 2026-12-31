@@ -164,6 +164,15 @@ export function isGa4ConnectorEnabled(): boolean {
 }
 
 /**
+ * One action at a time from Google Analytics 4, by the name the site gives it, with the tagged link or
+ * page that brought it (ADR-0064), for a brand's one number. Needs Google Analytics itself
+ * (CONNECTOR_GA4_ENABLED). Off, its stream isn't offered, so nothing asks Google for it.
+ */
+export function isGa4ActionsEnabled(): boolean {
+  return isGa4ConnectorEnabled() && process.env.CONNECTOR_GA4_ACTIONS_ENABLED === "true";
+}
+
+/**
  * Google Analytics 4 by Sign in with Google (needs CONNECTOR_GA4_ENABLED and the Google client).
  * Its scope, analytics.readonly, is one Google treats as sensitive: until Google has reviewed the
  * app, its sign in screen warns that the app isn't verified and the app is capped at 100 users,

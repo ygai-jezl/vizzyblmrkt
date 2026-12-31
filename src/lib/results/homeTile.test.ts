@@ -4,7 +4,7 @@ import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { numberTile, RESULT_HREF } from "./homeTile";
-import { BOOKINGS, CLUB, KILN, OTHER, seedApp } from "./testing/kiln";
+import { BOOKINGS, CLUB, KILN, ORDERS, OTHER, seedApp } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { weekOf } from "./week";
 import { RESULT_WORDS as W } from "./words";
@@ -62,6 +62,13 @@ describe("the number on Home", () => {
   it("says when a week was only counted from part way through, so nobody takes it for a whole one", async () => {
     await week("2026-W46", 3, { countedFrom: "2026-11-12" });
     expect(await tile()).toMatchObject({ value: "3", hint: "9 to 15 November. Counted from Thursday 12 November" });
+  });
+
+  it("says when a week isn't exact, and sets it beside no other", async () => {
+    const orders: ResultPick = { ...ORDERS, at: PICK.at };
+    await week("2026-W45", 190, { number: orders.number });
+    await week("2026-W46", 210, { number: orders.number, source: orders.source, inexact: true });
+    expect(await tile({ resultPick: orders })).toMatchObject({ value: "210", hint: "9 to 15 November. Google Analytics 4 says this number isn't exact." });
   });
 
   it("says what is to come while no week is in", async () => {

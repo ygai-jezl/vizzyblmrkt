@@ -580,7 +580,7 @@ function ManageCard({
               {firms ? CONNECTED_COPY.firmsVizzy : CONNECTED_COPY.vizzy}
             </label>
           ) : null}
-          {c.id === numberFrom ? <p className={HINT}>{CONNECTED_COPY.oneNumber}</p> : null}
+          {c.id === numberFrom ? <p className={HINT}>{CONNECTED_COPY.oneNumber(picks)}</p> : null}
         </fieldset>
       ) : null}
       {lines.length ? (

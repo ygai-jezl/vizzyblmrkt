@@ -338,6 +338,14 @@ export const MEANINGS = {
     source: "Google Analytics 4, Data API",
     caveat: "Which events count is set in the property, and marking a new one counts only from then on.",
   },
+  ga4Actions: {
+    name: "Times an action happened on the site",
+    definition: "Times one action happened on the site, such as a booking or an order, by the name the site gives it.",
+    grain: "one action in one Google Analytics property, on one day or in one week (the property's time zone), or for one tagged link or landing page over the days read",
+    unit: "count",
+    source: "Google Analytics 4, Data API",
+    caveat: "Each time counts, so one person can be in it more than once, and nobody Google Analytics can't see is in it.",
+  },
   // AI answers (signals.ai_answers, ADR-0019): how a brand shows up in the answers of AI engines
   // such as ChatGPT, Claude, Gemini and Perplexity, as an AI answers tool that asks them a brand's
   // monitored prompts reports it. Namespaced, because plain mentions and citations mean other things.
@@ -1622,15 +1630,15 @@ export const MEANINGS = {
   cameFromIt: {
     name: "Came from it",
     definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
-    grain: "one sign-up, or one person who did something in the brand's app",
+    grain: "one sign-up, one person who did something in the brand's app, or one time something was done on its site",
     unit: "count",
-    source: "the articles people signed up from, the clicks in its journeys' emails and, where its links are tagged, their tags",
-    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. 0 means none was traced, never that it brought nobody, and with no figure it can't be seen. Payments can't be traced.",
+    source: "the articles people signed up from, the clicks in its journeys' emails, what Google Analytics says brought a visit to its site and, where its links are tagged, their tags",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. On its site each time counts, by somebody whose last link there was one the brand sent or posted, or in a visit that began on its article. 0 means none was traced, never that it brought nobody, and with no figure it can't be seen. Payments can't be traced.",
   },
   notTraced: {
     name: "Can't be traced",
     definition: "The rest of the brand's one number in a week: what can't be traced to anything it sent or published.",
-    grain: "one sign-up, or one time a person did something in the brand's app",
+    grain: "one sign-up, or one time a person did something in the brand's app or on its site",
     unit: "count",
     source: "the week's number less what came from it",
     caveat: "It doesn't mean nothing worked: these people came another way or later, or nothing shows how they got here. In an app it also holds each time somebody did it again, since a person counts once.",

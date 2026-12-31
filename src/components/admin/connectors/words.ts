@@ -478,6 +478,8 @@ export const PICKER_COPY = {
   loading: "Looking up what it can see…",
   newHint: "Nothing is read until you choose. Cancel disconnects it and deletes what YouGrow stored for it.",
   changeHint: "Pick another to change what it reads. Who can read it and its history stay.",
+  /** Beside that, on the connection the brand's one number is counted from (BRAND_RESULT_ENABLED). */
+  changesNumber: "Your one number is counted from this. The weeks you have on Insights are deleted, and the next one is counted from what you pick.",
   noneSignedIn: "This Google account can't see any properties here. Sign in again with the account that can.",
   adminsOnly: "Only admins choose what a connection reads. Ask an admin on your team.",
   gone: "This connection isn't waiting for a property. Start again from Browse.",
@@ -565,8 +567,9 @@ export const CONNECTED_COPY = {
   grantsLead: "Choose who can read it. Admins always can.",
   members: "Members can read it",
   vizzy: "Vizzy can read it when someone asks",
-  /** On the tool the brand's one number is counted from (BRAND_RESULT_ENABLED). */
-  oneNumber: "Your one number is counted from this, and needs both. Without them no new week is counted. The weeks you have stay on Insights until you disconnect it.",
+  /** On the tool the brand's one number is counted from (BRAND_RESULT_ENABLED). `picks`: what it reads can be changed. */
+  oneNumber: (picks: boolean) =>
+    `Your one number is counted from this, and needs both. Without them no new week is counted. The weeks you have stay on Insights until you disconnect it${picks ? " or change what it reads" : ""}.`,
   /** A tool that finds investors: only admins search with it, so the one choice is Vizzy, for an admin. */
   firmsAdmins: "Only admins search with it.",
   firmsLead: "Only admins search with it. Choose whether Vizzy can search it for them.",

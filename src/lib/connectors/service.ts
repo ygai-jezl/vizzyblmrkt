@@ -1323,9 +1323,11 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
     ctx,
     id,
     (cur) => {
-      // An MCP sign in's account is a vendor's id: its name, from the accounts tool, is what Connected shows.
-      const label = u.conn.method === "mcp_oauth" && checked.label ? checked.label : undefined;
-      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease, ...(label ? { label } : {}) });
+      // An MCP sign in's account is a vendor's id: its name, from the accounts tool, is what Connected shows. Any other's
+      // is kept beside its id, to tell it from another of the brand's, but never a files connection's: that is its signer's.
+      const whose = givesFiles(u.manifest) ? "" : (checked.label ?? "");
+      const named = u.conn.method === "mcp_oauth" ? (whose ? { label: whose } : {}) : { accountName: cleanLabel(whose.slice(0, 60), "") };
+      const planned = changePropertyPlan(cur, account, { now, by: byOf(actor), leaseId: changeLease, ...named });
       leased = planned?.kind === "leased";
       erase = planned?.kind === "plan" ? planned.erase : null;
       if (planned?.kind !== "plan") return null;
@@ -1354,7 +1356,7 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
 export function changePropertyPlan(
   cur: DataConnection,
   account: string,
-  opts: { now: Date; by: string; leaseId: string; code?: string; label?: string },
+  opts: { now: Date; by: string; leaseId: string; code?: string; label?: string; accountName?: string },
 ): { kind: "leased" } | { kind: "plan"; plan: NonNullable<ChangePlan>; erase: number[] | null } | null {
   if (cur.status !== "connected" || cur.account === account) return null;
   const at = opts.now.toISOString();
@@ -1367,7 +1369,14 @@ export function changePropertyPlan(
     kind: "plan",
     erase: cur.account ? [c.gen] : null,
     plan: {
-      patch: { account, health: healthAfterSuccess(cur.health, opts.now), collect, ...(opts.label ? { label: opts.label } : {}) },
+      patch: {
+        account,
+        health: healthAfterSuccess(cur.health, opts.now),
+        collect,
+        ...(opts.label ? { label: opts.label } : {}),
+        // The name of the one it read before never stays beside the new one.
+        ...(opts.accountName || cur.accountName ? { accountName: opts.accountName || null } : {}),
+      },
       activity: [{ kind: "account_picked", by: opts.by, at, ...(opts.code ? { code: opts.code } : {}) }],
     },
   };
@@ -1784,7 +1793,7 @@ export async function disconnect(ctx: TenantContext, actor: ConnectorActor, id: 
       const collect = { ...(cur.collect ?? freshCollect()), erasePending: "all" as const, nextAt: null, leaseId: null, leaseUntil: null };
       // A files connection's Google id and address go with its sign in.
       const forget = forgetSigner(cur) ?? {};
-      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect, ...forget }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
+      return { patch: { secrets: {}, status: "disconnected", disconnectedAt: at, pausedAt: null, pausedBy: null, collect, ...(cur.accountName ? { accountName: null } : {}), ...forget }, activity: [{ kind: "disconnected", by: byOf(actor), at }] };
     },
     deps,
   );

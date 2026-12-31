@@ -16,7 +16,7 @@ import { signalLines } from "@/lib/connectors/signals/words";
 import { readSnapshot } from "@/lib/connectors/snapshots";
 import { safeFetch } from "@/lib/security/ssrf";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { BlogArticleFreshness, FreshnessClock, FreshnessReason, FreshnessSettled } from "@/lib/types/contentPlan";
@@ -593,11 +593,10 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
   const result: FreshnessResult = { brands: 0, articles: 0, due: 0 };
   if (!isBlogFreshnessEnabled()) return result;
   const now = (deps.now ?? (() => new Date()))();
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   const queue: Array<{ t: Tenant; ctx: TenantContext; at: number }> = [];
   for (const t of tenants) {
     if (opts.deadlineMs - Date.now() < FRESHNESS_WATCH.MIN_LEFT_MS) break;
-    if (t.status === "suspended") continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const prior = await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(t.id));

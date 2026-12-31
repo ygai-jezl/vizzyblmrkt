@@ -6,7 +6,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandStrategyDocId, StrategyCheckSchema, type StrategyCheck } from "@/lib/types/brandStrategy";
 import type { Tenant } from "@/lib/types/tenant";
@@ -113,7 +113,7 @@ export async function runStrategyChecks(opts: { deadlineMs: number }, deps: Chec
   const result: StrategyCheckResult = { brands: 0, open: 0, failed: 0 };
   const clock = () => (deps.now ?? (() => new Date()))().getTime();
   if (!isStrategyCheckEnabled() || !isCheckTick(clock())) return result;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended" && tenantMayUse(t, "competitors") && tenantMayUse(t, "competitor_articles"));
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "competitors") && tenantMayUse(t, "competitor_articles"));
   const queue: Array<{ t: Tenant; ctx: TenantContext; at: number }> = [];
   for (const t of tenants) {
     if (opts.deadlineMs - Date.now() < MIN_LEFT_MS) break;

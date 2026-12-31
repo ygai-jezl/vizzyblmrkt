@@ -27,9 +27,11 @@ import {
   BatchItemSchema,
   fieldErrors,
   parseUserPatch,
+  theNoIn,
   V2_LIMITS,
   type BatchResponse,
   type EventRequest,
+  type KeptNo,
   type PatchResponse,
   type UserPatch,
   type UserView,
@@ -384,6 +386,29 @@ export async function patchBatch(
   const journeys = writes.length > 0 && isLifecycleEnabled() ? await activeJourneysFor(ctx, connection.id, deps.db).catch(() => undefined) : undefined;
   await afterWrites(ctx, connection, writes, rejected, nowMs, deps.db, journeys);
   return out;
+}
+
+/**
+ * What a stopped brand keeps of what its app sends (`users`: each user's id and state, as sent): the
+ * part that says no to email, and nothing else, not even for somebody it never saw. One who was
+ * deleted stays deleted. Says what it kept, by user.
+ */
+export async function keepTheNo(ctx: TenantContext, connection: ProductConnection, users: ReadonlyArray<{ userId: string; state: unknown }>, deps: V2Deps = {}): Promise<KeptNo[]> {
+  const nowMs = deps.nowMs ?? Date.now();
+  const repo = forTenant(ctx, deps.db);
+  const kept: KeptNo[] = [];
+  const writes: Parameters<typeof afterWrites>[2] = [];
+  for (const { userId, state } of users) {
+    const patch = theNoIn(state, (basis) => allowsMarketing(connection.consentPolicy, basis));
+    if (!patch || (await repo.productUsers.getById(productUserDocId(connection.id, userId)))?.status === "deleted") continue;
+    const w = await writeUser(ctx, connection, userId, patch, nowMs, deps.db);
+    // Older than what is here: the newest word they sent stands.
+    if (w.kind !== "applied") continue;
+    writes.push({ user: w.user, patch, consentChange: w.consentChange, quiet: w.quiet, previousKey: w.previousKey, messageId: w.messageId });
+    kept.push({ userId, fields: (["subscribed", "consent", "excluded"] as const).filter((f) => f in patch) });
+  }
+  if (writes.length) await afterWrites(ctx, connection, writes, [], nowMs, deps.db);
+  return kept;
 }
 
 /** GET /api/v2/users/{userId} — null when YouGrow doesn't hold them (unknown or deleted). */

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkKey, getWorkSession, listWorkSessionNotes, WORK_LOG, WORK_SESSIONS, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { addTask, removeTask } from "../service";
 import { LUMEN_EU, LUMEN_US, ORG, SAM } from "../testing/fixtures";
@@ -477,5 +478,18 @@ describe("what people do", () => {
     expect(opensSession(await w.scope(PEOPLE.nina), s)).toBe(true);
     // Moved under another organisation, the old owners' scope no longer opens it.
     expect(opensSession(await w.scope(PEOPLE.nina), { ...s, organisationId: "org_elsewhere" })).toBe(false);
+  });
+
+  it("an owner opens none of a stopped brand's sessions, their own included, until it is started again", async () => {
+    const s = aSession({ keyId: `wk_${"leosdesk".padEnd(20, "a")}`, brandId: LUMEN_EU, region: "eu", userId: PEOPLE.leo.userId! });
+    const ninas = { ...s, userId: PEOPLE.nina.userId! };
+    const opens = async () => [opensSession(await w.scope(PEOPLE.nina), s), opensSession(await w.scope(PEOPLE.nina), ninas)];
+    expect(await opens()).toEqual([true, true]);
+    setStopped(w.control, LUMEN_EU, true);
+    expect(await opens()).toEqual([false, false]);
+    // The brand she is in keeps its own.
+    expect(opensSession(await w.scope(PEOPLE.nina), { ...ninas, brandId: LUMEN_US })).toBe(true);
+    setStopped(w.control, LUMEN_EU, false);
+    expect(await opens()).toEqual([true, true]);
   });
 });

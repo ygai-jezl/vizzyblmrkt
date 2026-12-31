@@ -85,9 +85,9 @@ describe("POST /api/unsubscribe", () => {
     expect(applyUnsubscribe).not.toHaveBeenCalled();
   });
 
-  it("404s when the tenant is gone", async () => {
+  it("asks for another try when the brand couldn't be read", async () => {
     applyLifecycleUnsubscribe.mockResolvedValueOnce({ ok: false, tenant: null });
     const res = await POST(oneClick(v2()));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(503);
   });
 });

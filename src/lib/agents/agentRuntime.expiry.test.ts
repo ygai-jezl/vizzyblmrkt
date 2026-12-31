@@ -12,7 +12,7 @@ vi.mock("google-auth-library", () => ({
   },
 }));
 
-const { createAgentSession, agentErrorCode, agentEngineName, agentSessionOpen, isTransientAgentError, listAgentSessionTimes, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
+const { createAgentSession, agentErrorCode, agentEngineName, agentSessionOpen, compositeUserId, deleteAgentSession, isTransientAgentError, listAgentSessionTimes, listBrandChats, setAgentSessionExpiry, MAX_SESSION_PAGES, SESSIONS_RETRY_DELAYS_MS } = await import("./agentRuntime");
 
 const NOW = Date.parse("2026-12-01T10:00:00.000Z");
 const DAY = 86_400_000;
@@ -371,6 +371,77 @@ describe("listAgentSessionTimes", () => {
     const { fetchMock, io } = pages({});
     await expect(listAgentSessionTimes("projects/x/locations/evil.example.test/reasoningEngines/1", io)).rejects.toThrow("chat_sessions_bad_engine");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a brand's chats, for Delete a brand", () => {
+  const ENGINE = "projects/proj-test/locations/us-central1/reasoningEngines/4242";
+  const nameOf = (id: number) => `${ENGINE}/sessions/${id}`;
+  /** The engine's sessions by page, and every request it got. */
+  function chats(byToken: Record<string, { sessions?: unknown[]; nextPageToken?: string }>) {
+    const calls: { method: string; url: URL }[] = [];
+    const fetchMock = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push({ method: init?.method ?? "GET", url });
+      return Response.json(byToken[url.searchParams.get("pageToken") ?? ""] ?? {});
+    };
+    return { calls, io: { fetch: fetchMock as unknown as typeof fetch, token: async () => "op-tok" } };
+  }
+
+  it("are everybody's in it, and nobody's in a brand whose id starts the same", async () => {
+    const user = (tenantId: string, userId: string) => compositeUserId({ tenantId, userId, region: "eu", source: "idtoken" });
+    const { calls, io } = chats({
+      "": {
+        sessions: [
+          { name: nameOf(1), userId: user("ten_acme", "Ab12") },
+          { name: nameOf(2), userId: user("ten_acme-two", "Ab12") },
+          { name: nameOf(3), userId: user("ten_acme_old", "Ab12") },
+          { name: nameOf(4), userId: "ten_acme" },
+          // One with an id just as long.
+          { name: nameOf(9), userId: user("ten_bolt", "Ab12") },
+        ],
+        nextPageToken: "p2",
+      },
+      p2: { sessions: [{ name: nameOf(5), userId: user("ten_acme", "Cd34") }, { name: nameOf(6), userId: user("ten_other", "Ab12") }, { name: nameOf(7) }, { userId: user("ten_acme", "Ef56") }, { name: nameOf(8), userId: "ten_acme_" }] },
+    });
+    expect(await listBrandChats("ten_acme", io)).toEqual([nameOf(1), nameOf(5)]);
+    expect(calls.map(({ url }) => url.pathname)).toEqual(Array(2).fill(`/v1beta1/${ENGINE}/sessions`));
+    // No words of anyone's chat are ever asked for.
+    expect(calls.map(({ url }) => url.searchParams.get("fields"))).toEqual(Array(2).fill("sessions(name,userId),nextPageToken"));
+  });
+
+  it("are never taken for none when Google can't be asked, or no brand is named", async () => {
+    const refused = { fetch: (async () => new Response("no", { status: 403 })) as unknown as typeof fetch, token: async () => "op-tok" };
+    await expect(listBrandChats("ten_acme", refused)).rejects.toThrow("chat_sessions_list_403");
+    const { calls, io } = chats({});
+    await expect(listBrandChats("", io)).rejects.toThrow("chat_sessions_bad_brand");
+    vi.stubEnv("ROOT_AGENT_RESOURCE_ID", "");
+    await expect(listBrandChats("ten_acme", io)).rejects.toThrow("agent_runtime_not_configured");
+    expect(calls).toEqual([]);
+  });
+
+  it("are deleted one by one by name, and one that has gone already is fine", async () => {
+    for (const status of [200, 404]) {
+      const { calls, io } = chats({});
+      const seen = { ...io, fetch: (async (input: RequestInfo | URL, init?: RequestInit) => (await io.fetch(input, init), new Response("{}", { status }))) as unknown as typeof fetch };
+      await deleteAgentSession(nameOf(5), seen);
+      expect(calls.map(({ method, url }) => `${method} ${url.origin}${url.pathname}`)).toEqual([`DELETE https://us-central1-aiplatform.googleapis.com/v1beta1/${nameOf(5)}`]);
+    }
+  });
+
+  it("say when one couldn't be deleted, after the waits a busy Google gets", async () => {
+    let asked = 0;
+    const answers = (status: number) => ({ fetch: (async () => (asked++, new Response("no", { status }))) as unknown as typeof fetch, token: async () => "op-tok", retryDelaysMs: SESSIONS_RETRY_DELAYS_MS, sleep: async () => undefined });
+    await expect(deleteAgentSession(nameOf(5), answers(403))).rejects.toThrow(/^chat_session_delete_403$/);
+    expect(asked).toBe(1);
+    await expect(deleteAgentSession(nameOf(5), answers(429))).rejects.toThrow(/^chat_session_delete_429$/);
+    expect(asked).toBe(1 + 4);
+  });
+
+  it("are never asked for by a name that isn't a chat's", async () => {
+    const { calls, io } = chats({});
+    for (const name of [ENGINE, `${nameOf(5)}/../../other`, `${nameOf(5)}/events/1`, ""]) await expect(deleteAgentSession(name, io), name).rejects.toThrow("chat_session_bad_name");
+    expect(calls).toEqual([]);
   });
 });
 

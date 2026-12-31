@@ -7,6 +7,7 @@ import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/ac
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
 import { authErrorCode } from "@/lib/auth/passwordClient";
 import {
+  goToStoppedPage,
   installSessionFetchInterceptor,
   mintSession,
   msSinceSessionMint,
@@ -69,6 +70,7 @@ export function SessionKeeper() {
         setBusy(false);
         return;
       }
+      if (result === "brand_stopped") return goToStoppedPage();
       // The door removed an account it couldn't trust, or moved a renamed Google address (which
       // revoked this sign-in): drop the sign-in so the next try starts fresh.
       if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);
@@ -81,7 +83,9 @@ export function SessionKeeper() {
               ? AUTH_MESSAGES.signInAgainBody
               : result === "address_updated"
                 ? AUTH_MESSAGES.googleAddressChanged
-                : "Sign-in failed. Please try again.",
+                : result === "brand_unreadable"
+                  ? AUTH_MESSAGES.brandUnreadable
+                  : "Sign-in failed. Please try again.",
       );
     } catch (err) {
       // A password account's address: Google can't sign it in here, the sign-in page can.

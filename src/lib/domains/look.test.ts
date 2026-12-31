@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { SenderDomain } from "@/lib/types/tenant";
 
@@ -139,6 +140,17 @@ describe("the second look", () => {
     provider = () => false;
     await run();
     expect(saved()?.status).toBe("pending");
+  });
+
+  it("leaves a stopped brand's domain alone, and is taken first thing once the brand is started again", async () => {
+    brand("ten_A", [row({ doubtedAt: iso(T0 - 5 * MIN) })]);
+    const emailRun = () => processEmailJobsForAllTenants(10, { drain: async () => ({ processed: 0, done: 0, failed: 0 }), syncStats: async () => {} });
+    setStopped(db, "ten_A", true);
+    await emailRun();
+    expect([asked, saved()?.status]).toEqual([[], "verified"]);
+    setStopped(db, "ten_A", false);
+    await emailRun();
+    expect([asked, saved()?.status]).toEqual([[DOMAIN], "pending"]);
   });
 
   it("asks nobody when there is no provider, and never stops the run", async () => {

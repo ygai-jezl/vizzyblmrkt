@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { checkVersions } from "./versionLive";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listRecentContentPlans, updateContentPlan } from "@/lib/tenant/workspaceContent";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
@@ -511,13 +511,12 @@ export async function runLiveWatch(opts: { deadlineMs: number }, deps: LiveWatch
   if (!isBlogLiveWatchEnabled()) return result;
   const clock = deps.clock ?? Date.now;
   if (!isScanTick(clock())) return result;
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   const offset = tenants.length ? Math.floor(clock() / LIVE_WATCH.TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   const budget: Budget = { opens: LIVE_WATCH.OPENS_PER_TICK, deadlineMs: opts.deadlineMs, clock };
   for (const t of order) {
     if (result.brands >= LIVE_WATCH.BRANDS_PER_TICK || left(budget) < LIVE_WATCH.MIN_LEFT_MS) break;
-    if (t.status === "suspended") continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const doc = await forTenant(ctx, deps.db).liveWatch.getById(docId(t.id));

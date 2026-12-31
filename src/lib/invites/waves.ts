@@ -12,6 +12,7 @@ import { enqueueEmailJob } from "@/lib/email/jobs";
 import { processEmailJobs } from "@/lib/email/delivery";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
 import { inviteDocId, inviteEmailHash, newInviteCode, newWaveId } from "./ids";
 import { inviteConnections, inviteLock, type InviteLockReason } from "./eligibility";
 import { defaultInviteCopy, ensureInviteLink } from "./render";
@@ -190,6 +191,14 @@ export interface Selection {
 }
 
 /**
+ * An invite held back as the brand was stopped when it was due (src/lib/brands/startAgain.ts): the one
+ * kind a later wave sends again. One that was on its way then may have gone out, which its wave says.
+ * Any other skipped or failed invite stays as it is.
+ */
+export const heldBackByStop = (i: Pick<Invite, "status" | "skipReason">): boolean =>
+  i.status === "skipped" && (i.skipReason === STOPPED_WHEN_DUE || i.skipReason === STOPPED_AS_IT_WENT);
+
+/**
  * Who a wave would invite: verified people from the top of the ranking, skipping
  * anyone already invited from this launch, anyone without an email and (by
  * default) anyone who already uses the product.
@@ -204,7 +213,7 @@ export async function selectInvitees(
     rankedSignups(ctx, wave.campaignId, db),
     repos.invites.find({ where: [["campaignId", "==", wave.campaignId]] }),
   ]);
-  const invited = new Set(invites.map((i) => i.signupId));
+  const invited = new Set(invites.filter((i) => !heldBackByStop(i)).map((i) => i.signupId));
   const out: Selection = { selected: [], alreadyInvited: 0, noEmail: 0, existingUsers: 0 };
   const candidates: Signup[] = [];
   for (const s of ranked) {
@@ -331,8 +340,10 @@ async function createInvite(
   try {
     await forTenant(ctx, db).invites.create(id, doc);
   } catch (err) {
-    if (err instanceof TenantIsolationError) return false;
-    throw err;
+    if (!(err instanceof TenantIsolationError)) throw err;
+    // Theirs is there, but was held back: this wave sends it instead, with the code it had, as the first may have gone out.
+    const again = await forTenant(ctx, db).invites.claim(id, (cur) => (heldBackByStop(cur) ? { ...doc, code: cur.code } : null));
+    if (!again) return false;
   }
   await enqueueEmailJob(
     ctx,

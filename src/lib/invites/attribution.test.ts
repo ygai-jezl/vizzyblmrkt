@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { patchUser, recordUserEvent } from "@/lib/connect/v2/users";
@@ -107,6 +108,42 @@ describe("invite attribution on API v2 writes", () => {
     await write(db, connection, "u3", { email: "chloe@example.test", signedUpAt: "2026-09-01T10:00:00.000Z" });
     await write(db, connection, "u3", { firstName: "Chloe" });
     expect(db.raw("invites", "inv_3")).toMatchObject({ signedUp: false });
+  });
+
+  it("one that was on its way as the brand stopped: its code coming back says that it went", async () => {
+    const { db, connection } = world();
+    const left = (skipReason: string) => Object.assign(db.raw("invites", "inv_2")!, { status: "skipped", skipReason, invited: false, invitedAt: null, createdAt: INVITED_AT });
+    const joins = (userId: string, patch: UserPatch) => write(db, connection, userId, patch);
+    // Never sent, so nobody can have its code.
+    left("brand_stopped");
+    await joins("u1", { traits: { yg_invite: CODE_2 }, signedUpAt: "2026-09-24T11:05:00.000Z" });
+    expect(db.raw("invites", "inv_2")).toMatchObject({ signedUp: false, invited: false });
+    left("brand_stopped_as_it_went");
+    // Their address alone doesn't say so, and neither does an account that was there before it.
+    await joins("u2", { email: "ben@example.test", signedUpAt: "2026-09-24T11:05:00.000Z" });
+    await joins("u3", { traits: { yg_invite: CODE_2 }, signedUpAt: "2026-09-01T10:00:00.000Z" });
+    expect(db.raw("invites", "inv_2")).toMatchObject({ status: "skipped", signedUp: false, invited: false });
+
+    await joins("u4", { traits: { yg_invite: CODE_2 }, signedUpAt: "2026-09-24T11:05:00.000Z" });
+    expect(db.raw("invites", "inv_2")).toMatchObject({ status: "invited", skipReason: null, invited: true, invitedAt: INVITED_AT, signedUp: true, matchedBy: "code", productUserId: productUserDocId("pcn_prod", "u4") });
+  });
+
+  it("and not when a later wave took that invite over in the same moment", async () => {
+    const { db, connection } = world();
+    Object.assign(db.raw("invites", "inv_2")!, { status: "skipped", skipReason: "brand_stopped_as_it_went", invited: false, invitedAt: null, createdAt: INVITED_AT });
+    let taken = false;
+    const meanwhile = () => {
+      db.onBeforeCommit = async () => {
+        // The person's own record is written first, before any invite is looked for.
+        if (!db.collectionCalls("invites")) return meanwhile();
+        await forTenant(ctx, db).invites.update("inv_2", { status: "queued", skipReason: null, waveId: "wav_2" });
+        taken = true;
+      };
+    };
+    meanwhile();
+    await write(db, connection, "u4", { traits: { yg_invite: CODE_2 }, signedUpAt: "2026-09-24T11:05:00.000Z" });
+    expect(taken).toBe(true);
+    expect(db.raw("invites", "inv_2")).toMatchObject({ status: "queued", waveId: "wav_2", invited: false, signedUp: false });
   });
 
   it("a code from another product's connection is ignored, and nothing runs while invites are off", async () => {

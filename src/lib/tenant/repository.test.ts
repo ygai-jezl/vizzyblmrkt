@@ -224,6 +224,17 @@ describe("TenantCollection isolation", () => {
     expect(await forTenant(ctxA, db).signups.count()).toBe(0);
   });
 
+  it("deleteWhere() says how many went when one is refused, once the rest of that page is done", async () => {
+    const db = new FakeFirestore();
+    for (let i = 0; i < 7; i += 1) db.seed("signups", `s${i}`, signup({ tenantId: "ten_A" }));
+    let asked = 0;
+    db.writeFails = () => (asked += 1) === 4;
+    const went: number[] = [];
+    await expect(forTenant(ctxA, db).signups.deleteWhere([], { pageSize: 3, onDeleted: (n) => went.push(n) })).rejects.toThrow("UNAVAILABLE");
+    expect(went).toEqual([3, 2]);
+    expect(await forTenant(ctxA, db).signups.count()).toBe(2);
+  });
+
   it("deleteWhere() cannot be widened past the tenant predicate", async () => {
     const db = new FakeFirestore();
     db.seed("signups", "a1", signup({ tenantId: "ten_A" }));

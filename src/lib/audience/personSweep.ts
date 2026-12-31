@@ -39,26 +39,25 @@ function warn(what: string, ctx: TenantContext, err: unknown) {
   console.warn(`[audience] ${what} failed tenant=${ctx.tenantId}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
 }
 
-export async function sweepPeople(ctx: TenantContext, deps: PeopleSweepDeps): Promise<PeopleSweepResult> {
-  const out: PeopleSweepResult = { synced: 0, checked: 0, failed: 0 };
+/**
+ * People a write path owed a sync. Each is tried once a tick, so one that keeps failing can't hold
+ * up the rest. On its own for a stopped brand: a person erased in their product whose record could
+ * not follow at the time is only taken out of People here.
+ */
+export async function syncOwedPeople(ctx: TenantContext, deps: PeopleSweepDeps, connections?: PeopleConnections): Promise<Pick<PeopleSweepResult, "synced" | "failed">> {
+  const out = { synced: 0, failed: 0 };
   const repo = forTenant(ctx, deps.db);
-  const connections = await loadPeopleConnections(ctx, deps.db);
-
-  // Launches whose Just a list moved: their people whose "in more than one launch" can change, synced below.
-  if (isIdeasEnabled()) {
-    await flagLaunchPeople(ctx, { db: deps.db, now: deps.now, deadlineMs: deps.deadlineMs }).catch((err) => warn("launch people flagging", ctx, err));
-  }
-
-  // People a write path owed a sync. Each is tried once a tick, so one that keeps failing can't hold up the rest.
   const tried = new Set<string>();
+  let known = connections;
   while (deps.now() < deps.deadlineMs) {
     const owed = (await repo.contacts.find({ where: [["needsSync", "==", true]], limit: OWED_PAGE })).filter((c) => !tried.has(c.id));
     if (owed.length === 0) break;
+    known ??= await loadPeopleConnections(ctx, deps.db);
     for (const c of owed) {
       if (deps.now() >= deps.deadlineMs) break;
       tried.add(c.id);
       try {
-        await syncPerson(ctx, c.contactKey, { db: deps.db, nowMs: deps.now(), connections });
+        await syncPerson(ctx, c.contactKey, { db: deps.db, nowMs: deps.now(), connections: known });
         out.synced += 1;
       } catch (err) {
         out.failed += 1;
@@ -66,6 +65,21 @@ export async function sweepPeople(ctx: TenantContext, deps: PeopleSweepDeps): Pr
       }
     }
   }
+  return out;
+}
+
+export async function sweepPeople(ctx: TenantContext, deps: PeopleSweepDeps): Promise<PeopleSweepResult> {
+  const out: PeopleSweepResult = { synced: 0, checked: 0, failed: 0 };
+  const connections = await loadPeopleConnections(ctx, deps.db);
+
+  // Launches whose Just a list moved: their people whose "in more than one launch" can change, synced below.
+  if (isIdeasEnabled()) {
+    await flagLaunchPeople(ctx, { db: deps.db, now: deps.now, deadlineMs: deps.deadlineMs }).catch((err) => warn("launch people flagging", ctx, err));
+  }
+
+  const owed = await syncOwedPeople(ctx, deps, connections);
+  out.synced += owed.synced;
+  out.failed += owed.failed;
 
   if (new Date(deps.now()).getUTCHours() < PEOPLE_SWEEP_HOUR_UTC) return out;
   const day = utcDayKey(deps.now());

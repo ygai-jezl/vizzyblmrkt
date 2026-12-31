@@ -5,8 +5,10 @@ vi.mock("@/lib/tenant", async (importOriginal) => {
   return { ...actual, getTenantById: vi.fn(async () => null) };
 });
 
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { inviteDocId } from "./ids";
+import { getLaunchInvites } from "./adminApi";
 import { createWaveDraft, selectInvitees, sendInviteWave, updateWaveDraft, deleteWaveDraft } from "./waves";
 import { ctx, seedConnection, seedLaunch, seedSignup } from "./testing/fixtures";
 import { loopWeekOf } from "@/lib/loops/count";
@@ -90,6 +92,59 @@ describe("invite waves", () => {
     const again = await sendInviteWave(ctx, next.value.id, {}, { db, kick });
     expect(again).toMatchObject({ ok: true, value: { counts: { selected: 3, created: 3 } } });
     expect(db.dump("invites")).toHaveLength(5);
+  });
+
+  it.each([["was due", "brand_stopped"], ["was on its way", "brand_stopped_as_it_went"]])("a new wave can invite someone whose invite %s as the brand stopped, and nobody else twice", async (_when, skipReason) => {
+    const db = world();
+    seedConnection(db);
+    const wave = async (size: number) => {
+      const d = await createWaveDraft(ctx, "beta", { size }, { authoredBy: "human", made: { unstamped: "person_wrote" } }, db);
+      if (!d.ok) throw new Error("draft failed");
+      return { id: d.value.id, sent: await sendInviteWave(ctx, d.value.id, {}, { db, kick }) };
+    };
+    const first = await wave(4);
+    const invite = (who: string) => db.raw("invites", inviteDocId("beta", who));
+    const mark = (who: string, over: Record<string, unknown>) => db.seed("invites", inviteDocId("beta", who), { ...invite(who), ...over });
+    // What Start again leaves: s1's invite marked, its job gone. The others were skipped for reasons of their own.
+    mark("s1", { status: "skipped", skipReason });
+    await forTenant(ctx, db).emailJobs.delete(`invite:${inviteDocId("beta", "s1")}`);
+    mark("s2", { status: "skipped", skipReason: "unsubscribed" });
+    mark("s4", { status: "failed", skipReason: null });
+    const old = invite("s1")!;
+    // Its page counts what the brand's stop held back, apart from the rest.
+    const shown = (await getLaunchInvites(ctx, "beta", db)).body as { waves: Array<{ id: string; progress: Record<string, number> }> };
+    expect(shown.waves.find((w) => w.id === first.id)!.progress).toMatchObject({ queued: 1, skipped: 2, failed: 1, stopped: Number(skipReason === "brand_stopped"), unsure: Number(skipReason !== "brand_stopped") });
+
+    const again = await selectInvitees(ctx, { campaignId: "beta", connectionId: "pcn_prod", size: 10, excludeExistingUsers: false }, db);
+    expect(again.selected.map((s) => s.id)).toEqual(["s1", "s6"]);
+    expect(again.alreadyInvited).toBe(3);
+    const second = await wave(1);
+    expect(second.sent).toMatchObject({ ok: true, value: { counts: { selected: 1, created: 1 } } });
+    // Theirs is the new wave's now. It keeps its code, so a sign-up from the first email is matched if that one went.
+    expect(invite("s1")).toMatchObject({ status: "queued", waveId: second.id, signupId: "s1", invited: false });
+    expect(invite("s1")!.skipReason ?? null).toBeNull();
+    expect(invite("s1")!.code).toBe(old.code);
+    expect(old.waveId).toBe(first.id);
+    expect(db.raw("email_jobs", `invite:${inviteDocId("beta", "s1")}`)).toMatchObject({ type: "invite", status: "pending" });
+    expect(db.dump("invites")).toHaveLength(4);
+    // And once it is queued they aren't picked again.
+    expect((await selectInvitees(ctx, { campaignId: "beta", connectionId: "pcn_prod", size: 10, excludeExistingUsers: false }, db)).selected.map((s) => s.id)).toEqual(["s6"]);
+  });
+
+  it("two waves sent at the same moment never invite the same person twice", async () => {
+    const db = world();
+    seedConnection(db);
+    const ids: string[] = [];
+    for (const size of [2, 2]) {
+      const d = await createWaveDraft(ctx, "beta", { size }, { authoredBy: "human", made: { unstamped: "person_wrote" } }, db);
+      if (!d.ok) throw new Error("draft failed");
+      ids.push(d.value.id);
+    }
+    const sent = await Promise.all(ids.map((id) => sendInviteWave(ctx, id, {}, { db, kick })));
+    const created = sent.map((r) => (r.ok ? r.value.counts!.created : -1));
+    expect(created.reduce((a, b) => a + b, 0)).toBe(2);
+    // Both picked the same two. Each invite stays with the wave that made it.
+    for (const [i, id] of ids.entries()) expect(db.dump("invites").filter((x) => x.waveId === id)).toHaveLength(created[i]!);
   });
 
   it("only drafts can be edited or deleted", async () => {

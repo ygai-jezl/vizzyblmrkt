@@ -10,10 +10,18 @@ import {
   friendlyScheduleError,
   toCalendarNewsletters,
   groupNewslettersByDate,
+  postFailureText,
 } from "./uiModel";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import type { Broadcast } from "@/lib/types/broadcast";
+
+describe("why a post didn't go", () => {
+  it("says the brand was stopped, and to look first when it may have gone out", () => {
+    expect(postFailureText("brand_stopped")).toBe("This brand was stopped when it was due, so it wasn't posted. Reschedule it if you still want it to go out.");
+    expect(postFailureText("brand_stopped_as_it_went")).toMatch(/it may have gone out\. Check the account before you reschedule/);
+  });
+});
 
 function node(over: Partial<ContentNode> = {}): ContentNode {
   return {

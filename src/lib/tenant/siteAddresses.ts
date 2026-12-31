@@ -25,6 +25,12 @@ export async function siteAddressOwner(name: string, db: FirestoreLike = default
   return snap.exists ? (typeof owner === "string" ? owner : "") : null;
 }
 
+/** Every name a brand ever had, from the records that keep each one its own for good: also once the brand itself is gone. */
+export async function siteAddressNamesOf(tenantId: string, db: FirestoreLike = defaultDb()): Promise<string[]> {
+  const snap = await db.collection(COLLECTION).where("tenantId", "==", tenantId).get();
+  return snap.docs.map((d) => d.id);
+}
+
 export type TakeSiteAddress =
   | { ok: true; address: SiteAddress; changed: boolean }
   | { ok: false; error: "taken" | "changed" | "too_many" | "no_brand" | "not_allowed" };

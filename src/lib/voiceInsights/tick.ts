@@ -1,5 +1,5 @@
 import { forTenant, takeVoiceInsightCall } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import type { Tenant } from "@/lib/types/tenant";
@@ -62,7 +62,7 @@ export async function runVoiceInsights(opts: { deadlineMs: number }, deps: Voice
   const clock = deps.clock ?? Date.now;
   const now = clock();
   if (!isVoiceInsightsTick(now)) return { ...result, skipped: "tick" };
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tenantMayUse(t, "voice_insights"));
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "voice_insights"));
   const offset = tenants.length ? Math.floor(now / (LANE.TICK_MS * LANE.EVERY)) % tenants.length : 0;
   const rotated = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   for (const t of rotated) {

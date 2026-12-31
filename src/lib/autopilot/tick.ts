@@ -3,7 +3,7 @@ import { pickNextUp } from "@/lib/nextUp/pick";
 import { nextUpCandidates } from "@/lib/nextUp/candidates";
 import { readBrandMap } from "@/lib/brandMap/store";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import { AutopilotSettingsSchema, nextUpDocId, type NextUpDoc } from "@/lib/types/autopilot";
 import type { Tenant } from "@/lib/types/tenant";
@@ -145,7 +145,7 @@ export async function runAutopilot(opts: { deadlineMs: number }, deps: Autopilot
   if (!isAutopilotEnabled()) return result;
   const clock = deps.clock ?? Date.now;
   // Brands with Next up; of those, the ones whose autopilot runs.
-  const granted = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tenantMayUse(t, "next_up"));
+  const granted = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "next_up"));
   const tenants = granted.filter((t) => AutopilotSettingsSchema.parse(t.autopilot ?? {}).mode !== "off");
   const offset = tenants.length ? Math.floor(clock() / TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];

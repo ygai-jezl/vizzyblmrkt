@@ -1,5 +1,5 @@
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { isStoppedBrand, listAllTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { Tenant } from "@/lib/types/tenant";
@@ -111,8 +111,8 @@ export async function runConnectorsLane(opts: { deadlineMs: number }, deps: Lane
   const collecting = isConnectorsCollectEnabled();
   const suggesting = isConnectorSignalsEnabled();
   const all = await (deps.listTenants ?? listAllTenants)();
-  const tenants = all.filter((t) => t.status !== "suspended");
-  const suspended = all.filter((t) => t.status === "suspended");
+  const tenants = all.filter((t) => !isStoppedBrand(t));
+  const suspended = all.filter(isStoppedBrand);
   const offset = tenants.length ? Math.floor(clock() / (LANE.TICK_MS * LANE.EVERY)) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   let oldestDue: number | null = null;

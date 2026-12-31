@@ -1,4 +1,4 @@
-import { forTenant, getTenantById, isActiveBrand, listAllTenants, TenantIsolationError } from "@/lib/tenant";
+import { forTenant, getTenantById, isActiveBrand, listOpenTenants, TenantIsolationError } from "@/lib/tenant";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isPostMetricsDetailEnabled } from "./flags";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
@@ -21,6 +21,7 @@ import {
 } from "./autoPlug";
 import { isClosedLoopEnabled } from "./feedback/retrieveExemplars";
 import {
+  isReadLate,
   PERFORMANCE_FETCH_DELAY_MS,
   PERFORMANCE_POLL_INTERVAL_MS,
   PERFORMANCE_WINDOW_MS,
@@ -77,7 +78,7 @@ import type { PpsResult } from "./pps";
 
 const MAX_ATTEMPTS = 3;
 /** Visibility timeout: a "processing" claim older than this is reclaimable. */
-const LEASE_MS = 5 * 60_000;
+export const LEASE_MS = 5 * 60_000;
 
 /**
  * Reflect a distribution transition onto the source Create canvas node so its badge follows
@@ -87,7 +88,7 @@ const LEASE_MS = 5 * 60_000;
  * caught + logged. Only the primary `publish` job maps to a node badge; auto-plug / performance
  * follow-up jobs (which reuse the same link-back triple) no-op here.
  */
-async function reflectNodeDistribution(
+export async function reflectNodeDistribution(
   ctx: TenantContext,
   post: ScheduledPost,
   distributionStatus: ContentDistributionStatus,
@@ -984,7 +985,7 @@ async function runPerformanceFetch(
   const measurement = snapshots.length ? computeMeasurement(snapshots, now) : null;
   if (measurement) {
     try {
-      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true });
+      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true || isReadLate(startMs, nowMs) });
     } catch (err) {
       console.warn(
         "[runPerformanceFetch] measurement write failed:",
@@ -1008,8 +1009,8 @@ export interface DistributeDrainResult {
 }
 
 /**
- * Fan the Distribute worker out over EVERY tenant, across all regional databases
- * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
+ * Fan the Distribute worker out over every tenant that is running, across all regional databases
+ * (US/EU/Asia): a stopped brand posts nothing. The scheduled (Cloud Scheduler) worker calls this: a single cron
  * has no one tenant context. One tenant's failure is logged and skipped so it can
  * never stall the others.
  */
@@ -1023,9 +1024,8 @@ export async function processScheduledPostsForAllTenants(
     ) => Promise<{ processed: number; done: number; failed: number }>;
   } = {},
 ): Promise<DistributeDrainResult> {
-  const listTenants = deps.listTenants ?? listAllTenants;
   const drain = deps.drain ?? processScheduledPosts;
-  const tenants = await listTenants();
+  const tenants = await listOpenTenants(deps.listTenants);
   let processed = 0;
   let done = 0;
   let failed = 0;

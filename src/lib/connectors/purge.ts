@@ -5,6 +5,7 @@ import {
   countOrganisationConnectionActivity,
   endPart,
   forTenant,
+  getOrganisationConnection,
   listOrganisationConnections,
   scanRegionOrganisationConnections,
   OPERATOR_LABEL,
@@ -223,10 +224,20 @@ async function findOrphans(
   return { project, orphans };
 }
 
-/** Count, and with apply remove, one brand's connection data and its leftover Google addresses. */
+/** The organisation that gave a brand part of a connection still lists it. */
+async function partStillListed(ctx: TenantContext, c: DataConnection, stores: OrganisationStores): Promise<boolean> {
+  const held = c.source ? await getOrganisationConnection(c.source.organisationId, c.source.connectionId, c.source.region, stores) : null;
+  return Boolean(held?.parts.some((p) => p.tenantId === ctx.tenantId && p.useId === c.id));
+}
+
+/**
+ * Count, and with apply remove, one brand's connection data and its leftover Google addresses.
+ * `partsMustEnd`: the brand is about to be deleted, so nothing would come back to a part it was given.
+ * One its organisation still lists then stops this, with the brand's own record of it still here.
+ */
 export async function purgeConnections(
   ctx: TenantContext,
-  opts: { connectionId?: string; apply: boolean; by?: string; now?: Date; db?: FirestoreLike; regionDb?: (region: Region) => FirestoreLike; addressesOnly?: boolean; searchIndex?: SearchIndexOf } & Pick<
+  opts: { connectionId?: string; apply: boolean; partsMustEnd?: true; by?: string; now?: Date; db?: FirestoreLike; regionDb?: (region: Region) => FirestoreLike; addressesOnly?: boolean; searchIndex?: SearchIndexOf } & Pick<
     GoogleDeps,
     "transport" | "log"
   > &
@@ -282,8 +293,9 @@ export async function purgeConnections(
     const revokeSkipped = signIn !== null && (await organisationSignInMayShareAccount(ctx, [c.ownerUid], { db: opts.db, regionDb: opts.regionDb }));
     if (revokeSkipped) signIn = null;
     // A part ends on its organisation's record too, wherever that is kept (never revoking anything).
-    if (c.source && c.status === "connected") {
+    if (c.source && (c.status === "connected" || opts.partsMustEnd)) {
       await endPart({ source: c.source, brand: { tenantId: ctx.tenantId, region: ctx.region }, useId: c.id, by, at, code: "part_ended", evenIfSourceFails: true }, storesOf(opts)).catch(() => null);
+      if (opts.partsMustEnd && (await partStillListed(ctx, c, storesOf(opts)))) throw new Error("part_still_listed");
     }
     // Stopped first, in one change: marked disconnected with everything it collected pending, so a
     // collect run, a look for suggestions or a search sweep that starts now writes nothing, and one

@@ -16,7 +16,7 @@ import { planningConnections } from "@/lib/connectors/signals/review";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { aiUsage } from "@/lib/plans/meter";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { ArticleReviewDoc, ReviewBy, ReviewEvidence, ReviewStep } from "@/lib/types/articleRefresh";
@@ -126,7 +126,7 @@ export interface ReviewDeps {
   generate?: typeof generateTextWithDeadline;
   /** Steps in place of the built-in ones (tests). */
   steps?: Partial<Record<ReviewStep, StepFn>>;
-  listTenants?: typeof listAllTenants;
+  listTenants?: () => Promise<Tenant[]>;
 }
 
 export interface PageSearches {
@@ -691,10 +691,9 @@ export interface ReviewTickResult {
 export async function runRefreshReviews(opts: { deadlineMs: number }, deps: ReviewDeps = {}): Promise<ReviewTickResult> {
   const result: ReviewTickResult = { brands: 0, advanced: 0 };
   if (!isBlogRefreshEnabled()) return result;
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   for (const t of tenants) {
     if (result.advanced >= REVIEW.PER_TICK || opts.deadlineMs - Date.now() < REVIEW.STEP_MS.read) break;
-    if (t.status === "suspended") continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const running = await repoOf(ctx, deps).find({ where: [["active", "==", true]], limit: 5 });

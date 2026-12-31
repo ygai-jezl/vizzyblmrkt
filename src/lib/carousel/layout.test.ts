@@ -141,6 +141,29 @@ describe("nothing on a slide is cut off or runs into something else, whatever it
   });
 });
 
+describe("a slide somebody is still writing", () => {
+  it.each([
+    { kind: "cover", headline: "" },
+    { kind: "screens", headline: "Two lists" },
+    { kind: "phone", headline: "" },
+    { kind: "numbers", title: "", figures: [{ value: "", label: "" }], chart: { title: "", bars: [] } },
+    { kind: "numbers", title: "", figures: [{ value: "", label: "" }, { value: "4", label: "" }], chart: { title: "", bars: [{ label: "", value: 0 }] } },
+    { kind: "words", headline: "", points: ["", "One"] },
+    { kind: "close", headline: "", more: { title: "" } },
+  ])("is drawn as far as it goes: %j", async (slide) => {
+    const laid = lay(slide);
+    expect([laid.missing, laid.gone]).toEqual([[], []]);
+    const numbers = laid.slide.marks.flatMap((mark) => Object.values(mark)).filter((value) => typeof value === "number");
+    expect(numbers.filter((value) => !Number.isFinite(value))).toEqual([]);
+    expect((await sharp(await paintSlide(laid.slide, acme.fonts, 0.5)).metadata()).width).toBe(W / 2);
+  });
+
+  it("keeps no room for a chart with no bars yet", () => {
+    const numbers = { kind: "numbers", title: "Day 1", figures: [{ value: "436", label: "Loaves" }] };
+    expect(lay({ ...numbers, chart: { title: "A month", bars: [] } })).toEqual(lay(numbers));
+  });
+});
+
 describe("the top of a slide", () => {
   const words = { kind: "words", headline: "Start early." };
 

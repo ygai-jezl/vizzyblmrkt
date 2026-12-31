@@ -213,7 +213,7 @@ function cover(slide: Extract<CarouselSlide, { kind: "cover" }>, page: Page): Ma
 function phone(slide: Extract<CarouselSlide, { kind: "phone" }>, page: Page): Mark[] {
   const { look } = page;
   const light = glow(look, 540, 1070, 650);
-  const [cut] = open([slide.cut], page);
+  const [cut] = open(slide.cut ? [slide.cut] : [], page);
   if (!cut) return [...light, ...alone(slide, 92, page)];
   const said = intro(slide, { most: 74, lines: 3, limit: 700 }, page);
   const [screen, edge] = [507, 18];
@@ -345,7 +345,7 @@ function numbers(slide: Numbers, page: Page): Mark[] {
     return { marks: [...title, ...line.marks], bottom: line.bottom };
   };
   const { chart, figures } = slide;
-  if (!chart) {
+  if (!chart?.bars.length) {
     const all = fit(limit, (scale) => {
       const top = said(scale);
       const grid = figureGrid(figures, top.bottom + 90 * scale, scale, page);

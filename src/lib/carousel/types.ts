@@ -5,6 +5,9 @@ import { ChartPointSchema } from "@/lib/types/imageStyle";
  * A LinkedIn carousel as data: what each slide says and which part of which picture it shows, never
  * where things go or what they look like. layout.ts works that out from these words and the brand,
  * so changing a word can't leave a slide broken, and an agent reads the same words a person does.
+ *
+ * A slide may be unfinished: its words can be empty and its picture not chosen yet, so nothing
+ * somebody has typed is ever refused.
  */
 
 /** 4 by 5: the tallest a post shows whole in the feed. */
@@ -35,7 +38,7 @@ export const CAROUSEL_LIMITS = {
 } as const;
 const L = CAROUSEL_LIMITS;
 
-const words = (max: number) => z.string().trim().min(1).max(max);
+const words = (max: number) => z.string().trim().max(max);
 
 /** A part of a picture, in the picture's own pixels, the right way up. */
 export const AreaSchema = z.object({
@@ -93,9 +96,9 @@ export const SlideSchema = z.discriminatedUnion("kind", [
   /** The hook. Its picture runs off the slide, so there is more to see. */
   z.object({ kind: z.literal("cover"), ...base, headline, line: line.optional(), note, cut: CutSchema.optional() }),
   /** One to three parts of the brand's pictures, one under the other. */
-  z.object({ kind: z.literal("screens"), ...base, headline, line: line.optional(), note, cuts: z.array(CutSchema).min(1).max(L.cuts) }),
+  z.object({ kind: z.literal("screens"), ...base, headline, line: line.optional(), note, cuts: z.array(CutSchema).max(L.cuts).default([]) }),
   /** One picture inside a phone. */
-  z.object({ kind: z.literal("phone"), ...base, headline, line: line.optional(), note, cut: CutSchema }),
+  z.object({ kind: z.literal("phone"), ...base, headline, line: line.optional(), note, cut: CutSchema.optional() }),
   /** Up to four big numbers and a bar chart: either, or both. */
   z.object({
     kind: z.literal("numbers"),
@@ -107,7 +110,7 @@ export const SlideSchema = z.discriminatedUnion("kind", [
       .object({
         title: words(L.label),
         /** `partial` marks one still being counted, such as this month. */
-        bars: z.array(ChartPointSchema.extend({ label: words(L.bar), value: z.number().finite().min(0), partial: z.boolean().optional() })).min(2).max(L.bars),
+        bars: z.array(ChartPointSchema.extend({ label: words(L.bar), value: z.number().finite().min(0), partial: z.boolean().optional() })).max(L.bars),
         source: z.string().trim().max(L.source).optional(),
       })
       .optional(),
@@ -136,15 +139,22 @@ export const CarouselSchema = z.object({
   version: z.number().int().min(1),
   /** The document's name on LinkedIn. */
   title: words(L.title),
+  /** None: somebody took them all away, and its post has no carousel (carouselOf). The version stays, so an older copy can't come back over it. */
   slides: z
     .array(SlideSchema)
-    .min(1)
     .max(L.slides)
     .refine((slides) => new Set(slides.map((slide) => slide.id)).size === slides.length, "Each slide needs an id of its own"),
   /** Posted under the carousel, where its links go. */
   firstComment: z.string().trim().max(L.comment).optional(),
 });
 export type Carousel = z.infer<typeof CarouselSchema>;
+
+/** What somebody changes of a carousel. Its version is the server's. */
+export const CarouselWordsSchema = CarouselSchema.omit({ version: true });
+export type CarouselWords = z.infer<typeof CarouselWordsSchema>;
+
+/** The carousel a post has, if it has one. */
+export const carouselOf = (post: { carousel?: Carousel | null }): Carousel | null => (post.carousel?.slides.length ? post.carousel : null);
 
 /** A headline without the stars that mark its accent. */
 export const plainHeadline = (text: string) => text.replace(/\*([^*]+)\*/g, "$1");
@@ -177,5 +187,5 @@ export function wordsOn(slide: CarouselSlide): string[] {
         return [plainHeadline(slide.headline), slide.line, slide.note];
     }
   })();
-  return [slide.corner, ...said, slide.alt].flatMap((text) => (text ? [text.replace(/\s+/g, " ").trim()] : []));
+  return [slide.corner, ...said, slide.alt].map((text) => (text ?? "").replace(/\s+/g, " ").trim()).filter(Boolean);
 }

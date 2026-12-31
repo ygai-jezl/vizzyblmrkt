@@ -54,6 +54,16 @@ describe("contentPlanSources", () => {
     expect(out[2]?.title).toBe("Your kit is here");
   });
 
+  it("finds a post by what its carousel says, even while the post has no words", () => {
+    const slides = [{ id: "a", kind: "words", headline: "Water *less* in winter", points: ["Once a month"] }, { id: "b", kind: "close", headline: "Ask us" }];
+    const nodes = [node({ id: "li", body: "Spring is near.", carousel: { version: 1, title: "Winter", slides, firstComment: "The kit is FL-204." } }), node({ id: "bare", carousel: { version: 1, title: "Winter", slides } }), node({ id: "gone", carousel: { version: 2, title: "", slides: [] } })];
+    const words = "Water less in winter\nOnce a month\n\nAsk us";
+    expect(contentPlanSources(plan({ graph: { nodes, edges: [] } } as unknown as Partial<ContentPlan>)).map((s) => [s.ref, s.body])).toEqual([
+      ["plan_1/li", `Spring is near.\n\n${words}\n\nThe kit is FL-204.`],
+      ["plan_1/bare", words],
+    ]);
+  });
+
   it("indexes an ebook from its chapters, as HTML, at the ebook page", () => {
     const ebook = plan({
       topology: { hubChannel: "ebook", spokeChannels: [] },

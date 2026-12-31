@@ -39,7 +39,7 @@ import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandMapImport, BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { Competitor, CompetitorArticle } from "@/lib/types/competitor";
-import type { ContentPlan } from "@/lib/types/contentPlan";
+import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { IdeaItem } from "@/lib/types/ideaItem";
 import type { ImageAsset } from "@/lib/types/imageAsset";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
@@ -72,6 +72,7 @@ import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { whatsNewStub } from "@/lib/whatsNew/search";
 import { broadcastHref } from "@/lib/email/broadcastHref";
 import { isOwnPost } from "@/lib/content/create/ownPost";
+import { carouselOf, wordsOn } from "@/lib/carousel/types";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -107,6 +108,12 @@ export function stubOf(source: SearchSource): SearchStub {
 
 const HUB_KIND: Record<string, SearchKind> = { blog: "article", newsletter: "newsletter", ebook: "ebook" };
 
+/** Everything a post says: its words, then its carousel's slide by slide, and the comment under it. */
+function postWords(post: ContentNode): string {
+  const carousel = carouselOf(post);
+  return lines(post.body, ...(carousel?.slides.map((slide) => wordsOn(slide).join("\n")) ?? []), carousel?.firstComment);
+}
+
 /** A content plan's hub (article, newsletter, ebook, or one post on its own), its social posts and its email steps. */
 export function contentPlanSources(plan: ContentPlan): SearchSource[] {
   const base = `/admin/workspace/${plan.workspaceId}/create/${plan.id}`;
@@ -119,19 +126,20 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
     const chapters = (draft?.chapters ?? []).map((c) => `<h2>${c.title}</h2>${c.bodyHtml ?? ""}`).join("\n");
     const body = chapters || hub?.body || "";
     if (body.trim() || draft?.title) out.push({ kind: "ebook", ref: plan.id, title: draft?.title || plan.name, body, format: chapters ? "html" : "markdown", url: `${base}/ebook` });
-  } else if (hub?.body?.trim() && isOwnPost(plan, hub)) {
+  } else if (hub && isOwnPost(plan, hub)) {
     // A post on its own is found as a post, never as the newsletter whose place it takes.
-    out.push({ kind: "post", ref: `${plan.id}/${hub.id}`, title: plan.name, body: hub.body, format: "plain", url: base });
+    const body = postWords(hub);
+    if (body) out.push({ kind: "post", ref: `${plan.id}/${hub.id}`, title: plan.name, body, format: "plain", url: base });
   } else if (hub?.body?.trim()) {
     const meta = (hub as { meta?: { metaTitle?: string } }).meta;
     out.push({ kind: hubKind, ref: plan.id, title: meta?.metaTitle || plan.name, body: hub.body, format: "markdown", url: base });
   }
   for (const n of nodes) {
-    if (!n.body?.trim()) continue;
-    if (n.type === "email") {
+    if (n.type === "email" && n.body?.trim()) {
       out.push({ kind: "journey_email", ref: `${plan.id}/${n.id}`, title: n.subject || `${plan.name}: ${n.role}`, body: lines(n.previewText, n.body), format: "plain", url: base });
     } else if ((n.type === "spoke" || n.type === "promo_pre" || n.type === "promo_post") && SOCIAL_CHANNELS.has(n.channel)) {
-      out.push({ kind: "post", ref: `${plan.id}/${n.id}`, title: `${plan.name}: ${n.role}`, body: n.body, format: "plain", url: base });
+      const body = postWords(n);
+      if (body) out.push({ kind: "post", ref: `${plan.id}/${n.id}`, title: `${plan.name}: ${n.role}`, body, format: "plain", url: base });
     }
   }
   return out;

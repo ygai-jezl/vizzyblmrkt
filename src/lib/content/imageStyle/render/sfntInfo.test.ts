@@ -36,20 +36,36 @@ describe("sfntInfo", () => {
     expect(missingCharacters(ttf, "Café")).toEqual([]);
   });
 
+  const u16 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >> 8) & 0xff, x & 0xff]));
+  const table = (body: Buffer) => {
+    const all = Buffer.concat([u16(0, 1, 3, 1, 0, 12), body]);
+    return new DataView(all.buffer, all.byteOffset, all.byteLength);
+  };
+
   it("finds a character's glyph the three ways a file can say it", () => {
-    const u16 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >> 8) & 0xff, x & 0xff]));
-    const table = (body: Buffer) => {
-      const all = Buffer.concat([u16(0, 1, 3, 1, 0, 12), body]);
-      return new DataView(all.buffer, all.byteOffset, all.byteLength);
-    };
     // Format 4. A to C are 65 lower; a to c are listed, each 10 more than its number says, and b has none.
     const listed = glyphLookup(
       table(Buffer.concat([u16(4, 46, 0, 6, 0, 0, 0), u16(67, 99, 0xffff), u16(0), u16(65, 97, 0xffff), u16(-60, 10, 1), u16(0, 4, 0), u16(20, 0, 22)])),
     )!;
-    expect([..."ABCDabcd"].map((c) => listed(c.codePointAt(0)!))).toEqual([5, 6, 7, 0, 30, 0, 32, 0]);
+    expect([..."@ABCD`abcd🚀"].map((c) => listed(c.codePointAt(0)!))).toEqual([0, 5, 6, 7, 0, 0, 30, 0, 32, 0, 0]);
+    // One that stops before the last group every table should have.
+    const short = glyphLookup(table(Buffer.concat([u16(4, 24, 0, 2, 0, 0, 0), u16(67), u16(0), u16(65), u16(10), u16(0)])))!;
+    expect([..."@ACD"].map((c) => short(c.codePointAt(0)!))).toEqual([0, 75, 77, 0]);
     // Format 12, which also holds the characters past the first 65,536.
     const ranges = glyphLookup(table(u16(12, 0, 0, 40, 0, 0, 0, 2, 0, 65, 0, 67, 0, 5, 1, 0xf680, 1, 0xf682, 0, 90)))!;
-    expect(["A", "C", "D", "🚀", "🚂", "🚃"].map((c) => ranges(c.codePointAt(0)!))).toEqual([5, 7, 0, 90, 92, 0]);
+    expect(["@", "A", "C", "D", "🚀", "🚂", "🚃"].map((c) => ranges(c.codePointAt(0)!))).toEqual([0, 5, 7, 0, 90, 92, 0]);
+    expect(glyphLookup(table(u16(12, 0, 0, 16, 0, 0, 0, 0)))!(65)).toBe(0); // no groups at all
+  });
+
+  it("finds one as fast in a table of a million groups", () => {
+    // Each character is a group of its own.
+    const groups = Buffer.alloc(12_000_000);
+    for (let i = 0; i < 1_000_000; i++) for (const [k, n] of [i, i, i + 7].entries()) groups.writeUInt32BE(n, i * 12 + k * 4);
+    const glyph = glyphLookup(table(Buffer.concat([u16(12, 0, 183, 6928, 0, 0, 15, 16960), groups])))!;
+    const last = Array.from({ length: 2000 }, (_, i) => 998_001 + i);
+    const started = Date.now();
+    expect(last.map(glyph)).toEqual([...last.slice(0, -1).map((cp) => cp + 7), 0]);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it("won't unpack a small WOFF that holds a great deal", () => {

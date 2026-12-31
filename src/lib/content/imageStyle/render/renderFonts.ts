@@ -113,6 +113,8 @@ export interface FontSources {
   tenant: Tenant | null;
   uploads: BrandFont[];
   site: Awaited<ReturnType<typeof siteFontsOf>>;
+  /** An uploaded file, read the first time something asks for it. Null when it can't be. */
+  read: (filename: string) => Promise<Buffer | null>;
 }
 
 export async function fontSources(ctx: TenantContext, tenant: Tenant | null): Promise<FontSources> {
@@ -127,7 +129,13 @@ export async function fontSources(ctx: TenantContext, tenant: Tenant | null): Pr
   } catch {
     uploads = [];
   }
-  return { ctx, tenant, uploads, site: await siteFontsOf(tenant) };
+  const files = new Map<string, Promise<Buffer | null>>();
+  const read = (filename: string) => {
+    let file = files.get(filename);
+    if (!file) files.set(filename, (file = readBrandFont(ctx.tenantId, filename).then((found) => found?.bytes ?? null, () => null)));
+    return file;
+  };
+  return { ctx, tenant, uploads, site: await siteFontsOf(tenant), read };
 }
 
 /**
@@ -135,7 +143,7 @@ export async function fontSources(ctx: TenantContext, tenant: Tenant | null): Pr
  * when the one before it wouldn't do. `roles` are the text styles to look under, first to last.
  */
 export async function* brandFontFiles(
-  { ctx, tenant, uploads, site }: FontSources,
+  { tenant, uploads, site, read }: FontSources,
   role: Role,
   weight: number,
   roles: TextStyleRole[] = ROLE_STYLES[role],
@@ -148,7 +156,7 @@ export async function* brandFontFiles(
   if (uploadFamily) {
     const file = bestFile(uploads.filter((f) => f.family.toLowerCase() === uploadFamily), weight);
     const filename = file ? renderableFilename(file) : null;
-    const bytes = filename ? (await readBrandFont(ctx.tenantId, filename).catch(() => null))?.bytes : null;
+    const bytes = filename ? await read(filename) : null;
     if (file && bytes) yield { bytes, weight: file.weight };
   }
 

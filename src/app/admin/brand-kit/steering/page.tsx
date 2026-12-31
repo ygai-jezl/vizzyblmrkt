@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isContentSteeringEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { isPostPatternsInjectEnabled } from "@/lib/distribute/feedback/patterns";
 import { getSteeringState, type ChannelSteeringState } from "@/lib/distribute/feedback/steeringState";
 import { ContentSteering } from "@/components/admin/brand-kit/ContentSteering";
 
@@ -19,7 +20,7 @@ export default async function ContentSteeringPage() {
   const ctx = await requireAdminContext();
   if (!isContentSteeringEnabled()) notFound();
 
-  let channels: ChannelSteeringState[] = [];
+  let channels: ChannelSteeringState[] | null = null;
   try {
     channels = await getSteeringState(ctx);
   } catch (err) {
@@ -43,7 +44,7 @@ export default async function ContentSteeringPage() {
           lets you go back to an earlier version.
         </p>
       </div>
-      <ContentSteering initialChannels={channels} />
+      <ContentSteering initialChannels={channels} inUse={isPostPatternsInjectEnabled()} />
     </div>
   );
 }

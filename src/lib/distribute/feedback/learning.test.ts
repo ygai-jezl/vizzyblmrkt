@@ -10,7 +10,7 @@ import { slugifyTenantId } from "@/lib/tenant/tenantId";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { indexCheckingFirestore, withNoIndex, type QueryRun } from "@/lib/tenant/testing/queryIndex";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
 import { postPerformanceDocId, type PostReward } from "@/lib/types/postPerformance";
 import { scheduledPostDedupeKey } from "@/lib/types/scheduledPost";
@@ -77,6 +77,8 @@ vi.mock("@/lib/tenant/trendingTopics", async (orig) => ({ ...(await orig<typeof 
 const A: TenantContext = { tenantId: "ten_kiln", region: "us", source: "system" };
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-12-30T12:00:00.000Z");
+/** The brand's own record. */
+const KILN = { tenantName: "Kiln", rootDomain: "kiln.example.com", status: "active", region: "us", allowedOrigins: [], ownerId: "usr_owner", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" };
 
 /** A post `days` old whose readers did something `actions` times for 1,000 views. */
 const post = (days: number, actions: number, over: Record<string, unknown> = {}, impressions = 1000) => {
@@ -684,6 +686,28 @@ it("a brand's posts are read back once scored, however long its name and its pro
   expect(await listPostPerformance(ctx, { channel: "linkedin", sinceIso: new Date(NOW - 90 * DAY).toISOString(), limit: 100 }, fake)).toHaveLength(5);
   expect(await readPostPerformance(ctx, ids[0]!, fake)).toMatchObject({ clusterId: ids[0], rewardStatus: "scored" });
   expect(warn).not.toHaveBeenCalled();
+});
+
+describe("what the page What's working shows", () => {
+  const fragment = { directive: "Open with a question.", perform: [], avoid: [], sampleCount: 5, championScore: null, activeVersion: 1, latestVersion: 1, pinnedVersion: null, frozen: false };
+  const read = async (db: FirestoreLike) => (await import("./steeringState")).getSteeringState(A, db);
+
+  it("is what is in use on each channel, and says when its versions couldn't be read", async () => {
+    fake.seed("tenants", "ten_kiln", { ...KILN, learnedPostPatterns: { channelFragments: { linkedin: fragment } } });
+    expect(await read(indexCheckingFirestore(fake, runs))).toEqual([expect.objectContaining({ channel: "linkedin", directive: "Open with a question.", versions: [] })]);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await read(failingFirestore(fake, { ordered: [LEARNED_PATTERN_VERSIONS] }))).toEqual([expect.objectContaining({ directive: "Open with a question.", versions: null })]);
+  });
+
+  it("is never that nothing was learned when it couldn't be read", async () => {
+    // The page has no database here, so it can't be read.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("CONTENT_STEERING_ENABLED", "true");
+    const { default: Page } = await import("@/app/admin/brand-kit/steering/page");
+    const shown = renderToStaticMarkup(await Page());
+    expect(shown).toContain("What YouGrow learned from your posts couldn&#x27;t be read just now.");
+    expect(shown).not.toContain("Nothing learned yet");
+  });
 });
 
 describe("the hashtag leaderboard", () => {

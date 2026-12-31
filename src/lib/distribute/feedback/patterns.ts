@@ -462,7 +462,7 @@ export async function revertToVersion(
         directive: v.directive ?? null,
         perform: v.perform,
         avoid: v.avoid,
-        judgeRationale: `Reverted to v${toVersion} — its guidance is live again and auto-learning is paused until you resume.`,
+        judgeRationale: `Went back to v${toVersion}. Learning is paused until you resume it.`,
         evidence: v.evidence,
         championScore: v.championScore ?? null,
         createdBy: "revert",

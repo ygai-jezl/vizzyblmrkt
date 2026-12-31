@@ -29,7 +29,8 @@ export interface ChannelSteeringState {
   latestVersion: number;
   pinnedVersion: number | null;
   frozen: boolean;
-  versions: LearnedPatternVersion[]; // newest first
+  /** Newest first; null when they couldn't be read. */
+  versions: LearnedPatternVersion[] | null;
 }
 
 export async function getSteeringState(
@@ -41,9 +42,12 @@ export async function getSteeringState(
   const out: ChannelSteeringState[] = [];
   for (const channel of STEERING_CHANNELS) {
     const frag = fragments[channel];
-    const versions = await listPatternVersions(ctx, channel, MAX_VERSIONS, db).catch(() => []);
+    const versions = await listPatternVersions(ctx, channel, MAX_VERSIONS, db).catch((err) => {
+      console.warn("[content-steering] versions unread:", err instanceof Error ? err.message.slice(0, 200) : "error");
+      return null;
+    });
     // Skip a channel with nothing learned yet (no fragment and no history).
-    if (!frag && versions.length === 0) continue;
+    if (!frag && !versions?.length) continue;
     out.push({
       channel,
       directive: frag?.directive ?? null,

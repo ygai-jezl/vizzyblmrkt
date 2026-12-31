@@ -82,6 +82,11 @@ describe("the open row on the server", () => {
     const done = await open(PEOPLE.nina, t.ref);
     expect(done).toMatchObject({ kind: "task", kept: true, row: { status: "done", closed: true } });
     expect(await open(PEOPLE.nina, t.ref, "status=all")).toMatchObject({ kind: "task", kept: false });
+    // Its measure's check due: still not open, and Checks due shows it.
+    const asks = await add(PEOPLE.nina, { title: "Fix the sync crash", brandId: LUMEN_US, status: "done", measure: { kind: "runs_better", what: "crashes", look: { days: 7 } } });
+    w.at("2026-11-28T15:00:00.000Z");
+    expect(await open(PEOPLE.nina, asks.ref)).toMatchObject({ kind: "task", kept: true });
+    expect(await open(PEOPLE.nina, asks.ref, "due=1")).toMatchObject({ kind: "task", kept: false, row: { check: { label: "Did it work?", due: true } } });
     expect(await open(PEOPLE.nina, t.ref, `status=all&brand=${LUMEN_EU}`)).toMatchObject({ kind: "task", kept: true });
     expect(await open(PEOPLE.nina, t.ref, "status=all&must=1")).toMatchObject({ kind: "task", kept: true });
   });

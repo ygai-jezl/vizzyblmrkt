@@ -423,7 +423,7 @@ export const ROWS: WorkRow[] = [
     madeIdea: true,
     ideas: ["Team spaces"],
     waitingOn: { ref: 18, title: "Template gallery page" },
-    check: { label: "Due since 24 Nov", due: true, measure: true, forecast: false },
+    check: { label: "Did it work?", due: true, measure: true, forecast: false },
     win: "Used, then Moves a number",
   },
   {

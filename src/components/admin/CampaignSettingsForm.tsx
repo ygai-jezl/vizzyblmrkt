@@ -639,7 +639,7 @@ export function CampaignSettingsForm({
                   value={q.question_value}
                   onChange={(e) => updateQuestion(i, { question_value: e.target.value })}
                   placeholder="Question text"
-                  className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                  className="w-full min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <button
                   type="button"

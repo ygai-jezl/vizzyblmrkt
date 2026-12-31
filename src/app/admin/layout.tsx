@@ -26,7 +26,7 @@ import { buildersHelp } from "@/lib/help/builders";
 import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isPhoneLayoutEnabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
@@ -167,6 +167,8 @@ export default async function AdminLayout({
     const theme = isThemeSwitchEnabled()
       ? parseThemePreference((await cookies()).get(THEME_COOKIE)?.value)
       : "system";
+    // On a phone the page gets the whole width, and the sidebar, Vizzy and How to open over it.
+    const phone = isPhoneLayoutEnabled();
     const crumbNames = {
       launches: Object.fromEntries([...launches, ...archivedLaunches].map((l) => [l.id, l.name])),
       workspaces: Object.fromEntries(workspaces.map((w) => [w.id, w.name])),
@@ -213,7 +215,7 @@ export default async function AdminLayout({
             watch={watchNames}
             organisation={isOrganisationJoinEnabled() && !isConnectorsSharingEnabled() ? "brands" : undefined}
           />
-          <main className="min-w-0 flex-1 px-6 py-6">
+          <main className={`min-w-0 flex-1 px-6 py-6${phone ? " max-md:px-4 max-md:py-4" : ""}`}>
             <DeveloperDocsProvider enabled={docs}>
               <WordsProvider ideas={ideaWords}>{children}</WordsProvider>
             </DeveloperDocsProvider>
@@ -237,7 +239,7 @@ export default async function AdminLayout({
       </>
     );
     return (
-      <AdminThemeRoot initial={theme}>
+      <AdminThemeRoot initial={theme} phone={phone}>
         {/* The toast sits above every page and inside the theme, so one raised just before a
             client navigation still shows on the next page, in the chosen theme. */}
         <ToastProvider>

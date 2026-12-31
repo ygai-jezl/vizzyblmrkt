@@ -388,7 +388,7 @@ export function CreateWizard({
   return (
     <div className="rounded-md border border-neutral-300 dark:border-neutral-700">
       {/* Stepper */}
-      <div className="flex items-center gap-2 border-b border-neutral-200 px-4 py-3 text-sm dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 px-4 py-3 text-sm dark:border-neutral-800">
         {STEPS.map((label, i) => (
           <div key={label} className="flex items-center gap-2">
             <span

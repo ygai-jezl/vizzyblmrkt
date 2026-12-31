@@ -21,7 +21,8 @@ export interface ClaimForm {
 }
 
 export interface OfferForm {
-  run: ProfileRun | null;
+  /** Left out until somebody picks one. Null is None of these, an answer like the others. */
+  run?: ProfileRun | null;
   what: string;
   audience: string;
   price: string;
@@ -33,12 +34,12 @@ export interface OfferForm {
   looked: string | null;
 }
 
-export const EMPTY_FORM: OfferForm = { run: null, what: "", audience: "", price: "", yesCount: "", yesWords: "", then: [], claims: [], looked: null };
+export const EMPTY_FORM: OfferForm = { what: "", audience: "", price: "", yesCount: "", yesWords: "", then: [], claims: [], looked: null };
 
 export function formOf(offer: IdeaOffer | null | undefined): OfferForm {
   if (!offer) return EMPTY_FORM;
   return {
-    run: offer.run ?? null,
+    ...(offer.run !== undefined ? { run: offer.run } : {}),
     what: offer.what ?? "",
     audience: offer.audience ?? "",
     price: offer.price ?? "",
@@ -72,8 +73,9 @@ export function withClaims(claims: readonly ClaimForm[], found: readonly string[
 
 /** What Vizzy read, put into the form. A line it found nothing for keeps what was typed there. */
 export function withDraft(form: OfferForm, draft: OfferDraft, name: string): OfferForm {
+  const run = draft.run ?? form.run;
   const next: OfferForm = {
-    run: draft.run ?? form.run,
+    ...(run !== undefined ? { run } : {}),
     what: draft.what ?? form.what,
     audience: draft.audience ?? form.audience,
     price: draft.price ?? form.price,
@@ -86,11 +88,6 @@ export function withDraft(form: OfferForm, draft: OfferDraft, name: string): Off
   // It read the sentence, so its own lines are looked at; a line typed by hand beside them isn't.
   const all = next.what === (draft.what ?? "") && next.audience === (draft.audience ?? "") && next.price === (draft.price ?? "");
   return { ...next, looked: all ? wordsKey(next, name) : null };
-}
-
-/** Whether a word is still in the lines or the name. One that isn't can be taken off the list. */
-export function stillSaid(word: string, form: Pick<OfferForm, "what" | "audience" | "price">, name: string): boolean {
-  return [name, form.what, form.audience, form.price].some((said) => claimsSaid(said, [word]).length > 0);
 }
 
 export function inName(word: string, name: string): boolean {
@@ -116,29 +113,39 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The change to save: only what differs from the lines as they were opened (`was`), so a colleague's
- * change to another line stays. An answer about proof always goes with it. `looked` goes too when
- * Vizzy has looked at these words, else the idea says that nobody has.
+ * change to another line stays. An answer about proof goes with it, apart from a word that was only
+ * found, so it never replaces an answer a colleague gave meanwhile. `looked` goes too when Vizzy has
+ * looked at these words, else the idea says that nobody has. A yes with no number keeps the one there was.
  */
 export function changeOf(form: OfferForm, name: string, was?: IdeaOffer | null): OfferChange {
   const now = linesOf(form);
   const before = linesOf(formOf(was));
   const change: OfferChange = {};
-  for (const key of ["what", "audience", "price", "yes", "then"] as const) if (!same(now[key], before[key])) Object.assign(change, { [key]: now[key] });
+  for (const key of ["what", "audience", "price", "yes", "then"] as const) {
+    if (key === "yes" && yesNeedsNumber(form)) continue;
+    if (!same(now[key], before[key])) Object.assign(change, { [key]: now[key] });
+  }
 
   const proofOf = (c: ClaimForm) => (c.has ? line(c.proof) : null);
   const answered = new Map((was?.claims ?? []).map((c) => [quoteKey(c.word), c.proof]));
   const listed = new Set(form.claims.map((c) => quoteKey(c.word)));
-  const claims = form.claims.filter((c) => answered.get(quoteKey(c.word)) !== proofOf(c)).map((c) => ({ word: c.word, proof: proofOf(c) }));
+  const claims: NonNullable<OfferChange["claims"]> = [];
+  const found: string[] = [];
+  for (const c of form.claims) {
+    const [before, proof] = [answered.get(quoteKey(c.word)), proofOf(c)];
+    if (before === undefined && proof === null) found.push(c.word);
+    else if (before !== proof) claims.push({ word: c.word, proof });
+  }
   const off = (was?.claims ?? []).filter((c) => !listed.has(quoteKey(c.word))).map((c) => c.word);
   if (claims.length) change.claims = claims.slice(0, OFFER_LIMITS.claims);
+  if (found.length) change.claimsFound = found.slice(0, OFFER_LIMITS.claims);
   if (off.length) change.claimsOff = off;
 
   // More claims than there is room for: some would go unasked, so nobody can say these words were looked at.
   const room = form.claims.length <= OFFER_LIMITS.claims;
-  if (room && saysAnything(form) && form.looked === wordsKey(form, name) && form.looked !== (was?.looked ?? null)) change.looked = form.looked;
+  if (room && saysAnything(form) && form.looked === wordsKey(form, name) && (off.length || form.looked !== (was?.looked ?? null))) change.looked = form.looked;
 
-  // None of these is an answer like the others, but not from someone who left everything empty.
-  if (form.run !== was?.run && (form.run !== null || was?.run || saysSomething(change))) change.run = form.run;
+  if (form.run !== undefined && form.run !== was?.run) change.run = form.run;
   return change;
 }
 

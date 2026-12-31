@@ -264,7 +264,9 @@ const getIdea = sitesTool({
     const saysYes = isIdeaOfferEnabled() && !c.idea?.justAList;
     const typed = s?.targetCount ?? null;
     const target = saysYes ? (offerOf(c)?.yes?.count ?? (typed === STARTING_TARGET ? null : typed)) : typed;
-    const lines = offerToTell(c);
+    // Lines that say only who it's for still say when nobody has looked at them.
+    const unchecked = isUnchecked(offerOf(c), resolveProductName(c));
+    const lines = offerToTell(c) ?? (unchecked ? { what: null, price: null, proven: [], unproven: [] } : null);
     return sitesDone({
       ...ideaLine(c, hostedPage === undefined ? undefined : Boolean(hostedPage?.liveVersion)),
       hypothesis: c.idea?.hypothesis ?? null,
@@ -278,7 +280,7 @@ const getIdea = sitesTool({
               notProven: lines.unproven,
               use: W.linesUse,
               ...(lines.unproven.length ? { notProvenUse: W.notProvenUse } : {}),
-              ...(isUnchecked(offerOf(c), resolveProductName(c)) ? { notChecked: W.notChecked } : {}),
+              ...(unchecked ? { notChecked: W.notChecked } : {}),
             },
           }
         : {}),

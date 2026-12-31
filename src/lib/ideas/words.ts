@@ -37,7 +37,7 @@ export const IDEA_MESSAGES = {
   /** New launch: the launch exists, the second call (its hypothesis) failed. */
   hypothesisNotSaved: "Your launch is made. Add the hypothesis on its Overview.",
   /** The same, when what it is was typed too (IDEA_OFFER_ENABLED). */
-  restNotSaved: "Your launch is made. Add the rest on its Overview.",
+  restNotSaved: "Your launch is made, but the rest didn't save. Try again, or add it on its Overview.",
   notSaved: "Couldn't save that. Try again.",
   notLaunched: "Set the status to Launched first, then hand it off.",
   productGone: "That product isn't connected any more. Pick another one.",
@@ -51,7 +51,7 @@ export const IDEA_MESSAGES = {
  */
 export const IDEA_MESSAGES_AS_IDEAS: Record<keyof typeof IDEA_MESSAGES, string> = {
   hypothesisNotSaved: "Your idea is made. Add the hypothesis on its Overview.",
-  restNotSaved: "Your idea is made. Add the rest on its Overview.",
+  restNotSaved: "Your idea is made, but the rest didn't save. Try again, or add it on its Overview.",
   notSaved: IDEA_MESSAGES.notSaved,
   notLaunched: IDEA_MESSAGES.notLaunched,
   productGone: IDEA_MESSAGES.productGone,

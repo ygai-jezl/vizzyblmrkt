@@ -58,8 +58,8 @@ describe("saving what an idea is", () => {
   it("clears a line with null or blanks, and never leaves an old one behind", async () => {
     const db = world();
     await save(db, madeUp("shirts").offer);
-    await save(db, { price: "   ", audience: null, yes: null, then: [], claimsOff: madeUp("shirts").offer.claims!.map((c) => c.word) }, T2);
-    expect(storedOffer(db)).toMatchObject({ what: "Sustainable shirts", price: null, audience: null, yes: null, then: null, claims: null });
+    await save(db, { what: "Shirts", price: "   ", audience: null, yes: null, then: [], claimsOff: madeUp("shirts").offer.claims!.map((c) => c.word) }, T2);
+    expect(storedOffer(db)).toMatchObject({ what: "Shirts", price: null, audience: null, yes: null, then: null, claims: null });
   });
 
   it("writes nothing when nothing moved", async () => {
@@ -109,6 +109,36 @@ describe("a word that needs proof", () => {
 
   it("keeps a word once, however it is written", () => {
     expect(mergeOffer(undefined, { claims: [claim("organic", null), claim("Organic", "Certified")] }, who).claims).toHaveLength(1);
+  });
+
+  it("a word only found joins the list, and never replaces an answer somebody gave", () => {
+    const answered = mergeOffer({ what: "Organic milkshakes" }, { claims: [claim("organic", "Certified in 2026")] }, who);
+    const found = mergeOffer(answered, { claimsFound: ["Organic", "award winning"] }, { userId: "usr_other", nowIso: T2 });
+    expect(found.claims).toEqual([
+      { word: "organic", proof: "Certified in 2026", by: "usr_admin", at: T1 },
+      { word: "award winning", proof: null, by: "usr_other", at: T2 },
+    ]);
+  });
+
+  it("a word taken off the list needs another look when it is typed again", () => {
+    const name = "Shakes";
+    const key = wordsKey({ what: "Organic milkshakes" }, name);
+    const start = mergeOffer(undefined, { what: "Organic milkshakes", claimsFound: ["organic"], looked: key }, who, name);
+    expect(isUnchecked(start, name)).toBe(false);
+    const off = mergeOffer(start, { what: "Milkshakes", claimsOff: ["organic"] }, who, name);
+    expect(off.claims).toBeNull();
+    const again = mergeOffer(off, { what: "Organic milkshakes" }, who, name);
+    expect(isUnchecked(again, name)).toBe(true);
+  });
+
+  it("a word stays on the list while the lines or the name say it, whatever an older page shows", () => {
+    const start = mergeOffer(undefined, { what: "Milkshakes", claimsFound: ["organic"] }, who, "Shakes");
+    const theirs = { what: "Organic milkshakes", looked: wordsKey({ what: "Organic milkshakes" }, "Shakes") };
+    const both = mergeOffer(mergeOffer(start, theirs, who, "Shakes"), { claimsOff: ["organic"] }, { userId: "usr_other", nowIso: T2 }, "Shakes");
+    expect(both.claims).toMatchObject([{ word: "organic", proof: null }]);
+    expect(isUnchecked(both, "Shakes")).toBe(false);
+    expect(mergeOffer(start, { claimsOff: ["organic"] }, who, "Organic shakes").claims).toHaveLength(1);
+    expect(mergeOffer(start, { claimsOff: ["organic"] }, who, "Shakes").claims).toBeNull();
   });
 
   it("says the words haven't been looked at once they, or the idea's name, are any others", () => {
@@ -248,6 +278,12 @@ describe("what the brand's ideas say they are", () => {
   it("is the one they agree on, whatever an idea that hasn't said, is parked or is a plain list says", () => {
     expect(ideasRun([idea("biscuits"), idea("shirts")])).toBe("shop");
     expect(ideasRun([idea("groomer"), {} as Campaign, idea("app", { offer: { what: "An app" } }), idea("app", { status: "killed" }), idea("app", { status: "parked" }), idea("app", { justAList: true })])).toBe("service");
+  });
+
+  it("counts an idea that has said only that", () => {
+    const only = { idea: { status: "testing", offer: { run: "shop" } } } as unknown as Campaign;
+    expect(offerOf(only)).toBeNull();
+    expect(ideasRun([only])).toBe("shop");
   });
 
   it("is nothing where they differ, where one is none of the three, or with the switch off", () => {

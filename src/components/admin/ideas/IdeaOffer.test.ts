@@ -148,7 +148,11 @@ describe("on the idea's card", () => {
     expect(isUnchecked(stored.offer, "Shakes")).toBe(true);
     vizzy = () => Response.json({ ok: true, claims: ["organic"] });
     await press(/Check them now/);
-    expect(saved.at(-1)).toEqual({ offer: { claims: [{ word: "organic", proof: null }], looked: wordsKey({ what: "Organic milkshakes" }, "Shakes") } });
+    expect(saved.at(-1)).toEqual({ offer: { claimsFound: ["organic"], looked: wordsKey({ what: "Organic milkshakes" }, "Shakes") } });
+    // It asks there and then, as a save does.
+    expect(text()).toContain("Saved. “organic” needs proof before we write it.");
+    expect(text()).toContain("You say “organic”. What proves it?");
+    await press(/^Done$/);
     expect(text()).not.toContain(OFFER_COPY.unchecked);
     expect(text()).toContain(OFFER_COPY.leftOut);
   });
@@ -223,8 +227,71 @@ describe("on the idea's card", () => {
     await press(/Change the lines/);
     await type("How many", "30");
     await press(/Save the lines/);
-    expect(saved).toEqual([{ offer: { yes: { count: 30, words: "people" }, run: null } }]);
+    expect(saved).toEqual([{ offer: { yes: { count: 30, words: "people" } } }]);
     expect(asked).toEqual([]);
+  });
+
+  it("looks again at a word taken off the list and typed again", async () => {
+    await card({ offer: looked({ what: "Organic milkshakes", claims: [{ word: "organic", proof: null, by: null, at: "2026-12-30" }] }) });
+    await press(/Change the lines/);
+    await type("What it is", "Milkshakes");
+    await press(/Take it off the list/);
+    await type("What it is", "Organic milkshakes");
+    vizzy = () => Response.json({ ok: true, claims: ["organic"] });
+    await press(/Save the lines/);
+    expect(asked).toHaveLength(1);
+    expect(stored.offer!.claims).toMatchObject([{ word: "organic", proof: null }]);
+    // Nobody can look: the word is still said, so it stays on the list.
+    await press(/Change the lines/);
+    await type("What it is", "Milkshakes");
+    await press(/Take it off the list/);
+    await type("What it is", "Organic milkshakes");
+    vizzy = () => Response.json({ error: "drafts_used" }, { status: 429 });
+    await press(/Save the lines/);
+    expect(stored.offer!.claims).toMatchObject([{ word: "organic", proof: null }]);
+  });
+
+  it("never undoes what a colleague saved meanwhile, though the page has read theirs since", async () => {
+    await card();
+    await press(/myself/);
+    await type("What it is", "Milkshakes");
+    // Their save comes in with the answer to a click on this same card.
+    const theirs = looked({ run: "shop", audience: "Cafés", price: "£42 a crate", claims: [{ word: "handmade", proof: "By us, in Leeds", by: "usr_other", at: "2026-12-31" }] });
+    stored = { offer: theirs };
+    await press(/^Testing$/);
+    await type("What it is", "Creamy milkshakes");
+    await press(/Save the lines/);
+    expect(stored.offer).toMatchObject({ ...theirs, what: "Creamy milkshakes" });
+    expect(isUnchecked(stored.offer, "Shakes")).toBe(true);
+  });
+
+  it("shows what it is closest to when that is all they picked, and keeps it", async () => {
+    await card();
+    await press(/myself/);
+    expect(box("Closest to").value).toBe("");
+    await type("Closest to", "shop");
+    await press(/Save the lines/);
+    expect(saved).toEqual([{ offer: { run: "shop" } }]);
+    expect(text()).not.toContain(OFFER_COPY.ask);
+    expect(text()).toContain("Closest to");
+    await press(/Change the lines/);
+    expect(box("Closest to").value).toBe("shop");
+    await type("Closest to", "none");
+    await press(/Save the lines/);
+    expect(stored.offer).toEqual({ run: null });
+    expect(text()).toContain(OFFER_COPY.runNone);
+  });
+
+  it("forgets that a reading failed once the lines are typed and saved", async () => {
+    await card();
+    vizzy = () => Response.json({ error: "not_read" }, { status: 502 });
+    await type(OFFER_COPY.ask, "Milkshakes");
+    await press(/with Vizzy/);
+    expect(text()).toContain(OFFER_COPY.notRead);
+    await press(/myself/);
+    await press(/Save the lines/);
+    await press(/Change the lines/);
+    expect(text()).not.toContain(OFFER_COPY.notRead);
   });
 
   it("says a new name hasn't been looked at", async () => {
@@ -304,6 +371,25 @@ describe("on New idea", () => {
     await create();
     expect(calls.slice(2)).toEqual(["/api/admin/campaigns", "/api/admin/campaigns/shakes/idea"]);
     expect(stored.offer).toMatchObject({ what: SHAKES, claims: [{ word: "Organic", proof: null }] });
+  });
+
+  it("tries again when the idea is made and its lines don't save", async () => {
+    stored = {};
+    const real = globalThis.fetch;
+    let down = true;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => (url.endsWith("/idea") && down ? Response.json({}, { status: 500 }) : real(url, init)));
+    await form(true);
+    await type("Launch name", "Shakes");
+    await type(OFFER_COPY.ask, SHAKES);
+    await create();
+    expect(text()).toContain("Your launch is made, but the rest didn't save. Try again, or add it on its Overview.");
+    await press(/^Try again$/);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(text()).toContain("the rest didn't save");
+    down = false;
+    await press(/^Try again$/);
+    expect(stored.offer).toMatchObject({ what: SHAKES });
+    expect(router.push).toHaveBeenCalledWith("/admin/launches/shakes");
   });
 
   it("asks for none of it while the switch is off, or when it's left empty", async () => {

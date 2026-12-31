@@ -51,7 +51,7 @@ describe("the help on saying what an idea is", { timeout: 30_000 }, () => {
       "whose **Status** is Testing, Validated or Launched, and at most the 5 changed last",
       OFFER_COPY.notRead,
       OFFER_COPY.used,
-      "Your launch is made. Add the rest on its Overview.",
+      "Your launch is made, but the rest didn't save. Try again, or add it on its Overview.",
     ]) expect(md, words).toContain(words);
   });
 

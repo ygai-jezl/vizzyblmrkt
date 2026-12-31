@@ -98,7 +98,10 @@ const trimmed = (s: string) => {
   const text = oneLine(s).replace(/^[\s,;:.'"‘’“”()]+|[\s,;:.'"‘’“”(]+$/g, "");
   return text.includes("(") ? text : text.replace(/[\s,;:.'"‘’“”)]+$/g, "");
 };
-const capital = (s: string) => s.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+/** A line starts with a capital, but a name written "iPhone" or "eBike" stays as it is. */
+const capital = (s: string) => s.replace(/^\p{Ll}(?!\p{Lu})/u, (c) => c.toUpperCase());
+/** As many of its whole words as a claim has room for: they are still the founder's, and still found. */
+const roomFor = (claim: string) => (claim.length <= OFFER_LIMITS.claimWord ? claim : trimmed(claim.slice(0, OFFER_LIMITS.claimWord + 1).replace(/\s+\S*$/, "")).slice(0, OFFER_LIMITS.claimWord));
 
 /** Some of the founder's words in a row, cut from their line, with what stands on either side. */
 interface Slice {
@@ -166,11 +169,12 @@ export function checkOfferDraft(raw: unknown, words: FoundersWords): OfferDraft 
   const a = answer.data;
   const said = LABELS.flatMap(([key]) => (words[key] ? [oneLine(words[key]!)] : []));
 
+  // One more than an idea has room for tells whoever asked that some would go unasked (changeOf).
   const claims: string[] = [];
   for (const c of a.claims) {
     // The word itself, "organic" for their "Organically grown": what finds it finds its longer forms.
-    const word = trimmed(c);
-    if (quoteKey(word) && said.some((line) => claimsSaid(line, [word]).length) && word.length <= OFFER_LIMITS.claimWord && claims.length < OFFER_LIMITS.claims && !claims.some((k) => quoteKey(k) === quoteKey(word))) claims.push(word);
+    const word = roomFor(trimmed(c));
+    if (quoteKey(word) && said.some((line) => claimsSaid(line, [word]).length) && claims.length <= OFFER_LIMITS.claims && !claims.some((k) => quoteKey(k) === quoteKey(word))) claims.push(word);
   }
 
   const sentence = oneLine(words.sentence ?? "");

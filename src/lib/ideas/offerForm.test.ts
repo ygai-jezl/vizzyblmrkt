@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
 import type { OfferDraft } from "./draftOffer";
 import { mergeOffer, OfferChangeSchema } from "./offer";
-import { changeOf, EMPTY_FORM, formOf, saysSomething, stillSaid, withClaims, withDraft, yesCountOf, yesNeedsNumber, type OfferForm } from "./offerForm";
+import { changeOf, EMPTY_FORM, formOf, saysSomething, withClaims, withDraft, yesCountOf, yesNeedsNumber, type OfferForm } from "./offerForm";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
-import { isUnchecked, wordsKey } from "./wordsKey";
+import { isUnchecked, stillSaid, wordsKey } from "./wordsKey";
 
 const who = { userId: "usr_admin", nowIso: "2026-12-31T10:00:00.000Z" };
 const typed = (over: Partial<OfferForm>): OfferForm => ({ ...EMPTY_FORM, ...over });
@@ -29,10 +29,13 @@ describe("the lines while they're typed", () => {
     expect(changeOf({ ...form, run: null }, "", was)).toEqual({ run: null });
   });
 
-  it("everything left empty is nothing to save, and None of these goes with the lines it was left on", () => {
+  it("everything left empty is nothing to save, and None of these goes only when somebody picked it", () => {
     expect(saysSomething(changeOf(EMPTY_FORM, "Shakes"))).toBe(false);
-    expect(changeOf(typed({ what: "A food festival" }), "")).toEqual({ what: "A food festival", run: null });
+    expect(changeOf(typed({ what: "A food festival" }), "")).toEqual({ what: "A food festival" });
+    expect(changeOf(typed({ what: "A food festival", run: null }), "")).toEqual({ what: "A food festival", run: null });
     expect(changeOf(typed({ run: "app" }), "")).toEqual({ run: "app" });
+    // Never over a colleague's pick, from a page opened before it.
+    expect(changeOf({ ...formOf({ what: "Shakes" }), price: "£4" }, "", { what: "Shakes" })).toEqual({ price: "£4" });
   });
 
   it("everything it makes is something a save takes, however little is typed", () => {
@@ -49,6 +52,10 @@ describe("the lines while they're typed", () => {
     expect(yesNeedsNumber(typed({ yesCount: "lots" }))).toBe(true);
     expect(yesNeedsNumber(typed({ yesCount: "30" }))).toBe(false);
     expect(yesNeedsNumber(EMPTY_FORM)).toBe(false);
+    // What was saved stays: the screen says this one isn't.
+    const was: IdeaOffer = { yes: { count: 30, words: "people order a box" } };
+    expect(changeOf({ ...formOf(was), yesCount: "about 40" }, "", was)).toEqual({});
+    expect(changeOf({ ...formOf(was), yesCount: "", yesWords: "" }, "", was)).toEqual({ yes: null });
   });
 });
 
@@ -69,14 +76,22 @@ describe("words that need proof", () => {
     const claims = Array.from({ length: OFFER_LIMITS.claims + 3 }, (_, i) => ({ word: `word ${i}`, has: false, proof: "" }));
     const form = typed({ what: "Milkshakes", claims });
     const change = changeOf({ ...form, looked: wordsKey(form, "") }, "");
-    expect(change.claims).toHaveLength(OFFER_LIMITS.claims);
+    expect(change.claimsFound).toHaveLength(OFFER_LIMITS.claims);
     expect(change).not.toHaveProperty("looked");
     expect(OfferChangeSchema.safeParse(change).success).toBe(true);
   });
 
   it("a yes with no proof typed is still no proof", () => {
     const form = typed({ claims: [{ word: "organic", has: true, proof: "  " }] });
-    expect(changeOf(form, "").claims).toEqual([{ word: "organic", proof: null }]);
+    expect(changeOf(form, "")).toEqual({ claimsFound: ["organic"] });
+    const was: IdeaOffer = { claims: [{ word: "organic", proof: "Certified", by: null, at: "" }] };
+    expect(changeOf(form, "", was)).toEqual({ claims: [{ word: "organic", proof: null }] });
+  });
+
+  it("goes with what was looked at when one is taken off, though the words are the same", () => {
+    const words = { what: "Milkshakes", looked: wordsKey({ what: "Milkshakes" }, "Shakes") };
+    const was: IdeaOffer = { ...words, claims: [{ word: "organic", proof: null, by: null, at: "" }] };
+    expect(changeOf({ ...formOf(was), claims: [] }, "Shakes", was)).toEqual({ claimsOff: ["organic"], looked: words.looked });
   });
 
   it("an answer is never lost when Vizzy looks again, and a new word starts with none", () => {
@@ -95,7 +110,7 @@ describe("what Vizzy read, in the form", () => {
   it("fills the lines and counts as looked at", () => {
     const form = withDraft(EMPTY_FORM, DRAFT, "Shakes");
     expect(form).toMatchObject({ run: "shop", what: "Milkshakes in glass bottles", audience: "Cafés", price: "", yesCount: "", then: [{ label: "Ordered" }, { label: "Ordered again" }], claims: [{ word: "organic", has: false, proof: "" }] });
-    expect(changeOf(form, "Shakes").claims).toEqual([{ word: "organic", proof: null }]);
+    expect(changeOf(form, "Shakes").claimsFound).toEqual(["organic"]);
   });
 
   it("keeps what was typed where it found nothing, which then hasn't been looked at", () => {

@@ -6,7 +6,7 @@ import { ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type Campaign, type IdeaOffer, type OfferClaim, type OfferStep } from "@/lib/types/campaign";
 import { isIdeaOfferEnabled } from "./flags";
 import { oneLine } from "./offerWords";
-import { wordsKey } from "./wordsKey";
+import { stillSaid, wordsKey } from "./wordsKey";
 
 /**
  * An idea's five lines on the server (IDEA_OFFER_ENABLED, Work task 87): what a change may set, how it
@@ -49,7 +49,9 @@ export const OfferChangeSchema = z
       .array(z.object({ word: text(L.claimWord).pipe(z.string().min(1)), proof: text(L.claimProof).transform((v) => v || null).nullable() }).strict())
       .max(L.claims)
       .optional(),
-    /** Words to take off the list. */
+    /** Words Vizzy found and nobody has answered: each joins the list with no proof, unless it is on it already. */
+    claimsFound: z.array(text(L.claimWord).pipe(z.string().min(1))).max(L.claims).optional(),
+    /** Words to take off the list. One the idea still says stays on it. */
     claimsOff: z.array(text(L.claimWord).pipe(z.string().min(1))).max(L.claims).optional(),
     /** The words that were looked at for claims (`wordsKey`). Kept only if they are the words as they end up. */
     looked: z.string().max(2_000).optional(),
@@ -72,10 +74,14 @@ export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who:
   if (change.yes !== undefined) next.yes = change.yes;
   if (change.then !== undefined) next.then = change.then?.length ? stepsOf(was?.then ?? [], change.then) : null;
   let full = false;
-  if (change.claims?.length || change.claimsOff?.length) {
-    const claims = claimsOf(was?.claims ?? [], change, who);
+  if (change.claims?.length || change.claimsFound?.length || change.claimsOff?.length) {
+    // On a page opened before a colleague's change a word can look gone when it isn't.
+    const off = (change.claimsOff ?? []).filter((word) => !stillSaid(word, next, name));
+    const claims = claimsOf(was?.claims ?? [], { ...change, claimsOff: off }, who);
     full = claims.length > OFFER_LIMITS.claims;
     next.claims = claims.length ? claims.slice(0, OFFER_LIMITS.claims) : null;
+    // The words it was found in were looked at with it on the list. Typed again, they need another look.
+    if (off.length) next.looked = null;
   }
   // With no room for a claim somebody found, nobody can say these words were looked at.
   if (change.looked !== undefined && change.looked === wordsKey(next, name)) next.looked = full ? null : change.looked;
@@ -88,8 +94,8 @@ function stepsOf(was: readonly OfferStep[], asked: NonNullable<OfferChange["then
   return asked.map((s) => ({ id: s.id && free.delete(s.id) ? s.id : newStepId(), label: s.label }));
 }
 
-/** The answers there were, less the words taken off, with the ones asked for set. */
-function claimsOf(was: readonly OfferClaim[], change: Pick<OfferChange, "claims" | "claimsOff">, who: { userId: string | null; nowIso: string }): OfferClaim[] {
+/** The answers there were, less the words taken off, with the ones asked for set. A word only found never replaces an answer. */
+function claimsOf(was: readonly OfferClaim[], change: Pick<OfferChange, "claims" | "claimsFound" | "claimsOff">, who: { userId: string | null; nowIso: string }): OfferClaim[] {
   const out = new Map(was.map((c) => [quoteKey(c.word), c]));
   for (const word of change.claimsOff ?? []) out.delete(quoteKey(word));
   for (const { word, proof } of change.claims ?? []) {
@@ -97,6 +103,7 @@ function claimsOf(was: readonly OfferClaim[], change: Pick<OfferChange, "claims"
     const old = out.get(key);
     out.set(key, old && old.proof === proof ? { ...old, word } : { word, proof, by: who.userId, at: who.nowIso });
   }
+  for (const word of change.claimsFound ?? []) if (!out.has(quoteKey(word))) out.set(quoteKey(word), { word, proof: null, by: who.userId, at: who.nowIso });
   return [...out.values()];
 }
 
@@ -120,14 +127,14 @@ export function offerOf(campaign: Pick<Campaign, "idea">): IdeaOffer | null {
  * What the brand's open ideas say they are, an app, a shop or a service, where they agree. A shop and
  * a service agree on what this is read for, that there is no app, so the first of them is the answer.
  * An idea that is none of them disagrees with one that is; one that hasn't said, or that is parked or
- * killed, doesn't count.
+ * killed, doesn't count. Read without its lines: what it is closest to may be all somebody has said.
  */
 export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): ProfileRun | undefined {
+  if (!isIdeaOfferEnabled()) return undefined;
   const said = new Set<ProfileRun | null>();
-  for (const c of campaigns) {
-    if (c.idea?.status === "parked" || c.idea?.status === "killed") continue;
-    const run = offerOf(c)?.run;
-    if (run !== undefined) said.add(run);
+  for (const { idea } of campaigns) {
+    if (!idea || idea.justAList || idea.status === "parked" || idea.status === "killed") continue;
+    if (idea.offer?.run !== undefined) said.add(idea.offer.run);
   }
   const [first] = said;
   const agree = said.size === 1 || [...said].every((run) => run === "shop" || run === "service");

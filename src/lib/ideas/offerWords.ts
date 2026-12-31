@@ -95,6 +95,7 @@ export const OFFER_COPY = {
   used: "Vizzy has read 30 for your brand today, the most in a day. Fill in the lines yourself, or try again tomorrow.",
   run: "Closest to",
   runNone: "None of these",
+  runNotSaid: "Not said yet",
   runHint: "It picks the examples below, and whether Home asks you to connect an app.",
   notSaid: "Not said yet.",
   teamOnly: "Only your team sees this.",

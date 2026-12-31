@@ -279,8 +279,9 @@ export default function LaunchAndWaitlistHelp({
           </UL>
           <H3>Words that need proof</H3>
           <P>
-            Some words, such as organic, need proof by law. When your lines or your {w.own} name use one, the card asks{" "}
-            <strong>{OFFER_COPY.proofAsk}</strong>
+            Some words, such as organic, need proof by law. When your lines or your {w.own} name use one, Vizzy asks{" "}
+            <strong>{OFFER_COPY.proofAsk}</strong> A word with no answer is marked on the card as having no proof yet. Press{" "}
+            <strong>Change the lines</strong> to answer it later.
           </P>
           <UL>
             <li>
@@ -681,7 +682,7 @@ export default function LaunchAndWaitlistHelp({
           ...(ideas
             ? ([
                 ideaOffer
-                  ? [messages.restNotSaved, `The ${w.one} was created, but its lines or its hypothesis didn't save. Press Open its Overview and add them on the Idea card.`]
+                  ? [messages.restNotSaved, `The ${w.one} was created, but its lines or its hypothesis didn't save. Press Try again. If that doesn't work either, press Open its Overview and add them on the Idea card.`]
                   : [
                       messages.hypothesisNotSaved,
                       `The ${w.one} was created, but its hypothesis didn't save. Press Open its Overview and write it on the Idea card.`,

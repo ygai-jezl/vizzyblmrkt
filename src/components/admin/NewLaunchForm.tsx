@@ -65,7 +65,9 @@ export function NewLaunchForm({
   const [hypothesis, setHypothesis] = useState("");
   const [madeId, setMadeId] = useState<string | null>(null);
   const [linkFailed, setLinkFailed] = useState(false);
-  const [hypothesisFailed, setHypothesisFailed] = useState(false);
+  // What didn't save once the idea was made: its hypothesis and its lines.
+  const [rest, setRest] = useState<Record<string, unknown> | null>(null);
+  const [savingRest, setSavingRest] = useState(false);
   const [sentence, setSentence] = useState("");
   // The idea's five lines, once they show.
   const [lines, setLines] = useState<OfferForm | null>(null);
@@ -137,13 +139,9 @@ export function NewLaunchForm({
     const linked = await linkTask(id);
     if (!linked) setLinkFailed(true);
     if ((withHypothesis && hypothesis.trim()) || offer) {
-      const saved = await fetch(`/api/admin/campaigns/${encodeURIComponent(id)}/idea`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(withHypothesis && hypothesis.trim() ? { hypothesis } : {}), ...(offer ? { offer } : {}) }),
-      }).then((r) => r.ok, () => false);
-      if (!saved) {
-        setHypothesisFailed(true);
+      const body = { ...(withHypothesis && hypothesis.trim() ? { hypothesis } : {}), ...(offer ? { offer } : {}) };
+      if (!(await saveRest(id, body))) {
+        setRest(body);
         setMadeId(id);
         setStatus("idle");
         return;
@@ -155,6 +153,25 @@ export function NewLaunchForm({
       return;
     }
     router.push(`/admin/launches/${id}`);
+    router.refresh();
+  }
+
+  /** The idea's hypothesis and lines: the same PATCH as it is made and on Try again. */
+  async function saveRest(id: string, body: Record<string, unknown>): Promise<boolean> {
+    return fetch(`/api/admin/campaigns/${encodeURIComponent(id)}/idea`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then((r) => r.ok, () => false);
+  }
+
+  async function saveRestAgain() {
+    if (!madeId || !rest) return;
+    setSavingRest(true);
+    const saved = await saveRest(madeId, rest);
+    setSavingRest(false);
+    if (!saved) return;
+    router.push(`/admin/launches/${madeId}`);
     router.refresh();
   }
 
@@ -175,7 +192,7 @@ export function NewLaunchForm({
     setLinking(false);
     if (!linked) return;
     setLinkFailed(false);
-    if (hypothesisFailed) return;
+    if (rest) return;
     router.push(`/admin/launches/${madeId}`);
     router.refresh();
   }
@@ -308,6 +325,15 @@ export function NewLaunchForm({
                 className="rounded-md border border-amber-400 px-3 py-1.5 text-sm font-medium hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:hover:bg-amber-900/40"
               >
                 {WORK_COPY.linkTaskAgain}
+              </button>
+            ) : withOffer && rest ? (
+              <button
+                type="button"
+                onClick={() => void saveRestAgain()}
+                disabled={savingRest}
+                className="rounded-md border border-amber-400 px-3 py-1.5 text-sm font-medium hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:hover:bg-amber-900/40"
+              >
+                {savingRest ? "Saving…" : "Try again"}
               </button>
             ) : null}
             <Link

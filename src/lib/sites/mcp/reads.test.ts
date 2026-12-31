@@ -251,6 +251,9 @@ describe("list_ideas and get_idea", () => {
     // Looked at under this name, the lines come without the warning.
     seed({ offer: { ...offer, looked: wordsKey(offer, "Notes") } });
     expect((await read()).lines).not.toHaveProperty("notChecked");
+    // Only who it's for, and nobody has looked at that either.
+    seed({ offer: { audience: "People who want certified organic notebooks" } });
+    expect((await read()).lines).toMatchObject({ what: null, notProven: [], notChecked: SITES_READ_WORDS.notChecked });
     seed({ justAList: true });
     const list = await read();
     expect(list).not.toHaveProperty("lines");

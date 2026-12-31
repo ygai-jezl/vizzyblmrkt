@@ -30,14 +30,15 @@ export function IdeaOffer({
   /** Saves the change and gives back the lines as they are now, or null when it didn't save. */
   onSave: (change: OfferChange) => Promise<Offer | null>;
 }) {
-  const none = !offer || !(offer.what || offer.audience || offer.price || offer.yes || offer.then?.length || offer.claims?.length);
+  const none = !offer || !(offer.run !== undefined || offer.what || offer.audience || offer.price || offer.yes || offer.then?.length || offer.claims?.length);
   /** The lines being changed, and as they were when that began: only what differs is saved. */
   const [open, setOpen] = useState<{ form: OfferForm; was: Offer | null } | null>(null);
   const [sentence, setSentence] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asks, setAsks] = useState<string[]>([]);
-  const was = open?.was ?? offer ?? null;
+  // Held from the moment they opened, though nothing was there: a colleague's save since is not theirs to undo.
+  const was = open ? open.was : (offer ?? null);
   const setForm = (form: OfferForm) => setOpen({ form, was });
   const reading = useReading(open?.form ?? EMPTY_FORM, name, setForm);
 
@@ -45,6 +46,14 @@ export function IdeaOffer({
     setOpen(null);
     setAsks([]);
     setError(null);
+    reading.clear();
+  }
+
+  /** Saved. A word just found is asked about there and then, and with none the lines close. */
+  function ask(found: string[], saved: Offer) {
+    reading.clear();
+    setAsks(found);
+    setOpen(found.length ? { form: formOf(saved), was: saved } : null);
   }
 
   async function save() {
@@ -59,18 +68,17 @@ export function IdeaOffer({
     if (!moved) return close();
     // Not saved: the card says so, and what they typed stays here.
     if (!saved) return setForm(ready.form);
-    setAsks(ready.found);
-    setOpen(ready.found.length ? { form: formOf(saved), was: saved } : null);
+    ask(ready.found, saved);
   }
 
   async function checkNow() {
     setBusy(true);
     setError(null);
-    const { change, error: why } = await readyToSave(formOf(offer), name, offer);
+    const { change, found, error: why } = await readyToSave(formOf(offer), name, offer);
     if (why) setError(why);
-    // Only what the look gave: nobody answered anything else.
-    else await onSave({ ...(change.claims ? { claims: change.claims } : {}), ...(change.looked ? { looked: change.looked } : {}) });
+    const saved = !why && saysSomething(change) ? await onSave(change) : null;
     setBusy(false);
+    if (saved) ask(found, saved);
   }
 
   if (canEdit && open === null && none) {

@@ -7,9 +7,9 @@ import { PROFILE_CHOICES, type ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
 import type { OfferDraft } from "@/lib/ideas/draftOffer";
 import type { OfferChange } from "@/lib/ideas/offer";
-import { changeOf, inName, stillSaid, withClaims, withDraft, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
+import { changeOf, inName, withClaims, withDraft, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
 import { OFFER_COPY, OFFER_LINES, readErrorText, startWords, thenLine, yesLine } from "@/lib/ideas/offerWords";
-import { saysAnything, wordsKey } from "@/lib/ideas/wordsKey";
+import { saysAnything, stillSaid, wordsKey } from "@/lib/ideas/wordsKey";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
 
@@ -51,7 +51,7 @@ export function useReading(form: OfferForm, name: string, onForm: (form: OfferFo
     if ("error" in r) setError(r.error);
     else onForm(withDraft(form, r.draft, name));
   }
-  return { reading, error, read };
+  return { reading, error, read, clear: () => setError(null) };
 }
 
 const labelClass = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
@@ -81,24 +81,27 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
   return (
     <div className="space-y-3">
       <Line label={OFFER_COPY.run} hint={OFFER_COPY.runHint}>
-        <select value={form.run ?? ""} disabled={disabled} onChange={(e) => set({ run: (e.target.value || null) as ProfileRun | null })} className={inputClass}>
-          <option value="">{OFFER_COPY.runNone}</option>
+        <select value={form.run === undefined ? "" : (form.run ?? "none")} disabled={disabled} onChange={(e) => set({ run: e.target.value === "none" ? null : (e.target.value as ProfileRun) })} className={inputClass}>
+          {form.run === undefined ? <option value="">{OFFER_COPY.runNotSaid}</option> : null}
           {PROFILE_CHOICES.run.map((r) => (
             <option key={r} value={r}>
               {answerLabel("run", r)}
             </option>
           ))}
+          <option value="none">{OFFER_COPY.runNone}</option>
         </select>
       </Line>
       <Line label={OFFER_LINES.what}>
         <textarea rows={2} maxLength={OFFER_LIMITS.what} value={form.what} placeholder={eg.what} disabled={disabled} onChange={(e) => set({ what: e.target.value })} className={inputClass} />
       </Line>
       {oneSentence(form) ? (
-        <Button disabled={disabled} onClick={() => void reading.read(form.what)}>
-          {reading.reading ? OFFER_COPY.reading : OFFER_COPY.read}
-        </Button>
+        <>
+          <Button disabled={disabled} onClick={() => void reading.read(form.what)}>
+            {reading.reading ? OFFER_COPY.reading : OFFER_COPY.read}
+          </Button>
+          {reading.error ? <Banner tone="err">{reading.error}</Banner> : null}
+        </>
       ) : null}
-      {reading.error ? <Banner tone="err">{reading.error}</Banner> : null}
       <Line label={OFFER_LINES.audience}>
         <input maxLength={OFFER_LIMITS.audience} value={form.audience} placeholder={eg.audience} disabled={disabled} onChange={(e) => set({ audience: e.target.value })} className={inputClass} />
       </Line>
@@ -159,7 +162,7 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
       {form.claims.length ? (
         <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50/60 px-3 py-3 dark:border-amber-900 dark:bg-amber-950/20">
           {form.claims.map((c, i) => (
-            <ClaimQuestion key={c.word} claim={c} said={stillSaid(c.word, form, name)} named={inName(c.word, name)} disabled={disabled} onChange={(next) => setClaim(i, next)} onTakeOff={() => set({ claims: form.claims.filter((_, at) => at !== i) })} />
+            <ClaimQuestion key={c.word} claim={c} said={stillSaid(c.word, form, name)} named={inName(c.word, name)} disabled={disabled} onChange={(next) => setClaim(i, next)} onTakeOff={() => set({ claims: form.claims.filter((_, at) => at !== i), looked: null })} />
           ))}
           <p className="text-xs text-neutral-600 dark:text-neutral-400">{OFFER_COPY.proofWhy}</p>
         </div>
@@ -202,6 +205,7 @@ function ClaimQuestion({ claim, said, named, disabled, onChange, onTakeOff }: { 
 /** The lines as everyone on the team reads them. `standIn` is what we use for Who it's for until someone says. */
 export function LinesRead({ offer, name, standIn }: { offer: IdeaOffer | null | undefined; name: string; standIn: string | null }) {
   const rows: Array<[string, ReactNode]> = [
+    ...(offer?.run !== undefined ? ([[OFFER_COPY.run, offer.run ? answerLabel("run", offer.run) : OFFER_COPY.runNone]] as Array<[string, ReactNode]>) : []),
     [OFFER_LINES.what, offer?.what],
     [OFFER_LINES.audience, offer?.audience || (standIn ? <span className="text-neutral-500">{`${OFFER_COPY.notSaid} ${standIn}`}</span> : null)],
     [OFFER_LINES.price, offer?.price],

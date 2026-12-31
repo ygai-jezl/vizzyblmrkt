@@ -86,6 +86,7 @@ function Shell({ wrap }: { wrap: (children: ReactNode) => ReactElement }) {
       null,
       createElement(SidebarV2, {
         brands: ["Acme", "Bolt"].map((name) => ({ tenantId: `ten_${name.toLowerCase()}`, name, active: tenantId === `ten_${name.toLowerCase()}` })),
+        canAddBrand: true,
         launches: [{ id: "beta", name: "Beta" }],
         archivedLaunches: [],
         ctx: { tenantId, region: "us", role: "admin" },

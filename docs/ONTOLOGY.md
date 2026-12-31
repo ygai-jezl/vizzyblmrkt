@@ -436,7 +436,7 @@ The one number a brand wants more of, counted for one week: its sign-ups, the pa
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes.
+  - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes. Goes with its brand.
 - Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments; `product` through number.connectionId, when the number is something an app does
 - Erase:
   - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)

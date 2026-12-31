@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import { C, H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { isWorkRulesEnabled } from "@/lib/work/flags";
 import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
@@ -201,6 +202,7 @@ export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), s
         rows={[
           [PAGE_REFUSAL_TITLE, <>{PAGE_REFUSAL_NEXT}</>],
           [PAGE_REFUSALS.unknown_app, <>Add the server in the app again, then sign in from there.</>],
+          ...(builders.lovableAi ? [] : [[PAGE_REFUSALS.builder_off, <>{BUILDER_OFF_NEXT}</>] as [string, ReactNode]]),
           [PAGE_REFUSALS.too_many, <>Wait a minute, then connect again from the app.</>],
           [ALLOW_REFUSALS.request_gone, <>Connect again from the app, and press Allow within 10 minutes.</>],
           [ALLOW_REFUSALS.connections_full_person, <>Disconnect an app you no longer use on Work keys, then connect again.</>],

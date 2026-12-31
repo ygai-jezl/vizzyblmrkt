@@ -4,6 +4,7 @@ import { createElement, type ComponentType } from "react";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import type { BuildersHelp, HelpBodyProps } from "@/lib/help/pages";
+import { PAGE_REFUSALS } from "@/lib/oauth/words";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HELP_LOADERS } from "./loaders";
@@ -72,6 +73,11 @@ describe("the How to drawer's help bodies", () => {
         expect(await page(slug, ALL), slug).toMatch(/lovable-ai/);
         expect(await page(slug, { ...ALL, lovableAi: false }), slug).not.toMatch(/lovable-ai|Lovable&#x27;s Connectors/);
       }
+      // While it's off its sign in is refused, and the pages that list sign in messages say what that one means.
+      for (const slug of ["work-keys", "connect-an-ai-app"]) {
+        const refused = PAGE_REFUSALS.builder_off.replace(/'/g, "&#x27;");
+        expect([(await page(slug, ALL)).includes(refused), (await page(slug, { ...ALL, lovableAi: false })).includes(refused)], slug).toEqual([false, true]);
+      }
     });
 
     it("is told by the one object the layout gives the shell, each part by its own switches", async () => {
@@ -82,6 +88,11 @@ describe("the How to drawer's help bodies", () => {
       vi.stubEnv("LOVABLE_CONNECT_ENABLED", "");
       expect(buildersHelp()).toEqual({ ...ALL, on: { base44: true, lovable: false, n8n: true }, lovableAi: false });
       vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+      for (const need of ["LOVABLE_MCP_ENABLED", "LIFECYCLE_ENABLED"]) {
+        vi.stubEnv(need, "");
+        expect(buildersHelp().lovableAi, need).toBe(false);
+        vi.stubEnv(need, "true");
+      }
       vi.stubEnv("LOVABLE_MCP_ENABLED", "");
       expect(buildersHelp()).toEqual({ ...ALL, lovableAi: false });
       expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("builders={buildersHelp()}");

@@ -35,7 +35,7 @@ export default function HelpLayout({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 md:grid-cols-[13rem_1fr]">
-        <nav className="text-sm md:sticky md:top-6 md:self-start" aria-label="Help pages">
+        <nav className="text-sm md:sticky md:top-6 md:max-h-[calc(100vh-3rem)] md:self-start md:overflow-y-auto" aria-label="Help pages">
           <HelpNav groups={groups.map((g) => ({ key: g.key, label: g.label, pages: g.pages.map((p) => ({ path: p.path, label: p.label })) }))} />
           <p className="mt-6 hidden text-xs leading-5 text-neutral-500 md:block">
             For AI assistants:{" "}

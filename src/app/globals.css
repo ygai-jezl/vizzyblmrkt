@@ -21,6 +21,33 @@ body {
   overflow-x: hidden;
 }
 
+/* What is too wide is cut off, and never makes a page scroll sideways. Clip, not hidden: hidden on both
+   makes body a scroller of its own, and what is built to stay in place (position: sticky, as the admin's
+   sidebar and header are) then goes away with the page. Browsers from before clip (Safari 16) keep
+   hidden. So does a phone: there the sidebar and Vizzy are wider than the window, and hidden lets the
+   page slide to the box that is typed in. */
+@media (min-width: 768px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  /* An open menu or dialog (Radix) hides body's overflow while it is open, which would do the same. */
+  html body[data-scroll-locked] {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+  }
+  /* The admin's header stays at the top of its pages, so what is jumped to, or reached with the
+     keyboard, stops below it (AdminHeader is h-12). Not what stays up there itself: the browser would
+     take it for hidden and move the page each time it is reached. A list in there that scrolls by
+     itself, as the sidebar's does, is left as it is. */
+  html:has(.yg-shell) {
+    scroll-padding-top: 3rem;
+  }
+  .yg-shell .sticky.top-0 :not(.overflow-y-auto, .overflow-y-auto *) {
+    scroll-margin-top: -3rem;
+  }
+}
+
 /* Admin shell palette (nav v2): the sidebar, header, Vizzy panel, ⌘K and Home /
    Review components use these through Tailwind's `shell-*` colours. The defaults
    reproduce the phase-1 neutral look; with nav v2 phase 2 the admin shell carries

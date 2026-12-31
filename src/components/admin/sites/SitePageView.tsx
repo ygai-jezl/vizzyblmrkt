@@ -908,7 +908,8 @@ export function SitePageView({
                 {page}
               </div>
             </div>
-            <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
+            {/* Positioned, so what is hidden in it for screen readers scrolls with it and doesn't make the page longer. */}
+            <div className="space-y-4 lg:relative lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
               {selecting ? (
                 <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} onRemove={full ? removeFromList : undefined} onFill={full ? fillFromList : undefined} />
               ) : null}

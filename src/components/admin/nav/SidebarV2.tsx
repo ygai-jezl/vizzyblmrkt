@@ -167,7 +167,8 @@ const STATUS_TEXT: Record<StageStatus, string> = {
 
 function StageDot({ status }: { status: StageStatus }) {
   return (
-    <span className="ml-auto grid h-4 w-4 shrink-0 place-items-center" title={STATUS_TEXT[status]}>
+    // Positioned, so its hidden words scroll with the sidebar's list and don't make the page longer.
+    <span className="relative ml-auto grid h-4 w-4 shrink-0 place-items-center" title={STATUS_TEXT[status]}>
       {status === "done" ? (
         <Check size={13} strokeWidth={3} aria-hidden className="text-shell-muted" />
       ) : status === "current" ? (

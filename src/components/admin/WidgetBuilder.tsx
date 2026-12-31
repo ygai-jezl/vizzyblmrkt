@@ -947,7 +947,7 @@ function DesignTab({
         {/* Live preview */}
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">Live preview</h2>
-          <div className="sticky top-4 rounded-lg border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
+          <div className="sticky top-16 rounded-lg border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
             <iframe
               key={previewUrl}
               src={previewUrl}

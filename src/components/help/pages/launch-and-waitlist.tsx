@@ -1,10 +1,12 @@
-import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isEditModeEmailsEnabled } from "@/lib/content/editor/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesEditorEnabled, isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
 import { FORM_CODE_WORDS, FORM_LOOK_WORDS } from "@/lib/sites/words";
-import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { OFFER_COPY, OFFER_LINES } from "@/lib/ideas/offerWords";
+import { OFFER_LIMITS } from "@/lib/types/campaign";
 import { isNavV2Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { WHO_WORDS, ideaMessages } from "@/lib/ideas/words";
@@ -26,7 +28,9 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
  * every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
  * F2) it says who gets each email and what a broadcast's confirm counts. With what people agree to
  * on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says what the forms say under the button,
- * the offers box, and why confirming starts on in an EU brand. The switches are read on the server,
+ * the offers box, and why confirming starts on in an EU brand. With an idea saying what it is on
+ * (`ideaOffer`, IDEA_OFFER_ENABLED, Work task 87) New idea asks What are you making?, and #what-it-is
+ * takes the place of Say who it's for. The switches are read on the server,
  * so the How to drawer passes them in.
  */
 export default function LaunchAndWaitlistHelp({
@@ -35,6 +39,7 @@ export default function LaunchAndWaitlistHelp({
   consentRecord = isConsentRecordEnabled(),
   consentCheck = isConsentCheckEnabled(),
   consentWording = isConsentWordingEnabled(),
+  ideaOffer = isIdeaOfferEnabled(),
 }: HelpBodyProps = {}) {
   const live = consentRecord && consentCheck;
   const compare = ideas && isNavV2Enabled();
@@ -88,6 +93,12 @@ export default function LaunchAndWaitlistHelp({
         <li>
           Type {ideaWords ? "an" : "a"} <strong>{w.One} name</strong>. It&apos;s the headline on your waitlist page.
         </li>
+        {ideaOffer ? (
+          <li>
+            Admins can also answer <strong>{OFFER_COPY.ask}</strong> in one sentence, and press <strong>{OFFER_COPY.read}</strong>.
+            Leave it empty if you like: <Open href="/help/launch-and-waitlist#what-it-is">Say what it is</Open> shows how to add it later.
+          </li>
+        ) : null}
         {ideas ? (
           <li>
             Admins can also write a <strong>Hypothesis (optional)</strong>: what you expect to happen, and for whom. You can
@@ -222,8 +233,92 @@ export default function LaunchAndWaitlistHelp({
         </>
       ) : null}
 
-      <H2 id="who-its-for">Say who it&apos;s for</H2>
-      {isBrandMapUiEnabled() ? (
+      {ideaOffer ? (
+        <>
+          <H2 id="what-it-is">Say what it is</H2>
+          <P>
+            An app, something you can hold, a service or an event: say what your {w.one} is in your own words, and what YouGrow
+            writes for it says the same. The lines are on the Idea card, at the top of the Overview. Everyone on your team reads
+            them, and admins change them.
+          </P>
+          <Steps>
+            <li>
+              Under <strong>{OFFER_COPY.ask}</strong>, type one sentence. Say who it&apos;s for and the price too, if you know
+              them. For example: &quot;{OFFER_COPY.askEg}&quot;
+            </li>
+            <li>
+              Press <strong>{OFFER_COPY.read}</strong>. Vizzy sorts your words into lines, and never adds a price or a number you
+              didn&apos;t give. Or press <strong>{OFFER_COPY.byHand}</strong>.
+            </li>
+            <li>
+              Check each line, change what isn&apos;t right and press <strong>Save the lines</strong>. Any of them can stay empty.
+            </li>
+          </Steps>
+          <P>
+            Does the card only say {OFFER_LINES.what}, from the sentence you started with? Press <strong>Change the lines</strong>,
+            then <strong>{OFFER_COPY.read}</strong>, and Vizzy sorts that sentence into the rest.
+          </P>
+          <UL>
+            <li>
+              <strong>{OFFER_COPY.run}</strong>: an app, a shop or a service, or <strong>{OFFER_COPY.runNone}</strong>. It picks
+              the examples you see. When all you run is a shop or a service, Home leaves out the steps for connecting an app until
+              you connect something.
+            </li>
+            <li>
+              <strong>{OFFER_LINES.what}</strong>, <strong>{OFFER_LINES.audience}</strong> and <strong>{OFFER_LINES.price}</strong>: what
+              we write uses these. With nothing under {OFFER_LINES.audience}, we go by who your brand is for.
+            </li>
+            <li>
+              <strong>{OFFER_LINES.yes}</strong>: how many people have to do what, such as 30 people order a box. Only your team sees
+              it: nothing we write says it.
+            </li>
+            <li>
+              <strong>{OFFER_LINES.then}</strong>: up to {OFFER_LIMITS.steps} steps after the waitlist, such as Ordered, then Ordered again. Only
+              your team sees them. YouGrow doesn&apos;t count them for you yet.
+            </li>
+          </UL>
+          <H3>Words that need proof</H3>
+          <P>
+            Some words, such as organic, need proof by law. When your lines or your {w.own} name use one, Vizzy asks{" "}
+            <strong>{OFFER_COPY.proofAsk}</strong> A word with no answer is marked on the card as having no proof yet. Press{" "}
+            <strong>Change the lines</strong> to answer it later.
+          </P>
+          <UL>
+            <li>
+              Pick <strong>{OFFER_COPY.proofHave}</strong> and type what proves it, such as who certified you. What we write can then
+              use the word.
+            </li>
+            <li>
+              Pick <strong>{OFFER_COPY.proofNone}</strong> and we leave the word out of what we write from then on. Pages and emails you
+              have already don&apos;t change, and neither does your {w.own} name. Read what we write before it goes out: AI can miss a
+              hint, or the same claim in another language.
+            </li>
+          </UL>
+          <P>
+            The law differs by country, and Vizzy can miss a word or pick one that needs nothing. Check any you&apos;re not sure of.
+            This isn&apos;t legal advice.
+          </P>
+          <H3>What uses these lines</H3>
+          <UL>
+            <li>This {w.own} own emails, their pictures, its voice chat, and the page Vizzy writes for it.</li>
+            <li>
+              Your blog articles, posts and newsletters, when they are about it. They only know an {ideaWords ? "idea" : "idea (a launch)"}{" "}
+              whose <strong>Status</strong> is Testing, Validated or Launched, and at most the 5 changed last.
+            </li>
+            <li>Vizzy, when you ask about it in the chat.</li>
+          </UL>
+        </>
+      ) : null}
+
+      {/* With the lines on, who it's for is one of them. The tone is still picked in Settings. */}
+      <H2 id="who-its-for">{ideaOffer ? "Pick another tone" : "Say who it's for"}</H2>
+      {ideaOffer ? (
+        <P>
+          AI writes in your brand voice. To use another tone for one {w.one}, open its <strong>Settings</strong> tab, look under{" "}
+          <strong>Strategy &amp; Context</strong>, pick one under <strong>{WHO_WORDS.tone}</strong> and press{" "}
+          <strong>Save changes</strong>. To go back, pick <strong>{WHO_WORDS.ownTone}</strong>.
+        </P>
+      ) : isBrandMapUiEnabled() ? (
         <>
           <P>
             AI can write {w.a}&apos;s emails, make their pictures and run its voice chat. It goes by who your brand is for, on
@@ -586,13 +681,24 @@ export default function LaunchAndWaitlistHelp({
           ],
           ...(ideas
             ? ([
-                [
-                  messages.hypothesisNotSaved,
-                  `The ${w.one} was created, but its hypothesis didn't save. Press Open its Overview and write it on the Idea card.`,
-                ],
+                ideaOffer
+                  ? [messages.restNotSaved, `The ${w.one} was created, but its lines or its hypothesis didn't save. Press Try again. If that doesn't work either, press Open its Overview and add them on the Idea card.`]
+                  : [
+                      messages.hypothesisNotSaved,
+                      `The ${w.one} was created, but its hypothesis didn't save. Press Open its Overview and write it on the Idea card.`,
+                    ],
                 [messages.closeFailed, "The new status is kept. Press Also close the waitlist again, or archive it from the Settings tab."],
                 [messages.notLaunched, "Pick Launched under Status first, then press Hand off."],
                 [messages.productGone, "That product was disconnected. Pick another one, or connect it again."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(ideaOffer
+            ? ([
+                [OFFER_COPY.notRead, "Press the same button again in a minute, or type the lines yourself. What you typed is still there."],
+                [OFFER_COPY.notLooked, "Press Check them now again in a minute. Until it works, make sure yourself that you can prove what the lines say."],
+                [OFFER_COPY.used, "Every admin of your brand shares the 30, and each save of new words uses one, as Vizzy looks for words that need proof. Past the 30 the lines still save, and the card says nobody has checked them."],
+                [OFFER_COPY.unchecked, "The lines or the name changed, and Vizzy hasn't looked at them since. Press Check them now on the Idea card. Until then, make sure yourself that you can prove what the lines say."],
+                [OFFER_COPY.proofBlank, "Type what proves the word, such as who certified you, then save the lines again."],
               ] as Array<[string, string]>)
             : []),
         ]}

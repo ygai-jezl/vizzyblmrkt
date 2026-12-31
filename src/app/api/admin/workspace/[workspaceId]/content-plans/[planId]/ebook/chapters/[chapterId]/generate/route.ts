@@ -7,11 +7,13 @@ import {
   fallbackChapterHtml,
 } from "@/lib/content/create/ebookChapter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
+import { POST_GAP_WORDS } from "@/lib/content/create/postGapWords";
 import { generateTextStream } from "@/lib/agents/gemini";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { keepDraft } from "@/lib/aiDrafts/keep";
 import { chapterParts } from "@/lib/aiDrafts/places/chapter";
@@ -35,8 +37,9 @@ const SSE_HEADERS = {
  * Stream one eBook chapter as it's written (SSE). Emits `{type:"text"}` chunks for the live
  * preview, then on completion parses `[[image: …]]` placeholders into image SLOTS, persists
  * the chapter (status:"generated") onto the plan's ebookDraft, and emits a terminal
- * `{type:"chapter"}` + `{type:"done"}`. Falls back to a deterministic chapter if the stream
- * is empty (Gemini off / errored). Flag-gated via guardEbookRoute (503 when off).
+ * `{type:"chapter"}` + `{type:"done"}`, with a `{type:"warning"}` between them for something it
+ * was written without. Falls back to a deterministic chapter if the stream is empty (Gemini off /
+ * errored). Flag-gated via guardEbookRoute (503 when off).
  */
 export async function POST(req: Request, { params }: RouteParams) {
   const { workspaceId, planId, chapterId } = await params;
@@ -57,17 +60,19 @@ export async function POST(req: Request, { params }: RouteParams) {
   const queryText = [ebook.title, chapter.title, chapter.summary, plan.scope.industryLens]
     .filter(Boolean)
     .join(" — ");
-  const rag = await retrieveSemanticKnowledgeContext({
-    ctx,
-    ownerKind: "workspace",
-    ownerId: workspaceId,
-    queryText,
-    limit: 8,
-    bypassEnabledFlag: true,
-    ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
-  }).catch(() => null);
-
-  const brandVoice = await activeBrandVoiceText(ctx.tenantId, ws.brandVoice);
+  const [rag, brandVoice, ideas] = await Promise.all([
+    retrieveSemanticKnowledgeContext({
+      ctx,
+      ownerKind: "workspace",
+      ownerId: workspaceId,
+      queryText,
+      limit: 8,
+      bypassEnabledFlag: true,
+      ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
+    }).catch(() => null),
+    activeBrandVoiceText(ctx.tenantId, ws.brandVoice),
+    ideasToTell(ctx),
+  ]);
   const prompt = buildChapterPrompt({
     bookTitle: ebook.title,
     spark: plan.scope.spark,
@@ -77,6 +82,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     chapterSummary: chapter.summary,
     knowledgeContext: rag?.formatted ?? "",
     proofAssets: plan.knowledge.proofAssets,
+    ideas: ideasBlock(ideas),
     brandVoice,
     audience: ws.audience ?? null,
   });
@@ -114,6 +120,8 @@ export async function POST(req: Request, { params }: RouteParams) {
           emit({ type: "error", message: "Chapter generated but couldn't be saved — try again." });
         } else {
           emit({ type: "chapter", chapter: savedChapter });
+          // Written without the brand's ideas, it says so (IDEA_OFFER_ENABLED).
+          if (!ideas) emit({ type: "warning", message: POST_GAP_WORDS.ideas_unread });
           // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
           if (hasText) {
             const made = (await learnedFor(ctx, "ebook")).stamp;

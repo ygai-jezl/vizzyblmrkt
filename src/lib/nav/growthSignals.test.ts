@@ -321,4 +321,18 @@ describe("loadGrowthSignals for Built with Lovable (Work task 85)", () => {
       expect((await loadGrowthSignals(ctx, { lifecycle: true, setup }, db)).setup?.siteOnLovable).toBe(false);
     },
   );
+
+  it("knows what the brand's open ideas say they are, and nothing of it while the switch is off (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const db = new FakeFirestore();
+    const idea = (run: string) => ({ status: "testing", offer: { run, what: "Something" } });
+    db.seed("campaigns", "c1", { tenantId: "ten_A", waitlistName: "Biscuits", createdAt: "2026-12-01T00:00:00Z", idea: idea("shop") });
+    db.seed("campaigns", "c2", { tenantId: "ten_A", waitlistName: "Old app", createdAt: "2026-12-02T00:00:00Z", archivedAt: "2026-12-03T00:00:00Z", idea: idea("app") });
+    db.seed("campaigns", "c3", { tenantId: "ten_B", waitlistName: "Theirs", createdAt: "2026-12-02T00:00:00Z", idea: idea("app") });
+    expect((await loadGrowthSignals(ctx, { lifecycle: true }, db)).ideasRun).toBe("shop");
+    expect((await loadGrowthSignals(other, { lifecycle: true }, db)).ideasRun).toBe("app");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    expect(await loadGrowthSignals(ctx, { lifecycle: true }, db)).not.toHaveProperty("ideasRun");
+  });
 });

@@ -78,6 +78,8 @@ export const SAY_WORDS = {
   drafted: (idea: string, look: string, checks: number) =>
     `Drafted ${idea}'s page in the ${look} look. ${checks ? CARD_WORDS.checks(checks) : CARD_WORDS.checksClear}. It's a draft: open the page to read it, change what you like and publish it yourself.`,
   droppedQuotes: (n: number) => `${n === 1 ? "1 quote was" : `${n} quotes were`} left out, as they weren't found word for word in your knowledge.`,
+  leftOut: (words: readonly string[]) =>
+    `Vizzy's words leave out ${words.map((w) => `“${w}”`).join(", ")}, as nothing proves ${words.length === 1 ? "it" : "them"} yet. To use ${words.length === 1 ? "it" : "them"}, say what proves ${words.length === 1 ? "it" : "them"} on the idea's Overview, then ask again.`,
   fellBack: "Some lines keep the page's starting words, as Vizzy's didn't pass the house rules.",
   changed: (block: string, idea: string, checks: number) =>
     `Changed the ${block} on ${idea}'s page draft. ${checks ? CARD_WORDS.checks(checks) : CARD_WORDS.checksClear}. Publish it yourself when it's ready.`,

@@ -4,7 +4,8 @@ import { accessDeniedMessage } from "@/lib/auth/accessDenied";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { AUTH_LABELS, AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "@/lib/auth/messages";
 import type { HelpBodyProps } from "@/lib/help/pages";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { OFFER_LINES } from "@/lib/ideas/offerWords";
 import { ideaWord } from "@/lib/nav/terms";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { MAKING_MAX } from "@/lib/signupLinks/types";
@@ -16,9 +17,10 @@ import { SITE_PAGE_WORDS } from "@/lib/sites/words";
  * the page is listed and served only while it is on). They read it before they have an account, so it
  * takes nothing for granted. The buttons and messages it names are the screens' own words
  * (src/lib/signupLinks/words.ts, src/lib/auth/messages.ts). With IDEA_START_ENABLED (`ideaStart`), Name
- * your brand asks what they are making too, and #idea says what becomes of the answer.
+ * your brand asks what they are making too, and #idea says what becomes of the answer. With IDEA_OFFER_ENABLED
+ * (`ideaOffer`, Work task 87) it says the sentence is kept on the idea too.
  */
-export default function StartYourBrandHelp({ ideaStart = isIdeaStartEnabled(), ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function StartYourBrandHelp({ ideaStart = isIdeaStartEnabled(), ideaWords = isIdeaWordsEnabled(), ideaOffer = isIdeaOfferEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
     <article>
@@ -109,6 +111,13 @@ export default function StartYourBrandHelp({ ideaStart = isIdeaStartEnabled(), i
             The page is a draft until you publish it. Before that its address shows a plain sign-up page with your brand&apos;s
             name, and nobody else sees your sentence.
           </P>
+          {ideaOffer ? (
+            <P>
+              Your sentence is also kept as <strong>{OFFER_LINES.what}</strong> on the {w.own} Overview. Add who it&apos;s for and the
+              price there, and what YouGrow writes for you fits it better:{" "}
+              <Open href="/help/launch-and-waitlist#what-it-is">Say what it is</Open> shows how.
+            </P>
+          ) : null}
           <Steps>
             <li>
               Open <Open href="/admin/launches">{w.Many}</Open> in the sidebar, then the {w.one} with your brand&apos;s name. Its

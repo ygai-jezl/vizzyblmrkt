@@ -7,6 +7,7 @@ import { InviteButton } from "@/components/admin/invites/InviteButton";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { inviteLockText } from "@/lib/invites/lockText";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { hasNoApp } from "@/lib/ideas/offer";
 import { ideaWord } from "@/lib/nav/terms";
 import { loadInviteSetup } from "@/lib/invites/waves";
 import { pagePath } from "@/lib/sites/pages/paths";
@@ -38,6 +39,8 @@ export default async function LaunchLayout({
     isInvitesUiEnabled() && isInvitesEnabled()
       ? await loadInviteSetup(ctx, campaign.id).catch(() => null)
       : null;
+  // A shop or a festival isn't told to connect an app it doesn't have (IDEA_OFFER_ENABLED).
+  const asksForApp = invites?.lock === "no_product" && hasNoApp(campaign);
 
   const header = (
     <div className="space-y-1">
@@ -53,7 +56,7 @@ export default async function LaunchLayout({
   // The page canvas takes the whole main pane: LaunchChrome leaves the header and tabs out there.
   const chrome = (
     <>
-      {invites ? (
+      {invites && !asksForApp ? (
         <div className="flex flex-wrap items-start justify-between gap-3">
           {header}
           <InviteButton campaignId={campaign.id} lockText={invites.lock ? inviteLockText(invites.lock, words) : null} />

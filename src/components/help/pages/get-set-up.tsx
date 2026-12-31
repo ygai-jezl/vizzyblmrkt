@@ -1,7 +1,7 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { Messages, NextPage, Open, Warning } from "@/components/help/blocks";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isPhoneLayoutEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { PHONE_WORDS } from "@/lib/nav/phoneWords";
 import { VIZZY_PANEL_WORDS as VP } from "@/lib/nav/vizzyPanelWords";
@@ -27,7 +27,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * new card comes, and the messages it shows. With the panel's sizes on (`vizzySizes`, Work task 38),
  * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen. With
  * IDEA_START_ENABLED (`ideaStart`, Work task 81), the welcome also comes to a brand that has only the
- * idea made with it, and the card starts with a page that waits to be published.
+ * idea made with it, and the card starts with a page that waits to be published. With IDEA_OFFER_ENABLED
+ * (`ideaOffer`, Work task 87), stage 4 says when Home leaves it out.
  */
 export default function GetSetUpHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -37,6 +38,7 @@ export default function GetSetUpHelp({
   phoneLayout = isPhoneLayoutEnabled(),
   vizzySizes = isVizzyPanelSizesEnabled(),
   ideaStart = isIdeaStartEnabled(),
+  ideaOffer = isIdeaOfferEnabled(),
 }: HelpBodyProps = {}) {
   const ownIdea = ideaStart ? " The idea made from your sentence as you named your brand doesn't count." : "";
   return (
@@ -284,6 +286,13 @@ export default function GetSetUpHelp({
 
       <H2 id="product">4. Launch product</H2>
       <P>Connect your app so YouGrow knows what each person does in it. Part of this is for your developer.</P>
+      {ideaOffer ? (
+        <P>
+          Run a shop or a service? Once you&apos;ve said so on the welcome or on your{" "}
+          <Open href="/help/launch-and-waitlist#what-it-is">{ideaWords ? "idea" : "launch"}</Open>, Home leaves this stage and the next one
+          out. Connect something, and they come back.
+        </P>
+      ) : null}
       <UL>
         <li>
           <Open href="/help/connect-your-product#sandbox">Try a sandbox</Open> to see the whole flow first (optional)

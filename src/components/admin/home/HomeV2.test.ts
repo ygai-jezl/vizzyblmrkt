@@ -279,4 +279,22 @@ describe("Home's tiles", () => {
     expect(tiles(await renderHome())).toHaveLength(4);
     expect(numberTile).toHaveBeenCalledWith(CTX, null);
   });
+
+  it("fit a shop once every stage it has is running, and its track has no product to launch (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("ONBOARDING_ENABLED", "true");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const { setup: _setup, ...running } = { ...SIGNALS, workspaces: 1, firstWorkspaceId: "w1", postsScheduled: 2 };
+    loadGrowthSignals.mockResolvedValue(running);
+    getTenantById.mockResolvedValue({ tenantName: "Harbour Kiln Pottery", businessProfile: profile({ run: "shop" }) });
+    const html = await renderHome();
+    expect(html).toContain("Every stage is running.");
+    expect(html).not.toContain("Launch product");
+    expect(html).toContain("Plan next week's posts");
+    expect(tiles(html).map((t) => t.label)).toEqual(["Signups", "New this week", "Posts scheduled", "Newsletters sent"]);
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    const off = await renderHome();
+    expect(off).toContain("Launch product");
+    vi.unstubAllEnvs();
+  });
 });

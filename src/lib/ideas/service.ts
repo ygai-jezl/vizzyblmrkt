@@ -3,16 +3,19 @@ import { forTenant, getTenantById, setLaunchArchived, TenantIsolationError, writ
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { actorOf, SUBJECT_ID, systemFieldId } from "@/lib/ontology/events";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
-import { IDEA_LIMITS, IdeaStatusSchema, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
+import { IDEA_LIMITS, IdeaStatusSchema, resolveProductName, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { EventWrite } from "@/lib/types/ontologyEvent";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
+import { isIdeaOfferEnabled } from "./flags";
+import { mergeOffer, OfferChangeSchema, sameOffer } from "./offer";
 
 /**
  * Change a launch's idea (LAUNCH_IDEAS_ENABLED): its hypothesis, status, outcome, hand-off and
  * Just a list. One transaction through writeRecordWithEvents, so a status change and a hand-off
  * commit with their record.field_changed events (`sys.idea.status` and `sys.idea.product` on
  * `idea:<campaignId>`). Hypothesis and outcome edits are not events: free text with no reader of
- * its history yet.
+ * its history yet. Nor are its five lines (`offer`, IDEA_OFFER_ENABLED), which join what is there a
+ * line at a time (offer.ts).
  *
  * A product is named on a launched idea (its hand-off), and, with What's new on
  * (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39), on a launch that is Just a list: the product its
@@ -36,6 +39,8 @@ export const IdeaChangeSchema = z
     justAList: z.boolean().optional(),
     /** Also close the waitlist; only while the idea is, or becomes, parked or killed. */
     closeWaitlist: z.literal(true).optional(),
+    /** What the idea is, line by line (IDEA_OFFER_ENABLED). */
+    offer: OfferChangeSchema.optional(),
   })
   .strict()
   .refine((c) => Object.keys(c).length > 0, { message: "nothing to change" });
@@ -49,7 +54,7 @@ export function ideaIsOver(idea: Pick<Campaign, "archivedAt" | "idea">): boolean
   return !!idea.archivedAt || (!!idea.idea?.status && CLOSING_STATUSES.includes(idea.idea.status));
 }
 
-export type SetIdeaError = "invalid_id" | "not_found" | "product_not_found" | "not_launched" | "not_parked_or_killed";
+export type SetIdeaError = "invalid_id" | "not_found" | "product_not_found" | "not_launched" | "not_parked_or_killed" | "offer_off";
 
 export type SetIdeaResult =
   | {
@@ -104,6 +109,13 @@ export function planIdea(
   if (change.hypothesis !== undefined) next.hypothesis = textOf(change.hypothesis);
   if (change.outcome !== undefined) next.outcome = textOf(change.outcome);
   if (change.justAList !== undefined) next.justAList = change.justAList;
+  if (change.offer) {
+    const offer = mergeOffer(was.offer, change.offer, who, resolveProductName(current));
+    if (!sameOffer(offer, was.offer)) {
+      next.offer = offer;
+      next.offerAt = who.nowIso;
+    }
+  }
   if (change.status !== undefined && change.status !== was.status) {
     next.status = change.status;
     next.statusAt = who.nowIso;
@@ -129,6 +141,7 @@ export function planIdea(
 export async function setIdea(ctx: TenantContext, campaignId: string, change: IdeaChange, deps: SetIdeaDeps = {}): Promise<SetIdeaResult> {
   // The id names the idea's events, so it must fit their subject id.
   if (!SUBJECT_ID.test(campaignId)) return { ok: false, status: 400, error: "invalid_id" };
+  if (change.offer && !isIdeaOfferEnabled()) return { ok: false, status: 400, error: "offer_off" };
   // A Just a list launch may name its product only where this brand gets What's new.
   let listsNameProduct = false;
   if (change.productConnectionId !== undefined) {

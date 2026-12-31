@@ -1,5 +1,7 @@
 import { fence } from "@/lib/brandMap/lineChecks";
 import type { IdeaAudience } from "@/lib/ideas/audience";
+import { standsOf, withoutClaims } from "@/lib/ideas/claimWords";
+import type { OfferToTell } from "@/lib/ideas/offer";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { strategyPicks, type Strategy } from "@/lib/types/campaign";
 import type { BrandVoice } from "@/lib/types/tenant";
@@ -63,6 +65,8 @@ export interface IdeaPrompt {
   strategy?: Strategy | null;
   /** From `ideaAudience` (lib/ideas/audience), the one place that knows. Null: nobody has said. */
   audience: IdeaAudience | null;
+  /** From `offerToTell` (lib/ideas/offer): what it is, its price and its claims. Null: nobody has said, or the switch is off. */
+  offer: OfferToTell | null;
   /** The brand's voice as text (`resolveBrandVoiceText`). */
   brandVoice?: string | null;
 }
@@ -73,16 +77,40 @@ function promptLines(...parts: string[]): string {
   return said.length ? `${said.join("\n")}\n` : "";
 }
 
+/** Some words about the idea, less any claim nothing proves yet. Its own name is told apart, and stays as it is. */
+const saidOf = (text: string | null | undefined, offer: OfferToTell | null) => withoutClaims(text ?? "", offer?.unproven ?? [], standsOf(offer));
+
 /**
  * Who the idea is for. A person's pick is said as it is. The brand's own words are fenced as
  * untrusted, and named for what they are, because one idea may be for only some of its people.
  */
-export function ideaAudienceSection(audience: IdeaAudience | null): string {
+export function ideaAudienceSection(audience: IdeaAudience | null, offer: OfferToTell | null = null): string {
   if (!audience) return "";
-  const words = audience.words.join("; ");
+  const words = audience.words.map((w) => saidOf(w, offer)).filter(Boolean).join("; ");
+  if (!words) return "";
   if (audience.from === "idea") return `Target audience: ${words}`;
+  if (audience.from === "idea_line") return fencedContext("Who this idea is for, in its founder's words", "audience", words);
   if (audience.from === "brand_map") return fencedContext("Who the brand is for, in its own words (this may be for only some of them)", "audience", words);
   return fencedContext("What the brand says it is, and who it's for (this may be for only some of them)", "audience", words);
+}
+
+/** What the idea is, in its founder's words. */
+const whatSection = (offer: OfferToTell | null) => fencedContext("What this idea is, in its founder's words", "what_it_is", saidOf(offer?.what, offer));
+
+/**
+ * What an idea's words may and may not claim. A word with no proof is one a brand could have to stand
+ * behind in law, so a writer never says it, whatever the lines above say.
+ */
+function claimSections(offer: OfferToTell | null): string[] {
+  if (!offer) return [];
+  return [
+    fencedContext("Claims its founder can prove, each with the proof. Say no more than the proof does", "proven", offer.proven.map((c) => `${c.word}: ${c.proof}`).join("\n")),
+    fencedContext(
+      "Claims its founder can't prove yet. NEVER say one or hint at it, in any language, even where a line above does. If the idea's own name holds one, write the name as it is and claim nothing more",
+      "not_proven",
+      offer.unproven.join("; "),
+    ),
+  ];
 }
 
 /**
@@ -95,22 +123,32 @@ function toneLine({ strategy, brandVoice }: IdeaPrompt): string {
   return `Tone: ${TONE_WORDS[tone]}${brandVoice?.trim() ? ". A person picked this tone, so keep to it wherever the brand voice below differs." : ""}`;
 }
 
-/** Everything a writer is told about an idea: its goal, who it's for, its tone, the founder's notes and the brand's voice. */
+/** Everything a writer is told about an idea: its goal, what it is, who it's for, its price, its claims, its tone, the founder's notes and the brand's voice. */
 export function ideaSection(idea: IdeaPrompt): string {
-  const { strategy, audience, brandVoice } = idea;
-  const notes = strategy?.customToneInstructions?.trim();
+  const { strategy, audience, offer, brandVoice } = idea;
+  const notes = saidOf(strategy?.customToneInstructions?.trim(), offer);
   return promptLines(
     `Campaign goal: ${GOAL_WORDS[strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST"]}`,
-    ideaAudienceSection(audience),
+    whatSection(offer),
+    ideaAudienceSection(audience, offer),
+    fencedContext("What it costs, in its founder's words. Give it only where a price helps, with the amount as written, and never give another", "price", saidOf(offer?.price, offer)),
+    ...claimSections(offer),
     toneLine(idea),
     notes ? `Extra tone notes from the founder: ${notes}` : "",
     brandVoiceSection(brandVoice),
   );
 }
 
-/** What a picture for the idea needs: who it's for and how it should feel, without its goal or the notes about words. */
+/** What a picture for the idea needs: what it is, who it's for and how it should feel, without its goal, its price or the notes about words. */
 export function ideaPictureSection(idea: IdeaPrompt): string {
-  return promptLines(ideaAudienceSection(idea.audience), toneLine(idea), brandVoiceSection(idea.brandVoice));
+  const { offer } = idea;
+  return promptLines(
+    whatSection(offer),
+    ideaAudienceSection(idea.audience, offer),
+    fencedContext("Claims its founder can't prove yet. Show no label, seal, badge or certificate that makes one", "not_proven", offer?.unproven.join("; ")),
+    toneLine(idea),
+    brandVoiceSection(idea.brandVoice),
+  );
 }
 
 /**

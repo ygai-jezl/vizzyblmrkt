@@ -217,6 +217,36 @@ describe("the prompt", () => {
     expect(prompt.match(/<\/material>/g)).toHaveLength(1);
   });
 
+  it("knows the brand's own ideas and what they can't claim, and reads the same without them (IDEA_OFFER_ENABLED)", async () => {
+    const idea = (offer?: object) => {
+      const db = new FakeFirestore();
+      if (offer) db.seed("campaigns", "list", { id: "list", tenantId: "ten_A", waitlistName: "Slot list", createdAt: T, idea: { status: "testing", offer } } as never);
+      return db;
+    };
+    const ask = async (db: FakeFirestore) => (await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) }, { db })).prompt;
+    const offer = { what: "A clinically proven list that fills cancelled slots", price: "£9 a month", claims: [{ word: "clinically proven", proof: null, by: "usr_1", at: T }] };
+    const off = await ask(idea(offer));
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const on = await ask(idea(offer));
+    expect(on).toContain("What it is: A list that fills cancelled slots. Nothing proves these claims yet, so never make one or hint at it, in any language: <not_proven>clinically proven</not_proven>. What it costs: £9 a month.");
+    expect(on.indexOf("<brand_ideas>")).toBeLessThan(on.indexOf("<material>"));
+    expect(await ask(idea())).toBe(off);
+    expect(off).not.toMatch(/brand_ideas|£9/);
+    // Made without them, whoever asked is told.
+    const onIdeasUnread = vi.fn();
+    await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) }, { db: idea(offer), onIdeasUnread });
+    expect(onIdeasUnread).not.toHaveBeenCalled();
+    const down = idea(offer);
+    vi.spyOn(down, "collection").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) }, { db: down, onIdeasUnread })).prompt).not.toContain("brand_ideas");
+    expect(onIdeasUnread).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it("asks each writer's shape: the editorial one's sections and notes, or the standard one's", async () => {
     const editorial = (await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) })).prompt;
     expect(editorial).toContain("4 to 6 sections");

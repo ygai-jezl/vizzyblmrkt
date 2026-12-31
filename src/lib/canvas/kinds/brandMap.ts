@@ -6,7 +6,8 @@ import { BrandMapChangeSchema, type BrandMapChange } from "@/lib/types/brandMap"
 import { BRAND_KIT_MAP_ROUTE } from "@/lib/content/brandKit";
 import { describeChange } from "@/lib/brandMap/changes";
 import { isBrandMapChatEnabled, isBrandMapResearchEnabled, isBrandMapScaleEnabled, isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
-import { SituationSide, SituationW } from "@/lib/types/brandMapRecords";
+import { SituationW } from "@/lib/types/brandMapRecords";
+import { SideIn } from "@/lib/brandMap/situationSides";
 import { findSituations, type FindDeps } from "@/lib/brandMap/findSituations";
 import { askSituationQuestions, type AskDeps } from "@/lib/brandMap/situationQuestions";
 import { parseSituation, proposeSituation } from "@/lib/brandMap/situations";
@@ -43,7 +44,7 @@ const SituationIn = z.object({
   w: SituationW.optional(),
   wText: z.string().max(120).optional(),
   who: z.string().max(120).optional(),
-  side: SituationSide.optional(),
+  side: SideIn.optional(),
   want: z.string().max(120).optional(),
   feel: z.string().max(120).optional(),
 });

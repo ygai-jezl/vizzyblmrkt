@@ -26,8 +26,8 @@ function leadOf(answers: ProfileAnswers): StageKey[] {
 
 /**
  * The order the card looks through the stages, or null with no answers (the growth path's own).
- * A shop or a service has connecting a product and its journeys last, never hidden: once the rest
- * is done they come up, as the track still shows them. Then the lead stage goes first.
+ * A shop or a service has connecting a product and its journeys last: once the rest is done they come
+ * up, where its track still has them (with IDEA_OFFER_ENABLED, only once something is connected). Then the lead stage goes first.
  */
 export function nextActionOrder(answers: ProfileAnswers | null | undefined): StageKey[] | null {
   if (!answers || !Object.values(answers).some(Boolean)) return null;

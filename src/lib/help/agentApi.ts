@@ -3,8 +3,8 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { computeGrowth, nextStepOf } from "@/lib/nav/growth";
+import { growthOptions } from "@/lib/nav/growthOptions";
 import { loadGrowthSignals } from "@/lib/nav/growthSignals";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { nextActionStage } from "@/lib/onboarding/homeOrder";
 import { getTenantById, isRateLimited } from "@/lib/tenant";
@@ -62,7 +62,7 @@ export async function agentSetupStatus(ctx: TenantContext, db?: FirestoreLike, o
     onboarding ? getTenantById(ctx.tenantId, db).catch(() => null) : Promise.resolve(null),
   ]);
   // The stage and step names Home shows, so Vizzy says Idea where the screens do.
-  const growth = computeGrowth(signals, { ideas: isIdeaWordsEnabled() });
+  const growth = computeGrowth(signals, growthOptions(signals, tenant?.businessProfile?.answers));
   const current = growth.stages.find((s) => s.key === growth.current) ?? null;
   const next = current ? nextStepOf(current) : null;
   const action = onboarding ? nextActionStage(growth, tenant?.businessProfile?.answers, signals.ideaPage === "waits") : null;

@@ -6,6 +6,7 @@ import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import {
   isBlogFreshnessEnabled,
@@ -158,6 +159,7 @@ export default async function BrandMapPage({ searchParams }: { searchParams?: Pr
                           brandName={map?.identity.name || tenant?.tenantName?.trim() || ""}
                           programmes={programmes}
                           readsPagesHere={readsPagesHere}
+                          home={isIdeaOfferEnabled()}
                         />
                       ),
                     },

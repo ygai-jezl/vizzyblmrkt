@@ -1,6 +1,7 @@
 import { anglesBlock, briefCoverage, competitorContext, theirFiguresOf } from "@/lib/competitors/planning";
 import { coveredIn, inTime } from "@/lib/competitors/points";
 import { contextPack, packPromptBlock } from "@/lib/brandContext/pack";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
 import { packRefs } from "@/lib/brandContext/packRefs";
 import { hashedRef, inputRef, keepInputs } from "@/lib/agents/inputs";
 import { isBrandContextEnabled } from "@/lib/brandContext/flags";
@@ -239,6 +240,11 @@ export function fenceProof(assets: string[]): string {
   );
 }
 
+/** The operator's proof, then the brand's own ideas (src/lib/brandContext/ideas.ts), each fenced as data. */
+export function withIdeas(proof: string, ideas: string): string {
+  return [proof, ideas].filter(Boolean).join("\n\n");
+}
+
 /** Light, deterministic critic — channel fit + leftover tokens. */
 function nodeWarnings(node: ContentNode, body: string, applied: Record<string, string>, hasAddress: boolean): string[] {
   const w: string[] = [];
@@ -338,7 +344,9 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack, coverage, learned, ownFigures, skills] = await Promise.all([
+  // The brand's own ideas, each with what it is, its price and its claims (IDEA_OFFER_ENABLED). Read once, for the pack too.
+  const reading = ideasToTell(ctx, input.db);
+  const [rag, theirs, pack, coverage, learned, ownFigures, skills, ideas] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -346,7 +354,7 @@ export async function generateNode(
       : Promise.resolve(null),
     // What the brand already knows about the question (CREATE_RESEARCH_CONTEXT_ENABLED): blog hubs only.
     citableBlog && isResearchContextEnabled() && isBrandContextEnabled()
-      ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }).catch(() => null)
+      ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }, { ideas: () => reading }).catch(() => null)
       : Promise.resolve(null),
     // What competitors' articles on its question cover, as research found it (COMPETITOR_COVERAGE_ENABLED): blog hubs only.
     citableBlog ? briefCoverage(ctx, brief).catch(() => null) : Promise.resolve(null),
@@ -360,11 +368,16 @@ export async function generateNode(
     citableBlog ? figuresForWriting(ctx, { db: input.db }) : Promise.resolve(null),
     // How the brand does this job, in its own words (BRAND_SKILLS_WRITERS_ENABLED).
     input.skills?.() ?? null,
+    reading,
   ]);
+  // Written without them, the piece says so.
+  const unread: PostGap[] = ideas ? [] : ["ideas_unread"];
   const skillsUsed = (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version }));
   const followedSkills = () => (skills && counted ? { followed: { skills, ms: Date.now() - started, tokens: counted.tokens() } } : {});
   const knowledgeContext = rag?.formatted ?? "";
-  const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
+  const assets = fenceProof(plan.knowledge.proofAssets ?? []);
+  // Beside the operator's proof, so whoever writes or checks a piece has the ideas as facts too.
+  const proofBlock = withIdeas(assets, ideasBlock(ideas));
 
   if (citableBlog) {
     // Told to cover their points (COMPETITOR_COVERAGE_ENABLED), the writer goes further than them rather than taking another angle.
@@ -435,6 +448,7 @@ export async function generateNode(
       ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : c.ticketId ? hashedRef("know", c.ticketId) : null)),
       ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
       ...(ownFigures?.figures ?? []).map((f) => inputRef("fig", f.id)),
+      ...(ideas ?? []).map((i) => hashedRef("cl", "idea", i.id, JSON.stringify(i))),
       ...skillsUsed.map((s) => inputRef("skill", s.skillId, s.version)),
       ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
       ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),
@@ -444,7 +458,7 @@ export async function generateNode(
       body: baked.body,
       placeholderValues: baked.applied,
       status: "generated",
-      warnings: drafted.warnings,
+      warnings: [...drafted.warnings, ...unread],
       format,
       blog,
       ...(learned ? { learnedStamp: learned.stamp } : {}),
@@ -461,8 +475,9 @@ export async function generateNode(
           knowledge: rag?.chunks ?? [],
           competitor_angles: anglesBlock(theirs),
           context_pack: writerPack,
-          proof: proofBlock,
+          proof: assets,
           own_figures: ownFigures?.figures ?? [],
+          ideas: ideas ?? [],
           brief: true,
           brand_skill: skillsUsed,
         }),
@@ -552,7 +567,7 @@ export async function generateNode(
     // bang auto-fix); tokens are baked only now, so a baked "!!" is never mangled.
     const finalSubject = bake(drafted.subject);
     const finalBody = bake(drafted.body);
-    const warnings = [...drafted.warnings];
+    const warnings = [...drafted.warnings, ...unread];
     const leftover = unfilledTokens(finalBody, applied).filter((t) => !RECIPIENT_TOKENS.has(t));
     if (leftover.length) warnings.push("unfilled_tokens");
     if (!isNotEnglish(await writingLanguage(usage)) && fleschKincaidGrade(finalBody) > READABILITY_MAX_GRADE) {
@@ -570,7 +585,7 @@ export async function generateNode(
       madeBy: {
         purpose: writingPurposeOf(node.type, citableBlog),
         promptId: "content.email_fill",
-        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: proofBlock, exemplars: exemplarsBlock, brand_skill: skillsUsed }),
+        sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: assets, ideas: ideas ?? [], exemplars: exemplarsBlock, brand_skill: skillsUsed }),
         ...followed,
       } satisfies MadeBy,
     };
@@ -714,7 +729,7 @@ export async function generateNode(
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
   const { body, applied } = bakeDynamic(linked.body, dynamic);
-  const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps])];
+  const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps, ...unread])];
   const hubDraft = node.type === "hub" && !useSkeleton;
   return {
     body,
@@ -730,7 +745,8 @@ export async function generateNode(
         brand_voice: input.brandVoice ?? "",
         audience: input.audience ?? "",
         knowledge: rag?.chunks ?? [],
-        proof: proofBlock,
+        proof: assets,
+        ideas: ideas ?? [],
         exemplars: exemplarsBlock,
         brand_skill: skillsUsed,
         ...(hubDraft

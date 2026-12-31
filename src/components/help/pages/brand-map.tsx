@@ -2,6 +2,8 @@ import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskUiEnabled, isRefreshReasonLearningEnabled } from "@/lib/brandMap/flags";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
+import { SITUATION_SIDE_LABEL } from "@/lib/types/brandMapRecords";
 import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
@@ -51,7 +53,7 @@ const SHARE_LINE = OUTCOME_WORDS.missing({ kind: "search", state: "not_shared", 
 /** Not now's reasons, as the picker says them: "Not a priority, Already doing it, The numbers are wrong or Other". */
 const NOT_NOW_WORDS = `${NOT_NOW_REASONS.slice(0, -1).map((r) => NOT_NOW_LABEL[r]).join(", ")} or ${NOT_NOW_LABEL[NOT_NOW_REASONS.at(-1)!]}`;
 
-export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled(), ideaStart = isIdeaStartEnabled() }: HelpBodyProps = {}) {
+export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled(), ideaStart = isIdeaStartEnabled(), ideaOffer = isIdeaOfferEnabled() }: HelpBodyProps = {}) {
   // Linked from Review and Connected data whenever signals are on; at any size the questions wait here.
   // The How to drawer passes the server's switches: it can't read them itself.
   const fromSearches = connectorSignals;
@@ -217,6 +219,14 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
         </li>
         <li>
           To write one yourself, press <strong>Add a situation</strong>.
+          {ideaOffer ? (
+            <>
+              {" "}
+              Under <strong>Whose stake</strong>, <strong>{SITUATION_SIDE_LABEL.personal}</strong> is for someone buying for themselves or
+              their home, <strong>{SITUATION_SIDE_LABEL.professional}</strong> for their own stake at work, and{" "}
+              <strong>{SITUATION_SIDE_LABEL.business}</strong> for the goals of the business they work for.
+            </>
+          ) : null}
         </li>
         {isBrandMapSituationAskUiEnabled() ? (
           <li>

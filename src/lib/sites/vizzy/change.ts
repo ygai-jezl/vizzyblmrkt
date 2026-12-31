@@ -14,9 +14,9 @@ import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type PageDraft, type Quote, type VizzyBlock, type VizzyBlockKind } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, sameDraft, saveSitePageDraft, type ServiceResult } from "../pages/service";
-import { floorFields, ownDomains, pickedQuestions, quotesFrom, tidyField, type FloorField } from "./floor";
-import { answerableQuestions, findQuotes } from "./plan";
-import { avoidText, askText, brandFacts, CHANGE_PROMPT, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, WRITE_TIMEOUT_MS } from "./prompt";
+import { floorFields, ownDomains, pickedQuestions, quotesFrom, tidyField, unprovenIn, type FloorField } from "./floor";
+import { answerableQuestions, quotesToOffer } from "./plan";
+import { avoidText, askText, brandFacts, CHANGE_PROMPT, claimRule, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, WRITE_TIMEOUT_MS } from "./prompt";
 import { gatherPageSources, type SourceDeps } from "./sources";
 
 /**
@@ -52,6 +52,8 @@ export interface Changed {
   /** Whether anything changed: false when Vizzy's words were the same, or none passed the floor. */
   changed: boolean;
   checks: PageCheck[];
+  /** Words Vizzy left out as nothing proves them yet (IDEA_OFFER_ENABLED): asked for, or in the words it changed. */
+  leftOut: string[];
 }
 
 const TEXT = { type: "string" };
@@ -133,10 +135,10 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   // The look alone: no model call and no credits.
   if (!input.block) {
     if (!input.look) return { ok: false, status: 400, error: "nothing_to_change" };
-    if (input.look === page.draft.look) return { ok: true, value: { page, idea: sources.idea.name, what: "look", block: null, changed: false, checks: page.draftChecks } };
+    if (input.look === page.draft.look) return { ok: true, value: { page, idea: sources.idea.name, what: "look", block: null, changed: false, checks: page.draftChecks, leftOut: [] } };
     const r = await save({ ...page.draft, look: input.look });
     if (!r.ok) return r;
-    return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "look", block: null, changed: true, checks: r.value.draftChecks } };
+    return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "look", block: null, changed: true, checks: r.value.draftChecks, leftOut: [] } };
   }
 
   const kind = input.block;
@@ -145,7 +147,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const current = page.draft.blocks.find((b): b is VizzyBlock => b.kind === kind);
   if (!current) return { ok: false, status: 400, error: "block_not_found" };
 
-  const offeredQuotes = kind === "proof" ? findQuotes(sources.knowledge) : [];
+  const offeredQuotes = kind === "proof" ? quotesToOffer(sources) : [];
   const currentQuestions = current.kind === "faq" ? current.items.map((i) => i.question) : [];
   const offeredQuestions = kind === "faq" ? [...new Set([...currentQuestions, ...answerableQuestions(sources, BLOCK_LIMITS.questions)])].slice(0, BLOCK_LIMITS.questions) : [];
   const shape = SHAPES[kind];
@@ -156,6 +158,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
       brand_name: fenced(sources.brand.name) || "the brand",
       no_dashes: NO_DASHES,
       avoid: avoidText(sources),
+      claim_rule: claimRule(sources, "9.", true),
       fields_help: shape.help,
       current: currentText(current),
       facts: `${ideaFacts(sources)}\n${brandFacts(sources)}`,
@@ -177,13 +180,13 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   // The block's own words are part of what a number may come from.
   const withCurrent = { ...sources, knowledge: [...sources.knowledge, { id: "NOW", text: currentText(current), title: "" }] };
   const rewrite = rewriteWith(sources, usage, generate);
-  const fields = (list: Array<[string, number, string, boolean?]>): FloorField[] => list.map(([key, max, fallback, needsCount]) => ({ key, text: str(a[key]), max, fallback, ...(needsCount ? { needsCount } : {}) }));
+  const fields = (list: Array<[string, number, string, Pick<FloorField, "needsCount" | "isTitle">?]>): FloorField[] => list.map(([key, max, fallback, more]) => ({ key, text: str(a[key]), max, fallback, before: fallback, ...more }));
 
   const kept = keptWith(ownDomains(sources));
   let next: VizzyBlock;
   switch (current.kind) {
     case "hero": {
-      const { texts } = await floorFields(fields([["eyebrow", BLOCK_LIMITS.eyebrow, current.eyebrow], ["heading", BLOCK_LIMITS.heading, current.heading], ["lede", BLOCK_LIMITS.lede, current.lede], ["button", BLOCK_LIMITS.button, current.button]]), withCurrent, rewrite);
+      const { texts } = await floorFields(fields([["eyebrow", BLOCK_LIMITS.eyebrow, current.eyebrow, { isTitle: true }], ["heading", BLOCK_LIMITS.heading, current.heading, { isTitle: true }], ["lede", BLOCK_LIMITS.lede, current.lede], ["button", BLOCK_LIMITS.button, current.button]]), withCurrent, rewrite);
       next = { ...current, eyebrow: kept(texts.eyebrow, current.eyebrow, BLOCK_LIMITS.eyebrow), heading: kept(texts.heading, current.heading, BLOCK_LIMITS.heading), lede: kept(texts.lede, current.lede, BLOCK_LIMITS.lede), button: kept(texts.button, current.button, BLOCK_LIMITS.button) };
       break;
     }
@@ -193,7 +196,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
       break;
     }
     case "count": {
-      const { texts } = await floorFields(fields([["line", BLOCK_LIMITS.countLine, current.line, true]]), withCurrent, rewrite);
+      const { texts } = await floorFields(fields([["line", BLOCK_LIMITS.countLine, current.line, { needsCount: true }]]), withCurrent, rewrite);
       next = { ...current, line: kept(texts.line, current.line, BLOCK_LIMITS.countLine) };
       break;
     }
@@ -216,7 +219,10 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
     case "faq": {
       const picks = pickedQuestions(Array.isArray(a.faq) ? a.faq.map((f) => ({ q: Number((f as Record<string, unknown>)?.q), answer: str((f as Record<string, unknown>)?.answer) })) : [], offeredQuestions);
       const { texts } = await floorFields(
-        picks.map((p) => ({ key: `faq.${p.q}`, text: p.answer, max: BLOCK_LIMITS.answer, fallback: current.items.find((i) => i.question === offeredQuestions[p.q - 1])?.answer ?? null })),
+        picks.map((p) => {
+          const now = current.items.find((i) => i.question === offeredQuestions[p.q - 1])?.answer;
+          return { key: `faq.${p.q}`, text: p.answer, max: BLOCK_LIMITS.answer, fallback: now ?? null, before: now };
+        }),
         withCurrent,
         rewrite,
       );
@@ -236,13 +242,18 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   }
 
   const block = BlockSchema.parse(next);
+  // Asked to make a claim nothing proves yet, or one the person had typed went as the words around it changed: Vizzy says so.
+  const isTitle = kind === "hero";
+  // A claim in the idea's own name, up in the heading, is its name and not Vizzy saying it.
+  const there = new Set(unprovenIn(currentText(next), sources, isTitle));
+  const leftOut = [...new Set([...unprovenIn(ask, sources, isTitle), ...unprovenIn(currentText(current), sources, isTitle)])].filter((word) => !there.has(word));
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
-  if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks } };
+  if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks, leftOut } };
   const r = await save(draft);
   if (!r.ok) return r;
   // What made the block's words (learning loops): site_write, by Vizzy, as a whole draft is. Nothing learns from them yet.
   const now = new Date(deps.nowMs ?? Date.now());
   const made = (await learnedFor(ctx, "site_write", { promptId: CHANGE_PROMPT.id, by: "vizzy" }, { now }).catch(() => null))?.stamp ?? null;
   if (made) await countMade(ctx, "site_write", made, { type: "site_page", db: deps.db, now }).catch(() => undefined);
-  return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "block", block: kind, changed: true, checks: r.value.draftChecks } };
+  return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "block", block: kind, changed: true, checks: r.value.draftChecks, leftOut } };
 }

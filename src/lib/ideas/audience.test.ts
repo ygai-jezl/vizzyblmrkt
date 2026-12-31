@@ -3,8 +3,8 @@ import { saveBrandMap } from "@/lib/brandMap/store";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapDecidedSchema, brandMapDocId } from "@/lib/types/brandMap";
-import { BrandToneType, CampaignGoalType, TargetAudienceType, type Strategy } from "@/lib/types/campaign";
-import { MAX_PEOPLE, brandAudience, ideaAudience, ownWords, readIdeaAudience } from "./audience";
+import { BrandToneType, CampaignGoalType, TargetAudienceType, type Campaign, type Strategy } from "@/lib/types/campaign";
+import { MAX_PEOPLE, audienceWith, brandAudience, ideaAudience, ownWords, readIdeaAudience } from "./audience";
 import { AUDIENCE_WORDS, GOAL_WORDS, TONE_WORDS } from "./strategyWords";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
 
@@ -51,6 +51,24 @@ describe("who an idea is for", () => {
     expect(await ideaAudience(ACME, { strategy }, db)).toEqual({ from: "idea", words: ["developers and technical founders"] });
     expect(await ideaAudience(ACME, { strategy: { ...OLD, targetAudience: "GENERAL_CONSUMERS" } }, db)).toEqual({ from: "idea", words: ["the general public"] });
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it("takes the idea's own line before anything else, once ideas say who they're for", async () => {
+    await saveMap(ACME, { people: ["Dog owners"] });
+    const picked: Strategy = { ...OLD, chosen: ["audience"] };
+    const says = (more: object = {}) => ({ strategy: picked, idea: { status: "testing", offer: { audience: "Owners whose dogs can't eat meat" }, ...more } }) as unknown as Campaign;
+    const fallsBack = { from: "idea", words: ["developers and technical founders"] };
+    // Off, the line is read by nothing.
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    expect(await ideaAudience(ACME, says(), db)).toEqual(fallsBack);
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const line = { from: "idea_line", words: ["Owners whose dogs can't eat meat"] };
+    expect(await readIdeaAudience(ACME, says(), db)).toEqual({ audience: line, unread: false });
+    expect(audienceWith(says(), null)).toEqual(line);
+    // With no line, or on a plain list, whoever stood in still does.
+    expect(await ideaAudience(ACME, says({ offer: { what: "Biscuits for dogs" } }), db)).toEqual(fallsBack);
+    expect(await ideaAudience(ACME, says({ justAList: true }), db)).toEqual(fallsBack);
+    expect(await ideaAudience(ACME, { strategy: OLD, idea: { status: "testing", offer: { audience: null } } } as unknown as Campaign, db)).toEqual({ from: "brand_map", words: ["Dog owners"] });
   });
 
   it("then takes the people on the brand map, for every kind of idea", async () => {

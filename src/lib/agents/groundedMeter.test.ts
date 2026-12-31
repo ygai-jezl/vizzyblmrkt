@@ -326,6 +326,8 @@ const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/app/api/agent/lifecycle/connections/[connectionId]/learn/route.ts": "starts_worker",
   // Which of a brand's skills fit a piece: numbers from the brand's own list. The piece keeps its own stamp, and its skills beside it.
   "src/lib/brandSkills/writers/pick.ts": "reads_only",
+  // What a founder typed about an idea, sorted into lines in their own words. It saves nothing: the lines go back to them.
+  "src/app/api/admin/ideas/draft/route.ts": "reads_only",
   // find_investors: a connected tool's own firms, listed or put on a card as the tool gave them.
   "src/app/api/agent/raise/investors/route.ts": "connected_data",
   "src/app/api/v2/signups/route.ts": "connected_data",

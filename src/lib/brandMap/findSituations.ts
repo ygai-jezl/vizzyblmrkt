@@ -17,6 +17,7 @@ import { createOnce } from "./createOnce";
 import { freshId, situationIdFor, situationKey } from "./keys";
 import { MADE_HERE, passagesMadeHere } from "./madeHere";
 import { gatherBrandMaterial, type BrandMaterial, type ProposeDeps } from "./research";
+import { sideOf, sidePromptVars } from "./situationSides";
 import { parseSituation } from "./situations";
 import { readBrandMap } from "./store";
 import { clean, fence, hasAddress, oneLine } from "./lineChecks";
@@ -27,7 +28,7 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
  * call reads the brand's own pages and knowledge passages (numbered), its articles' questions,
  * an optional line about what made its last customers start looking, and the situations it
  * has or turned down, then searches forums, reviews and searches for the moments that make
- * people start looking, walking the W's from the business and the professional side.
+ * people start looking, walking the W's from the business, the professional and (IDEA_OFFER_ENABLED) the personal side.
  *
  * Code keeps the last word, as research's other steps:
  *  - any line holding an address is dropped; the model never writes a link;
@@ -92,7 +93,7 @@ export function parseSituationLines(text: string, max: number = LIMITS.runSituat
       w: W_WORDS[(parts[1] ?? "").toLowerCase().replace(/[\s-]+/g, "_")] ?? "why",
       wText: part(2),
       who: part(3),
-      side: /prof/i.test(parts[4] ?? "") ? "professional" : "business",
+      side: sideOf(parts[4] ?? ""),
       want: part(5),
       feel: part(6),
       backing: [...(parts[7] ?? "").matchAll(/\b([PK])\s*(\d{1,3})\b/gi)].map((x) => ({ kind: (x[1] ?? "P").toUpperCase() as "P" | "K", n: Number(x[2]) })),
@@ -194,6 +195,7 @@ export async function findSituations(ctx: TenantContext, input: { customers?: st
     customers: fence("customers", oneLine(input.customers ?? "").slice(0, MAX_CUSTOMERS)),
     have: fence("have", have.slice(0, MAX_HAVE).map((r) => `- ${oneLine(String(r.text))}`).join("\n") || "(none yet)"),
     max: LIMITS.runSituations,
+    ...sidePromptVars(),
   });
   const left = deadline - clock().getTime() - 3_000;
   if (left < 15_000) return { ok: false, status: 504, error: "research_failed" };

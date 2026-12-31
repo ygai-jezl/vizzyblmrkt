@@ -73,6 +73,17 @@ describe("who an idea is for and its tone, picked in the form", () => {
     expect(await save()).toEqual({});
   });
 
+  it("leaves the list and Target count to the idea's Overview when its lines are there, and keeps what was stored", async () => {
+    await show(createElement(CampaignSettingsForm, { campaignId: "biscuits", initial: settings({ ...REST, targetCount: 250, ...PICKED }), senderConfig: {} as EmailSenderConfig, ownWords: { audience: null, unread: false, mapOn: true, voice: true }, saysOnOverview: true }));
+    const labels = [...host.querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels).not.toContain("Who it's for");
+    expect(labels).not.toContain("Target count");
+    expect(host.textContent).toContain("are on this idea's Overview now. The target count here was 250.");
+    expect(host.querySelector('a[href="/admin/launches/biscuits"]')).not.toBeNull();
+    expect(await save()).toEqual(PICKED);
+    expect(sent.at(-1)!.targetCount).toBe(250);
+  });
+
   it("keeps a pick of developers when the page and widget are saved", async () => {
     const campaigns = [{ id: "biscuits", waitlistName: "Dog biscuits", settings: settings({ ...REST, ...PICKED }) }];
     await show(createElement(WidgetBuilder, { origin: "https://yougrow.test", embedOrigin: "https://yougrow.test", tenantId: "ten_A", campaigns, initialCampaignId: "biscuits" }));

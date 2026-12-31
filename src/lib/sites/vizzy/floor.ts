@@ -1,4 +1,5 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
+import { claimsSaid, standsOf, withoutClaims } from "@/lib/ideas/claimWords";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
@@ -20,6 +21,8 @@ import type { PageSources } from "./sources";
  *   other number is written again once, then falls back to Make a page's words for that field.
  * - Dashes used as punctuation become commas.
  * - A field with an AI tell is written again once, then falls back.
+ * - A claim its founder can't prove yet (IDEA_OFFER_ENABLED) is written again once, then falls back.
+ *   The idea's own name may hold the word, and shows only as the Hero's heading or the line above it.
  * - Links come only from settings: any address in the model's words is taken out, a bare one
  *   (claim.example/join) too unless the brand map or the idea writes it, and the footer's contact
  *   is the reply address from settings.
@@ -42,7 +45,7 @@ export interface RewriteAsk {
   key: string;
   text: string;
   max: number;
-  problem: "number" | "ai_tell";
+  problem: "number" | "ai_tell" | "claim";
 }
 
 /** Writes the fields again, once, in one call; null when it couldn't. */
@@ -263,8 +266,8 @@ export function stripLinks(text: string, keep: ReadonlySet<string> = NONE): stri
  * Bare web addresses the page may keep: those the brand map and the idea write themselves (a brand
  * named Plantbox.co, a product built on ASP.NET). Never ones from knowledge, which other people write.
  */
-export function ownDomains(s: Pick<PageSources, "brand" | "idea">): ReadonlySet<string> {
-  return new Set([s.brand.name, s.brand.category, s.brand.statement, s.idea.name, s.idea.product, s.idea.hypothesis].flatMap((n) => bareDomainsIn(n ?? "")));
+export function ownDomains(s: Pick<PageSources, "brand" | "idea" | "offer">): ReadonlySet<string> {
+  return new Set([s.brand.name, s.brand.category, s.brand.statement, s.idea.name, s.idea.product, s.idea.hypothesis, s.offer?.what].flatMap((n) => bareDomainsIn(n ?? "")));
 }
 
 /** Dashes used as punctuation become commas; a dash between digits (a range) stays. */
@@ -345,7 +348,11 @@ export function numbersIn(text: string): string[] {
 
 /** Everything the sources say, where a number on the page must come from. */
 export function sourceText(s: PageSources): string {
-  return [s.idea.name, s.idea.product, s.idea.hypothesis, s.idea.joinWords, s.brand.name, s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
+  // Less the claims nothing proves yet, as the writer reads them: the 100% of "100% natural" is no number to write.
+  const known = (text: string | null | undefined) => withoutClaims(text ?? "", s.offer?.unproven ?? [], standsOf(s.offer, [s.brand.name]));
+  const said = s.offer ? [known(s.offer.what), known(s.offer.price), ...(s.offer.audience?.words ?? []).map(known), ...s.offer.proven.flatMap((c) => [c.word, c.proof])] : [];
+  const brand = [s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions].map(known);
+  return [s.idea.name, s.idea.product, known(s.idea.hypothesis), known(s.idea.joinWords), ...said, s.brand.name, ...brand, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
 }
 
 /**
@@ -375,6 +382,10 @@ export interface FloorField {
   fallback: string | null;
   /** A count line must keep its {count}. */
   needsCount?: boolean;
+  /** Where the idea's own name may show as it is, even with a word in it that nothing proves yet. */
+  isTitle?: boolean;
+  /** A person's own words here now. Left as they are, a claim in them is theirs, not Vizzy's. */
+  before?: string;
 }
 
 /** Cleans a field the model wrote: no addresses but the brand's own, no dashes as punctuation, within its limit. */
@@ -382,20 +393,32 @@ export function tidyField(text: string, max: number, keep: ReadonlySet<string> =
   return fit(undash(stripLinks(cleanText(text ?? ""), keep)), max);
 }
 
-function problemOf(text: string, known: ReadonlySet<string>): RewriteAsk["problem"] | null {
+/**
+ * The claims a text makes that nothing proves yet. The brand's own name never counts, nor the idea's
+ * where it stands as a title.
+ */
+export function unprovenIn(text: string, s: Pick<PageSources, "brand" | "idea" | "offer">, isTitle = false): string[] {
+  return claimsSaid(text, s.offer?.unproven ?? [], standsOf(s.offer, isTitle ? [s.brand.name, s.idea.name, s.idea.product] : [s.brand.name]));
+}
+
+function problemOf(text: string, known: ReadonlySet<string>, claims: readonly string[]): RewriteAsk["problem"] | null {
   if (unsourcedNumbers(text, known).length > 0) return "number";
   if (aiTellsIn(text).length > 0) return "ai_tell";
+  if (claims.length > 0) return "claim";
   return null;
 }
 
 /**
  * The fields held to the floor: each tidied, then one rewrite call for every field with a number
- * the sources don't have or an AI tell, and a field still failing after it falls back.
+ * the sources don't have, an AI tell or a claim nothing proves yet, and a field still failing after
+ * it falls back.
  */
 export async function floorFields(fields: FloorField[], sources: PageSources, rewrite: Rewrite | null): Promise<{ texts: Record<string, string>; rewritten: string[]; fellBack: string[] }> {
   const known = knownNumbers(sourceText(sources));
   const own = ownDomains(sources);
   const everything = sourceText(sources);
+  const theirs = (text: string, f: FloorField) => f.before !== undefined && squash(text) === squash(tidyField(f.before, f.max, own));
+  const problem = (text: string, f: FloorField) => problemOf(text, known, theirs(text, f) ? [] : unprovenIn(text, sources, f.isTitle));
   const texts: Record<string, string> = {};
   for (const f of fields) {
     texts[f.key] = tidyField(f.text, f.max, own);
@@ -415,15 +438,15 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
       fellBack.push(f.key);
       continue;
     }
-    const problem = problemOf(text, known);
-    if (problem) asks.push({ key: f.key, text, max: f.max, problem });
+    const wrong = problem(text, f);
+    if (wrong) asks.push({ key: f.key, text, max: f.max, problem: wrong });
   }
   const again = asks.length && rewrite ? await rewrite(asks).catch(() => null) : null;
   for (const ask of asks) {
     const f = fields.find((x) => x.key === ask.key)!;
     const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max, own) : null;
     const nextWhole = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, UNCUT, own) : "";
-    if (next && !quotesSomeone(next, everything) && !quotesSomeone(nextWhole, everything) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+    if (next && !quotesSomeone(next, everything) && !quotesSomeone(nextWhole, everything) && !problem(next, f) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
       texts[f.key] = next;
       rewritten.push(f.key);
     } else {
@@ -454,7 +477,8 @@ export function pickedQuestions(faq: ModelPage["faq"], offered: readonly string[
 
 /**
  * The draft from the model's page, held to the floor. At most one rewrite call, for every field
- * with a number the sources don't have or an AI tell; a field still failing after it falls back.
+ * with a number the sources don't have, an AI tell or a claim nothing proves yet; a field still
+ * failing after it falls back.
  */
 export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Promise<FloorResult> {
   const { page, sources, fallback } = input;
@@ -464,8 +488,8 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
   const on = (kind: BlockKind) => !input.kinds || input.kinds.has(kind);
   const faq = on("faq") ? pickedQuestions(page.faq, input.questions) : [];
   const fields: FloorField[] = [
-    { key: "hero.eyebrow", text: page.hero.eyebrow, max: BLOCK_LIMITS.eyebrow, fallback: fbHero.eyebrow },
-    { key: "hero.heading", text: page.hero.heading, max: BLOCK_LIMITS.heading, fallback: fbHero.heading },
+    { key: "hero.eyebrow", text: page.hero.eyebrow, max: BLOCK_LIMITS.eyebrow, fallback: fbHero.eyebrow, isTitle: true },
+    { key: "hero.heading", text: page.hero.heading, max: BLOCK_LIMITS.heading, fallback: fbHero.heading, isTitle: true },
     { key: "hero.lede", text: page.hero.lede, max: BLOCK_LIMITS.lede, fallback: fbHero.lede },
     { key: "hero.button", text: page.hero.button, max: BLOCK_LIMITS.button, fallback: fbHero.button },
     { key: "waitlist.heading", text: page.waitlist.heading, max: BLOCK_LIMITS.waitlistHeading, fallback: fbWaitlist.heading },

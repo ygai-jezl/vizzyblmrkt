@@ -123,6 +123,12 @@ describe("an article's outline, made and changed by a person", () => {
     expect(stored()).toEqual({ ...before, outline: { ...kept, answer: "Made just now." } });
   });
 
+  it("says when it was made without the brand's ideas (IDEA_OFFER_ENABLED)", async () => {
+    expect(await (await POST(req("POST"), params)).json()).not.toHaveProperty("ideasUnread");
+    maker.makeOutline.mockImplementation(async (_ctx: unknown, _args: unknown, deps: { onIdeasUnread: () => void }) => (deps.onIdeasUnread(), kept));
+    expect(await (await POST(req("POST"), params)).json()).toMatchObject({ outline: { answer: "A list does." }, ideasUnread: true });
+  });
+
   it("makes too many in a row wait, and says when one couldn't be made", async () => {
     limit.isRateLimited.mockResolvedValue(true);
     expect((await POST(req("POST"), params)).status).toBe(429);

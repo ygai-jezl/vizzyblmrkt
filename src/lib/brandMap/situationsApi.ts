@@ -3,11 +3,13 @@ import { usageMeter } from "@/lib/plans/meter";
 import { z } from "zod";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { SituationSide, SituationW } from "@/lib/types/brandMapRecords";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import type { EmbedDeps } from "./embed";
 import { findSituations, type FindDeps } from "./findSituations";
 import { moveFirst, recordResponse } from "./recordsApi";
 import { takeStep } from "./runs";
 import { askSituationQuestions, type AskDeps } from "./situationQuestions";
+import { SideIn } from "./situationSides";
 import { createSituation, editSituation, listSituations, readSituation, removeSituation } from "./situations";
 
 /**
@@ -23,12 +25,12 @@ const Fields = {
   w: SituationW.optional(),
   wText: Part.optional(),
   who: Part.optional(),
-  side: SituationSide.optional(),
+  side: SideIn.optional(),
   want: Part.optional(),
   feel: Part.optional(),
 };
 const CreateBody = z.object({ text: z.string().min(1).max(200), ...Fields });
-const EditBody = z.object({ baseRev: z.number().int().min(0), text: z.string().min(1).max(200).optional(), focus: z.boolean().optional(), ...Fields });
+const EditBody = z.object({ baseRev: z.number().int().min(0), text: z.string().min(1).max(200).optional(), focus: z.boolean().optional(), ...Fields, side: SituationSide.optional() });
 
 const invalid = () => NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
@@ -52,6 +54,8 @@ export async function createSituationFromRequest(ctx: TenantContext, body: unkno
 export async function editSituationFromRequest(ctx: TenantContext, id: string, body: unknown, deps: Deps = {}): Promise<Response> {
   const parsed = EditBody.safeParse(body);
   if (!parsed.success) return invalid();
+  // Personal can't be set while it's off, but the form sends back every field: one that is personal already still saves.
+  if (parsed.data.side === "personal" && !isIdeaOfferEnabled() && (await readSituation(ctx, id, deps))?.situation.side !== "personal") return invalid();
   const blocked = await moveFirst(ctx, deps);
   if (blocked) return blocked;
   return recordResponse(await editSituation(ctx, id, parsed.data, deps));

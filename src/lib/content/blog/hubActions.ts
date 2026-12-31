@@ -5,7 +5,8 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { BlogBrief, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
-import { fenceProof } from "@/lib/content/create/generateNode";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
+import { fenceProof, withIdeas } from "@/lib/content/create/generateNode";
 import { tenantDomains } from "@/lib/knowledge/site";
 import { briefOf } from "./brief";
 import { evaluateCitable } from "./citable";
@@ -178,10 +179,14 @@ export async function checkPlanBlogFacts(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, map] = await Promise.all([
+  const [rag, map, ideas] = await Promise.all([
     (deps.retrieve ?? retrieveSemanticKnowledgeContext)(req).catch(() => null),
     loadArticleMap(ctx, deps),
+    // What the brand's own ideas are and cost, as the writer had them (IDEA_OFFER_ENABLED).
+    ideasToTell(ctx, deps.db),
   ]);
+  // Unread, there is no check: it would list the founder's own price to correct.
+  if (!ideas) return { ok: false, status: 502, error: "check_unavailable" };
 
   const result = await checkBlogFacts(
     {
@@ -193,7 +198,7 @@ export async function checkPlanBlogFacts(
       map,
       knowledgeContext: rag?.formatted ?? "",
       knowledgeUrls: (rag?.chunks ?? []).map((c) => c.sourceUri).filter(Boolean),
-      proofBlock: fenceProof(plan.knowledge.proofAssets ?? []),
+      proofBlock: withIdeas(fenceProof(plan.knowledge.proofAssets ?? []), ideasBlock(ideas)),
       timeoutMs: args.timeoutMs,
       usage: aiUsage(ctx, "fact_check", { db: deps.db }),
       ...(ownFigures ? { ownFigures } : {}),

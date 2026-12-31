@@ -122,6 +122,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "publishers.read_article_google": READS,
   "onboarding.learn": "the welcome's own questions, in the words people answer with",
   "onboarding.voice": "the welcome's own voice call",
+  "ideas.offer_draft": "copies the founder's own words, in the language they typed",
   "voice_chat.insight": "sums up a sign-up's voice chat in the language the person spoke",
   "voice_chat.themes": "names themes in the language the chat summaries are written in",
   "paste.field_meaning": "answers only with column ids and field keys, never words people read",

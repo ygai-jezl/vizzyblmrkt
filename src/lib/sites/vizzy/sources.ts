@@ -2,13 +2,18 @@ import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieva
 import { decidedBrandMap } from "@/lib/brandMap/store";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
+import { audienceWith, type IdeaAudience } from "@/lib/ideas/audience";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
+import { claimsSaid, standsOf } from "@/lib/ideas/claimWords";
+import { offerToTell, type OfferToTell } from "@/lib/ideas/offer";
+import { TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isSearchEnabled } from "@/lib/search/flags";
 import { searchBrand } from "@/lib/search/query";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
-import type { Campaign } from "@/lib/types/campaign";
+import { strategyPicks, type Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { isEmailContact } from "../blocks/schema";
 import type { ServiceResult } from "../pages/service";
@@ -29,6 +34,14 @@ export interface Passage {
   title: string;
 }
 
+/** What an idea says of itself beyond its heading (IDEA_OFFER_ENABLED): its lines, who it's for and the tone a person picked. */
+export interface PageOffer extends OfferToTell {
+  audience: IdeaAudience | null;
+  /** The tone a person picked for this idea, in words, and their own notes on it. */
+  tone: string;
+  toneNotes: string;
+}
+
 export interface PageSources {
   campaign: Campaign;
   tenant: Tenant | null;
@@ -43,6 +56,8 @@ export interface PageSources {
     joinWords: string;
     hideCounts: boolean;
   };
+  /** Null while the switch is off, and the page is written as it was before. */
+  offer: PageOffer | null;
   brand: {
     name: string;
     /** What kind of business it is, as the brand map says, free text. */
@@ -68,7 +83,7 @@ export interface SourceDeps {
 }
 
 /** The most passages a page reads, and the longest one kept. */
-export const SOURCE_LIMITS = { passages: 10, passageChars: 1_500, questions: 40 } as const;
+export const SOURCE_LIMITS = { passages: 10, passageChars: 1_500, questions: 40, toneNotes: 1_000 } as const;
 
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 
@@ -92,9 +107,20 @@ async function defaultKnowledge(ctx: TenantContext, queries: string[], db?: Fire
 }
 
 /** The searches a page's knowledge is read with: what the idea is, and what people said about it. */
-export function knowledgeQueries(idea: PageSources["idea"], brandName: string): string[] {
-  const about = [idea.name, idea.product, idea.hypothesis].filter(Boolean).join(". ");
+export function knowledgeQueries(idea: PageSources["idea"], brandName: string, what?: string | null): string[] {
+  const about = [idea.name, idea.product, what, idea.hypothesis].filter(Boolean).join(". ");
   return [about || brandName, `What customers say about ${idea.product || brandName}`].filter((q) => clean(q).length > 0);
+}
+
+function pageOffer(campaign: Campaign, map: BrandMap | null): PageOffer {
+  const told = offerToTell(campaign) ?? { what: null, price: null, proven: [], unproven: [] };
+  const tone = strategyPicks(campaign.strategy).brandTone;
+  return {
+    ...told,
+    audience: audienceWith(campaign, map),
+    tone: tone ? TONE_WORDS[tone] : "",
+    toneNotes: clean(campaign.strategy?.customToneInstructions).slice(0, SOURCE_LIMITS.toneNotes),
+  };
 }
 
 /** The idea's page sources, or 404 for an idea this brand doesn't have and 409 for a link only list. */
@@ -114,7 +140,10 @@ export async function gatherPageSources(ctx: TenantContext, campaignId: string, 
     joinWords: clean(campaign.configurationStyleJson?.joinButtonLabel),
     hideCounts: campaign.hideCounts,
   };
+  const offer: PageOffer | null = isIdeaOfferEnabled() ? pageOffer(campaign, map) : null;
   const brandName = clean(tenant?.tenantName) || clean(map?.identity.name);
+  // A button that makes a claim nothing proves yet: the page gets the usual one instead (firstDraft.ts).
+  if (claimsSaid(idea.joinWords, offer?.unproven ?? [], standsOf(offer, [brandName])).length) idea.joinWords = "";
   const brand: PageSources["brand"] = {
     name: brandName,
     category: clean(map?.identity.category),
@@ -124,7 +153,7 @@ export async function gatherPageSources(ctx: TenantContext, campaignId: string, 
     questions: (map?.subjects ?? []).flatMap((s) => s.questions.map((q) => clean(q.text))).filter(Boolean).slice(0, SOURCE_LIMITS.questions),
   };
 
-  const read = await (deps.knowledge ?? ((c, q) => defaultKnowledge(c, q, deps.db)))(ctx, knowledgeQueries(idea, brandName)).catch(() => []);
+  const read = await (deps.knowledge ?? ((c, q) => defaultKnowledge(c, q, deps.db)))(ctx, knowledgeQueries(idea, brandName, offer?.what)).catch(() => []);
   const seen = new Set<string>();
   const knowledge: Passage[] = [];
   for (const p of read) {
@@ -143,6 +172,7 @@ export async function gatherPageSources(ctx: TenantContext, campaignId: string, 
       tenant,
       locale: resolveCampaignLocale(campaign, tenant),
       idea,
+      offer,
       brand,
       voice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),
       knowledge,

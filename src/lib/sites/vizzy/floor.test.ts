@@ -7,7 +7,7 @@ import { addBlock, moveBlock, removeBlock, setHidden } from "../blocks/order";
 import { fullPage } from "../blocks/testing/fullPage";
 import { applyFloor, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
-import type { PageSources } from "./sources";
+import type { PageOffer, PageSources } from "./sources";
 
 // The floor on Vizzy's words: quotes only word for word, numbers only from the sources, no dashes
 // as punctuation, AI tells written again once, and links only from settings.
@@ -20,6 +20,7 @@ const sources: PageSources = {
   tenant,
   locale: "en",
   idea: { name: "Rare plant box", product: "", hypothesis: "One rare plant a month, delivered with care notes.", joinWords: "Join the list", hideCounts: false },
+  offer: null,
   brand: { name: "Fernhill Plants", category: "Plant shop", statement: "", isNot: [], avoid: [], questions: ["How do you deliver plants safely?", "What if a plant arrives damaged?"] },
   voice: null,
   knowledge: [
@@ -453,5 +454,71 @@ describe("fillDraft", () => {
     // A block the person added stays where they put it.
     const added = addBlock(first, { id: "problem", kind: "problem", hidden: false, heading: "Plants die of guesswork", body: "" }, first.blocks[0]!.id);
     expect(kinds(fillDraft(w, added))).toEqual(["hero", "problem", "waitlist", "count", "proof", "faq", "footer"]);
+  });
+});
+
+describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
+  const offer: PageOffer = {
+    what: "Organic milkshakes in glass bottles",
+    price: "£42 a crate",
+    proven: [{ word: "Red Tractor", proof: "Farm number 4471, checked in 2026" }],
+    unproven: ["organic"],
+    audience: { from: "idea_line", words: ["Cafés with 20 seats or more"] },
+    tone: "",
+    toneNotes: "",
+  };
+  const milk: PageSources = { ...sources, idea: { ...sources.idea, name: "Organic milkshakes", hypothesis: "" }, offer };
+  const milkFallback = firstDraft({ ...campaign, waitlistName: "Organic milkshakes" }, tenant, "en");
+  const run = (over: Partial<ModelPage>, rewrite: Rewrite | null = null) =>
+    applyFloor({ ...input(model({ faq: [], proof: [], ...over })), sources: milk, fallback: milkFallback }, rewrite);
+  const hero = (over: Partial<ModelPage["hero"]>) => ({ hero: { eyebrow: "", heading: "Milkshakes for cafés", lede: "Milkshakes in glass bottles.", button: "Join the list", ...over } });
+
+  it("keeps the price on the page, and takes off any other", async () => {
+    const r = await run(hero({ lede: "Milkshakes in glass bottles, £42 a crate, for cafés with 20 seats." }));
+    expect(blockOf(r.draft, "hero").lede).toBe("Milkshakes in glass bottles, £42 a crate, for cafés with 20 seats.");
+    expect(r.fellBack).toEqual([]);
+    expect(blockOf((await run(hero({ lede: "Now £38 a crate." }))).draft, "hero").lede).toBe("");
+    // The same line with the switch off: nothing says £42, so the number can't be known.
+    const off = await applyFloor({ ...input(model(hero({ lede: "£42 a crate." }))), sources: { ...milk, offer: null } }, null);
+    expect(off.fellBack).toContain("hero.lede");
+  });
+
+  it("takes a claim nothing proves off the page: written again once, then the starting words", async () => {
+    const rewrite = vi.fn<Rewrite>(async () => ({ "hero.lede": "Milkshakes in glass bottles.", "waitlist.line": "Our organically farmed milk, first." }));
+    const r = await run({ ...hero({ lede: "Organic milkshakes in glass bottles." }), waitlist: { heading: "Be first", line: "Taste organic milk first." } }, rewrite);
+    expect(rewrite).toHaveBeenCalledTimes(1);
+    expect(rewrite.mock.calls[0]![0].map((a) => [a.key, a.problem])).toEqual([["hero.lede", "claim"], ["waitlist.line", "claim"]]);
+    expect(r.rewritten).toEqual(["hero.lede"]);
+    expect(r.fellBack).toEqual(["waitlist.line"]);
+    expect(blockOf(r.draft, "hero").lede).toBe("Milkshakes in glass bottles.");
+    expect(blockOf(r.draft, "waitlist").line).toBe(blockOf(milkFallback, "waitlist").line);
+    expect(JSON.stringify(r.draft.blocks)).not.toMatch(/organic/i);
+  });
+
+  it("keeps two numbers apart where a claim stood between them", async () => {
+    const oats = { ...milk, offer: { ...offer, what: "Oats in 12 organic 250 gram tins" } };
+    const lede = async (text: string) => blockOf((await applyFloor({ ...input(model({ faq: [], proof: [], ...hero({ lede: text }) })), sources: oats, fallback: milkFallback }, null)).draft, "hero").lede;
+    expect(await lede("12 tins of oats, 250 gram each.")).toBe("12 tins of oats, 250 gram each.");
+    expect(await lede("Oats, in 12,250 gram tins.")).toBe("");
+  });
+
+  it("doesn't know a number from a claim nothing proves", async () => {
+    const soap = { ...milk, offer: { ...offer, what: "100% natural soap in boxes of 6", unproven: ["100% natural"] } };
+    const lede = async (text: string, from: PageSources) => blockOf((await applyFloor({ ...input(model({ faq: [], proof: [], ...hero({ lede: text }) })), sources: from, fallback: milkFallback }, null)).draft, "hero").lede;
+    expect(await lede("Soap from 100% plants.", soap)).toBe("");
+    expect(await lede("Soap in boxes of 6.", soap)).toBe("Soap in boxes of 6.");
+    expect(await lede("Soap from 100% plants.", { ...soap, offer: { ...soap.offer, unproven: [] } })).toBe("Soap from 100% plants.");
+  });
+
+  it("lets the idea's name stand as a title, and only there", async () => {
+    const r = await run({ ...hero({ heading: "Organic milkshakes, by the crate" }), waitlist: { heading: "Join Organic milkshakes", line: "We'll write first." } });
+    expect(blockOf(r.draft, "hero").heading).toBe("Organic milkshakes, by the crate");
+    expect(r.fellBack).toEqual(["waitlist.heading"]);
+    expect((await run(hero({ heading: "Really organic milkshakes" }))).fellBack).toEqual(["hero.heading"]);
+  });
+
+  it("lets a claim with proof stand, with the numbers in its proof", async () => {
+    const r = await run(hero({ lede: "Red Tractor milk, farm number 4471." }));
+    expect(blockOf(r.draft, "hero").lede).toBe("Red Tractor milk, farm number 4471.");
   });
 });

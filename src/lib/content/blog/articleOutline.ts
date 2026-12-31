@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
 import { lastPick, skillsForNode, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { withoutMonth } from "@/lib/brandFigures/render";
@@ -70,6 +71,8 @@ export interface OutlineDeps {
   readPlan?: (ctx: TenantContext, deps: { db?: FirestoreLike }) => Promise<{ slots: ReadonlyArray<{ id: string; kind: PageKind }> } | null>;
   /** Whether the brand may plan articles this way (tests inject the answer). */
   canUse?: (ctx: TenantContext) => Promise<boolean>;
+  /** Told when the brand's own ideas couldn't be read, so the outline was made without them. */
+  onIdeasUnread?: () => void;
 }
 
 /** Whether this brand's articles get an outline: the switch, then the grant. A brand that can't be read has none. */
@@ -206,7 +209,9 @@ export async function outlinePrompt(
   const question = whole.primaryQuestion.trim() || plan.scope.spark.trim() || plan.name;
   const brief = editorial ? focusedBrief(whole, question) : whole;
   const onQuestion = editorial && !isChoosingQuestion(question);
-  const [coverage, kind, own, skills] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now }), asked]);
+  const [coverage, kind, own, skills, ideas] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now }), asked, ideasToTell(ctx, deps.db)]);
+  if (!ideas) deps.onIdeasUnread?.();
+  const ownIdeas = ideasBlock(ideas);
   const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures.map(withoutMonth) } : {}) }));
   const entities = formatEntities(brief.entities);
   const prompt = renderPrompt("content.blog_outline", {
@@ -220,6 +225,7 @@ export async function outlinePrompt(
     brand_map: writerMapBlock(args.map ?? null, brief),
     competitors: theirPointsBlock(coverage) + theirBarBlock(coverage),
     press: brief.press ? pressBlock(brief) : "",
+    brand_ideas: ownIdeas ? `\n\n${ownIdeas}` : "",
     material: material.text || "(nothing yet: argue from the questions and the angle, and say which figures are missing)",
     formats: OUTLINE_FORMATS.map((f) => `- ${f}: ${FORMAT_MEANS[f]}`).join("\n"),
     format_hint: kind ? `\nThe brand's content plan has this down as a ${PAGE_KIND_LABEL[kind]}: use "${FORMAT_OF_KIND[kind]}" unless the question clearly needs another.` : "",

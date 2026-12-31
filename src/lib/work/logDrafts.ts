@@ -6,8 +6,8 @@ import type { AgentAction, AgentName } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { dayIn } from "./schedule";
 import { logDraftHref } from "./screenWords";
-import { mapLimit, nowOf, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
-import { seesSuggestion, suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
+import { mapLimit, nowOf, seesBrand, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
 import { taskBecame, wasAdded, type TaskBecame } from "./suggestions";
 import type { WorkTask } from "./types";
 
@@ -19,7 +19,7 @@ import type { WorkTask } from "./types";
  *
  * - The agent record's lines (src/lib/agentRecord/dayDrafts.ts) and, while Vizzy's Work tools are
  *   on, Work's own task suggestions, read in the same three states and filtered as Review shows
- *   them (seesSuggestion). Each brand is read in its own region; a brand whose read fails adds its
+ *   them (seesBrand). Each brand is read in its own region; a brand whose read fails adds its
  *   region to the Log's regions note.
  * - Styles and notes for admins only: owners, and admins of the session brand.
  * - While a draft waits, its row opens its row on Review, or the draft's own page when Review
@@ -161,7 +161,7 @@ async function brandDrafts(
   ]);
   const suggestions = work.rows.flatMap((a) => {
     const s = suggestionOf(a);
-    return s && seesSuggestion(scope, s) ? [{ a, title: s.title }] : [];
+    return s && seesBrand(scope, s.brandId) ? [{ a, title: s.title }] : [];
   });
   const added = suggestions.filter(({ a }) => wasAdded(a)).map(({ a }) => a.target.id);
   const tasks = added.length ? await tasksOf(scope, b, added, known, deps) : new Map<string, LogDraft["task"]>();

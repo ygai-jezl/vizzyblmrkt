@@ -111,16 +111,36 @@ export async function listDomainGrants(
 }
 
 /**
- * List EVERY tenant in the registry. Used only by trusted system jobs (e.g. the
- * scheduled email-delivery worker) that must fan out across all tenants/regions
- * — there is no single tenant context for a cron. Reads the control-plane
- * `tenants` registry; callers still build a per-tenant context to touch data.
+ * List EVERY tenant in the registry, stopped ones too. Used only by trusted system jobs that must
+ * fan out across all tenants/regions (there is no single tenant context for a cron) and by
+ * operator scripts. A job wants listOpenTenants below, unless it still owes a stopped brand's
+ * people something. Reads the control-plane `tenants` registry; callers still build a per-tenant
+ * context to touch data.
  */
 export async function listAllTenants(
   db: FirestoreLike = defaultDb(),
 ): Promise<Tenant[]> {
   const snap = await db.collection("tenants").get();
   return snap.docs.map((d) => TenantSchema.parse({ id: d.id, ...d.data() }));
+}
+
+/**
+ * A brand someone stopped (src/lib/brands/stop.ts): `suspended` on its record. Nobody can open it
+ * and nothing runs for it, except what it still owes people, until it is started again. Not the
+ * same as `isActiveBrand` (control.ts), which is a brand someone opened lately.
+ */
+export function isStoppedBrand(brand: { status?: string | null }): boolean {
+  return brand.status === "suspended";
+}
+
+/**
+ * The brands scheduled work runs for: every brand on this copy except the stopped ones. A job
+ * takes its brands from here, never from listAllTenants: src/lib/brands/jobBrands.test.ts fails on
+ * one that doesn't, unless it is named there with what it still does for a stopped brand. `list`
+ * is where a test's own brands come in, filtered the same way.
+ */
+export async function listOpenTenants(list?: () => Promise<Tenant[]>, db?: FirestoreLike): Promise<Tenant[]> {
+  return (await (list ? list() : db ? listAllTenants(db) : listAllTenants())).filter((t) => !isStoppedBrand(t));
 }
 
 /**

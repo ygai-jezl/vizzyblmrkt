@@ -5,14 +5,14 @@ import { TenantIsolationError } from "@/lib/tenant/errors";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
 import { validateIngestUrl } from "@/lib/knowledge/url";
-import { BUILT_WITH_PLATFORMS, ConnectionCatalogSchema, type ConnectionCatalog, type ProductConnection } from "@/lib/types/productConnection";
+import { BUILT_WITH_PLATFORMS, ConnectionCatalogSchema, type BuiltWithPlatform, type ConnectionCatalog, type ProductConnection } from "@/lib/types/productConnection";
 import { isProposal, type AnalysisRepo, type RepoAnalysis } from "@/lib/types/repoAnalysis";
 import { ProductMapSchema, toCatalogId, type ProductMap } from "./productMapSchema";
 import { zodReason } from "./protocol";
 import { recordCatalogRevision } from "./catalogHistory";
 import { invalidateConnectionCaches } from "./connectionAuth";
 import { isDateFactsEnabled } from "./v2/flags";
-import { isBase44McpEnabled } from "./flags";
+import { isAnyBuilderAiOn } from "./builders/on";
 import { isAiCreditsEnabled, isUsageMeterEnabled } from "@/lib/plans/flags";
 import { brandCanUseCostly } from "@/lib/plans/brandAccess";
 import { prepareGitTokenForWorker } from "@/lib/integrations/tokenRefresh";
@@ -199,7 +199,7 @@ export async function startRepoAnalysis(
   }
   // A proposal kept while this was checked would be newer than this run and hide it on the tab:
   // this run goes first, and that proposal is replaced, unless a person accepted from it. Soft: never fails the start.
-  if (isBase44McpEnabled()) {
+  if (isAnyBuilderAiOn()) {
     try {
       for (const a of await productProposals(repo, connectionId)) {
         if (a.createdAt < analysis.createdAt) continue;
@@ -237,8 +237,8 @@ export interface ProposedFact {
 }
 
 /**
- * A product map Base44's AI proposed for a product built with Base44 (Work task 34): kept as a
- * finished `repo_analyses` run with `source: "base44"`, no repos and no evidence, so a person
+ * A product map an app builder's AI proposed for a product built there (Work tasks 34 and 85): kept as a
+ * finished `repo_analyses` run with the builder as its `source`, no repos and no evidence, so a person
  * reviews it on the product's Learn from repo tab and accepts what they keep with
  * acceptProductMap, exactly as a map learned from code. Nothing reaches the catalog here.
  *
@@ -253,7 +253,7 @@ export interface ProposedFact {
 export async function proposeProductMap(
   ctx: TenantContext,
   connectionId: string,
-  input: { summary?: string; steps: readonly ProposedStep[]; facts: readonly ProposedFact[] },
+  input: { source: BuiltWithPlatform; summary?: string; steps: readonly ProposedStep[]; facts: readonly ProposedFact[] },
   deps: { db?: FirestoreLike; nowMs?: number } = {},
 ): Promise<Result<{ analysis: RepoAnalysis; replaced: number }>> {
   const repo = forTenant(ctx, deps.db);
@@ -298,7 +298,7 @@ export async function proposeProductMap(
         connectionId,
         productName: conn.name,
         repos: [],
-        source: "base44",
+        source: input.source,
         status: "done",
         map: parsed.data,
         stats: null,
@@ -365,9 +365,9 @@ export async function listRepoAnalyses(
   nowMs: number = Date.now(),
 ): Promise<RepoAnalysis[]> {
   // A replaced proposal is left out: the one that replaced it is newer, and a page still open on it keeps what it shows.
-  // Past 20 runs, proposals (and, when there are some, the last day) are read on their own only while
-  // BASE44_MCP_ENABLED is on, so nothing more is read otherwise.
-  const rows = (await connectionRuns(forTenant(ctx, db), connectionId, nowMs, isBase44McpEnabled() ? "list" : "off"))
+  // Past 20 runs, proposals (and, when there are some, the last day) are read on their own only while a
+  // builder's AI may propose here, so nothing more is read otherwise.
+  const rows = (await connectionRuns(forTenant(ctx, db), connectionId, nowMs, isAnyBuilderAiOn() ? "list" : "off"))
     .filter((a) => !(isProposal(a) && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // The newest learn from the repo, while it still runs, comes before any proposal, whatever its time says, so the

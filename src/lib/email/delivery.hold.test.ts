@@ -105,7 +105,8 @@ describe("holding waitlist journey steps (engine move D1)", () => {
     const r = await processEmailJobs(ctx, 25, db);
     expect(r.failed).toBe(0);
     expect(db.raw("email_jobs", id)).toMatchObject({ status: "held", heldReason: "journey_paused", attempts: 0, claimedAt: null });
-    expect(db.raw("email_jobs", id)!.heldAt).toEqual(expect.any(String));
+    // Since it came due, not since the worker got to it: no worker runs while the brand is stopped.
+    expect(db.raw("email_jobs", id)!.heldAt).toBe(db.raw("email_jobs", id)!.scheduledAt);
     expect(db.dump("email_events")).toHaveLength(0);
   });
 

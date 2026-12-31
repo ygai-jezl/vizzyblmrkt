@@ -406,12 +406,13 @@ export interface LaneDeps extends EraseDeps {
 /**
  * The lifecycle tick's erase lane (only while SETTINGS_ERASE_ENABLED is on): brands take turns from
  * a rotating start, as the connectors lane does, with one small query each for its running jobs (an
- * equality, no index), and each job moves on until the lane's deadline.
+ * equality, no index), and each job moves on until the lane's deadline. Stopped brands take their
+ * turn too: an erase someone asked for is finished, whatever happened to the brand since.
  */
 export async function runFieldErase(opts: { deadlineMs: number }, deps: LaneDeps = {}): Promise<{ brands: number; jobs: number; pages: number }> {
   const out = { brands: 0, jobs: 0, pages: 0 };
   if (!isSettingsEraseEnabled()) return out;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended");
+  const tenants = await (deps.listTenants ?? listAllTenants)();
   const offset = tenants.length ? Math.floor(nowOf(deps) / TICK_MS) % tenants.length : 0;
   for (const t of [...tenants.slice(offset), ...tenants.slice(0, offset)]) {
     if (nowOf(deps) >= opts.deadlineMs - PAGE_MIN_MS) break;

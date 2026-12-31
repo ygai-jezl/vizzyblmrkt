@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SITE_ADDRESSES_A_BRAND } from "@/lib/types/siteAddress";
-import { siteAddressOwner, takeSiteAddress } from "./siteAddresses";
+import { siteAddressNamesOf, siteAddressOwner, takeSiteAddress } from "./siteAddresses";
 import { FakeFirestore } from "./testing/fakeFirestore";
 
 // Made up brands.
@@ -21,6 +21,15 @@ describe("a brand's address name", () => {
     expect(address("ten_b")).toBeUndefined();
     expect(await siteAddressOwner("fernhill", db)).toBe("ten_a");
     expect(await siteAddressOwner("bloom", db)).toBeNull();
+  });
+
+  it("is found again with every name before it, once the brand's own record is gone too", async () => {
+    await take("ten_a", "fernhill");
+    await take("ten_a", "fernhill-plants", "fernhill");
+    await take("ten_b", "bloom");
+    db.cols.get("tenants")!.delete("ten_a");
+    expect((await siteAddressNamesOf("ten_a", db)).sort()).toEqual(["fernhill", "fernhill-plants"]);
+    expect(await siteAddressNamesOf("ten_nobody", db)).toEqual([]);
   });
 
   it("goes to one of two brands that ask at the same moment", async () => {

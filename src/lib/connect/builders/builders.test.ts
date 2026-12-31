@@ -7,7 +7,7 @@ import { siteOf } from "@/lib/knowledge/site";
 import { PAGE_ADDRESS_WORDS, pageAddressHelp } from "@/lib/sites/words";
 import { BUILT_WITH_PLATFORMS } from "@/lib/types/productConnection";
 import { BUILDER_LIST, builderOf, builderPromptOf, BUILDERS } from "./index";
-import { appHostsOn, builderFlags, builderFor, buildersOn, isBuilderOn } from "./on";
+import { aiBuilderOf, appHostsOn, builderFlags, builderFor, buildersOn, isBuilderAiOn, isBuilderOn } from "./on";
 import { buildBuilderPrompt, builderExtras } from "./prompt";
 
 // The list of app builders (Work task 85): every entry has all its parts, each is on only by its own
@@ -131,6 +131,46 @@ describe("Page addresses' help", () => {
     // n8n hosts no pages, so it adds no address.
     vi.stubEnv(SWITCHES.n8n, "true");
     expect(appHostsOn()).toEqual(["lovable.app"]);
+  });
+});
+
+describe("the builder whose AI a call comes from", () => {
+  const AI_SWITCHES = { base44: "BASE44_MCP_ENABLED", lovable: "LOVABLE_MCP_ENABLED" } as const;
+  const app = { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev" };
+  const KEYS = {
+    base44: { app: "base44" },
+    lovable: { app: "mcp_other", signIn: { ...app, builder: "lovable" } },
+  } as const;
+  const on = () =>
+    ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "LIFECYCLE_ENABLED", ...Object.values(SWITCHES), ...Object.values(AI_SWITCHES)].forEach((v) => vi.stubEnv(v, "true"));
+
+  it("is the one its key was made for, or its sign in went back to, while that builder's AI is on", () => {
+    on();
+    for (const id of ["base44", "lovable"] as const) {
+      expect(aiBuilderOf(KEYS[id])).toBe(BUILDERS[id]);
+      vi.stubEnv(AI_SWITCHES[id], "");
+      expect([isBuilderAiOn(id), aiBuilderOf(KEYS[id])]).toEqual([false, null]);
+      vi.stubEnv(AI_SWITCHES[id], "true");
+    }
+    // Product connections are what the tools read, so with them off no builder's AI has the tools.
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
+    expect([aiBuilderOf(KEYS.base44), aiBuilderOf(KEYS.lovable)]).toEqual([null, null]);
+  });
+
+  it("is none for any other key or app, however it is named and wherever it says it came from", () => {
+    on();
+    for (const key of [
+      { app: "claude_code" },
+      { app: "mcp_other" },
+      { app: "mcp_other", signIn: app },
+      { app: "mcp_other", signIn: { ...app, client: "ygc_abcdefghijklmnopqrst", host: null } },
+      { app: "mcp_other", signIn: { ...app, builder: "bolt" } },
+      { app: "mcp_other", signIn: { ...app, builder: "constructor" } },
+      // A connection is only ever its sign in's builder's, never by the app a key would be made for.
+      { app: "base44", signIn: app },
+    ] as const) {
+      expect(aiBuilderOf(key), JSON.stringify(key)).toBeNull();
+    }
   });
 });
 

@@ -8,6 +8,15 @@ import { enqueueConnectionWebhook } from "@/lib/lifecycle/webhooksOut";
 import { consentOnStop } from "@/lib/consent/record";
 
 /**
+ * `ok` is whether the opt-out stands. `gone`: the brand has been deleted (src/lib/brands/delete.ts), so
+ * nothing is recorded and nothing more is sent. Not ok: the brand couldn't be read, so it is worth another try.
+ */
+export type UnsubscribeOutcome = { ok: true; tenant: Tenant } | { ok: true; tenant: null; gone: true } | { ok: false; tenant: null };
+
+const GONE: UnsubscribeOutcome = { ok: true, tenant: null, gone: true };
+const UNREAD: UnsubscribeOutcome = { ok: false, tenant: null };
+
+/**
  * Apply a TENANT-WIDE unsubscribe from verified token claims — the single write
  * path shared by the /api/unsubscribe route (one-click header + page button):
  *   1. record the opt-out in `email_suppressions` (blocks Mandrill/journey sends),
@@ -20,9 +29,9 @@ export async function applyUnsubscribe(
   source: string,
   /** How it reached us, for the consent record (CONSENT_RECORD_ENABLED): an inbox's one-click POST, or the page's button. */
   opts: { oneClick?: boolean } = {},
-): Promise<{ ok: boolean; tenant: Tenant | null }> {
-  const tenant = await getTenantById(claims.tenantId).catch(() => null);
-  if (!tenant) return { ok: false, tenant: null };
+): Promise<UnsubscribeOutcome> {
+  const tenant = await getTenantById(claims.tenantId).catch(() => undefined);
+  if (!tenant) return tenant === null ? GONE : UNREAD;
 
   const ctx: TenantContext = {
     tenantId: tenant.id,
@@ -69,9 +78,9 @@ export async function applyLifecycleUnsubscribe(
   scope: "category" | "all",
   source: string,
   db?: FirestoreLike,
-): Promise<{ ok: boolean; tenant: Tenant | null }> {
-  const tenant = await getTenantById(claims.tenantId, db).catch(() => null);
-  if (!tenant) return { ok: false, tenant: null };
+): Promise<UnsubscribeOutcome> {
+  const tenant = await getTenantById(claims.tenantId, db).catch(() => undefined);
+  if (!tenant) return tenant === null ? GONE : UNREAD;
   const ctx: TenantContext = { tenantId: tenant.id, region: tenant.region, source: "system" };
 
   if (scope === "all") {

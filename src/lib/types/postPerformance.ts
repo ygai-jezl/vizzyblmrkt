@@ -116,7 +116,7 @@ export const PostPerformanceSchema = z.object({
   snapshots: z.array(PostMetricSnapshotSchema).max(MAX_SNAPSHOTS).default([]),
   measurement: PostMeasurementSchema.nullable().optional(),
   /** Reward lifecycle — the reconciliation pass queries `settled` and advances to `scored`. */
-  /** "late": settled from a backfill of an old post, kept out of reward baselines. */
+  /** "late": settled from a backfill of an old post, or read long after its week, kept out of reward baselines. */
   rewardStatus: z.enum(["collecting", "settled", "scored", "late"]).default("collecting"),
   reward: PostRewardSchema.nullable().optional(),
   clusterId: z.string().max(CLUSTER_ID_CHARS).nullable().optional(),

@@ -66,6 +66,20 @@ export function failingFirestore(
   });
 }
 
+/** A database this copy never made, as another region's is without the regions add-on: Firestore answers NOT_FOUND to every query of it. */
+export function missingFirestore(): FakeFirestore {
+  const query: object = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === "get") return async () => Promise.reject(Object.assign(new Error("5 NOT_FOUND: "), { code: 5 }));
+        return () => query;
+      },
+    },
+  );
+  return { collection: () => query } as unknown as FakeFirestore;
+}
+
 /**
  * The fake database with reads by id of some documents failing, as a region that doesn't answer
  * them would: a `get` on one of those documents in `collection` rejects, and every other read and

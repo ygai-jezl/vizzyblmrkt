@@ -7,7 +7,7 @@ import { buildProductMapRunRequest } from "@/lib/knowledge/runJob";
 import { createConnection } from "./keys";
 import { SANDBOX_CATALOG } from "./sandbox";
 import { readdirSync, readFileSync } from "node:fs";
-import { ANALYSES_PER_DAY, acceptProductMap, latestUsableMap, newAnalysisId, proposalId, listRepoAnalyses, parseRepoUrl, PROPOSALS_PER_DAY, proposeProductMap, startRepoAnalysis } from "./repoAnalysis";
+import { ANALYSES_PER_DAY, acceptProductMap, latestUsableMap, newAnalysisId, proposalId, listRepoAnalyses, parseRepoUrl, PROPOSALS_PER_DAY, proposeProductMap as propose, startRepoAnalysis } from "./repoAnalysis";
 import { patchConnection } from "./adminApi";
 import { agentGetRepoAnalysis } from "./agentRepoAnalysis";
 import { listCatalogRevisions } from "./catalogHistory";
@@ -19,6 +19,9 @@ beforeAll(() => {
   process.env.CONNECT_SECRET_ENC_KEY = "unit-test-connect-root-key-rotate-me";
 });
 beforeEach(() => __resetRateLimitState());
+
+/** A proposal as Base44's AI makes one: every builder's goes the same way, and only its source differs. */
+const proposeProductMap = (c: TenantContext, id: string, input: Omit<Parameters<typeof propose>[2], "source">, deps?: Parameters<typeof propose>[3]) => propose(c, id, { source: "base44", ...input }, deps);
 
 async function world() {
   const db = new FakeFirestore();
@@ -517,6 +520,7 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
 
   describe("past 20 runs learned from code, whose ids are random so a read by product returns any 20", () => {
     const SWITCHES = ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"];
+    const LOVABLE_SWITCHES = ["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED", "MCP_SIGN_IN_ENABLED", ...SWITCHES.slice(2)];
     // The fake returns rows as seeded, so 21 old runs fill the read by product and the row that matters comes after.
     const manyRuns = (db: FakeFirestore, connectionId: string, n = 21) => {
       for (let i = 0; i < n; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId, status: "done", acceptedAt: new Date(NOW - 3 * 86_400_000).toISOString(), createdAt: new Date(NOW - 3 * 86_400_000 - i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
@@ -547,15 +551,18 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
       expect(await forTenant(ctx, db).repoAnalyses.getById(proposalId("ten_A", new Date(NOW).toISOString(), 0))).toMatchObject({ status: "failed", error: "superseded" });
     });
 
-    it("lists a learn from the repo still running first, and replaces a proposal kept while it started", async () => {
+    it.each([
+      ["base44", SWITCHES],
+      ["lovable", LOVABLE_SWITCHES],
+    ])("lists a learn from the repo still running first, and replaces a proposal kept while it started, with only %s's AI on", async (source, on) => {
       const { db, connection, trigger } = await world();
       manyRuns(db, connection.id);
-      db.seed("repo_analyses", "ra_zb44_kept_meanwhile", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." } });
-      for (const k of SWITCHES) vi.stubEnv(k, "true");
+      db.seed("repo_analyses", "ra_zb44_kept_meanwhile", { tenantId: "ten_A", connectionId: connection.id, source, status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." } });
+      for (const k of on) vi.stubEnv(k, "true");
       try {
         const started = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
         expect(await forTenant(ctx, db).repoAnalyses.getById("ra_zb44_kept_meanwhile")).toMatchObject({ status: "failed", error: "superseded" });
-        db.seed("repo_analyses", "ra_zb44_accepted", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(NOW + 10).toISOString(), createdAt: new Date(NOW + 10).toISOString(), repos: [], map: { summary: "Kept." } });
+        db.seed("repo_analyses", "ra_zb44_accepted", { tenantId: "ten_A", connectionId: connection.id, source, status: "done", acceptedAt: new Date(NOW + 10).toISOString(), createdAt: new Date(NOW + 10).toISOString(), repos: [], map: { summary: "Kept." } });
         expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 20))[0]!.id).toBe(started.ok ? started.value.analysis.id : "");
       } finally {
         vi.unstubAllEnvs();

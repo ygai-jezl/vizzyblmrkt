@@ -1,4 +1,5 @@
 import type { FeedItem } from "@/lib/competitors/feed";
+import { ADDRESS_MAX } from "@/lib/competitors/sitemap";
 import { decodeEntities } from "@/lib/competitors/titles";
 
 /**
@@ -42,7 +43,7 @@ export function parseNewsSitemap(xml: string): FeedItem[] {
     const inner = m[1] ?? "";
     const url = pageLoc(inner);
     const title = text(newsTag(inner, "title")).slice(0, 200);
-    if (!url || !/^https?:\/\//i.test(url) || !title) continue;
+    if (!url || url.length > ADDRESS_MAX || !/^https?:\/\//i.test(url) || !title) continue;
     const raw = text(newsTag(inner, "publication_date"));
     const t = raw ? Date.parse(raw) : NaN;
     out.push({ url, title, publishedAt: Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10) });

@@ -1,3 +1,5 @@
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
+
 /**
  * Why a broadcast or weekly newsletter couldn't send, in plain words, from the
  * code the delivery worker stores (`no_audience_segment_for_launch`,
@@ -36,6 +38,8 @@ export function broadcastErrorText(code: string | null | undefined, audienceMode
   if (c === "mailchimp_config:own_key_unreadable") return "This brand's Mailchimp key is saved but can't be unlocked on this YouGrow, so newsletters can't send. Whoever runs it needs to check the key that unlocks it, or save the Mailchimp key again.";
   if (c.startsWith("mailchimp_config:")) return "Mailchimp isn't set up on this YouGrow, so newsletters can't send. Whoever runs it needs to add it.";
   if (c === "launch_archived") return ideas ? "This idea is archived, so nothing was sent." : "This launch is archived, so nothing was sent.";
+  if (c === STOPPED_WHEN_DUE) return "This brand was stopped when it was due, so it wasn't sent. Send or schedule it again if you still want it to go out.";
+  if (c === STOPPED_AS_IT_WENT) return "This brand was stopped as it was being sent, so it may have gone out. Sending it again is safe: YouGrow asks Mailchimp first, and nobody gets it twice.";
   if (c === "must_be_future") return "Pick a future date and time.";
   if (c === "not_schedulable") return "That one is already sending or sent.";
   return "Couldn't send it. Please try again.";

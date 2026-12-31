@@ -40,6 +40,7 @@ export const RESULT_COPY = {
   comparingSoon: "Compared with your usual engagement rate once YouGrow has scored it.",
   comparingCold: `Not compared with your usual engagement rate: fewer than ${MIN_HARD} of your other posts from around that time were seen ${REACH_FLOOR} times or more.`,
   notCompared: "Not compared with your usual engagement rate.",
+  late: "Not compared with your usual engagement rate, as YouGrow read its numbers late.",
   checking: "Unusually high. YouGrow checks it again before using it as an example.",
 } as const;
 
@@ -101,9 +102,10 @@ function verdictFor(record: PostPerformance): { tag: ResultTag | null; verdict: 
   const m = record.measurement;
   if (!m) return { tag: null, verdict: null };
   if (!seenEnough(m.metrics)) return { tag: "small", verdict: RESULT_COPY.smallNote };
+  if (record.rewardStatus === "late") return { tag: null, verdict: RESULT_COPY.late };
   if (record.rewardStatus === "settled") return { tag: null, verdict: RESULT_COPY.comparingSoon };
   const reward = record.reward;
-  // An old post read late, or one scored when the brand's own posts couldn't be read.
+  // One scored when the brand's own posts couldn't be read.
   if (!reward || reward.usual === undefined) return { tag: null, verdict: RESULT_COPY.notCompared };
   if (reward.tier === "cold") return { tag: null, verdict: RESULT_COPY.comparingCold };
   if (reward.tier === "quarantined") return { tag: null, verdict: RESULT_COPY.checking };

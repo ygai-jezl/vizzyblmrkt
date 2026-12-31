@@ -368,7 +368,7 @@ export async function moveBrandOut(owner: OrganisationOwner, tenantId: string, d
   }
   const res = await moveBrandToNewOrganisation(tenantId, { plan: from.plan, actor: by, ownerIds: [by], expectFrom: from.id, takeUp }, control);
   if (!res) return refuse(404, "not_found");
-  if (res.changed) return refuse(409, "changed", BRANDS_COPY.changed);
+  if (res.changed || res.going) return refuse(409, "changed", BRANDS_COPY.changed);
   if (!res.moved) return refuse(409, "alone", BRANDS_COPY.alone);
   const after = await afterLeaving(brand, from.id, res.organisationId, by, deps);
   return { ok: true, status: 200, value: { message: moveOutDoneWords(brand.tenantName, planName(from.plan)), organisationId: res.organisationId, ...after } };

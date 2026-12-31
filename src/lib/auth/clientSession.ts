@@ -34,6 +34,9 @@ const MINT_STAMP_KEY = "vzb.sessionMintedAt";
  * - "sign_in_again": the door removed an account it couldn't trust; sign out, then sign in again.
  * - "address_updated": the door moved a renamed Google admin to their new address, which revoked
  *   this sign-in; sign out, then sign in with Google again.
+ * - "brand_stopped": the account's own brand is stopped. /login says so, with its name
+ *   (takeStoppedBrand).
+ * - "brand_unreadable": the door couldn't check that brand; try again in a minute.
  */
 export type MintResult =
   | "ok"
@@ -43,7 +46,39 @@ export type MintResult =
   | "google_only"
   | "sign_in_again"
   | "address_updated"
+  | "brand_stopped"
+  | "brand_unreadable"
   | "error";
+
+const STOPPED_BRAND_KEY = "vzb.stoppedBrand";
+/** The same name in this page's memory, for a browser that keeps no storage. */
+let stoppedBrandHere: string | null = null;
+
+/**
+ * Keep the name of the stopped brand the door just named, for the next /login in this tab. Never in
+ * the address, where a made-up link could put any words on our sign-in page.
+ */
+function keepStoppedBrand(name: string): void {
+  stoppedBrandHere = name;
+  try {
+    window.sessionStorage.setItem(STOPPED_BRAND_KEY, name);
+  } catch {
+    // Storage unavailable: the name lasts as long as this page.
+  }
+}
+
+/** The stopped brand to tell this person about, once: after that, /login is the sign-in page again. */
+export function takeStoppedBrand(): string | null {
+  let name = stoppedBrandHere;
+  stoppedBrandHere = null;
+  try {
+    name = window.sessionStorage.getItem(STOPPED_BRAND_KEY) ?? name;
+    window.sessionStorage.removeItem(STOPPED_BRAND_KEY);
+  } catch {
+    // Storage unavailable: only this page's own name is left.
+  }
+  return name;
+}
 
 /** Record a successful mint (localStorage, shared across tabs). */
 export function stampSessionMinted(now = Date.now()): void {
@@ -71,16 +106,29 @@ export function msSinceSessionMint(now = Date.now()): number | null {
  * the token so it carries tenant_id/region, then POST again).
  */
 export async function mintSession(user: User): Promise<MintResult> {
+  return (await mint(user)).result;
+}
+
+/** `brandClosed`: they are signed in, and the brand this browser had switched to was stopped or deleted. */
+async function mint(user: User): Promise<{ result: MintResult; brandClosed?: boolean }> {
   let r = await postIdToken(await user.getIdToken());
   if (r.needsRefresh) r = await postIdToken(await user.getIdToken(true));
   if (r.ok) {
     stampSessionMinted();
-    return "ok";
+    return { result: "ok", brandClosed: r.brandClosed };
   }
+  return { result: refusalOf(r) };
+}
+
+function refusalOf(r: { status: number; error?: string; brand?: string }): MintResult {
   if (r.status === 409 && r.error === "sign_in_again") return "sign_in_again";
   if (r.status === 409 && r.error === "address_updated") return "address_updated";
+  if (r.status === 503 && r.error === "brand_unreadable") return "brand_unreadable";
   if (r.status === 403) {
     switch (r.error) {
+      case "brand_stopped":
+        keepStoppedBrand(r.brand ?? "");
+        return "brand_stopped";
       case "workspace_not_set_up":
         return "not_set_up";
       case "email_not_verified":
@@ -101,7 +149,7 @@ export function mustSignOut(result: MintResult): boolean {
 
 async function postIdToken(
   idToken: string,
-): Promise<{ ok: boolean; needsRefresh: boolean; status: number; error?: string }> {
+): Promise<{ ok: boolean; brandClosed: boolean; needsRefresh: boolean; status: number; error?: string; brand?: string }> {
   const res = await fetch("/api/auth/session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -109,15 +157,34 @@ async function postIdToken(
   });
   const body = (await res.json().catch(() => ({}))) as {
     ok?: boolean;
+    brandClosed?: boolean;
     needsRefresh?: boolean;
     error?: unknown;
+    brand?: unknown;
   };
   return {
     ok: body.ok === true,
+    brandClosed: body.brandClosed === true,
     needsRefresh: body.needsRefresh === true,
     status: res.status,
     ...(typeof body.error === "string" ? { error: body.error } : {}),
+    ...(typeof body.brand === "string" ? { brand: body.brand } : {}),
   };
+}
+
+/** When this page set off for /login because its brand is closed, and how long that may take. */
+let leftAt = 0;
+const LEAVING_MS = 5_000;
+const isLeaving = () => Date.now() - leftAt < LEAVING_MS;
+
+/**
+ * Leave for /login, which says the brand is closed. A full page load, so nothing on the page left
+ * open asks the door again. On the way, and only then, a 401 neither asks nor shows the sign back in
+ * prompt; someone who chooses to stay for their unsaved words is told again after that.
+ */
+export function goToStoppedPage(): void {
+  leftAt = Date.now();
+  window.location.assign("/login");
 }
 
 let inflightRefresh: Promise<boolean> | null = null;
@@ -136,16 +203,19 @@ export function refreshSession(): Promise<boolean> {
 }
 
 async function silentRefresh(): Promise<boolean> {
+  if (isLeaving()) return false;
   try {
     const auth = getClientAuth();
     if (!auth.currentUser) await auth.authStateReady();
     const user = auth.currentUser;
     if (!user) return false;
-    const result = await mintSession(user);
+    const { result, brandClosed } = await mint(user);
     // The door removed this account, or moved it to a renamed Google address (which revoked this
     // sign-in): the persisted sign-in can't be used again, so drop it.
     if (mustSignOut(result)) await signOut(auth).catch(() => undefined);
-    return result === "ok";
+    // Their brand was stopped while this page was open, or the one they had switched to was closed.
+    if (result === "brand_stopped" || brandClosed) goToStoppedPage();
+    return result === "ok" && !brandClosed;
   } catch {
     return false; // missing client config / network failure — not silently healable
   }
@@ -205,7 +275,8 @@ declare global {
  * The replay cannot double-apply work: admin routes authenticate before doing
  * anything, so the 401'd attempt had no effect. When the silent re-mint fails,
  * dispatch SESSION_EXPIRED_EVENT (SessionKeeper shows the re-auth prompt) and
- * return the original 401 to the caller's normal error handling.
+ * return the original 401 to the caller's normal error handling. When it fails
+ * because the brand is stopped, the page is leaving for /login: no prompt.
  */
 export function installSessionFetchInterceptor(): void {
   if (typeof window === "undefined" || window.__vzbSessionFetchInstalled) return;
@@ -218,7 +289,7 @@ export function installSessionFetchInterceptor(): void {
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (!shouldInterceptApi(url, window.location.origin)) return res;
     if (!(await refreshSession())) {
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      if (!isLeaving()) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
       return res;
     }
     // Request objects and stream bodies are one-shot — can't be replayed. The

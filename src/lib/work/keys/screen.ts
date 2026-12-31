@@ -1,6 +1,6 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { isWorkRulesEnabled } from "../flags";
-import { nowOf, type WorkScope } from "../scope";
+import { multiBrandOf, nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
 import { pluginRepo, pluginSource } from "@/lib/sites/mcp/plugin";
 import { isLoopbackHost } from "@/lib/oauth/redirects";
@@ -186,7 +186,8 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   if (!listed.ok) throw new Error(`work keys list refused: ${listed.error}`);
   const page = listed.value;
   const timeZone = scope.session.timeZone;
-  const brands = scope.view === "organisation" && scope.brands.length > 1;
+  // A stopped brand's keys are listed too, so each says its brand.
+  const brands = multiBrandOf(scope);
   const { yours, everyone, apps, ...rest } = page;
   const freshUntil = signed && signed.userId === scope.userId ? freshUntilOf(signed.at) : null;
   const rules = isWorkRulesEnabled();

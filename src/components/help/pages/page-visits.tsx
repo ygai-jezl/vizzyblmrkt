@@ -78,6 +78,8 @@ export default function PageVisitsHelp({ ideaWords = isIdeaWordsEnabled() }: Hel
         ) : null}
         <li>
           A sign-up counts for the page it came from. One from the embed counts for the page around it once that page is on your list.
+          On a site that isn&apos;t one of your verified domains, YouGrow keeps the site and not the page: visits to an embed there count
+          under <strong>{PAGE_CARD_WORDS.other}</strong>, and its sign-ups under <strong>{PAGE_CARD_WORDS.hosted}</strong>.
         </li>
         <li>
           Spam, removed sign-ups and sign-ups from your own form through a site key aren&apos;t on the card, since that form&apos;s visits

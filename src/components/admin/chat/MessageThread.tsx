@@ -31,7 +31,8 @@ export function MessageThread({
   compact = false,
 }: MessageThreadProps) {
   return (
-    <div className={compact ? "w-full space-y-4 py-3" : "mx-auto w-full max-w-3xl space-y-5 py-6"}>
+    // Positioned, so what is hidden in it for screen readers scrolls with it and doesn't make the page longer.
+    <div className={compact ? "relative w-full space-y-4 py-3" : "relative mx-auto w-full max-w-3xl space-y-5 py-6"}>
       {exchange.map((msg, idx) =>
         msg.role === "user" ? (
           <div key={idx} className="flex justify-end">

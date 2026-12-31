@@ -27,6 +27,7 @@ vi.mock("./feedback/reconcile", () => ({
 }));
 
 import { processScheduledPosts } from "./scheduler";
+import { listSettledForReward } from "@/lib/tenant/postPerformance";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
@@ -151,7 +152,7 @@ describe("performance_fetch multi-poll", () => {
     const db = new FakeFirestore();
     seedPoll(db, "pf1", {
       jobKind: "performance_fetch",
-      createdAt: agoIso(8 * 24 * HOUR), // past the 7d window
+      createdAt: agoIso(7 * 24 * HOUR), // past the 7d window
     });
     const r = await processScheduledPosts(ctx, 25, db);
     expect(r).toMatchObject({ processed: 1, done: 1, failed: 0 });
@@ -161,5 +162,23 @@ describe("performance_fetch multi-poll", () => {
     // The stable +7d measurement was computed and stored.
     const pp = db.raw("post_performance", "pp:ten_test:x:pf1")!;
     expect(pp.measurement).toBeDefined();
+    expect(pp.rewardStatus).toBe("settled");
+  });
+
+  it("keeps numbers read long after the week, as when its brand was stopped, and never compares them", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-29T10:00:00.000Z") });
+    const db = new FakeFirestore();
+    // One read a day late, such as after an hour's trouble at the end, and one from before a two month stop.
+    seedPoll(db, "a_day", { jobKind: "performance_fetch", createdAt: agoIso(8 * 24 * HOUR) });
+    seedPoll(db, "over_a_day", { jobKind: "performance_fetch", createdAt: agoIso(8 * 24 * HOUR + 1) });
+    seedPoll(db, "stopped", { jobKind: "performance_fetch", createdAt: agoIso(61 * 24 * HOUR) });
+    seedPoll(db, "old", { jobKind: "performance_fetch", createdAt: agoIso(7 * 24 * HOUR), backfill: true });
+    await expect(processScheduledPosts(ctx, 25, db)).resolves.toMatchObject({ done: 4 });
+    vi.useRealTimers();
+    const kept = (id: string) => db.raw("post_performance", `pp:ten_test:x:${id}`)!;
+    expect(["a_day", "over_a_day", "stopped", "old"].map((id) => kept(id).rewardStatus)).toEqual(["settled", "late", "late", "late"]);
+    expect(kept("stopped").measurement).toMatchObject({ ageHoursAtMeasure: 61 * 24 });
+    const compared = await listSettledForReward(ctx, "x", 10, db);
+    expect(compared.map((p) => p.sourcePostId)).toEqual(["a_day"]);
   });
 });

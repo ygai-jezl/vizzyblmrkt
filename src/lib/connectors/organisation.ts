@@ -17,6 +17,7 @@ import {
   type BrandRef,
   type SourceRef,
   type TenantContext,
+  type TranscriptStores,
   type WorkStores,
 } from "@/lib/tenant";
 import type { DataConnection } from "@/lib/types/dataConnection";
@@ -65,7 +66,7 @@ import { openConnectorSecret, VaultOpenError } from "./vault";
 
 export interface OrganisationDeps extends SourceDeps, Pick<ConnectorFetchDeps, "limit"> {}
 
-export interface OrganisationActionDeps extends OrganisationDeps, Pick<GoogleDeps, "transport" | "log">, ShareDeps {
+export interface OrganisationActionDeps extends OrganisationDeps, Pick<GoogleDeps, "transport" | "log">, ShareDeps, TranscriptStores {
   searchIndex?: SearchIndexOf;
   /** When each erase's article step stops (eraseConnectionData): the lane's deadline, or a request's own. */
   deadlineMs?: number;
@@ -263,9 +264,9 @@ async function disconnectEveryConnection(organisationId: string, by: string, dep
   return n;
 }
 
-/** Where the organisation's Work is read: each region's database, and the control plane's for its task counter. */
+/** Where the organisation's Work is read: each region's database, the control plane's for its task counter, and where its coding sessions are. */
 export function workStoresOf(deps: OrganisationActionDeps): WorkStores {
-  return { ...storesOf(deps), controlDb: deps.controlDb ?? deps.db };
+  return { ...storesOf(deps), controlDb: deps.controlDb ?? deps.db, transcripts: deps.transcripts };
 }
 
 /**

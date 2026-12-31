@@ -721,7 +721,8 @@ export default function WriteAndScheduleHelp({
           views, reactions or likes, comments, reposts and, on LinkedIn, clicks. YouGrow reads them again each day until the
           post is a week old, then says whether its engagement rate, how much people did for each view, was above, about or
           below your usual. A post seen at least 200 times that clearly beat your usual, with 5 actions or more, becomes an
-          example Vizzy follows when it drafts, unless it repeats an earlier post and does no better. Posts from a personal
+          example Vizzy follows when it drafts, unless it repeats an earlier post and does no better. A post whose numbers
+          were read late, such as one that was out while your brand was stopped, isn&apos;t compared. Posts from a personal
           LinkedIn profile have no results.
         </P>
       ) : null}

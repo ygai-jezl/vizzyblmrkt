@@ -71,7 +71,7 @@ export function knownNames(v: ProductVocabulary): string[] {
 
 /**
  * The latest finished Learn from repo map for a product, or null: only one learned from code
- * (latestUsableMap), so text from a map Base44's AI proposed never reaches a draft.
+ * (latestUsableMap), so text from a map an app builder's AI proposed never reaches a draft.
  */
 export async function latestMap(ctx: TenantContext, connectionId: string, deps: { db?: FirestoreLike } = {}): Promise<RepoAnalysis | null> {
   return latestUsableMap(ctx, connectionId, deps.db).catch(() => null);

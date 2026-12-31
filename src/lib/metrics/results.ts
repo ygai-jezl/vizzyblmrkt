@@ -138,6 +138,8 @@ function postView(p: PostPerformance) {
     publishedAt: p.publishedAt ?? null,
     excerpt: (p.body ?? "").slice(0, 160),
     settled: p.rewardStatus !== "collecting",
+    // Its numbers had longer than a week to grow, or were read out of step: not to be set beside the others'.
+    ...(p.rewardStatus === "late" ? { readLate: true } : {}),
     ...(raw
       ? {
           impressions: raw.impressions,
@@ -164,7 +166,8 @@ export async function postResults(ctx: TenantContext, args: { channel?: "linkedi
   if (args.post) posts = posts.filter((p) => p.post === args.post);
   const totals = channels.map((channel) => {
     const mine = posts.filter((p) => p.channel === channel);
-    const settled = mine.filter((p) => typeof p.engagementRate === "number");
+    // One read late had longer than the others to grow, so it stays out of their rate.
+    const settled = mine.filter((p) => typeof p.engagementRate === "number" && !p.readLate);
     return {
       channel,
       posts: mine.length,

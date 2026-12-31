@@ -46,9 +46,10 @@ export type HeldReason = z.infer<typeof HeldReason>;
 
 /**
  * Why a waitlist journey step ended without sending (the person left the journey). `consent`: the
- * consent record said no (CONSENT_CHECK_ENABLED), with why in `consentSkip`.
+ * consent record said no (CONSENT_CHECK_ENABLED), with why in `consentSkip`. `brand_stopped`: an
+ * offboarding email that came due while its brand was stopped (src/lib/brands/startAgain.ts).
  */
-export const EndedReason = z.enum(["hold_expired", "step_removed", "other_engine", "consent"]);
+export const EndedReason = z.enum(["hold_expired", "step_removed", "other_engine", "consent", "brand_stopped"]);
 export type EndedReason = z.infer<typeof EndedReason>;
 
 export const EmailJobSchema = z.object({

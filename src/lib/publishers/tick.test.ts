@@ -167,6 +167,20 @@ describe("the publishers job", () => {
     expect(db.raw("publisher_days", "pd_ten_A_state")).toBeUndefined();
   });
 
+  it("checks nothing for a stopped brand, and still cleans its old days (Work task 81)", async () => {
+    const ahead = (slot: number) => SCAN + ((slot - (Math.floor(SCAN / TICK) % 720) + 720) % 720) * TICK;
+    t = ahead(cleanSlotOf("ten_B"));
+    const old = dayDocId("ten_B", daysBefore(t, 120));
+    db.seed("publisher_days", old, { tenantId: "ten_B", day: daysBefore(t, 120), posts: {}, c: {} });
+    seedPublisher("pub_bbbbbbbbbbbb", "ten_B", { nextCheckAt: new Date(t - 1000).toISOString() });
+    await refreshBrandDue({ tenantId: "ten_B", region: "us", source: "system" }, { db });
+    const listTenants = (status: string) => async () => [brand("ten_B", { status } as Partial<Tenant>)];
+    expect(await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants: listTenants("suspended") })).toMatchObject({ brands: 0, due: 0, checks: 0, cleaned: 1 });
+    expect(db.raw("publisher_days", old)).toBeUndefined();
+    // Started again, the check that was due runs.
+    expect(await runPublisherChecks({ deadlineMs: t + 40_000 }, { ...deps, listTenants: listTenants("active") })).toMatchObject({ brands: 1, checks: 1 });
+  });
+
   it("costs one small read for a brand with nothing due, and reads its publishers once one is", async () => {
     seedPublisher("pub_aaaaaaaaaaaa", "ten_A", { nextCheckAt: new Date(SCAN + DAY).toISOString() });
     // The scan reads every brand and keeps its due record.

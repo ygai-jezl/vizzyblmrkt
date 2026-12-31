@@ -52,6 +52,17 @@ export interface SignupResult {
   totalSignups: number;
 }
 
+/**
+ * An address with a friend's code on it, where a browser tells the page about it: in front of any #, and in
+ * place of a `ref` the address has already. The rest stays as the brand wrote it.
+ */
+function withCode(address: string, token: string): string {
+  const [page = "", ...fragment] = address.split("#");
+  const [path = "", ...query] = page.split("?");
+  const own = query.join("?").split("&").filter((part) => part && !/^ref(=|$)/.test(part));
+  return `${path}?${[...own, `ref=${token}`].join("&")}${fragment.length ? `#${fragment.join("#")}` : ""}`;
+}
+
 function buildReferralLink(
   campaign: Campaign,
   token: string,
@@ -60,19 +71,26 @@ function buildReferralLink(
   referralPageUrl?: string | null,
 ): string {
   // A sign-up from a part on the brand's own page shares that page.
-  if (referralPageUrl) {
-    const sep = referralPageUrl.includes("?") ? "&" : "?";
-    return `${referralPageUrl}${sep}ref=${token}`;
-  }
+  if (referralPageUrl) return withCode(referralPageUrl, token);
   // A custom waitlist URL is the customer's own page (origin-resolved); only the
   // platform-hosted fallback needs the tenant hint to resolve on the shared host.
-  if (campaign.waitlistUrlLocation) {
-    const base = campaign.waitlistUrlLocation;
-    const sep = base.includes("?") ? "&" : "?";
-    return `${base}${sep}ref=${token}`;
-  }
+  if (campaign.waitlistUrlLocation) return withCode(campaign.waitlistUrlLocation, token);
   const base = `${hostedPageBaseUrl ?? ""}/waitlist/${campaign.id}?ref=${token}`;
   return appendTenantParam(base, tenantId);
+}
+
+/**
+ * The friend's code somebody came by, kept only when it is somebody's in this launch. An address can say
+ * `?ref=` of its own, and a code from the brand's other launch credits nobody here: neither is a friend, so
+ * neither counts as one in Insights. A read that fails keeps it: it never turns somebody away, and the
+ * credit looks again.
+ */
+async function friendsCode(ctx: TenantContext, campaignId: string, sent: string | undefined, db?: FirestoreLike): Promise<string | null> {
+  if (!sent) return null;
+  const found = await forTenant(ctx, db)
+    .signups.find({ where: [["campaignId", "==", campaignId], ["referralToken", "==", sent]], limit: 1 })
+    .catch(() => null);
+  return found?.length === 0 ? null : sent;
 }
 
 function buildAnswers(campaign: Campaign, input: SignupInput): Answer[] | undefined {
@@ -132,7 +150,7 @@ export async function createSignup(
       opts.tenantId,
       opts.referralPageUrl,
     ),
-    referredBySignupToken: input.referredBySignupToken ?? null,
+    referredBySignupToken: await friendsCode(ctx, campaign.id, input.referredBySignupToken, opts.db),
     verificationToken,
     score: computeScore(0, campaign.spotsToMoveUponReferral),
     removedDate: null,

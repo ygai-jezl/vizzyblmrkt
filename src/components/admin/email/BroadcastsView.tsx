@@ -319,6 +319,11 @@ export function BroadcastsView({
                           {fmtWhen(b.scheduledAt)}
                         </span>
                       ) : null}
+                      {b.status === "failed" && b.lastError ? (
+                        <span className="mt-1 block max-w-xs text-xs text-neutral-600 dark:text-neutral-400">
+                          {broadcastErrorText(b.lastError, b.audienceMode ?? "launch", ideas)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-neutral-500">
                       {b.stats?.openRate != null

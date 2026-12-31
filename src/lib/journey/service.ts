@@ -1,20 +1,22 @@
 import type { TenantContext } from "@/lib/tenant";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
 import type { Journey, JourneyGraph, JourneyStatus } from "@/lib/types/journey";
 import {
   activateJourney,
   processEmailJobs,
   validateJourneyGraph,
 } from "@/lib/email/delivery";
-import { releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
+import { countHeldJourneySteps, endLongOverdueSteps, releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
 import { legacyEditorMode } from "./flags";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { pairDraft } from "@/lib/aiDrafts/keep";
 import { launchGraphParts } from "@/lib/aiDrafts/places/launch";
 import { launchDraftId } from "@/lib/types/aiDraft";
-import type { WaitlistReleaseSummary } from "@/lib/lifecycle/waitlist/enrol";
+import { countHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "@/lib/lifecycle/waitlist/enrol";
+import type { LifecycleJourney } from "@/lib/types/lifecycle";
 
 /**
  * Journey persistence service — the single source of truth for saving and
@@ -89,7 +91,7 @@ export type SetJourneyStateResult =
       enqueued?: number;
       /** People who were waiting while it was paused (engine move D1). */
       held?: ReleaseSummary;
-      /** A launch on the lifecycle engine: people who waited there (engine move). */
+      /** People who waited on the lifecycle engine (engine move). */
       moved?: WaitlistReleaseSummary;
       result?: { processed: number; done: number; failed: number };
     }
@@ -137,15 +139,50 @@ export async function setJourneyState(
     return { ok: false, error: "journey_invalid", reason: valid.reason };
   }
 
-  await repo.journeys.update(id, { status: "active", updatedAt: now });
+  const moved = campaignFirst ? await turnOnOtherEngine(ctx, campaignFirst, db) : undefined;
+  // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
+  const overdue = await endLongOverdueSteps(ctx, journey, { db });
+  await repo.journeys.update(id, { status: "active", keepsPlaces: null, updatedAt: now });
   const fresh = (await repo.journeys.getById(id))!;
   // Vizzy's emails paired with what the team turned on, the first time (AI_DRAFTS_KEPT_ENABLED; soft).
   await pairDraft(ctx, { id: launchDraftId(id), parts: () => launchGraphParts(fresh.graph), trigger: "turn_on", keptBefore: now }, { db });
   // People who waited while it was paused carry on first, then anyone new joins.
   const held = await releaseHeldJourneySteps(ctx, fresh, { db });
+  held.expired += overdue;
   const { enqueued } = await activateJourney(ctx, fresh, db);
   const result = await processEmailJobs(ctx, 25, db);
-  return { ok: true, status: "active", enqueued, held, result };
+  return { ok: true, status: "active", enqueued, held, ...(moved ? { moved } : {}), result };
+}
+
+/**
+ * A launch on the original engine can have a journey on the lifecycle engine too: its rehearsal, or
+ * the people finishing there since it was switched back. Archiving the launch, and starting a stopped
+ * brand again, pause both, so turning its emails on turns on both. This is that other one, when they
+ * were paused together. One whose rehearsal has ended stays off, and so does one somebody paused on
+ * its own page.
+ */
+async function pausedOnOtherEngine(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine">, db?: FirestoreLike): Promise<LifecycleJourney | null> {
+  const other = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
+  if (other?.status !== "paused" || !other.pausedWithLaunch || !other.publishedVersion) return null;
+  return campaign.waitlistEngine === "rehearsal" || other.deliveryMode === "live" ? other : null;
+}
+
+/**
+ * Turn that one on, before the launch's own: if it fails, the launch still says its emails are off.
+ * Says who waited there, unless it is a rehearsal, whose emails nobody gets.
+ */
+async function turnOnOtherEngine(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike): Promise<WaitlistReleaseSummary | undefined> {
+  const other = await pausedOnOtherEngine(ctx, campaign, db);
+  const on = other ? await setLifecycleJourneyStatus(ctx, other.id, "active", { db }) : null;
+  return on?.ok && campaign.waitlistEngine !== "rehearsal" ? on.value.released : undefined;
+}
+
+/** How many people wait part way through a launch's paused welcome emails, on either engine: who turning them back on lets go. */
+export async function countWaitingForLaunch(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine">, db?: FirestoreLike): Promise<number> {
+  const newer =
+    campaign.waitlistEngine === "lifecycle" ? waitlistJourneyId(campaign.id) : campaign.waitlistEngine === "rehearsal" ? null : (await pausedOnOtherEngine(ctx, campaign, db))?.id;
+  const [there, here] = await Promise.all([newer ? countHeldWaitlistEnrolments(ctx, newer, db) : 0, countHeldJourneySteps(ctx, campaign.id, db)]);
+  return there + here;
 }
 
 /**
@@ -170,7 +207,7 @@ async function setMovedLaunchState(
   const now = new Date().toISOString();
 
   if (action === "pause") {
-    if (moved && moved.status === "active") await setLifecycleJourneyStatus(ctx, moved.id, "paused", { db });
+    if (moved && moved.status === "active") await setLifecycleJourneyStatus(ctx, moved.id, "paused", { db, withLaunch: true });
     if (original?.status === "active") await repo.journeys.update(original.id, { status: "paused", updatedAt: now });
     return { ok: true, status: "paused" };
   }
@@ -182,8 +219,10 @@ async function setMovedLaunchState(
   }
   let held: ReleaseSummary | undefined;
   if (original?.status === "paused" && !original.retiredAt) {
-    await repo.journeys.update(original.id, { status: "active", updatedAt: now });
+    const overdue = await endLongOverdueSteps(ctx, original, { db });
+    await repo.journeys.update(original.id, { status: "active", keepsPlaces: null, updatedAt: now });
     held = await releaseHeldJourneySteps(ctx, { ...original, status: "active" }, { db });
+    held.expired += overdue;
   }
   const result = await processEmailJobs(ctx, 25, db);
   return { ok: true, status: "active", enqueued: 0, ...(held ? { held } : {}), ...(movedRelease ? { moved: movedRelease } : {}), result };

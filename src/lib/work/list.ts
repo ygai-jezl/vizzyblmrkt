@@ -4,7 +4,8 @@ import { dayIn } from "./schedule";
 import { dayOf } from "./words";
 import { lookWords, WORK_STATUS_TONE, winLine, type WorkTone } from "./screenWords";
 import { LIST_KINDS, LIST_STATUSES, type WorkFilters } from "./inputs";
-import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
+import { WORK_REVIEW_COPY } from "./reviewCards";
+import { isClosedStatus, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_STATUS_LABEL } from "./words";
 import type { TaskMention } from "./service";
 import type { AgentChip } from "./taskAgents";
@@ -91,7 +92,7 @@ export interface WorkRow {
   status: WorkStatus;
   statusLabel: string;
   tone: WorkTone;
-  /** Done or Dropped and off the Open list. */
+  /** Done or Dropped, with no check due: drawn grey. */
   closed: boolean;
   mustHave: boolean;
   fromVizzy: boolean;
@@ -128,7 +129,7 @@ export interface RowView {
 
 const isOpenStatus = (s: WorkStatus) => s !== "done" && s !== "dropped";
 
-/** What a row's Check column says. */
+/** What a row's Check column says. A measure's check that is due asks its question: the work is done, so nothing is late. */
 export function rowCheck(v: RowView, timeZone: string, now: Date): RowCheck | null {
   const t = v.task;
   const c = t.check;
@@ -137,7 +138,7 @@ export function rowCheck(v: RowView, timeZone: string, now: Date): RowCheck | nu
     if (v.due) {
       const since = c.at ? dayIn(c.at, timeZone) : null;
       const today = dayIn(now, timeZone);
-      const label = c.kind === "after_task" ? "Due now" : since && since < today ? `Due since ${dayOf(c.at!, timeZone)}` : "Due today";
+      const label = measure ? WORK_REVIEW_COPY.didItWork : c.kind === "after_task" ? "Due now" : since && since < today ? `Due since ${dayOf(c.at!, timeZone)}` : "Due today";
       return { label, due: true, measure, forecast: false };
     }
     if (!t.open && !measure) return null;
@@ -180,7 +181,7 @@ export function rowOf(v: RowView, o: { timeZone: string; now: Date; ideaName?: (
     status: t.status,
     statusLabel: WORK_STATUS_LABEL[t.status],
     tone: WORK_STATUS_TONE[t.status],
-    closed: !onOpenList(t, o.now),
+    closed: isClosedStatus(t.status) && !v.due,
     mustHave: t.mustHave,
     fromVizzy: v.fromVizzy,
     prs: t.typedLinks.flatMap((l) => (l.kind === "pull_request" ? [prChip(l, v.delivery ?? null)] : [])),

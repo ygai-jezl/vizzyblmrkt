@@ -191,6 +191,11 @@ export const JourneySchema = z.object({
    * nothing and isn't turned back on with the launch's welcome emails.
    */
   retiredAt: z.string().nullable().optional(),
+  /**
+   * Paused as a stopped brand was started again (src/lib/journey/hold.ts): a step that comes due
+   * waits for somebody to turn it on, whatever WAITLIST_JOURNEY_HOLD_ON_PAUSE says.
+   */
+  keepsPlaces: z.boolean().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

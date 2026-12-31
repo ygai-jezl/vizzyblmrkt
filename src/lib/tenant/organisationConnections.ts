@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { getDb, isAlreadyExists } from "./firestore";
+import { getDb, isAlreadyExists, isNotFound } from "./firestore";
 import { databaseIdForRegion, REGION_CONFIGS } from "./region";
 import { forTenant } from "./repository";
 import { TenantIsolationError, TenantValidationError } from "./errors";
@@ -82,6 +82,21 @@ export function provisionedRegions(): Region[] {
   return Object.values(REGION_CONFIGS)
     .filter((c) => c.provisioned)
     .map((c) => c.code);
+}
+
+/**
+ * What `read` finds in a region, or `none` when this copy has no database there. A copy set up without
+ * the regions add-on has only its own, and Firestore answers NOT_FOUND to any query of a database that
+ * was never made. That is an answer, not silence: every other failure still throws. For queries and
+ * deletes only, since an update answers the same for a record that is gone.
+ */
+export async function ifRegionIsHere<T>(none: T, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (isNotFound(err)) return none;
+    throw err;
+  }
 }
 
 /** `ocn_` and 20 random base32 characters. */
@@ -213,7 +228,7 @@ export async function findOrganisationConnection(organisationId: string, id: str
  * `connectorId` when given), newest first. Every page is read (ordered by document id), so a
  * caller that clears an id for reuse, a purge or a cap never takes a full page for the whole list.
  * A region that can't be read throws: a purge or a sweep must never take one region's silence for
- * "none".
+ * "none". One this copy has no database in has none (ifRegionIsHere).
  */
 export async function listOrganisationConnections(
   organisationId: string,
@@ -223,20 +238,22 @@ export async function listOrganisationConnections(
   if (!organisationId) return [];
   const out: OrganisationConnection[] = [];
   for (const region of provisionedRegions()) {
-    let after: string | null = null;
-    for (;;) {
-      let q: QueryLike = regionStore(region, stores).collection(ORGANISATION_CONNECTIONS).where(ORG_FIELD, "==", organisationId);
-      if (opts.connectorId) q = q.where("connectorId", "==", opts.connectorId);
-      q = q.orderBy("__name__", "asc");
-      if (after) q = q.startAfter(after);
-      const snap = await q.limit(LIST_PAGE).get();
-      for (const d of snap.docs) {
-        const c = parseStored(organisationId, d.id, d.data());
-        if (c) out.push(c);
+    await ifRegionIsHere(undefined, async () => {
+      let after: string | null = null;
+      for (;;) {
+        let q: QueryLike = regionStore(region, stores).collection(ORGANISATION_CONNECTIONS).where(ORG_FIELD, "==", organisationId);
+        if (opts.connectorId) q = q.where("connectorId", "==", opts.connectorId);
+        q = q.orderBy("__name__", "asc");
+        if (after) q = q.startAfter(after);
+        const snap = await q.limit(LIST_PAGE).get();
+        for (const d of snap.docs) {
+          const c = parseStored(organisationId, d.id, d.data());
+          if (c) out.push(c);
+        }
+        if (snap.docs.length < LIST_PAGE) break;
+        after = snap.docs[snap.docs.length - 1]!.id;
       }
-      if (snap.docs.length < LIST_PAGE) break;
-      after = snap.docs[snap.docs.length - 1]!.id;
-    }
+    });
   }
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
@@ -285,6 +302,7 @@ export async function pageRegionOrganisationConnections(
 /**
  * Every organisation's connections in one region, every page, with the ids of stored records that
  * don't parse, so the organisation purge and the reseal count them as left rather than skip them.
+ * None in a region this copy has no database in (ifRegionIsHere).
  */
 export async function scanRegionOrganisationConnections(
   region: Region,
@@ -293,14 +311,16 @@ export async function scanRegionOrganisationConnections(
 ): Promise<{ records: OrganisationConnection[]; unreadable: string[] }> {
   const records: OrganisationConnection[] = [];
   const unreadable: string[] = [];
-  let after: string | null = null;
-  for (;;) {
-    const page = await pageRegionOrganisationConnections(region, { connected: opts.connected, after }, stores);
-    records.push(...page.records);
-    unreadable.push(...page.unreadable);
-    if (!page.full || !page.last) break;
-    after = page.last;
-  }
+  await ifRegionIsHere(undefined, async () => {
+    let after: string | null = null;
+    for (;;) {
+      const page = await pageRegionOrganisationConnections(region, { connected: opts.connected, after }, stores);
+      records.push(...page.records);
+      unreadable.push(...page.unreadable);
+      if (!page.full || !page.last) break;
+      after = page.last;
+    }
+  });
   return { records, unreadable };
 }
 

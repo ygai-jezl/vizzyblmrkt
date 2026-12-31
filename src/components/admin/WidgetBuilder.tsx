@@ -9,7 +9,7 @@ import {
   type WidgetMode,
   type WidgetType,
 } from "@/lib/widget/types";
-import { buildEmbedSnippet } from "@/lib/widget/snippet";
+import { buildEmbedSnippet, EMBED_ATTR } from "@/lib/widget/snippet";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 import {
   buildPreviewUrl,
@@ -51,6 +51,16 @@ type Tab = "design" | "social";
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+/** Under a sign-up form's code to copy: a friend's link opens the Waitlist URL, and needs nothing else set on the page. */
+function ReferralLine({ own }: { own: string }) {
+  return (
+    <p className="text-xs text-neutral-500">
+      Set your {own} Waitlist URL in Settings to the page with this form, and referral links work by themselves: the form reads the
+      code after ?ref= in the address. To set the code yourself, add{" "}
+      <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">{EMBED_ATTR.ref}</code>.
+    </p>
+  );
+}
 /** Stable per-row id so React keys survive add/remove (no focus loss). */
 const uid = () => crypto.randomUUID();
 
@@ -673,9 +683,7 @@ function DesignTab({
         <code>{snippet}</code>
       </pre>
       <p className="text-xs text-neutral-500">{pasteLine}</p>
-      <p className="text-xs text-neutral-500">
-        Add <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">data-vizzybl-ref</code> to pass a referral token through.
-      </p>
+      {mode === "CHECK" ? null : <ReferralLine own={w.own} />}
     </section>
   ) : (
     <section className="space-y-2">
@@ -695,12 +703,9 @@ function DesignTab({
       </pre>
       <p className="text-xs text-neutral-500">
         Paste this where you want the widget to appear. The loader turns the div
-        into a self-resizing iframe. Add{" "}
-        <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">
-          data-vizzybl-ref
-        </code>{" "}
-        to pass a referral token through.
+        into a self-resizing iframe.
       </p>
+      {mode === "CHECK" ? null : <ReferralLine own={w.own} />}
     </section>
   );
 
@@ -942,7 +947,7 @@ function DesignTab({
         {/* Live preview */}
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">Live preview</h2>
-          <div className="sticky top-4 rounded-lg border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
+          <div className="sticky top-16 rounded-lg border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/40">
             <iframe
               key={previewUrl}
               src={previewUrl}

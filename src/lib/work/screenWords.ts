@@ -142,7 +142,7 @@ export const WORK_COPY = {
   noBrand: "This brand isn't active, so Work can't show its tasks.",
   taskRegionsDown: "Work couldn't read every region just now, so a task this one names may be missing.",
   afterTaskDone: "The task it waited for is done.",
-  listOrder: "Checks due first, then Must have, then last changed. A done task stays while its check is due.",
+  listOrder: "Checks due first, then Must have, then last changed. Done tasks that ask if they worked are under Checks due.",
   noMatch: "No tasks match these filters.",
   foot: "Work holds the tasks people add, and each task keeps the decisions made on it. Your Path is on Home, and Review holds decisions to make.",
   importTitle: "Import your backlog",

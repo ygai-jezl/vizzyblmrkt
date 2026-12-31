@@ -18,12 +18,15 @@ export const BUILT_WORDS = {
  * A map an app builder's AI proposed, on Learn from repo and in Review. `label` is the builder's name;
  * without one, a builder this version doesn't know proposed it, and the words say only that an AI did.
  */
-export function proposedWords(label?: string | null): { from: string; badge: string; note: string; review: string } {
+export function proposedWords(label?: string | null): { from: string; badge: string; note: string; memberNote: string; review: string } {
   const who = label ? `${label}'s AI` : "an AI";
+  const proposed = `${label ? who : "An AI"} proposed these from your app.`;
   return {
     from: `Proposed by ${who}`,
     badge: `from ${who}`,
-    note: `${label ? who : "An AI"} proposed these from your app. Nothing changes until you tick what's right and add it to the catalog.`,
+    note: `${proposed} New ones come ticked, so untick what isn't right: nothing changes until you add the rest to the catalog.`,
+    /** For someone who can look and not add. */
+    memberNote: `${proposed} Nothing changes until an admin adds what's right to the catalog.`,
     review: `Proposed by ${who}, with no code behind it`,
   };
 }

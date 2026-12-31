@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand } from "@/lib/tenant/testing/brand";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { forTenant } from "@/lib/tenant";
 import { TenantCollection } from "@/lib/tenant/repository";
@@ -42,6 +43,7 @@ function request(auth: { keyId: string; secret: string } | null, body: unknown =
 
 async function setup(builtWith: typeof BASE44 | null = BASE44) {
   const db = new FakeFirestore();
+  seedBrand(db, ctx.tenantId, { region: ctx.region });
   const { connection, secret } = await createConnection(ctx, { name: "base44test", kind: "custom", builtWith }, db);
   let now = NOW;
   const deps: V2HttpDeps = { db, nowMs: () => now };

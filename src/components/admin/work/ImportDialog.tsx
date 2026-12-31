@@ -44,19 +44,18 @@ export function ImportDialog({ start, brands, wholeBusiness, onClose }: { start:
   const [text, setText] = useState("");
   const [file, setFile] = useState<string | null>(null);
   const [mapping, setMapping] = useState<Record<string, ImportField>>({});
-  const [brandId, setBrandId] = useState<string>(brands.length > 1 && wholeBusiness ? "none" : (brands[0]?.id ?? "none"));
+  const [brandId, setBrandId] = useState<string>(wholeBusiness ? "none" : (brands[0]?.id ?? "none"));
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [done, setDone] = useState<ImportDone | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const multi = brands.length > 1;
 
   const body = (mode: "preview" | "import", m = mapping) => ({
     mode,
     text,
     ...(file ? { file } : {}),
     ...(Object.keys(m).length ? { mapping: m } : {}),
-    ...(multi ? { brandId: brandId === "none" ? null : brandId } : {}),
+    ...(wholeBusiness ? { brandId: brandId === "none" ? null : brandId } : {}),
   });
 
   async function runPreview(m = mapping) {
@@ -166,7 +165,7 @@ export function ImportDialog({ start, brands, wholeBusiness, onClose }: { start:
               className={`${inputClass} font-mono text-xs`}
             />
           )}
-          {multi ? (
+          {wholeBusiness ? (
             <label className="flex flex-wrap items-center gap-2">
               <span className="text-neutral-600 dark:text-neutral-400">Rows with no Brand column are for</span>
               <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={`${inputClass} w-auto`}>
@@ -175,7 +174,7 @@ export function ImportDialog({ start, brands, wholeBusiness, onClose }: { start:
                     {b.name}
                   </option>
                 ))}
-                {wholeBusiness ? <option value="none">Whole business</option> : null}
+                <option value="none">Whole business</option>
               </select>
             </label>
           ) : null}

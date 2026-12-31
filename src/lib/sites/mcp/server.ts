@@ -8,10 +8,9 @@ import { noteWorkKeyUse } from "@/lib/work/keys/auth";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "@/lib/work/keys/words";
 import { HOSTING_INSTRUCTIONS } from "../built/words";
 import { isSitesMcpEnabled } from "../flags";
-import { hostsFor, productsToolsOn, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
+import { hostsFor, productsBuilderFor, runSitesTool, sitesToolsFor, type SitesAnswer, type SitesCall, type SitesDeps, type SitesTool } from "./tools";
 import { SERVER_TOOLS } from "./catalog";
-import { keyOpens } from "@/lib/work/keys/types";
-import { PRODUCTS_INSTRUCTIONS, SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
+import { PRODUCTS_FOR, SITES_CALL_WORDS, SITES_INSTRUCTIONS } from "./words";
 
 /**
  * POST /api/mcp/sites: YouGrow's Sites server for an AI editor (slice 4, SITES_MCP_ENABLED), in
@@ -99,12 +98,20 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
   const call: SitesCall = { key, brand, ctx, origin: lookOriginFrom(req.headers), deps, access: keyAccessOf(key, brand, deps) };
   // A hint only (SitesCall.base44AppId): anyone can send the header.
   if (isBase44McpEnabled()) call.base44AppId = base44AppId(req.headers.get("x-base44-app-id"));
+  const builder = productsBuilderFor(call);
+  const products = builder ? PRODUCTS_FOR[builder] : undefined;
   let used: string | null = null;
   const a = await serveMcp(
     { method: req.method, header: (n) => req.headers.get(n), body },
     {
       serverInfo: SERVER_INFO,
-      instructions: [SITES_INSTRUCTIONS, ...(hostsFor(call) ? [HOSTING_INSTRUCTIONS] : []), ...(productsToolsOn() && key.app === "base44" && keyOpens(key, "products") ? [PRODUCTS_INSTRUCTIONS] : [])].join(" "),
+      instructions: [
+        SITES_INSTRUCTIONS,
+        ...(hostsFor(call) ? [HOSTING_INSTRUCTIONS] : []),
+        ...(products ? [products.instructions] : []),
+        // Why the tool that proposes isn't among its tools: the person chose Read only, or the brand's plan only reads now.
+        ...(products?.words.readOnly && (await call.access()) !== "write" ? [products.words.readOnly] : []),
+      ].join(" "),
       tools: async () => {
         try {
           return (await sitesToolsFor(call, tools)).map(asMcpTool);

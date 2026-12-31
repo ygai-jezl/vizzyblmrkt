@@ -23,9 +23,12 @@ export interface BrandOption {
 export function BrandSwitcher({
   brands,
   collapsed,
+  onAdd,
 }: {
   brands: BrandOption[];
   collapsed: boolean;
+  /** Add Brand was pressed, also from the page it opens. */
+  onAdd?: () => void;
 }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -89,6 +92,7 @@ export function BrandSwitcher({
 
   function handleAddBrand() {
     setIsOpen(false);
+    onAdd?.();
     router.push("/admin/brands/new");
   }
 
@@ -122,7 +126,7 @@ export function BrandSwitcher({
       {isOpen ? (
         <div
           role="listbox"
-          className="absolute left-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-900"
+          className="absolute left-0 top-full z-50 mt-2 max-h-[calc(100dvh-4.5rem)] w-60 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1 shadow-lg dark:border-neutral-800 dark:bg-neutral-900"
         >
           <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
             Switch Brand

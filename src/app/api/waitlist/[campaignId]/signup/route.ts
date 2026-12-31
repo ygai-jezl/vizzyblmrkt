@@ -43,7 +43,8 @@ import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { checkPageRequest, pageKeyFromUrl, pagePreflight, pageRefusal, withPageCors, type PageCheck } from "@/lib/sites/cors";
 import { isPageLimited } from "@/lib/sites/limits";
 import { isPagesOrigin } from "@/lib/sites/built/hosts";
-import { isLocalOrigin, pageAddress } from "@/lib/sites/origins";
+import { isLocalOrigin, keptAddress, pageAddress, pageOrigins } from "@/lib/sites/origins";
+import { brandPageAddresses } from "@/lib/sites/tagVerify";
 import { createTestSignup, dropTestSignup, markTestEmailed, testSharePayload } from "@/lib/sites/testSignups";
 import { isTeamAddress } from "@/lib/team/address";
 import type { Campaign } from "@/lib/types/campaign";
@@ -257,9 +258,13 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
       : false;
 
   // A page's own fields stay out of the record: only its checked address is kept.
-  const { pageUrl: _pageUrl, test: _test, ...input } = parsed.data as typeof parsed.data & { pageUrl?: string; test?: boolean };
+  const { pageUrl: _pageUrl, test: _test, referrerUrl: cameFrom, ...input } = parsed.data as typeof parsed.data & { pageUrl?: string; test?: boolean };
+  // Where they came from is kept as a visit keeps it: the page around an embed with its path on one of the
+  // brand's verified domains, and any other address as its site alone. A part names its page itself.
+  const ownPages = page ? [] : pageOrigins(brandPageAddresses(tenant), [platformOrigin(), origin]);
+  const referrerUrl = cameFrom ? keptAddress(cameFrom, ownPages) : null;
   const extra = { ...(words ?? {}), ...(pageUrl ? { pageUrl } : {}) };
-  const result = await createSignup(ctx, campaign, input, {
+  const result = await createSignup(ctx, campaign, { ...input, ...(referrerUrl ? { referrerUrl } : {}) }, {
     // A link only list always asks people to confirm, whatever its settings say.
     ...(campaign.linkOnly || askToConfirm ? { requireVerification: true } : {}),
     hostedPageBaseUrl: appOrigin,
@@ -350,13 +355,13 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
   if (
     !result.alreadyJoined &&
     result.signup.status === "verified_active" &&
-    parsed.data.referredBySignupToken
+    result.signup.referredBySignupToken
   ) {
     try {
       await creditReferral(
         ctx,
         campaign.id,
-        parsed.data.referredBySignupToken,
+        result.signup.referredBySignupToken,
         result.signup.referralToken,
         campaign.spotsToMoveUponReferral,
       );
@@ -364,7 +369,7 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
       // Best-effort: never block the signup on referral attribution. Log so a
       // dropped credit is observable (transient Firestore/contention error).
       console.warn(
-        `referral credit failed for campaign=${campaign.id} referrer=${parsed.data.referredBySignupToken}:`,
+        `referral credit failed for campaign=${campaign.id} referrer=${result.signup.referredBySignupToken}:`,
         err,
       );
     }

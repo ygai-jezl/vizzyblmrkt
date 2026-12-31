@@ -1,15 +1,16 @@
 import { forTenant, type TenantContext } from "@/lib/tenant";
+import type { LifecycleJourney } from "@/lib/types/lifecycle";
 import { versionDocId } from "../enrol";
-import { backfillWaitlistJourney } from "./enrol";
+import { backfillWaitlistJourney, releaseLeftParked } from "./enrol";
 import { reconcileWaitlistDrains } from "./engineSwitch";
 import { isWaitlistEngineEnabled } from "./flags";
 import { drainWaitlistTenant, type WaitlistDrainResult, type WaitlistRunnerDeps } from "./runner";
 
 /**
  * One tenant's share of the lifecycle tick for waitlist journeys (engine move):
- * send what's due, carry on any first-publish backfill, and retire moved
- * launches' original journeys once nobody is left on them. Nothing runs while
- * the engine's kill switch is off.
+ * send what's due, let go of anyone left waiting in a journey that is on, carry
+ * on any first-publish backfill, and retire moved launches' original journeys
+ * once nobody is left on them. Nothing runs while the engine's kill switch is off.
  */
 
 export interface WaitlistTickResult extends WaitlistDrainResult {
@@ -35,7 +36,12 @@ export async function runWaitlistTick(
   };
   let backfilled = 0;
   if (clock() < deadline) {
-    backfilled = await continueBackfills(ctx, deps, deadline).catch((err) => (warn("backfill")(err), 0));
+    // Read after the drain, so a journey turned on while it ran shows as on.
+    const journeys = await forTenant(ctx, deps.db)
+      .lifecycleJourneys.find({ where: [["connectionId", "==", ""]], limit: 200 })
+      .catch((err) => (warn("journeys")(err), []));
+    await releaseLeftParked(ctx, journeys, { now: clock(), db: deps.db, goOn: () => clock() < deadline }).catch(warn("release"));
+    backfilled = await continueBackfills(ctx, journeys, deps, deadline).catch((err) => (warn("backfill")(err), 0));
   }
   let retired = 0;
   if (clock() < deadline) {
@@ -44,12 +50,10 @@ export async function runWaitlistTick(
   return { ...drained, backfilled, retired };
 }
 
-async function continueBackfills(ctx: TenantContext, deps: WaitlistRunnerDeps, deadline: number): Promise<number> {
+async function continueBackfills(ctx: TenantContext, journeys: readonly LifecycleJourney[], deps: WaitlistRunnerDeps, deadline: number): Promise<number> {
   const clock = deps.now ?? Date.now;
   const repo = forTenant(ctx, deps.db);
-  const running = (await repo.lifecycleJourneys.find({ where: [["connectionId", "==", ""]], limit: 200 })).filter(
-    (j) => j.backfill?.status === "running" && j.publishedVersion !== null && j.audience?.kind === "waitlist",
-  );
+  const running = journeys.filter((j) => j.backfill?.status === "running" && j.publishedVersion !== null && j.audience?.kind === "waitlist");
   let enrolled = 0;
   for (const j of running) {
     if (clock() >= deadline || j.audience?.kind !== "waitlist") break;

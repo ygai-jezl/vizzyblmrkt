@@ -315,7 +315,14 @@ export function CampaignSettingsForm({
     .map((d) => d.domain);
 
   return (
-    <form onSubmit={onSubmit} className="space-y-8">
+    // Save changes stays at the foot of the window: a field reached with Tab stops above its bar, which is
+    // taller (max-h-32 of reasons) after a save that was turned down. The browser itself brings only the
+    // caret of a text box into view, not the box.
+    <form
+      onSubmit={onSubmit}
+      onKeyUp={(e) => e.key === "Tab" && (e.target as Element).scrollIntoView({ block: "nearest" })}
+      className={`space-y-8 ${errors.length > 0 ? "[&_*]:scroll-mb-56" : "[&_*]:scroll-mb-20"}`}
+    >
       <Section title="Basics" description="The waitlist name and what each signup must provide.">
         <TextField
           label="Waitlist name"
@@ -639,7 +646,7 @@ export function CampaignSettingsForm({
                   value={q.question_value}
                   onChange={(e) => updateQuestion(i, { question_value: e.target.value })}
                   placeholder="Question text"
-                  className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                  className="w-full min-w-0 flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                 />
                 <button
                   type="button"
@@ -694,27 +701,32 @@ export function CampaignSettingsForm({
         </div>
       </Section>
 
-      {errors.length > 0 ? (
-        <ul className="space-y-1 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-400">
-          {errors.map((e, i) => (
-            <li key={i}>{e}</li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="sticky bottom-0 flex items-center gap-4 border-t border-neutral-200 bg-white/80 py-4 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/80">
-        <button
-          type="submit"
-          disabled={status === "saving" || !dirty}
-          className="rounded-md bg-neutral-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
-        >
-          {status === "saving" ? "Saving…" : "Save changes"}
-        </button>
-        {status === "saved" && !dirty ? (
-          <span className="text-sm text-green-600 dark:text-green-400">Saved.</span>
-        ) : dirty ? (
-          <span className="text-sm text-neutral-500">Unsaved changes.</span>
+      <div className="sticky bottom-0 border-t border-neutral-200 bg-white/80 py-4 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/80 [&_*]:!scroll-mb-0">
+        {/* In the bar, so a save that is turned down says why wherever on the page it was pressed. */}
+        {errors.length > 0 ? (
+          <ul
+            role="alert"
+            className="mb-3 max-h-32 space-y-1 overflow-y-auto rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-400"
+          >
+            {errors.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
         ) : null}
+        <div className="flex items-center gap-4">
+          <button
+            type="submit"
+            disabled={status === "saving" || !dirty}
+            className="rounded-md bg-neutral-900 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+          >
+            {status === "saving" ? "Saving…" : "Save changes"}
+          </button>
+          {status === "saved" && !dirty ? (
+            <span className="text-sm text-green-600 dark:text-green-400">Saved.</span>
+          ) : dirty ? (
+            <span className="text-sm text-neutral-500">Unsaved changes.</span>
+          ) : null}
+        </div>
       </div>
     </form>
   );

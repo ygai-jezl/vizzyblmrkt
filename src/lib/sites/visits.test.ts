@@ -7,7 +7,7 @@ const recordWidgetView = vi.fn(async () => true);
 vi.mock("@/lib/analytics/bigquery", () => ({ recordWidgetView: (...a: unknown[]) => recordWidgetView(...(a as [])) }));
 
 import { describeVisit, ingestVisit, VISITS_PER_LAUNCH_PER_MINUTE } from "./visits";
-import { __resetSeenPages, launchPageId } from "./launchPages";
+import { __resetSeenPages, launchPageId, NEW_SEEN_PER_HOUR } from "./launchPages";
 import { fixedWindowExceeded, pageKeyOf } from "@/lib/analytics/viewIngest";
 
 // Counting a visit once, for the hosted page, the parts and the embed.
@@ -74,14 +74,29 @@ describe("ingestVisit", () => {
     expect(JSON.stringify(row)).not.toContain("email=");
   });
 
-  it("counts a page by itself only once it is on the list, other until then", async () => {
-    const db = world();
-    const visit = { kind: "page" as const, input: { ua: CHROME, page: PAGE }, headers: EDGE_HEADERS };
-    await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW, pageOrigins: VERIFIED });
-    await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW + 61_000, pageOrigins: VERIFIED });
+  const visitsByPage = async (db: FirestoreLike) => {
     const pages: Record<string, number> = {};
     for (const r of await day(db, "spring")) for (const [k, n] of Object.entries(r.pages ?? {})) pages[k] = (pages[k] ?? 0) + n;
-    expect(pages).toEqual({ other: 1, [pageKeyOf(PAGE)]: 1 });
+    return pages;
+  };
+
+  it("counts a page by itself from its first visit, which puts it on the list", async () => {
+    const db = world();
+    const visit = { kind: "page" as const, input: { ua: CHROME, page: PAGE }, headers: EDGE_HEADERS };
+    expect(await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW, pageOrigins: VERIFIED })).toMatchObject({ page: pageKeyOf(PAGE) });
+    await ingestVisit(CTX, "spring", visit, { bq: false, db, nowMs: NOW + 61_000, pageOrigins: VERIFIED });
+    expect(await visitsByPage(db)).toEqual({ [pageKeyOf(PAGE)]: 2 });
+  });
+
+  it("counts a page the list has no room for yet under other", async () => {
+    const db = world();
+    // More new pages in an hour than a list takes: made-up ones can't crowd real ones off the card.
+    for (let i = 0; i <= NEW_SEEN_PER_HOUR; i += 1) {
+      await ingestVisit(CTX, "spring", { kind: "embed", input: { ua: CHROME, ref: `https://fernhill.example/journal/${i}` }, headers: EDGE_HEADERS }, { bq: false, db, nowMs: NOW + i, pageOrigins: VERIFIED });
+    }
+    const pages = await visitsByPage(db);
+    expect(pages.other).toBe(1);
+    expect(Object.keys(pages)).toHaveLength(NEW_SEEN_PER_HOUR + 1);
   });
 
   it("keeps only the origin of a page off the brand's verified domains, and never lists it", async () => {

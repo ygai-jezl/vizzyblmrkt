@@ -6,6 +6,7 @@ import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listContentPlans } from "@/lib/tenant/workspaceContent";
 import { siteOf, sitesOf, tenantDomains } from "@/lib/knowledge/site";
+import { withinTimeOr } from "@/lib/security/timeLimit";
 import { indexedSitePages } from "@/lib/knowledge/sitePages";
 import { fetchHomepage, type Homepage } from "@/lib/content/create/homepage";
 import { stripFenceDelimiters } from "@/lib/content/create/siteText";
@@ -447,7 +448,7 @@ export async function proposeBrandMap(
   if (!found) return { ok: false, status: 502, error: "research_failed" };
 
   const firstParty = fold([knowledgeText, siteText, ...pages.map((p) => p.title), ...typedNames].join("\n"));
-  const profiles = home ? profileLinksFromHtml(home.html, home.baseUrl, [...domains, site]) : [];
+  const profiles = home ? withinTimeOr(() => profileLinksFromHtml(home.html, home.baseUrl, [...domains, site]), [], "a home page's profile links") : [];
   const items = checkProposal(proposal, { current: args.current, firstParty, pages, profiles, brandName, site, ...(args.scale ? { scale: { known: args.scale.known } } : {}) });
   // AI credits: research that answered counts once, a larger run at its own price.
   await countAction(ctx, args.scale ? "brand_map_large" : "research_google", 1, { db: deps.db });

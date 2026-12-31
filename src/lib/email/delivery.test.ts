@@ -7,6 +7,7 @@ import {
   cancelScheduledBroadcast,
   processEmailJobs,
   processEmailJobsForAllTenants,
+  OWED_JOB_TYPES,
 } from "./delivery";
 import { enqueueEmailJob } from "./jobs";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -649,6 +650,66 @@ describe("processEmailJobsForAllTenants (multi-tenant fan-out)", () => {
       syncStats: async () => {},
     });
     expect(limits).toEqual([7]);
+  });
+});
+
+describe("a stopped brand's queue (Work task 81)", () => {
+  const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
+  const NOW = Date.parse("2026-12-28T09:00:00.000Z");
+  const past = new Date(NOW - 60_000).toISOString();
+  beforeEach(() => vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
+
+  function seed(db: FakeFirestore, id: string, type: string, payload: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    db.seed("email_jobs", id, { tenantId: "ten_A", campaignId: "", type, status: "pending", dedupeKey: id, scheduledAt: past, attempts: 0, claimedAt: null, payload, createdAt: past, ...extra });
+  }
+
+  it("erases the people who asked, one left half way too, and touches nothing else", async () => {
+    const db = new FakeFirestore();
+    for (const n of [1, 2]) {
+      db.seed("contacts", `ct_${n}`, { tenantId: "ten_A", email: null, companyId: null, campaigns: [] });
+      db.seed("email_sends", `s_${n}`, { tenantId: "ten_A", signupId: `none_${n}` });
+    }
+    const waiting = { broadcast: { broadcastId: "b1" }, journey_step: { journeyId: "j", nodeId: "n", signupId: "s" }, invite: { inviteId: "i" }, raise_update: { updateId: "u", signupId: "s" }, lifecycle: { signupId: "s" }, contact_enrich: { companyId: "c" }, person_repoint: { productUserId: "p" } };
+    for (const [type, payload] of Object.entries(waiting)) seed(db, `wait_${type}`, type, payload);
+    seed(db, "erase_1", "contact_erase", { contactId: "ct_1" });
+    // A worker that stopped half way through one, longer ago than its lease.
+    seed(db, "erase_2", "contact_erase", { contactId: "ct_2" }, { status: "processing", attempts: 1, claimedAt: new Date(NOW - 10 * 60_000).toISOString() });
+    // Another worker has this one now, and this one isn't due: both are left alone.
+    seed(db, "erase_busy", "contact_erase", { contactId: "ct_3" }, { status: "processing", attempts: 1, claimedAt: new Date(NOW - 60_000).toISOString() });
+    seed(db, "erase_later", "contact_erase", { contactId: "ct_4" }, { scheduledAt: new Date(NOW + 60_000).toISOString() });
+
+    const r = await processEmailJobs(ctx, 100, db, { deadlineAt: NOW + 60_000, only: OWED_JOB_TYPES });
+    expect(r).toEqual({ processed: 2, done: 2, failed: 0 });
+    expect(db.raw("contacts", "ct_1")).toBeUndefined();
+    expect(db.raw("contacts", "ct_2")).toBeUndefined();
+    expect(db.raw("email_jobs", "erase_1")).toMatchObject({ status: "done" });
+    expect(db.raw("email_jobs", "erase_busy")).toMatchObject({ status: "processing", attempts: 1 });
+    expect(db.raw("email_jobs", "erase_later")).toMatchObject({ status: "pending", attempts: 0 });
+    for (const type of Object.keys(waiting)) expect(db.raw("email_jobs", `wait_${type}`)).toMatchObject({ status: "pending", attempts: 0 });
+  });
+
+  it("never reads another brand's erase requests", async () => {
+    const db = new FakeFirestore();
+    db.seed("contacts", "ct_9", { tenantId: "ten_B", email: null, companyId: null, campaigns: [] });
+    seed(db, "erase_9", "contact_erase", { contactId: "ct_9" }, { tenantId: "ten_B" });
+    expect(await processEmailJobs(ctx, 100, db, { only: OWED_JOB_TYPES })).toMatchObject({ processed: 0 });
+    expect(db.raw("contacts", "ct_9")).toBeDefined();
+  });
+
+  it("is told apart in the scheduled run: only what it owes, and no broadcast stats", async () => {
+    const drains: Array<[string, readonly string[] | undefined]> = [];
+    const synced: string[] = [];
+    await processEmailJobsForAllTenants(50, {
+      listTenants: async () => [{ id: "ten_open", region: "us", status: "active" }, { id: "ten_stopped", region: "eu", status: "suspended" }, { id: "ten_trial", region: "us", status: "trial" }] as unknown as Tenant[],
+      drain: async (c, _limit, opts) => {
+        drains.push([c.tenantId, opts?.only]);
+        return { processed: 0, done: 0, failed: 0 };
+      },
+      syncStats: async (c) => synced.push(c.tenantId),
+    });
+    expect(drains).toEqual([["ten_open", undefined], ["ten_stopped", ["contact_erase"]], ["ten_trial", undefined]]);
+    expect(synced).toEqual(["ten_open", "ten_trial"]);
   });
 });
 

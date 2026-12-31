@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
+import { PHONE_EDGE_TO_EDGE, usePhoneShell } from "@/components/admin/nav/PhoneShell";
 import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { canvasFrame, type CanvasZoom } from "@/components/sites/editor/canvasFrame";
@@ -78,6 +79,7 @@ export function LooksCanvas({
   // Escape goes back, only from the canvas itself, so the Vizzy panel and ⌘K keep their own. The
   // canvas takes the keyboard when it opens with nothing else holding it.
   const rootRef = useRef<HTMLDivElement>(null);
+  const phone = usePhoneShell();
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -101,7 +103,7 @@ export function LooksCanvas({
   const outOfReach = (node: ReactNode) => <div {...INERT}>{node}</div>;
 
   return (
-    <div ref={rootRef} tabIndex={-1} data-yge-canvas="" data-yge-canvas-looks="" className="-mx-6 -my-6 flex h-[calc(100dvh-3rem)] min-h-[480px] flex-col outline-none">
+    <div ref={rootRef} tabIndex={-1} data-yge-canvas="" data-yge-canvas-looks="" className={`-mx-6 -my-6 flex h-[calc(100dvh-3rem)] min-h-[480px] flex-col outline-none${phone ? ` ${PHONE_EDGE_TO_EDGE}` : ""}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white px-4 py-2 dark:border-neutral-800 dark:bg-neutral-950">
         <Link href={back} aria-label={W.close} title={W.closeHint} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-900 dark:hover:text-white" data-yge-canvas-close="">
           <X size={18} aria-hidden="true" />

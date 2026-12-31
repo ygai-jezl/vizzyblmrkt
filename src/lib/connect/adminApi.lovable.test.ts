@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { seedBrand } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { createProductConnection, getConnectionDetail, patchConnection } from "./adminApi";
@@ -140,6 +141,7 @@ describe("a wrong secret from a Lovable app", () => {
   it("is noted for its steps to say so, and only while Lovable's switch is on", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A", { region: "eu" });
     const { connection, secret } = await make(db, { builtWith: "lovable" });
     expect((await call(db, connection.keyId, "ygs_not_this_one")).status).toBe(401);
     expect((await stored(db, connection.id)).health.lastWrongSecretAt).toBeTruthy();
@@ -156,6 +158,7 @@ describe("a wrong secret from a Lovable app", () => {
 
   it("goes when a new secret is made, and the new one works", async () => {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A", { region: "eu" });
     const { connection } = await make(db, { builtWith: "lovable" });
     await call(db, connection.keyId, "ygs_not_this_one");
     const { secret } = (await rotateConnectionSecret(ctxA, connection.id, db))!;

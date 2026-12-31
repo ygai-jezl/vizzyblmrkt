@@ -114,6 +114,8 @@ describe("what the page does next", () => {
     expect(mintPhase("google_only")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleOnly });
     expect(mintPhase("sign_in_again")).toEqual({ kind: "sign_in_again" });
     expect(mintPhase("address_updated")).toEqual({ kind: "stopped", message: AUTH_MESSAGES.googleAddressChanged });
+    expect(mintPhase("brand_stopped")).toEqual({ kind: "leaving", to: "/login" });
+    expect(mintPhase("brand_unreadable")).toEqual({ kind: "retry", message: AUTH_MESSAGES.brandUnreadable });
     expect(mintPhase("email_not_verified")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
     expect(mintPhase("error")).toEqual({ kind: "retry", message: AUTH_MESSAGES.somethingWentWrong });
   });

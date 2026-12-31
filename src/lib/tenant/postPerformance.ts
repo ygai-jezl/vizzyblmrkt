@@ -114,7 +114,7 @@ export async function writePostMeasurement(
   db?: FirestoreLike,
   opts: { late?: boolean } = {},
 ): Promise<void> {
-  // A backfilled old post is "late": its numbers are kept, but it stays out of reward baselines.
+  // A backfilled old post is "late", and so is one read long after its week: its numbers are kept, but it stays out of reward baselines.
   await regionalDb(ctx, db)
     .collection(POST_PERFORMANCE)
     .doc(id)

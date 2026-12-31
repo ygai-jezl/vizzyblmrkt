@@ -15,7 +15,7 @@ export const MAX_RELEASE_NOTE = 500;
 export type ReleaseNote = { kind: "note"; text: string } | { kind: "none" };
 
 const LINE_RE = /^\s*(?:[-*]\s*)?(?:\*\*|__)?release[ _-]?notes?(?:\*\*|__)?\s*:(?:\*\*|__)?\s*(.*)$/i;
-const HEADING_RE = /^\s{0,3}#{1,6}\s+(?:release[ _-]?notes?|changelog|what'?s new|for users|user[ -]facing(?: changes?)?)\s*:?\s*#*\s*$/i;
+const HEADING_RE = /^\s{0,3}#{1,6}\s+(?:release[ _-]?notes?|changelog|what'?s new|for users|user[ -]facing(?: changes?)?)\s*(?::\s*)?(?:#+\s*)?$/i;
 const ANY_HEADING_RE = /^\s{0,3}#{1,6}\s+\S/;
 const NONE_RE = /^(?:none|n\/?a|na|no|nothing|not user[ -]facing|-+|_+)\.?$/i;
 

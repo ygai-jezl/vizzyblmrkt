@@ -1,6 +1,7 @@
 import { C, H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
@@ -13,7 +14,8 @@ import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAG
  * src/lib/help/pages.ts): an AI app connects to YouGrow by its server's address and a sign in, with
  * no key to copy. It names Sites only while Sites' tools are on (SITES_MCP_ENABLED), as Work keys'
  * Connected apps box does, and suggesting a rule only while brands keep rules for their coding
- * agents (WORK_RULES_ENABLED, `workRules`). The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
+ * agents (WORK_RULES_ENABLED, `workRules`). It points an app built with Lovable to that builder's own page
+ * while its AI signs in (LOVABLE_MCP_ENABLED). The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
  * the full story of a connection is on Work keys' help (#connected-apps). Claude's and ChatGPT's
  * steps follow their own help pages, read 22 Dec 2026. It renders in the browser too (the How to
  * drawer), so it imports only words and plain data.
@@ -23,7 +25,7 @@ import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAG
 const URLS = workKeyUrls(ADDRESS_PLACEHOLDER);
 const days = (ms: number) => Math.round(ms / 86_400_000);
 
-export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), workRules = isWorkRulesEnabled() }: HelpBodyProps = {}) {
+export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), workRules = isWorkRulesEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
   // The server an app adds first: Sites while its tools are on, else Work, the only one there is.
   const first = sitesKeys ? "Sites" : "Work";
   return (
@@ -124,6 +126,12 @@ export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), s
         Most apps publish a page about themselves at their own web address, and the Allow screen shows that address. An app that registers
         itself instead shows <strong>{ALLOW_WORDS.unverified}</strong>, with where YouGrow sends you back.
       </P>
+      {builders.lovableAi ? (
+        <P>
+          Built your app with Lovable? Its AI signs in the same way, and can help with that app&apos;s connection too (
+          <Open href="/help/grow-your-lovable-app#lovable-ai">Let Lovable&apos;s AI propose your app&apos;s steps</Open>).
+        </P>
+      ) : null}
       {moreEditors && sitesKeys ? (
         <P>
           For Antigravity, Claude Code, Grok Build (Cursor) and VS Code, the lines to run are on an idea&apos;s Page &amp; widget tab (

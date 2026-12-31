@@ -175,6 +175,8 @@ export function keyNote(delivery: boolean): string {
 export function keyOpensLine(opens: readonly ("work" | "sites" | "products")[]): string {
   const work = opens.includes("work");
   const sites = opens.includes("sites");
+  if (work && sites && opens.includes("products"))
+    return "This key opens Work, Sites and Products: Work's tools here, and the Sites tools and the tools for this brand's product connections on YouGrow's Sites server.";
   if (sites && opens.includes("products")) return "This key opens Sites and Products: the Sites tools and the tools for this brand's product connections, on YouGrow's Sites server, not Work.";
   if (work && sites) return "This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.";
   if (sites) return "This key opens Sites only: the Sites tools on YouGrow's Sites server, not Work.";

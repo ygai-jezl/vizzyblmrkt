@@ -9,6 +9,17 @@ import {
   type SiteFontDeps,
 } from "./fontsFromWebsite";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return {
+    ...real,
+    withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms),
+    withinTimeOr: <T, F>(work: () => T, otherwise: F, what: string, ms?: number) => real.withinTimeOr(work, otherwise, what, limit.ms ?? ms),
+  };
+});
+
 const NOW = new Date("2026-10-19T12:00:00Z");
 
 /** A site made of a homepage and stylesheets by address; records every address asked for. */
@@ -26,6 +37,17 @@ function site(html: string, sheets: Record<string, string> = {}, google: string[
 }
 
 describe("detectSiteFonts", () => {
+  it("couldn't read a site whose page or stylesheet would hold the server for minutes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    limit.ms = 100;
+    expect(await detectSiteFonts("acme.test", site("<link ".repeat(400_000)).deps, NOW)).toBeNull();
+    const sheet = { "https://example.com/a.css": "/*".repeat(250_000) };
+    expect(await detectSiteFonts("acme.test", site(`<link rel="stylesheet" href="/a.css">`, sheet).deps, NOW)).toBeNull();
+    limit.ms = undefined;
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
   it("a system font stack (as many sites use) resolves to Roboto, the Google family it names", async () => {
     const { deps } = site(
       `<html lang="en"><head><link rel="stylesheet" href="/_next/static/css/a.css"/></head><body></body></html>`,

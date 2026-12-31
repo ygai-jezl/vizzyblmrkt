@@ -359,13 +359,13 @@ async function readOriginal(url: string, robots: (origin: string) => Promise<Rob
   try {
     const origin = new URL(url).origin;
     if (!mayFetch(await robots(origin), url)) return { ok: false };
-    const got = await fetchHtml(url, deps);
+    // Its characters, not their codes: "site&#8217;s" is "site’s" in the fact the brief shows and cites.
+    const got = await fetchHtml(url, (p) => ({ text: decodeEntities(htmlToText(p.text)), ...originalMeta(p.text, now) }), deps);
     if (!got.ok) return { ok: false };
     const at = got.url || url;
     const landed = new URL(at).origin;
     if (landed !== origin && !mayFetch(await robots(landed), at)) return { ok: false };
-    // Its characters, not their codes: "site&#8217;s" is "site’s" in the fact the brief shows and cites.
-    return { ok: true, url: at, text: decodeEntities(htmlToText(got.text)), ...originalMeta(got.text, now) };
+    return { ok: true, url: at, ...got.value };
   } catch {
     return { ok: false };
   }

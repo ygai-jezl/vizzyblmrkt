@@ -190,6 +190,15 @@ describe("the Log screen", () => {
     expect(s.wholeBusiness).toBe(true);
   });
 
+  it("asks about a done task whose measure's check is due, and leaves it out of the open count", async () => {
+    const t = await add(PEOPLE.nina, { title: "Fix the sync crash", brandId: LUMEN_US, status: "done", measure: { kind: "runs_better", what: "crashes", look: { days: 7 } } });
+    w.at("2026-11-28T15:00:00.000Z");
+    const r = await logScreen(await w.scope(PEOPLE.nina), null, w.deps);
+    if (!r.ok) throw new Error(r.message);
+    expect(r.screen.checks).toMatchObject([{ ref: t.ref, byMeasure: true }]);
+    expect(r.screen.openCount).toBe(0);
+  });
+
   it("refuses a day after today in words", async () => {
     const r = await logScreen(await w.scope(PEOPLE.nina), "2026-12-01", w.deps);
     expect(r).toEqual({ ok: false, message: "That isn't a day Work can show." });

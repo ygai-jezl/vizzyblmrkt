@@ -115,7 +115,7 @@ export function HistoryView({ canRestore, lead, eraseOwner = false }: { canResto
         <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200 dark:divide-neutral-900 dark:border-neutral-800">
           {page.entries.map((e) => (
             <li key={entryKey(e)} className="flex flex-wrap items-start gap-3 px-4 py-3 text-sm">
-              <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="min-w-0 flex-1 space-y-0.5 max-md:basis-56">
                 <div className="flex flex-wrap items-center gap-2 font-medium">
                   <span>
                     {e.name}, version {e.rev}

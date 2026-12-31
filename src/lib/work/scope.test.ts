@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import type { Tenant } from "@/lib/types/tenant";
-import { brandForTask, brandOf, seenByWholeBrand, seesTask, workScopeFor, zoneForTask } from "./scope";
+import { brandForTask, brandOf, seenByWholeBrand, seesBrand, seesTask, workScopeFor, zoneForTask } from "./scope";
 import { FERNHILL, HEARTH, makeWorld, PEOPLE } from "./testing/world";
 import { aStoredTask, LUMEN_EU, LUMEN_US, ORG, OTHER_ORG, PERSON, T0, taskId } from "./testing/fixtures";
 import type { WorkLogRowOf } from "./types";
@@ -67,6 +68,32 @@ describe("who sees what in Work", () => {
     expect(await workScopeFor({ ...PEOPLE.sam, userId: undefined }, w.deps)).toEqual({ ok: false, why: "signed_out" });
     w.control.seed("tenants", FERNHILL, { ...w.control.raw("tenants", FERNHILL)!, status: "suspended" });
     expect(await workScopeFor(PEOPLE.rosa, w.deps)).toEqual({ ok: false, why: "no_brand" });
+  });
+
+  it("leaves out a brand somebody stopped, with what is for it, until it is started again", async () => {
+    const w = makeWorld();
+    const seen = async () => {
+      const s = await w.scope(PEOPLE.nina);
+      return { brands: s.brands.map((b) => b.id), stopped: s.stoppedBrandIds, sees: [LUMEN_US, LUMEN_EU, null].map((brandId) => seesTask(s, { organisationId: ORG, brandId })) };
+    };
+    const running = { brands: [LUMEN_US, LUMEN_EU], stopped: [], sees: [true, true, true] };
+    expect(await seen()).toEqual(running);
+    setStopped(w.control, LUMEN_EU, true);
+    expect(await seen()).toEqual({ brands: [LUMEN_US], stopped: [LUMEN_EU], sees: [true, false, true] });
+    // Whoever was in it has no Work to read.
+    expect(await workScopeFor(PEOPLE.ninaEu, w.deps)).toEqual({ ok: false, why: "no_brand" });
+    expect(await workScopeFor(PEOPLE.leo, w.deps)).toEqual({ ok: false, why: "no_brand" });
+    setStopped(w.control, LUMEN_EU, false);
+    expect(await seen()).toEqual(running);
+  });
+
+  it("asks one rule of everything it shows: the whole organisation but its stopped brands, or the one brand", async () => {
+    const all = [LUMEN_US, LUMEN_EU, "ten_elsewhere", null];
+    const sees = (scope: Parameters<typeof seesBrand>[0]) => all.map((b) => seesBrand(scope, b));
+    const session = { id: LUMEN_US };
+    expect(sees({ view: "organisation", stoppedBrandIds: [], session })).toEqual([true, true, true, true]);
+    expect(sees({ view: "organisation", stoppedBrandIds: [LUMEN_EU], session })).toEqual([true, false, true, true]);
+    expect(sees({ view: "brand", stoppedBrandIds: [], session })).toEqual([true, false, false, false]);
   });
 
   it("leaves out a listed brand whose own record names another organisation", async () => {

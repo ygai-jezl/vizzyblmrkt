@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayFromText, feedLinkFromHtml, isPostOf, listingCards, listingLinks, parseFeed } from "./feed";
+import { ADDRESS_MAX } from "./sitemap";
 
 const SITE = "acme-dental.example";
 const NEWS = "https://www.acme-dental.example/news/";
@@ -28,6 +29,20 @@ describe("a news page's feed", () => {
       <link rel="edit" href="https://www.acme-dental.example/wp/edit/9"/><link rel="alternate" href="https://www.acme-dental.example/news/leeds"/>
       <published>2026-11-10T08:00:00Z</published></entry></feed>`;
     expect(parseFeed(atom, NEWS)).toEqual([{ url: "https://www.acme-dental.example/news/leeds", title: "A new clinic in Leeds", publishedAt: "2026-11-10" }]);
+  });
+});
+
+describe("an address too long to be a page's", () => {
+  const long = `https://www.acme-dental.example/news/${"a".repeat(ADDRESS_MAX)}`;
+
+  it("is passed over in a feed, in a page's head and on a listing page, and the rest is read", () => {
+    const item = (url: string) => `<item><title>T</title><link>${url}</link></item>`;
+    expect(parseFeed(`<rss><channel>${item(long)}${item("/news/a")}</channel></rss>`, NEWS).map((i) => i.url)).toEqual(["https://www.acme-dental.example/news/a"]);
+    const feed = (href: string) => `<link rel="alternate" type="application/rss+xml" href="${href}">`;
+    expect(feedLinkFromHtml(`${feed(long)}${feed("/news/feed/")}`, NEWS, SITE)).toBe("https://www.acme-dental.example/news/feed/");
+    const page = `<a href="${long}">Long</a><a href="/news/a">A</a>`;
+    expect(listingLinks(page, NEWS, NEWS, SITE)).toEqual(["https://www.acme-dental.example/news/a"]);
+    expect(listingCards(page, NEWS, NEWS, SITE).map((c) => c.url)).toEqual(["https://www.acme-dental.example/news/a"]);
   });
 });
 
@@ -125,6 +140,15 @@ describe("cards on a listing page", () => {
       ["a", 1, null],
       ["b", 2, null],
     ]);
+  });
+
+  it("reads an archive of thousands of posts on one page in one go", () => {
+    const html = `<ul>${Array.from({ length: 15_000 }, (_, i) => `<li><a href="/news/post-${i}">Post ${i}</a></li>`).join("")}</ul>`;
+    const began = performance.now();
+    const cards = listingCards(html, NEWS, NEWS, SITE, NOW);
+    expect(performance.now() - began).toBeLessThan(2_500);
+    expect(cards).toHaveLength(200);
+    expect(cards[199]).toEqual({ url: "https://www.acme-dental.example/news/post-199", publishedAt: null, rank: 199 });
   });
 
   it("finds the same posts as the links on the page", () => {

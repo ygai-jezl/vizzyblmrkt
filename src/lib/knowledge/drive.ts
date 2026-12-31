@@ -4,6 +4,7 @@ import { embedDocuments, isEmbeddingsConfigured } from "@/lib/agents/embeddings"
 import { embeddingBatch, type MeterDeps } from "@/lib/plans/meter";
 import { chunkText, MAX_CHUNKS_PER_SOURCE } from "@/lib/search/text";
 import { withoutEmailsOrLinks } from "@/lib/content/withoutEmailsOrLinks";
+import { trimEndOf } from "@/lib/text/trimEndOf";
 import { forTenant, verifyOwner, writeKnowledgeChunks, type KnowledgeChunkWrite, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
@@ -71,11 +72,11 @@ export interface DriveChunk {
   heading: string | null;
 }
 
-/** A Markdown heading line: its level marks, its words, and any closing marks. */
-const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm;
+/** A Markdown heading line: its level marks, then its words with any closing marks. */
+const HEADING = /^#{1,6}[ \t]+(.+)$/gm;
 
-/** A heading's words without Markdown's emphasis marks. */
-const headingWords = (raw: string) => raw.replace(/(\*\*|__|\*|_|`)/g, "").trim().slice(0, NAME_MAX);
+/** A heading's words without its closing marks and Markdown's emphasis marks. */
+const headingWords = (raw: string) => trimEndOf(raw.trimEnd(), "#").replace(/(\*\*|__|\*|_|`)/g, "").trim().slice(0, NAME_MAX);
 
 /** Text chunks, each with the last heading at or before where it starts (Markdown only). */
 function textChunks(text: string, markdown: boolean): { chunks: DriveChunk[]; whole: boolean } {

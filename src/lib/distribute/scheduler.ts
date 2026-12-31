@@ -26,7 +26,7 @@ import {
   PERFORMANCE_WINDOW_MS,
 } from "./feedback/harvest";
 import { xToCommon, linkedinToCommon, parseHashtags, computeMeasurement } from "./feedback/metrics";
-import { reconcileTenantRewards } from "./feedback/reconcile";
+import { LEARNING_MS, reconcileTenantRewards, type LearningTime } from "./feedback/reconcile";
 import { injectionCohortForNode, isPostPatternsInjectEnabled } from "./feedback/patterns";
 import { refreshTrendingTopics, isTrendingTopicsEnabled } from "@/lib/agents/trending";
 import { fetchLinkedInShareStatistics } from "@/lib/social/linkedin/stats";
@@ -113,9 +113,20 @@ async function reflectNodeDistribution(
   }
 }
 
+/** One brand's drain: its due posts go out, then it learns from the ones before them. */
 export async function processScheduledPosts(
   ctx: TenantContext,
   limit = 25,
+  db?: FirestoreLike,
+): Promise<{ processed: number; done: number; failed: number }> {
+  const sent = await publishDuePosts(ctx, limit, db);
+  await learnFromPosts(ctx, db);
+  return sent;
+}
+
+async function publishDuePosts(
+  ctx: TenantContext,
+  limit: number,
   db?: FirestoreLike,
 ): Promise<{ processed: number; done: number; failed: number }> {
   const nowMs = Date.now();
@@ -212,11 +223,17 @@ export async function processScheduledPosts(
       if (exhausted) await reflectNodeDistribution(ctx, claimed, "failed", db);
     }
   }
+  return { processed, done, failed };
+}
+
+/** What a brand's drain does once its posts are out: score the ones before them, and look at what is
+ *  trending. Never throws. `time` is what the run has left for the scoring, when it drains many brands. */
+async function learnFromPosts(ctx: TenantContext, db?: FirestoreLike, time?: LearningTime): Promise<void> {
   // Closed-loop reward reconciliation: score any settled-but-unscored posts (gated + bounded
   // inside; a no-op when the loop is off or nothing has settled). Fail-soft — a reconciliation
   // error must never fail the publish drain.
   try {
-    await reconcileTenantRewards(ctx, db);
+    await reconcileTenantRewards(ctx, db, time);
   } catch (err) {
     console.warn("[distribute] reward reconcile failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
   }
@@ -228,7 +245,7 @@ export async function processScheduledPosts(
       const tenant = await getTenantById(ctx.tenantId, db);
       // With AI credits on, only for a brand a person opened in the last 14 days (decision 37):
       // trending is the biggest scheduled cost a brand has, and it is free, so it runs where it is used.
-      if (isAiCreditsEnabled() && !isActiveBrand(tenant, Date.now())) return { processed, done, failed };
+      if (isAiCreditsEnabled() && !isActiveBrand(tenant, Date.now())) return;
       // A concrete brand/domain the researcher can look up — NOT a tone summary (which degrades
       // relevance and inflates the empty-result rate).
       const industry = [tenant?.tenantName, tenant?.rootDomain].filter(Boolean).join(" — ");
@@ -242,7 +259,6 @@ export async function processScheduledPosts(
       console.warn("[distribute] trending refresh failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
     }
   }
-  return { processed, done, failed };
 }
 
 /** Cap the grounded trend refresh so it can't outlive its slice of the sequential drain. */
@@ -1024,7 +1040,7 @@ export async function processScheduledPostsForAllTenants(
   } = {},
 ): Promise<DistributeDrainResult> {
   const listTenants = deps.listTenants ?? listAllTenants;
-  const drain = deps.drain ?? processScheduledPosts;
+  const drain = deps.drain ?? publishDuePosts;
   const tenants = await listTenants();
   let processed = 0;
   let done = 0;
@@ -1044,6 +1060,9 @@ export async function processScheduledPostsForAllTenants(
       perTenant.push({ tenantId: t.id, region: t.region, error: msg });
     }
   }
+  // Once every brand's posts are out, so none goes out late for what another brand's have to teach.
+  const time: LearningTime = { left: LEARNING_MS };
+  for (const t of tenants) await learnFromPosts({ tenantId: t.id, region: t.region, source: "system" }, undefined, time);
   return { tenants: tenants.length, processed, done, failed, perTenant };
 }
 

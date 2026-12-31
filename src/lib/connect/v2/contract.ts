@@ -191,6 +191,9 @@ export const EventRequestSchema = z
   .strict();
 export type EventRequest = z.infer<typeof EventRequestSchema>;
 
+/** Whether a product can send an event of this name. Sign-ups, steps, opt-outs and deletion are state, so they never arrive as one. */
+export const canSendEvent = (name: string): boolean => EventRequestSchema.safeParse({ event: name }).success;
+
 // ---- Responses (also the OpenAPI response schemas) ----------------------------
 
 /** The user's state as YouGrow holds it. */

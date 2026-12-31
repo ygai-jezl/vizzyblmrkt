@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GrowthSignals } from "@/lib/nav/growth";
 
-const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction } = vi.hoisted(() => ({
+const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction, numberTile } = vi.hoisted(() => ({
   requireAdminContext: vi.fn(),
   getTenantById: vi.fn(),
   startBusinessProfile: vi.fn(),
@@ -12,6 +12,7 @@ const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSign
   loadReview: vi.fn(),
   redirect: vi.fn(),
   homeNextAction: vi.fn(),
+  numberTile: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/tenant", () => ({ getTenantById }));
 vi.mock("@/lib/tenant/control", () => ({ startBusinessProfile }));
 vi.mock("@/lib/nav/growthSignals", () => ({ loadGrowthSignals, loadWeekCounts }));
 vi.mock("@/lib/review/summary", () => ({ loadReview }));
+vi.mock("@/lib/results/homeTile", () => ({ numberTile }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement("a", { href, ...rest }, children),
@@ -88,6 +90,7 @@ describe("Home's card of steps", () => {
     loadWeekCounts.mockResolvedValue({ signups: 1, emailsSent: null, emailsOpened: null, peopleInJourneys: null, liveJourneys: null });
     loadReview.mockResolvedValue({ aiLines: 0, items: [] });
     startBusinessProfile.mockResolvedValue(false);
+    numberTile.mockResolvedValue(null);
   });
   afterEach(() => {
     for (const name of SWITCHES) delete process.env[name];
@@ -185,5 +188,50 @@ describe("Home's card of steps", () => {
       expect(html).not.toContain("data-next-action");
       expect(card(html).title).toBe("Your next action");
     });
+  });
+});
+
+describe("Home's tiles", () => {
+  const tiles = (html: string) => {
+    const week = html.slice(html.indexOf(">This week</h2>"));
+    return [...week.matchAll(/<(a|div)([^>]*)><p class="[^"]*text-shell-muted">([^<]*)<\/p><p[^>]*>([^<]*)<\/p><p[^>]*>([^<]*)<\/p><\/\1>/g)].map(([, tag, attrs, label, value, hint]) => ({ tag, href: attrs!.match(/href="([^"]*)"/)?.[1] ?? null, label, value, hint }));
+  };
+  beforeEach(() => {
+    for (const name of SWITCHES) delete process.env[name];
+    requireAdminContext.mockResolvedValue(CTX);
+    getTenantById.mockResolvedValue({ tenantName: "Harbour Kiln Pottery" });
+    loadGrowthSignals.mockResolvedValue(SIGNALS);
+    loadWeekCounts.mockResolvedValue({ signups: 1, emailsSent: null, emailsOpened: null, peopleInJourneys: null, liveJourneys: null });
+    loadReview.mockResolvedValue({ aiLines: 0, items: [] });
+    numberTile.mockResolvedValue(null);
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("are the stage's four, and none of them a link, while there is no number", async () => {
+    expect(tiles(await renderHome()).map((t) => [t.tag, t.label])).toEqual([
+      ["div", "Signups"],
+      ["div", "New this week"],
+      ["div", "Launches"],
+      ["div", "Emails sent"],
+    ]);
+  });
+
+  it("start with the brand's one number, which leads to its week; it is asked for with the brand Home already read", async () => {
+    numberTile.mockResolvedValue({ label: "Workshop bookings", value: "19", hint: "9 to 15 November. 5 more than the week before", href: "/admin/analytics" });
+    const shown = tiles(await renderHome());
+    expect(shown[0]).toEqual({ tag: "a", href: "/admin/analytics", label: "Workshop bookings", value: "19", hint: "9 to 15 November. 5 more than the week before" });
+    expect(shown.slice(1).map((t) => [t.tag, t.label])).toEqual([
+      ["div", "Signups"],
+      ["div", "New this week"],
+      ["div", "Launches"],
+    ]);
+    expect(numberTile).toHaveBeenCalledWith(CTX, { tenantName: "Harbour Kiln Pottery" });
+    expect(getTenantById).toHaveBeenCalledTimes(1);
+  });
+
+  it("are the stage's four when the brand's record can't be read", async () => {
+    getTenantById.mockRejectedValue(new Error("control database down"));
+    expect(tiles(await renderHome())).toHaveLength(4);
+    expect(numberTile).toHaveBeenCalledWith(CTX, null);
   });
 });

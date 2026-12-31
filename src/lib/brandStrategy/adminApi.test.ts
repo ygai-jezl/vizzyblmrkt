@@ -11,6 +11,8 @@ import { monitorCompetitor, removeCompetitor, updateCompetitor } from "@/lib/com
 import { agentBrandStrategy } from "./agentApi";
 import { approveFromRequest, isNotFromRequest, notCompetitorFromRequest, saveFromRequest, sameStrategy, strategyView } from "./adminApi";
 import { noteMonitored, readBrandStrategyDoc, saveFound, saveProposal, type ProposedStrategy } from "./store";
+import { BOOKINGS } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
 import { forTenant } from "@/lib/tenant";
 import { brandStrategyDocId, type StrategySuggestion } from "@/lib/types/brandStrategy";
 
@@ -60,6 +62,19 @@ describe("the Strategy tab's view", () => {
     expect(v.goalStart).toEqual({ want: "Test demand and a waitlist", goals: ["200 sign-ups by March"] });
     expect((await strategyView(MEMBER, view(db))).goalStart.goals).toEqual([]);
     expect(v.finder).toMatchObject({ on: false, granted: false });
+  });
+
+  it("shows the brand's one number as how they'll know, to members too, and says when none is picked (BRAND_RESULT_ENABLED)", async () => {
+    const { db } = await brand();
+    const as = (tenant: Partial<Tenant>) => ({ ...view(db), loadTenant: async () => ({ ...TENANT, ...tenant }) as Tenant });
+    const picked = { resultPick: { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" } };
+    // Off, the tab is told nothing of it: the goal says what somebody typed.
+    expect(JSON.parse(JSON.stringify(await strategyView(A, as(picked))))).not.toHaveProperty("goalNumber");
+    oneNumberOn();
+    for (const who of [A, MEMBER]) expect((await strategyView(who, as(picked))).goalNumber).toEqual({ picked: { name: "Workshop bookings", source: "From Kiln Club" } });
+    expect((await strategyView(A, as({}))).goalNumber).toEqual({ picked: null });
+    // A brand that has one is never asked to pick it when its record can't be read.
+    expect((await strategyView(A, { ...view(db), loadTenant: () => Promise.reject(new Error("down")) })).goalNumber).toEqual({ unread: true });
   });
 
   it("refuses focus on a situation the brand doesn't have, and reads approved, then changed", async () => {

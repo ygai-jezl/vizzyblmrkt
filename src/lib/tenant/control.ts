@@ -50,6 +50,7 @@ import {
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
 import { RuleNumbersSchema, type RuleNumbers } from "@/lib/types/ruleNumbers";
+import { RESULT_NAME_MAX, ResultPickSchema, sameNumber, type ResultNumber, type ResultPick } from "@/lib/types/brandResult";
 import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
 import {
   BusinessProfileSchema,
@@ -484,6 +485,38 @@ export async function setTenantLinkTags(
     const snap = await tx.get(ref);
     if (!snap.exists) return false;
     tx.update(ref, { linkTags: { on: input.on, ...(by ? { by } : {}), at }, updatedAt: at });
+    return true;
+  });
+}
+
+/**
+ * The one number a brand wants more of (BRAND_RESULT_ENABLED, src/lib/results), with who picked it
+ * and when. Picking the number it already has keeps who and when, so its weeks go on as they were.
+ * The caller checks YouGrow can count it. False when the brand is gone.
+ */
+export async function setTenantResultPick(
+  id: string,
+  input: { number: ResultNumber; name: string; source: string; by?: string | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  const at = now.toISOString();
+  const by = input.by?.trim().slice(0, 128) || undefined;
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const before = ResultPickSchema.safeParse((snap.data() ?? {}).resultPick);
+    const kept = before.success && sameNumber(before.data.number, input.number) ? before.data : null;
+    const who = kept ? kept.by : by;
+    const pick: ResultPick = {
+      number: input.number,
+      name: input.name.trim().slice(0, RESULT_NAME_MAX),
+      source: input.source.trim().slice(0, RESULT_NAME_MAX),
+      ...(who ? { by: who } : {}),
+      at: kept?.at ?? at,
+    };
+    tx.update(ref, { resultPick: pick, updatedAt: at });
     return true;
   });
 }

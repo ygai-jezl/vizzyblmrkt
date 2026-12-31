@@ -48,3 +48,22 @@ def test_errors_become_plain_messages(monkeypatch):
 def test_root_answers_performance_questions_from_the_tool():
     assert "get_insights_summary" in ROOT_SYSTEM_INSTRUCTION
     assert "answer only from its numbers" in ROOT_SYSTEM_INSTRUCTION
+
+
+def test_root_starts_from_the_brands_one_number_and_never_judges_by_a_few():
+    line = next(l for l in ROOT_SYSTEM_INSTRUCTION.splitlines() if "`get_insights_summary` tool first" in l)
+    assert '"what should we do this week?"' in line
+    assert "When its answer has `oneNumber`" in line
+    assert "too few to judge by" in line
+    assert "`cameFromIt` of 0 means none was traced and null that it can't be seen" in line
+
+
+def test_the_brands_one_number_reaches_the_model_as_the_app_gave_it(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    number = {
+        "picked": "Workshop bookings",
+        "week": {"dates": "9 to 15 November", "conversions": 19, "cameFromIt": 7, "wentOut": [{"what": "LinkedIn post: Glaze week", "cameFromIt": None}]},
+        "note": "never call it zero",
+    }
+    monkeypatch.setattr(ic, "_get", lambda *_: (200, json.dumps({"oneNumber": number, "signups": {}})))
+    assert ic.get_summary({"ctxToken": "tok"})["oneNumber"] == number

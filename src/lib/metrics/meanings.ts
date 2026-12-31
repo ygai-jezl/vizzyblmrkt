@@ -1102,11 +1102,11 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts or in whole calendar months (UTC), with removed sign-ups left out.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, in whole weeks (Monday to Sunday in the brand's time zone) or in whole calendar months (UTC), with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks, or the last 12 whole months before this one.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. In whole weeks, investors who joined for the brand's updates are left out too. At most the last 12 weeks, or the last 12 whole months before this one.",
   },
   launchSignups: {
     name: "People on a launch",
@@ -1597,16 +1597,43 @@ export const MEANINGS = {
     caveat:
       "A view reads at most 5,000 people, the most recently active of the group it starts from (Everyone when it has none): when `capped` is true there are at least this many.",
   },
-  // A brand's win, in its own word, for a Work measure (ADR-0020). Nothing counts it yet.
+  // A brand's win, in its own word: its one number a week (BRAND_RESULT_ENABLED) counts it, a Work
+  // measure (ADR-0020) doesn't yet.
   conversions: {
     name: "Conversions",
     definition: "Times a person did what the brand counts as its win, such as a sign up, an order or a booking.",
     grain: "one time a person did the brand's win",
     unit: "count",
-    source: "the brand's own product or site, once something counts it",
-    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. Nothing counts it yet.",
+    source: "the brand's own product or site",
+    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. By the week, it is what the brand's app told YouGrow in that week. A Work task's measure isn't counted yet.",
     better: "higher",
     family: "result",
+  },
+  // The brand's one number when it is payments, and what came from the things it put out
+  // (BRAND_RESULT_ENABLED), for Vizzy's get_insights_summary.
+  paymentsTaken: {
+    name: "Payments taken",
+    definition: "Money the brand's payments tool took in one whole week, from sales and subscriptions alike, in one currency.",
+    grain: "one brand in one week (Monday to Sunday)",
+    unit: "money",
+    source: "from your payments tool",
+    caveat: "Before refunds and before any costs. The days are the tool's own, so a week can start at another hour than the brand's: the answer says so when it does. Four of these aren't a month's revenue.",
+  },
+  cameFromIt: {
+    name: "Came from it",
+    definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
+    grain: "one sign-up, or one person who did something in the brand's app",
+    unit: "count",
+    source: "the articles people signed up from, the clicks in its journeys' emails and, where its links are tagged, their tags",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. 0 means none was traced, never that it brought nobody, and with no figure it can't be seen. Payments can't be traced.",
+  },
+  notTraced: {
+    name: "Can't be traced",
+    definition: "The rest of the brand's one number in a week: what can't be traced to anything it sent or published.",
+    grain: "one sign-up, or one time a person did something in the brand's app",
+    unit: "count",
+    source: "the week's number less what came from it",
+    caveat: "It doesn't mean nothing worked: these people came another way or later, or nothing shows how they got here. In an app it also holds each time somebody did it again, since a person counts once.",
   },
   // The investor and funding board on People (RAISE_PIPELINE_ENABLED), for Vizzy's get_raise_pipeline.
   pipelinePeople: {

@@ -23,6 +23,9 @@ export interface RecordEventInput {
   signupId: string;
   variantId: string;
   type: EmailEventType;
+  /** Sends: it was a journey's test, and whether a click in it could be told to YouGrow (src/lib/types/emailEvent.ts). */
+  test?: boolean;
+  clicksTracked?: boolean;
   ts: string;
   mandrillMessageId?: string | null;
   url?: string | null;
@@ -65,6 +68,8 @@ export async function recordEmailEvent(
       signupId: input.signupId,
       variantId: input.variantId,
       type: input.type,
+      ...(input.test ? { test: true as const } : {}),
+      ...(input.clicksTracked === undefined ? {} : { clicksTracked: input.clicksTracked }),
       mandrillMessageId: input.mandrillMessageId ?? null,
       ts: input.ts,
       url: input.url ?? null,

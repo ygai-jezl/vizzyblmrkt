@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import type { EmailResult } from "@/lib/email";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import { emailEventId, recordEmailEvent } from "@/lib/email/events";
@@ -27,14 +28,21 @@ afterEach(() => {
 });
 
 /** One test user enrolled in the published onboarding journey, ready to run. */
-async function world(opts: { tracking?: typeof ON } = {}) {
+async function world(opts: { tracking?: typeof ON; provider?: EmailResult["provider"]; step?: string } = {}) {
   const db = new FakeFirestore();
   seedWorld(db);
   const user = seedUser(db, "alex");
-  const { journey, version } = await publishOnboarding(db, { testUserIds: ["alex"], ...(opts.tracking ? { settings: { tracking: opts.tracking } } : {}) });
+  const published = await publishOnboarding(db, { testUserIds: ["alex"], ...(opts.tracking ? { settings: { tracking: opts.tracking } } : {}) });
+  const journey = published.journey;
+  let version = published.version;
+  if (opts.step) {
+    // The first email's step under another name, as the version that runs has it.
+    version = JSON.parse(JSON.stringify(version).replaceAll("email_welcome", opts.step)) as typeof version;
+    db.seed("lifecycle_versions", version.id, version as never);
+  }
   expect((await enrolUser(system, { journey, version, user, source: "trigger", anchorAt: iso(T0) }, { db, nowMs: T0 })).outcome).toBe("enrolled");
   let now = T0;
-  const sends = sendStub();
+  const sends = sendStub(() => ({ sent: true, provider: opts.provider ?? "mandrill", id: "m_1" }));
   const deps = { db, now: () => now, send: sends.send, fetchContext: contextStub(() => productContext()).fetchContext };
   const id = enrolmentDocId(journey.id, user.id);
   const run = (at: number) => {
@@ -85,7 +93,7 @@ describe("opens and clicks for product journeys (LIFECYCLE_SEND_TRACKING)", () =
     expect((await w.enrolment()).sentItems[0]).toMatchObject({ itemId: "w", status: "sent", subject: "Welcome to Sandbox, Alex", tracked: ON });
     const rows = await forTenant(system, w.db).emailEvents.find({ where: [["signupId", "==", w.user.id]] });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ id: `evt:${w.journey.id}:email_welcome:${w.user.id}:w:${w.id}:send`, enrolmentId: w.id, type: "send" });
+    expect(rows[0]).toMatchObject({ id: `evt:${w.journey.id}:email_welcome:${w.user.id}:w:${w.id}:send`, enrolmentId: w.id, type: "send", clicksTracked: true });
 
     // The provider sends an open back with that metadata: it lands on the same journey, step, person and entry.
     const ref = readEnrolmentSendRef({ event: "open", msg: { metadata: w.sent[0]!.metadata } })!;
@@ -155,6 +163,35 @@ describe("opens and clicks for product journeys (LIFECYCLE_SEND_TRACKING)", () =
     } finally {
       delete process.env.LIFECYCLE_JOURNEY_LINKS_ENABLED;
     }
+  });
+});
+
+describe("whether a click in a product journey's email could be told to YouGrow (what a brand's one number may say of it)", () => {
+  /** The first email's row, once it went, and the size of what the email says of itself. */
+  const row = async (opts: Parameters<typeof world>[0]) => {
+    const w = await world(opts);
+    await w.run(T0);
+    expect(await w.run(T0 + 15 * MIN)).toBe("sent");
+    const rows = await forTenant(system, w.db).emailEvents.find({ where: [["signupId", "==", w.user.id]] });
+    expect(rows).toHaveLength(1);
+    return { told: rows[0]!.clicksTracked, bytes: metadataBytes(w.sent[0]!.metadata!) };
+  };
+
+  it("could, where the journey tracks clicks and the email went through Mandrill", async () => {
+    expect((await row({ tracking: ON })).told).toBe(true);
+    expect((await row({ tracking: OFF })).told).toBe(false);
+    expect((await row({ tracking: ON, provider: "resend" })).told).toBe(false);
+  });
+
+  it("couldn't, when what the email says of itself is over Mandrill's limit, as it then drops all of it", async () => {
+    const step = "a_step_with_a_name_somebody_typed_in_full";
+    const { bytes } = await row({ tracking: ON, step });
+    const stepOf = (size: number) => "s".repeat(step.length + size - bytes);
+    expect(await row({ tracking: ON, step: stepOf(METADATA_LIMIT_BYTES) })).toEqual({ told: true, bytes: METADATA_LIMIT_BYTES });
+    expect(await row({ tracking: ON, step: stepOf(METADATA_LIMIT_BYTES + 1) })).toEqual({ told: false, bytes: METADATA_LIMIT_BYTES + 1 });
+    // Named by its enrolment, the same email fits.
+    process.env.LIFECYCLE_SEND_TRACKING = "true";
+    expect((await row({ tracking: ON, step: stepOf(METADATA_LIMIT_BYTES + 1) })).told).toBe(true);
   });
 });
 

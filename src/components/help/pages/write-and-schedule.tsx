@@ -17,6 +17,8 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { LINKEDIN_MAX_CHARS } from "@/lib/distribute/preview/linkedin";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
 import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { RESULT_WORDS } from "@/lib/results/words";
 import { publishesPages } from "@/lib/sites/built/hosts";
 import { isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
@@ -63,7 +65,8 @@ const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).t
  * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results,
  * and with reasons a brand may move (REFRESH_REASON_LEARNING_ENABLED, `refreshReasons`) when one is
  * offered as look soon and what that changes.
- * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people in.
+ * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people
+ * in, and where the box is while a brand picks its one number (BRAND_RESULT_ENABLED, `brandResult`).
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -75,6 +78,7 @@ export default function WriteAndScheduleHelp({
   resultsKept = isRuleResultsKeptEnabled(),
   refreshReasons = isRefreshReasonLearningEnabled(),
   linkTags = isLinkTagsEnabled(),
+  brandResult = isBrandResultEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -910,7 +914,13 @@ export default function WriteAndScheduleHelp({
         <>
           <H2 id="link-tags">See which posts and emails bring people in</H2>
           <P>
-            On <Open href="/admin/analytics">Insights › Overview</Open>, an admin ticks <strong>{LINK_TAGS_WORDS.toggle}</strong>.
+            On <Open href="/admin/analytics">Insights › Overview</Open>, an admin ticks <strong>{LINK_TAGS_WORDS.toggle}</strong>.{" "}
+            {brandResult ? (
+              <>
+                The box is with the question <strong>{RESULT_WORDS.pickTitle}</strong> Once you have a number, press{" "}
+                <strong>{RESULT_WORDS.change}</strong> to get back to it (<Open href="/help/see-what-moved">See what moved</Open>).{" "}
+              </>
+            ) : null}
             From then on YouGrow adds a tag to the links in your LinkedIn and X posts, newsletters, broadcasts and journey emails
             as they go out. When someone signs up from one, Insights names it, such as{" "}
             <strong>LinkedIn post “A team day in clay”</strong>.
@@ -918,7 +928,8 @@ export default function WriteAndScheduleHelp({
           <UL>
             <li>
               Link to the page with your sign-up form, and write the link in full, starting https://. If someone goes to another
-              page before they sign up, the tag is lost: their sign-up counts, without the name.
+              page before they sign up, the tag is usually lost: their sign-up counts, without the name.
+              {brandResult ? " Your number's week can still count it for the post, when the form is on the very next page of the same site." : ""}
               {isSiteSignupsEnabled() ? " A form you built yourself with a site key can't send the tag yet, so its sign-ups have no name either." : ""}
             </li>
             <li>

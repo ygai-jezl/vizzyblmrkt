@@ -279,7 +279,8 @@ describe("query shape", () => {
     await disconnect(A, admin, ID, deps());
     expect(ops.length).toBeGreaterThan(0);
     // Equality, in document id order at most (open suggestions are paged by id): no composite index.
-    for (const op of ops) expect(op, op).toMatch(/^(where \w+ ==|orderBy __name__|startAfter)$/);
+    // A field inside a map (number.connectionId) has an index of its own, as one at the top does.
+    for (const op of ops) expect(op, op).toMatch(/^(where [\w.]+ ==|orderBy __name__|startAfter)$/);
   });
 });
 

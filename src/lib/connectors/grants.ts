@@ -33,8 +33,8 @@ export type ConnectorActor =
   | { kind: "agent"; agent: "vizzy"; forRole: TenantRole | undefined }
   /**
    * One of the brand's own scheduled jobs (an article refresh review, BLOG_REFRESH_ENABLED; Next up
-   * reading a kind of data through readByUse, ADR-0019; How it went's monthly look; a Raise kit
-   * deck filling its numbers). What it reads is kept for the whole team and Vizzy to see, so it
+   * reading a kind of data through readByUse, ADR-0019; How it went's monthly look; the week's
+   * payments; a Raise kit deck filling its numbers). What it reads is kept for the whole team and Vizzy to see, so it
    * may read only a connection that already feeds planning (members and Vizzy may both read it),
    * and only live. The cap table check is the one exception (jobReads).
    */
@@ -45,10 +45,11 @@ export type ConnectorActor =
  * STRATEGY_RESULTS_ENABLED; raise_deck: a Raise kit deck filling its numbers, RAISE_NUMBERS_ENABLED;
  * publisher_suggest: the pages AI answers cite, for Suggested publishers, PUBLISHER_SUGGEST_ENABLED;
  * raise_room: who opened the data room's Papermark links, RAISE_ROOM_VIEWS_ENABLED;
+ * brand_result: the payments of a week, for the one number a brand picked, BRAND_RESULT_ENABLED;
  * cap_table_check: what Vizzy writes to raise materials compared with the brand's cap table,
  * src/lib/raise/capTableMatch.ts).
  */
-export type ConnectorJob = "article_review" | "next_up" | "strategy_month" | "raise_deck" | "publisher_suggest" | "raise_room" | "cap_table_check";
+export type ConnectorJob = "article_review" | "next_up" | "strategy_month" | "raise_deck" | "publisher_suggest" | "raise_room" | "brand_result" | "cap_table_check";
 
 /** The use the cap table check reads. */
 const CAP_TABLE_USE = "equity.cap_table";

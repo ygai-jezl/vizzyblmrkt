@@ -222,6 +222,8 @@ export async function lookAtMonth(ctx: TenantContext, tenant: Tenant | null, dep
       monthsRetryAt: null,
       monthsRetries: 0,
       // The month's suggestion, worked out from the record as it is at the write (a Not now that lands meanwhile counts).
+      // Its word for key actions is what somebody typed in the goal, never the brand's one number (BRAND_RESULT_ENABLED):
+      // these are Google Analytics' key events, which that number doesn't count.
       ...(suggestOn ? suggestAfterLook(fresh, look, input, now.toISOString()) : {}),
     };
   });

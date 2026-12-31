@@ -239,6 +239,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "regional:usage_meters": ROWS,
   "regional:loop_days": ROWS,
   "regional:next_action_cards": ROWS,
+  "regional:result_weeks": ROWS,
   "regional:work_rules": ROWS,
   "control:work_keys": KEYS,
   "control:oauth_tokens": KEYS,

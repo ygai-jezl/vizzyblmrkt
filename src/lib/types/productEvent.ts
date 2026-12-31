@@ -51,7 +51,8 @@ export const ConnectionDiagnosticsSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
   observedEvents: z
-    .record(z.string(), z.object({ count: z.number().int(), lastAt: z.string() }))
+    // `firstAt` is a moment it had arrived by: the first time, or for one seen before that was kept, the last time before it was.
+    .record(z.string(), z.object({ count: z.number().int(), firstAt: z.string().optional(), lastAt: z.string() }))
     .default({}),
   observedTraits: z
     .record(z.string(), z.object({ type: z.string(), lastAt: z.string() }))

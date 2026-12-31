@@ -4,6 +4,8 @@ import { emailNames } from "@/lib/insights/names";
 import { forTenant } from "@/lib/tenant";
 import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Broadcast } from "@/lib/types/broadcast";
+import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import { isLinkCode } from "./code";
 import { isLinkTagsEnabled } from "./flags";
 import { postTitle } from "./load";
@@ -46,7 +48,8 @@ export async function nameLinkCodes(ctx: TenantContext, rows: CountRow[], db?: F
   return rows.map((r) => (isLinkCode(r.value) ? { ...r, label: names.get(r.value) ?? (readAll ? W.noMatch : W.unnamed) } : r));
 }
 
-async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<void> {
+/** The posts, and the newsletters and broadcasts, whose links carried these codes. */
+export async function sentWithCodes(ctx: TenantContext, codes: readonly string[], db?: FirestoreLike): Promise<{ posts: Map<string, ScheduledPost>; broadcasts: Map<string, Broadcast> }> {
   const repos = forTenant(ctx, db);
   const batches = Array.from({ length: Math.ceil(codes.length / IN_MAX) }, (_, i) => codes.slice(i * IN_MAX, (i + 1) * IN_MAX));
   const withCode = async <T>(find: (where: WhereClause[]) => Promise<T[]>) => (await Promise.all(batches.map((batch) => find([["linkTag", "in", batch]])))).flat();
@@ -54,11 +57,18 @@ async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names
     withCode((where) => repos.scheduledPosts.find({ where })),
     withCode((where) => repos.broadcasts.find({ where })),
   ]);
-  // The comment that can follow a post is kept with the post's code, and the post itself names it.
-  const postWith = new Map([...posts].sort((a, b) => Number(a.jobKind === "publish") - Number(b.jobKind === "publish")).map((p) => [p.linkTag!, p]));
+  return {
+    // The comment that can follow a post is kept with the post's code, and the post itself names it.
+    posts: new Map([...posts].sort((a, b) => Number(a.jobKind === "publish") - Number(b.jobKind === "publish")).map((p) => [p.linkTag!, p])),
+    broadcasts: new Map(broadcasts.map((b) => [b.linkTag!, b])),
+  };
+}
+
+async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<void> {
+  const { posts, broadcasts } = await sentWithCodes(ctx, codes, db);
   const sent = await Promise.all([
-    ...[...postWith].map(async ([code, p]) => ({ code, name: called(POST_ON[p.channel] ?? "Post", await postTitle(ctx, p, db)), at: p.publishedRef?.publishedAt ?? p.scheduledAt })),
-    ...broadcasts.map((b) => ({ code: b.linkTag!, name: called(b.audienceMode === "weekly" || b.audienceMode === "newsletter" ? "Newsletter" : "Broadcast", b.subject), at: b.sentAt })),
+    ...[...posts].map(async ([code, p]) => ({ code, name: called(POST_ON[p.channel] ?? "Post", await postTitle(ctx, p, db)), at: p.publishedRef?.publishedAt ?? p.scheduledAt })),
+    ...[...broadcasts].map(([code, b]) => ({ code, name: called(b.audienceMode === "weekly" || b.audienceMode === "newsletter" ? "Newsletter" : "Broadcast", b.subject), at: b.sentAt })),
   ]);
   for (const s of sent) {
     // Two posts from one content plan share its name: the day they went out tells them apart.
@@ -67,8 +77,8 @@ async function namePostsAndBroadcasts(ctx: TenantContext, codes: string[], names
   }
 }
 
-/** Names the codes that are one of a journey's emails. False when there is more to look in than it reads. */
-async function nameJourneyEmails(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<boolean> {
+/** The journeys' emails these codes are. `readAll` is false when there is more to look in than this reads. */
+export async function journeyEmailsWithCodes(ctx: TenantContext, codes: readonly string[], db?: FirestoreLike): Promise<{ found: Map<string, Step>; readAll: boolean }> {
   const repos = forTenant(ctx, db);
   const found = new Map<string, Step>();
   const isLeft = (s: Step) => codes.includes(s.code) && !found.has(s.code);
@@ -86,9 +96,15 @@ async function nameJourneyEmails(ctx: TenantContext, codes: string[], names: Map
     const whole = await Promise.all([...new Set(newest.values())].map((id) => repos.lifecycleVersions.getById(id)));
     look(whole.flatMap((v) => (v ? stepsOf(v.journeyId, v.graph, v.pools) : [])));
   }
+  return { found, readAll: original.length < JOURNEYS_MAX && lifecycle.length < JOURNEYS_MAX && versions < VERSIONS_MAX };
+}
+
+/** Names the codes that are one of a journey's emails. False when there is more to look in than it reads. */
+async function nameJourneyEmails(ctx: TenantContext, codes: string[], names: Map<string, string>, db?: FirestoreLike): Promise<boolean> {
+  const { found, readAll } = await journeyEmailsWithCodes(ctx, codes, db);
   const journeys = await emailNames(ctx, [...new Set([...found.values()].map((s) => s.journeyId))], db);
   for (const s of found.values()) names.set(s.code, `${called("Email", s.title)} in ${journeys.get(s.journeyId) ?? "a journey"}`);
-  return original.length < JOURNEYS_MAX && lifecycle.length < JOURNEYS_MAX && versions < VERSIONS_MAX;
+  return readAll;
 }
 
 /** What it is and what it is called: LinkedIn post “A team day in clay”. */
@@ -102,7 +118,7 @@ function called(what: string, title: string): string {
 const NOT_NAMED = "Email";
 
 /** One of a journey's emails, and the code its links carry. */
-interface Step {
+export interface Step {
   code: string;
   journeyId: string;
   title: string;

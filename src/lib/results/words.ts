@@ -1,0 +1,92 @@
+/**
+ * What One number, one week says (BRAND_RESULT_ENABLED), on Insights, Home and the quarter's goal.
+ * The help page quotes these, so the two never drift apart. Client safe: words only.
+ */
+export const RESULT_WORDS = {
+  // Picking the number.
+  pickTitle: "What do you want more of?",
+  pickLead: "Pick one. You'll see it every week, with what you did to move it.",
+  signups: "Waitlist sign-ups",
+  payments: "Payments taken",
+  app: "Something in your app",
+  appHint: "Such as a booking or a first order",
+  appChoose: "Choose an action",
+  /** The one action an app has named, where a product with several says only where they are from. */
+  oneAction: (name: string, product: string) => `${name}, from ${product}`,
+  countedByUs: "Counted by YouGrow",
+  from: (source: string) => `From ${source}`,
+  /** One of several accounts with a tool, as Settings, Connections names it. */
+  toolFor: (tool: string, account: string) => `${tool} for ${account}`,
+  /** Where the name alone doesn't say which: it has none, or another has it too. */
+  connectedOn: (day: string) => ` (connected on ${day})`,
+  accountChoose: "Choose an account",
+  connect: "Connect",
+  connectTool: (tool: string) => `Connect ${tool}`,
+  notShared: (tool: string) => `${tool} isn't shared with your team and Vizzy yet`,
+  share: "Share it",
+  notWorking: (tool: string) => `${tool} isn't working just now`,
+  fix: "Fix it",
+  noActions: (product: string) => `${product} is connected, but hasn't named any actions yet`,
+  setUp: "Set it up",
+  notChecked: "We couldn't check this just now. Reload the page to try again.",
+  lastWeek: (said: string) => `${said} last week`,
+  countingLast: "Counting last week",
+  /** Early in the week a tool may still be on its last day. */
+  lastNotIn: "Last week isn't all in yet",
+  notCounted: "We couldn't count last week just now",
+  use: "Use this number",
+  keep: "Keep the number I have",
+  member: "Only an admin can change this.",
+  failed: "Couldn't save. Try again.",
+  notOffered: "That can't be counted any more. Reload the page and pick another.",
+  // The week.
+  cardTitle: "What we did, what moved",
+  weekOf: "Week of",
+  showTable: "Show as a table",
+  change: "Change the number",
+  unread: "We couldn't read this just now. Reload the page to see it.",
+  noNumber: "No number for this week",
+  checkTool: "Check it",
+  /** For an action in the catalog that has never arrived. */
+  neverSent: (product: string) => `${product} hasn't sent this yet, so there's nothing to count.`,
+  wentOut: "What went out",
+  /** What somebody put up by hand can't be seen from here. */
+  nothingOut: "We didn't see anything go out that week.",
+  /** Never that it brought nobody: somebody it brought can come without being seen. */
+  noneTraced: "None traced",
+  noLink: "It had no tagged link in it",
+  rest: "We can't trace the rest",
+  /** What is left may have come from a link with no tag, or through the brand's own form, which says nothing of how. */
+  restWhy: "They came another way or later, or we couldn't see how",
+  /** An app's action: the number holds each time, and a person is only counted once beside what brought them. */
+  restWhyApp: "They came another way or later, did it more than once, or we couldn't see how",
+  showMore: (n: string) => `Show ${n} more`,
+  leftOut: (n: string) => `${n} more that there was no room for`,
+  cameFromIt: (n: string) => `Came from it: ${n}`,
+  howSignups: "People who signed up on the page your link opened or the one after it, or from your article.",
+  /** On a copy that doesn't tag links, so an article is all that can be seen. */
+  howArticles: "People who signed up from your article.",
+  howEvent: "People who clicked a link in an email from one of your journeys, and did it within a day.",
+  noTrace: (tool: string) => `${tool} doesn't say which link a payment came from, so we can't tell what brought it.`,
+  /** In place of a total and a rest: a 0 would read as if it had brought nobody. */
+  noneSeen: "We didn't see anyone come from what went out, so we can't tell what brought them.",
+  tooFew: "That's too few to judge by. Keep going before you drop anything.",
+  /** Of what went out with no count beside it: an app can't see a post, and a newsletter's readers have joined. */
+  cantTell: "Where there's no number, we can't tell.",
+  capped: "There was more than we can look through, so something may be missing.",
+  ask: "Ask Vizzy what to do next",
+  /** What the button asks. */
+  askVizzy: "What should we do this week?",
+  // Home and the quarter's goal.
+  homePick: "Pick one number",
+  homePickHint: "See it here every week",
+  homeUnread: "We couldn't read this just now",
+  goalKnow: "How we'll know",
+  goalPick: "Pick your one number",
+  /** What went out with no name of its own. */
+  untitled: "Untitled",
+  goneJourney: "A deleted journey",
+} as const;
+
+/** What sign-ups come from, as a source beside a product's or a tool's name. */
+export const OUR_NAME = "YouGrow";

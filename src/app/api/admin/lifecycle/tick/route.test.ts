@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
 // The scheduler's tick: journeys, then Competitors' checks with what is left of the request's time.
 // Each job's code loads only when its branch runs (await import()); `loaded` records which loaded.
@@ -77,6 +78,8 @@ const shipPath = vi.hoisted(() => ({
   runShipPathLane: vi.fn(async (_opts: { deadlineMs: number }): Promise<Record<string, unknown>> => ({ regions: 2, repos: 1, tasks: 6, failedReads: 1, left: 0, regionsSkipped: [] })),
 }));
 vi.mock("@/lib/work/shipPath/run", () => (loaded.add("ship-path"), shipPath));
+const resultWeeks = vi.hoisted(() => ({ RESULT_WEEKS_BUDGET_MS: 40_000, runResultWeeks: vi.fn(async () => ({ brands: 2, kept: 1, waiting: 1, failed: 0 })) }));
+vi.mock("@/lib/results/tick", () => (loaded.add("result-weeks"), resultWeeks));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
@@ -352,6 +355,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["bq-anonymise", "@/lib/analytics/anonymise", bqAnonymise],
     ["delivery", "@/lib/work/delivery/lane", delivery],
     ["ship-path", "@/lib/work/shipPath/run", shipPath],
+    ["result-weeks", "@/lib/results/tick", resultWeeks],
   ];
 
   /**
@@ -597,6 +601,52 @@ describe("each job's code loads only when its switch is on", () => {
     const own = await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
     expect(own.status).toBe(404);
     expect(bqAnonymise.runBqAnonymiseLane).not.toHaveBeenCalled();
+  });
+
+  it("loads the week of a brand's one number only with BRAND_RESULT_ENABLED, within its own 40 s, told when the tick began", async () => {
+    let post = await freshRoute();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect([...loaded]).toEqual([]);
+    oneNumberOn();
+    post = await freshRoute();
+    const before = Date.now();
+    const res = await post(machine());
+    const after = Date.now();
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", resultWeeks: { brands: 2, kept: 1, waiting: 1, failed: 0 } });
+    expect([...loaded]).toEqual(["result-weeks"]);
+    expect(jobLines().some((l) => /^\[tick\] result-weeks \d+ms$/.test(l))).toBe(true);
+    const [{ deadlineMs, startedMs }] = resultWeeks.runResultWeeks.mock.calls.at(-1) as unknown as [{ deadlineMs: number; startedMs: number }];
+    expect(startedMs).toBeGreaterThanOrEqual(before);
+    expect(startedMs).toBeLessThanOrEqual(after);
+    expect(deadlineMs - before).toBeLessThanOrEqual(40_000 + 1000);
+    expect(deadlineMs - before).toBeGreaterThan(35_000);
+    // After journeys that took 80 s it has what is left of the tick's 105, not 40 s more.
+    vi.stubEnv("LIFECYCLE_ENABLED", "true");
+    runner.runLifecycleTick.mockImplementationOnce(async () => {
+      const late = Date.now() + 80_000;
+      vi.spyOn(Date, "now").mockImplementation(() => late);
+      return { tenants: 2 };
+    });
+    await post(machine());
+    const last = resultWeeks.runResultWeeks.mock.calls.at(-1) as unknown as [{ deadlineMs: number; startedMs: number }];
+    expect(last[0].deadlineMs - last[0].startedMs).toBe(105_000);
+    vi.mocked(Date.now).mockRestore();
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
+    // A run that looked at no brand adds nothing, one that fails never fails the call, and a person's call never runs it.
+    resultWeeks.runResultWeeks.mockResolvedValueOnce({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    resultWeeks.runResultWeeks.mockRejectedValueOnce(new Error("boom"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await post(machine())).status).toBe(200);
+      expect(warn.mock.calls.some(([line]) => String(line).startsWith("[result-weeks] tick failed: "))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+    const runs = resultWeeks.runResultWeeks.mock.calls.length;
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    expect((await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+    expect(resultWeeks.runResultWeeks.mock.calls.length).toBe(runs);
   });
 
   it("loads How it went's monthly look only with STRATEGY_RESULTS_ENABLED and the strategy on, within its own 25 s budget, whatever Competitors says", async () => {

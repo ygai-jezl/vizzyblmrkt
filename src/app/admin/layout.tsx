@@ -28,6 +28,7 @@ import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability"
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isPhoneLayoutEnabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -191,6 +192,8 @@ export default async function AdminLayout({
     const work = isWorkEnabled();
     // Publishers are on: Brand › Competitors is Who we watch in the crumbs (a server switch, so a prop).
     const watchNames = isPublishersEnabled();
+    // A brand picks its one number: Insights' How to, and what the drawer's pages say of it.
+    const brandResult = isBrandResultEnabled();
     const shell = (
       <>
         <SessionKeeper />
@@ -214,6 +217,7 @@ export default async function AdminLayout({
             ideas={ideaWords}
             watch={watchNames}
             organisation={isOrganisationJoinEnabled() && !isConnectorsSharingEnabled() ? "brands" : undefined}
+            brandResult={brandResult}
           />
           <main className={`min-w-0 flex-1 px-6 py-6${phone ? " max-md:px-4 max-md:py-4" : ""}`}>
             <DeveloperDocsProvider enabled={docs}>
@@ -268,6 +272,7 @@ export default async function AdminLayout({
               consentCheck={isConsentCheckEnabled()}
               consentWording={isConsentWordingEnabled()}
               linkTags={isLinkTagsEnabled()}
+              brandResult={brandResult}
               deckLooks={isRaiseDeckLooksEnabled()}
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}

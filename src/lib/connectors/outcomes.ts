@@ -55,7 +55,7 @@ export interface OutcomeDeps extends Omit<UseDeps, "job"> {
 }
 
 /** The most connections looked at, as readByUse looks at. */
-const MAX_CONNECTIONS = 50;
+export const MAX_CONNECTIONS = 50;
 
 /** An account's host when it is a site (a domain, a URL prefix or a "sc-domain:" property), else null (a property or zone id). */
 export function hostOfAccount(account: string): string | null {

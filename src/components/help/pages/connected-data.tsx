@@ -9,6 +9,7 @@ import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
@@ -243,6 +244,7 @@ export default function ConnectedDataHelp({
   picksKept = isPicksKeptEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
   signalCutoffs = isSignalCutoffLearningEnabled(),
+  brandResult = isBrandResultEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
@@ -308,6 +310,12 @@ export default function ConnectedDataHelp({
                 from Stripe.
                 Each month gives its payments taken over the whole month, and its recurring revenue and paying subscribers as they
                 stood at the month&apos;s end.
+              </li>
+            ) : null}
+            {stripe && brandResult ? (
+              <li>
+                Your payments taken, week by week, when you pick them as the one number you want more of. YouGrow reads each week&apos;s by
+                itself and keeps its total until you disconnect Stripe (<Open href="/help/see-what-moved">See what moved</Open>).
               </li>
             ) : null}
             {chartmogul ? (
@@ -546,6 +554,12 @@ export default function ConnectedDataHelp({
         <P>
           A deck in the <Open href="/help/raise-kit#connect">Raise kit</Open> uses a tool&apos;s numbers only when your team and Vizzy
           can both read it.
+        </P>
+      ) : null}
+      {stripe && brandResult ? (
+        <P>
+          Your one number needs both too, when it is payments taken. If you stop either, no new week is counted, and everyone still sees
+          the weeks you have on Insights until you disconnect the tool.
         </P>
       ) : null}
 

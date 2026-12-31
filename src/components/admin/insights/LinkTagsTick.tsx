@@ -27,9 +27,9 @@ export function LinkTagsTick({ on: initial, isAdmin }: { on: boolean | null; isA
     else setError(res?.status === 403 ? W.member : W.failed);
   }
 
-  if (initial === null) return <p className="mt-2 text-neutral-600 dark:text-neutral-400">{W.unread}</p>;
+  if (initial === null) return <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">{W.unread}</p>;
   return (
-    <div className="mt-2 space-y-1">
+    <div className="mt-2 space-y-1 text-sm">
       <label className="flex items-start gap-3">
         <input type="checkbox" checked={on} disabled={!isAdmin || busy} onChange={(e) => void toggle(e.target.checked)} className="mt-1" />
         <span>

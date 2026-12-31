@@ -93,6 +93,7 @@ import { FOLLOWUP_EXPIRY_DAYS } from "@/lib/raise/pipeline/followups";
 import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
+import { RESULT_WORDS } from "@/lib/results/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
@@ -480,6 +481,8 @@ function isAppMessage(message: string): boolean {
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
+  // One number's line for an action an app has never sent, built with a made-up name.
+  if (message === RESULT_WORDS.neverSent("Your app")) return true;
   // The rules card's line when a read of the recorded chats failed, built with a made-up day.
   if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
@@ -582,6 +585,8 @@ describe("the help pages", () => {
       // SITES_MORE_EDITORS_ENABLED is on, so the two are never listed together:
       // build-in-your-editor.test.ts checks its listing with the switch on.
       if (p.slug === "build-in-your-editor") continue;
+      // See what moved needs the Insights page, whose nav switches stay off here: brandResultSwitch.test.ts checks its listing.
+      if (p.slug === "see-what-moved") continue;
       expect(index).toContain(`https://app.example.com${p.path}.md`);
     }
   });

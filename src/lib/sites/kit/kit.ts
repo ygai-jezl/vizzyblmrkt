@@ -124,10 +124,14 @@ export function landingFrom(search: string): { verified: boolean; referralToken:
   return { verified: q.get("yg_verified") === "1", referralToken: rt && /^[A-Za-z0-9_-]{1,64}$/.test(rt) ? rt : null, test: q.get("yg_test") === "1" };
 }
 
-/** The referral token a share link carried (`?ref=`), or null. */
+/**
+ * The friend's code a share link carried (`?ref=`), or null. Every one is made by `generateReferralToken`:
+ * 9 characters, with no 0, O, 1 or I to mix up. A site has a ref of its own, such as producthunt or nav, and
+ * that is nobody's.
+ */
 export function refFrom(search: string): string | null {
-  const ref = new URLSearchParams(search).get("ref");
-  return ref && /^[A-Za-z0-9_-]{1,64}$/.test(ref) ? ref : null;
+  for (const [name, value] of new URLSearchParams(search)) if (name === "ref" && /^[A-HJ-NP-Z2-9]{9}$/.test(value)) return value;
+  return null;
 }
 
 /** The page's utm_ values, as the hosted form keeps them. */
@@ -308,6 +312,10 @@ function defineParts(win: Win): void {
   const own = doc.currentScript as HTMLScriptElement | null;
   const found = own?.src || Array.from(doc.querySelectorAll<HTMLScriptElement>("script[src]")).find((s) => /\/sites\.js(\?|$)/.test(s.src))?.src;
   const base = scriptOrigin(found, win.location.href);
+  // The address this page was opened at. A site made with React, Lovable or Base44 changes it on the way
+  // to the form without loading another page, and the tag or friend's code on the link somebody came by
+  // goes with it.
+  const openedAt = win.location.search;
   // The visitor's language goes in the address, so the form settings answer can be cached by it.
   const visitorLang = (win.navigator.language || "").slice(0, 35) || null;
   const settingsCache = new Map<string, Promise<Loaded>>();
@@ -535,11 +543,11 @@ function defineParts(win: Win): void {
       try {
         const token = await recaptchaToken(settings, "signup");
         const body = signupBody(settings, input, {
-          ref: refFrom(win.location.search),
+          ref: refFrom(win.location.search) ?? refFrom(openedAt),
           recaptchaToken: token,
           pageUrl: pageUrlOf(win.location.href),
           test: this.hasAttribute("test"),
-          utm: utmFrom(win.location.search),
+          utm: utmFrom(win.location.search) ?? utmFrom(openedAt),
           referrer: doc.referrer || undefined,
         });
         const r = await call(url(`/api/waitlist/${encodeURIComponent(settings.launch)}/signup`, this.key), { method: "POST", body: JSON.stringify(body) });

@@ -2,6 +2,7 @@ import { MAX_TAG_CLAIMS_KEPT, TAG_ORIGIN_RE } from "./pageTag";
 import { SiteAddressSchema } from "./siteAddress";
 import { SearchMarketSchema } from "./brandSignal";
 import { AutopilotSettingsSchema } from "./autopilot";
+import { ResultPickSchema } from "./brandResult";
 import { z } from "zod";
 import { ImageStyleSuggestionSchema, StoredImageStyleSchema } from "./imageStyle";
 import { NotesRestSchema } from "./brandNote";
@@ -981,6 +982,8 @@ export const TenantSchema = z.object({
     })
     .optional()
     .catch(undefined),
+  /** The one number the brand wants more of (BRAND_RESULT_ENABLED, src/lib/results). Unset or damaged reads as not picked. */
+  resultPick: ResultPickSchema.optional().catch(undefined),
   /** The next article autopilot's settings (CREATE_ARTICLE_AUTOPILOT_ENABLED, src/lib/autopilot).
    *  Unset: off. A damaged value reads as off. */
   autopilot: AutopilotSettingsSchema.optional().catch(undefined),

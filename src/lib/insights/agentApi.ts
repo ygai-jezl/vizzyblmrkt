@@ -2,15 +2,17 @@ import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { isInsightsHubEnabled } from "@/lib/nav/flags";
+import { agentNumber } from "@/lib/results/agentView";
 import { loadInsightsOverview, sourcesNote } from "./overview";
 import { loadEmailInsights } from "./email";
 
 /**
  * What Vizzy may READ to answer "what drove signups this week?" (nav v2 phase 4
  * follow-up): the Insights numbers as aggregates — weekly signups, where they came
- * from, how each automated email does, activation and the waitlist → product
- * funnel. Never a person, an address or a single event. Auth is the signed canvas
- * capability token (the tenant comes from it), gated by the Insights hub flag.
+ * from, how each automated email does, activation, the waitlist → product funnel
+ * and the brand's one number by its weeks. Never a person, an address or a single
+ * event. Auth is the signed canvas capability token (the tenant comes from it),
+ * gated by the Insights hub flag.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -38,15 +40,18 @@ export async function agentInsightsSummary(
     return { status: 429, body: { error: "rate_limited" } };
   }
   const now = opts.now ?? new Date();
-  const [o, email] = await Promise.all([
+  const [o, email, oneNumber] = await Promise.all([
     loadInsightsOverview(ctx, { ...opts, now }, db),
     loadEmailInsights(ctx, opts, db).catch(() => null),
+    // The one number the brand wants more of (BRAND_RESULT_ENABLED), as the card at the top of Insights shows it.
+    agentNumber(ctx, { db, now }),
   ]);
   const weekly = o.weeks.map((w) => ({ weekStart: w.start, signups: w.signups }));
   return {
     status: 200,
     body: {
       generatedAt: now.toISOString(),
+      ...(oneNumber ? { oneNumber } : {}),
       // The four Insights tiles, as the operator sees them.
       headline: o.tiles.map((t) => ({ label: t.label, value: t.value, hint: t.hint })),
       signups: {

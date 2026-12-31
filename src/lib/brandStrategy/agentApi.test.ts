@@ -11,6 +11,10 @@ import { CHECK_NOT_INCLUDED, agentBrandStrategy } from "./agentApi";
 import { freshCheck } from "./checkRules";
 import { approveStrategy, saveFound, saveProposal, saveStrategyDraft } from "./store";
 import { allConnectors } from "@/lib/connectors/catalog";
+import { BOOKINGS } from "@/lib/results/testing/kiln";
+import { oneNumberOn } from "@/lib/results/testing/on";
+import type { ResultPick } from "@/lib/types/brandResult";
+import type { Tenant } from "@/lib/types/tenant";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "usr_a", role: "admin" };
 const T0 = Date.parse("2026-11-25T10:00:00.000Z");
@@ -72,6 +76,37 @@ describe("Vizzy's get_brand_strategy", () => {
     expect(((await agentBrandStrategy(A, { db })).body as { changedSinceApproved: boolean }).changedSinceApproved).toBe(true);
     // Another brand reads nothing of it.
     expect((await agentBrandStrategy({ ...A, tenantId: "ten_B" }, { db })).body).toMatchObject({ approved: null });
+  });
+});
+
+describe("Vizzy's get_brand_strategy with one number (BRAND_RESULT_ENABLED)", () => {
+  it("says how they'll know by the brand's own number, once it has picked one", async () => {
+    const db = new FakeFirestore();
+    await approved(db);
+    let resultPick: ResultPick | undefined = { ...BOOKINGS, at: "2026-11-25T09:00:00.000Z" };
+    let loadTenant = async () => ({ tenantId: "ten_A", resultPick }) as unknown as Tenant;
+    const said = async () => {
+      const { goal, oneNumber } = (await agentBrandStrategy(A, { db, ...at(T0 + 3000), loadTenant })).body as Record<string, unknown>;
+      return [goal, oneNumber];
+    };
+    const typed = { text: "200 sign-ups by March", measure: "sign-ups", setAt: "2026-11-25T10:00:00.000Z" };
+    expect(await said()).toEqual([typed, undefined]);
+    oneNumberOn();
+    expect(await said()).toEqual([{ ...typed, measure: "Workshop bookings" }, { picked: { name: "Workshop bookings", source: "From Kiln Club" } }]);
+    // What somebody typed before is never passed off as the number they picked, or as one they haven't.
+    resultPick = undefined;
+    expect(await said()).toEqual([typed, { picked: null }]);
+    loadTenant = () => Promise.reject(new Error("down"));
+    expect(await said()).toEqual([typed, { unread: true }]);
+  });
+
+  it("never asks for a second number: what to ask of the goal is as it was only with the switch off", async () => {
+    const db = new FakeFirestore();
+    await approved(db);
+    const note = async () => ((await agentBrandStrategy(A, { db, ...at(T0 + 3000) })).body as { note: string }).note;
+    expect(await note()).toMatch(/ask once what this quarter's goal is and how they'll know, then say they set it on the Strategy tab\.$/);
+    oneNumberOn();
+    expect(await note()).toContain("ask once what this quarter's goal is, then say they set it on the Strategy tab. How they'll know is `oneNumber`, which an admin picks at the top of Insights: never ask for another.");
   });
 });
 

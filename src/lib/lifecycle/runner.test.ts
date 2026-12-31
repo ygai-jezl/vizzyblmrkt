@@ -148,7 +148,8 @@ describe("lifecycle runner", () => {
     expect(next).toBeLessThan(Date.parse("2026-09-22T09:30:00Z"));
 
     const events = await forTenant(system, w.db).emailEvents.find();
-    expect(events).toMatchObject([{ type: "send", variantId: "w", recipientKind: "product_user", campaignId: "" }]);
+    // It is a test's, and says whether a click in it would be known.
+    expect(events).toMatchObject([{ type: "send", variantId: "w", recipientKind: "product_user", campaignId: "", test: true, clicksTracked: false }]);
   });
 
   it("switches to education once onboarding is complete, with the product's insight", async () => {

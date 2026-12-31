@@ -6,7 +6,7 @@ import { FRESH, PAST_NUMBERS, seedFreshArticle, seedPastRefresh } from "@/lib/co
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { changeDataConnection, createDataConnection, forTenant, type NewDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, forTenant, writeResultWeek, type NewDataConnection, type TenantContext } from "@/lib/tenant";
 import { ACTIVITY_KINDS, freshCollect } from "@/lib/types/dataConnection";
 import type { ConnectorActor } from "./grants";
 import { healthyAt } from "./health";
@@ -282,6 +282,54 @@ describe("a half done erase", () => {
     expect(r).toMatchObject({ brands: 1, erased: 1, connections: 0 });
     expect(snapshotsOf()).toEqual([]);
     expect((await load()).collect?.erasePending).toBeNull();
+  });
+});
+
+describe("the weeks of the brand's one number", () => {
+  const weekOf = async (ctx: TenantContext, connectionId: string | null, value: number) =>
+    writeResultWeek(
+      ctx,
+      {
+        week: "2026-W46",
+        from: "2026-11-09",
+        to: "2026-11-15",
+        timeZone: "Europe/London",
+        number: connectionId ? { kind: "payments", connectionId } : { kind: "signups" },
+        name: "Payments taken",
+        source: "Stripe",
+        state: "kept",
+        waits: 0,
+        retryAt: null,
+        value,
+        missing: null,
+        items: [],
+        traced: null,
+        more: null,
+        capped: false,
+      },
+      NOW.toISOString(),
+      db,
+    );
+  const kept = () => db.dump("result_weeks").map((r) => r.value).sort();
+  beforeEach(async () => {
+    await seed();
+    await weekOf(A, ID, 1);
+    await weekOf(A, "dcn_another", 2);
+    await weekOf(A, null, 3);
+    await weekOf({ ...A, tenantId: "ten_b" }, ID, 4);
+  });
+
+  it("go on Disconnect when they were counted from it, with the switch off, and no others do", async () => {
+    vi.stubEnv("BRAND_RESULT_ENABLED", "");
+    expect((await disconnect(A, admin, ID, deps())).ok).toBe(true);
+    expect(kept()).toEqual([2, 3, 4]);
+  });
+
+  it("stay when only the property changes, and go with the purge", async () => {
+    expect((await pickAccount(A, admin, ID, { account: NEW_SITE }, deps())).ok).toBe(true);
+    expect(kept()).toEqual([1, 2, 3, 4]);
+    await purgeConnections({ ...A, source: "system" }, { apply: true, by: "ops", now: NOW, db, searchIndex });
+    expect(kept()).toEqual([2, 3, 4]);
   });
 });
 

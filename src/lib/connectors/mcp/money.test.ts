@@ -75,7 +75,7 @@ const read = (server: ReturnType<typeof fakeMcpServer>, name: string, m = manife
   mcpLive({ manifest: m, connection, account: "acct_made_up", token: KEY, query: { stream: name, period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(server.transport));
 
 /** A metrics answer as such a tool sends it: one row a day, the value as text inside a list. */
-const series = (values: Array<[string, string, string | null]>) => ({
+const series = (values: Array<[string, string | null, string | null]>) => ({
   tooltip: "Made-up words around the data.",
   result: { data: values.map(([day, value, currency]) => ({ timestamp: `${day}T00:00:00.000Z`, dimensions: {}, results: [{ name: "made.up", value, currency }] })), next_page_url: null },
 });
@@ -137,6 +137,26 @@ describe("a metrics style MCP tool", () => {
     const counts = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "7", null]]) } });
     expect(await read(counts, "subscribers_daily")).toMatchObject({ ok: true, rows: [{ day: "2026-11-20", currency: null, payingCustomers: 7 }] });
     expect(toolCalls(counts.requests).map((c) => c.name)).toEqual(["metrics"]);
+  });
+
+  it("tells an account that names no currency from one that couldn't be asked", async () => {
+    const account = (answer: unknown) => fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", null]]), account: () => answer } });
+    const none = await read(account({ id: "acct_made_up", name: "Acme" }), "payments_daily");
+    expect(none).toMatchObject({ ok: true, unpriced: true });
+    expect(none).not.toHaveProperty("currencyFailed");
+    // The amounts have no figure either way, with the same note: only a reader that would ask again later needs to know.
+    const refused = await read(account({ isError: true, text: "made-up refusal" }), "payments_daily");
+    expect(refused).toMatchObject({ ok: true, unpriced: true, currencyFailed: "query_refused", rows: [{ day: "2026-11-20", currency: null, monthlyRevenue: null }] });
+    expect(refused.ok && none.ok && refused.notes).toEqual(none.ok && none.notes);
+    // Nothing was left out when every row named its own.
+    const own = fakeMcpServer({ tools: { metrics: () => series([["2026-11-20", "4500", "gbp"]]), account: () => ({ isError: true, text: "made-up refusal" }) } });
+    expect(await read(own, "payments_daily")).not.toHaveProperty("currencyFailed");
+    // Nor when the only row that didn't had no amount: the account was asked for nothing.
+    const empty = fakeMcpServer({ tools: { metrics: () => series([["2026-11-19", "4500", "gbp"], ["2026-11-20", null, null]]), account: () => ({ isError: true, text: "made-up refusal" }) } });
+    const said = await read(empty, "payments_daily");
+    expect(said).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", currency: "GBP", monthlyRevenue: 45 }, { day: "2026-11-20", monthlyRevenue: null }] });
+    expect(toolCalls(empty.requests).map((c) => c.name)).toEqual(["metrics", "account"]);
+    for (const key of ["unpriced", "currencyFailed"]) expect(said).not.toHaveProperty(key);
   });
 
   it("reads only plain decimals as numbers, and only when the stream says its tool sends text", () => {

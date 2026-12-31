@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LINK_TAGS_WORDS as W } from "@/lib/linkTags/words";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
 /** Insights › Overview, "Content that brings signups": asked for by hand today, a tick with LINK_TAGS_ENABLED on. */
 
@@ -18,6 +19,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_A", region: "us", source: "session", userId: "usr_1", role: h.role }) }));
 vi.mock("@/lib/tenant", async (orig) => ({ ...(await orig<typeof import("@/lib/tenant")>()), getTenantById: h.getTenantById }));
 vi.mock("@/lib/linkTags/names", () => ({ nameLinkCodes: h.nameLinkCodes }));
+vi.mock("./ResultSection", () => ({ ResultSection: (p: { ctx: { tenantId: string }; tenant: { id: string } | null; changing: boolean }) => createElement("i", null, `one number for ${p.ctx.tenantId}, ${p.tenant?.id ?? "unread"}${p.changing ? ", changing" : ""}`) }));
 vi.mock("@/lib/insights/overview", async (orig) => ({
   ...(await orig<typeof import("@/lib/insights/overview")>()),
   loadInsightsOverview: async () => ({
@@ -31,9 +33,10 @@ vi.mock("@/lib/insights/overview", async (orig) => ({
 
 const { InsightsOverviewSection } = await import("./InsightsOverviewSection");
 
+const page = async (props?: { changingNumber?: boolean }) => renderToStaticMarkup(await InsightsOverviewSection(props));
 /** The card's first line, as a browser gets it. */
 async function line(): Promise<string> {
-  const html = renderToStaticMarkup(await InsightsOverviewSection());
+  const html = await page();
   return html.match(/<li>(<span class="font-medium">Content that brings signups: <\/span>.*?)<\/li>/s)![1]!;
 }
 const box = (html: string) => html.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? null;
@@ -110,5 +113,32 @@ describe("Content that brings signups, with LINK_TAGS_ENABLED on", () => {
     expect(html).toContain(W.unread.replaceAll("'", "&#x27;"));
     expect(html).toContain("not available right now.");
     expect(box(html)).toBeNull();
+  });
+});
+
+describe("the brand's one number, with BRAND_RESULT_ENABLED", () => {
+  const ONE = "<i>one number for ten_A, ten_A</i>";
+
+  it("isn't there with the switch off, and the brand isn't read for it", async () => {
+    expect(await page({ changingNumber: true })).not.toContain("<i>");
+    expect(h.getTenantById).not.toHaveBeenCalled();
+  });
+
+  it("is over everything else with it on, and says when an admin is changing it", async () => {
+    oneNumberOn();
+    expect(await page()).toMatch(new RegExp(`^<div class="space-y-6">${ONE}`));
+    expect(await page({ changingNumber: true })).toContain("<i>one number for ten_A, ten_A, changing</i>");
+    h.getTenantById.mockRejectedValue(new Error("unavailable"));
+    expect(await page()).toContain("<i>one number for ten_A, unread</i>");
+  });
+
+  it("takes the tick up there with it, so there is one box and not two", async () => {
+    oneNumberOn();
+    vi.stubEnv("LINK_TAGS_ENABLED", "true");
+    h.links = [{ value: "spring-classes", count: 12 }];
+    const html = await page();
+    expect(box(html)).toBeNull();
+    expect(html).toContain("“spring-classes” (12)");
+    expect(h.getTenantById).toHaveBeenCalledTimes(1);
   });
 });

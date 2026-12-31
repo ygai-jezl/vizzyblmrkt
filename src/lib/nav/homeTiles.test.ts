@@ -47,6 +47,16 @@ describe("homeTiles", () => {
     expect(homeTiles("launch", signals, week, now, { ideas: false })).toEqual(homeTiles("launch", signals, week, now));
   });
 
+  it("puts the brand's one number first, and the last of the four gives way to it", () => {
+    const number = { label: "Workshop bookings", value: "19", hint: "9 to 15 November", href: "/admin/analytics" };
+    const tiles = homeTiles("grow", signals, week, now, { number });
+    expect(tiles.map((t) => t.label)).toEqual(["Workshop bookings", "Signups", "New this week", "Posts scheduled"]);
+    expect(tiles[0]).toEqual(number);
+    // With none, the four are as they were, and lead nowhere.
+    expect(homeTiles("grow", signals, week, now, { number: null })).toEqual(homeTiles("grow", signals, week, now));
+    expect(homeTiles("grow", signals, week, now).some((t) => "href" in t)).toBe(false);
+  });
+
   it("shows — for anything unknown", () => {
     const tiles = homeTiles("launch", { ...signals, signups: null }, { ...week, signups: null, emailsSent: null }, now);
     expect(tiles.map((t) => t.value)).toEqual(["—", "—", "2", "—"]);

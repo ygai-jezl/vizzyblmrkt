@@ -344,6 +344,8 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
+  // The brand's own ideas, each with what it is, its price and its claims (IDEA_OFFER_ENABLED). Read once, for the pack too.
+  const reading = ideasToTell(ctx, input.db);
   const [rag, theirs, pack, coverage, learned, ownFigures, skills, ideas] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
@@ -352,7 +354,7 @@ export async function generateNode(
       : Promise.resolve(null),
     // What the brand already knows about the question (CREATE_RESEARCH_CONTEXT_ENABLED): blog hubs only.
     citableBlog && isResearchContextEnabled() && isBrandContextEnabled()
-      ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }).catch(() => null)
+      ? contextPack(ctx, { questionId: brief.primaryRef ?? null, subjectId: brief.subjectId ?? null, text: brief.primaryQuestion.trim() || plan.scope.spark || plan.name }, { ideas: () => reading }).catch(() => null)
       : Promise.resolve(null),
     // What competitors' articles on its question cover, as research found it (COMPETITOR_COVERAGE_ENABLED): blog hubs only.
     citableBlog ? briefCoverage(ctx, brief).catch(() => null) : Promise.resolve(null),
@@ -366,9 +368,10 @@ export async function generateNode(
     citableBlog ? figuresForWriting(ctx, { db: input.db }) : Promise.resolve(null),
     // How the brand does this job, in its own words (BRAND_SKILLS_WRITERS_ENABLED).
     input.skills?.() ?? null,
-    // The brand's own ideas, each with what it is, its price and its claims (IDEA_OFFER_ENABLED).
-    ideasToTell(ctx, input.db),
+    reading,
   ]);
+  // Written without them, the piece says so.
+  const unread: PostGap[] = ideas ? [] : ["ideas_unread"];
   const skillsUsed = (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version }));
   const followedSkills = () => (skills && counted ? { followed: { skills, ms: Date.now() - started, tokens: counted.tokens() } } : {});
   const knowledgeContext = rag?.formatted ?? "";
@@ -455,7 +458,7 @@ export async function generateNode(
       body: baked.body,
       placeholderValues: baked.applied,
       status: "generated",
-      warnings: drafted.warnings,
+      warnings: [...drafted.warnings, ...unread],
       format,
       blog,
       ...(learned ? { learnedStamp: learned.stamp } : {}),
@@ -564,7 +567,7 @@ export async function generateNode(
     // bang auto-fix); tokens are baked only now, so a baked "!!" is never mangled.
     const finalSubject = bake(drafted.subject);
     const finalBody = bake(drafted.body);
-    const warnings = [...drafted.warnings];
+    const warnings = [...drafted.warnings, ...unread];
     const leftover = unfilledTokens(finalBody, applied).filter((t) => !RECIPIENT_TOKENS.has(t));
     if (leftover.length) warnings.push("unfilled_tokens");
     if (!isNotEnglish(await writingLanguage(usage)) && fleschKincaidGrade(finalBody) > READABILITY_MAX_GRADE) {
@@ -726,7 +729,7 @@ export async function generateNode(
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
   const { body, applied } = bakeDynamic(linked.body, dynamic);
-  const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps])];
+  const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps, ...unread])];
   const hubDraft = node.type === "hub" && !useSkeleton;
   return {
     body,

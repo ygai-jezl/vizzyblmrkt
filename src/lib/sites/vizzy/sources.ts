@@ -4,6 +4,7 @@ import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { audienceWith, type IdeaAudience } from "@/lib/ideas/audience";
 import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
+import { claimsSaid, standsOf } from "@/lib/ideas/claimWords";
 import { offerToTell, type OfferToTell } from "@/lib/ideas/offer";
 import { TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { brandCanUse } from "@/lib/plans/brandAccess";
@@ -141,6 +142,8 @@ export async function gatherPageSources(ctx: TenantContext, campaignId: string, 
   };
   const offer: PageOffer | null = isIdeaOfferEnabled() ? pageOffer(campaign, map) : null;
   const brandName = clean(tenant?.tenantName) || clean(map?.identity.name);
+  // A button that makes a claim nothing proves yet: the page gets the usual one instead (firstDraft.ts).
+  if (claimsSaid(idea.joinWords, offer?.unproven ?? [], standsOf(offer, [brandName])).length) idea.joinWords = "";
   const brand: PageSources["brand"] = {
     name: brandName,
     category: clean(map?.identity.category),

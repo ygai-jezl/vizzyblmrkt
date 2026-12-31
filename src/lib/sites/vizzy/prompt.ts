@@ -1,11 +1,11 @@
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
-import { withoutClaims } from "@/lib/ideas/claimWords";
+import { standsOf, withoutClaims } from "@/lib/ideas/claimWords";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import type { Rewrite } from "./floor";
 import type { QuoteCandidate } from "./plan";
-import type { PageOffer, PageSources } from "./sources";
+import type { PageSources } from "./sources";
 
 /**
  * The parts of Vizzy's page prompts (sites.page_write, sites.page_rewrite, sites.block_change):
@@ -25,25 +25,29 @@ export const fenced = (s: string | null | undefined) => (s ?? "").replace(/[<>]/
 /** The person's own words: fenced and at most 600 characters. */
 export const askText = (ask: string | null | undefined) => fenced(ask).slice(0, 600) || "(none)";
 
+/** Words about the idea or its brand, less any claim nothing proves yet: what Vizzy never reads here it can't repeat. */
+const said = (s: PageSources, text: string | null | undefined) => fenced(withoutClaims(text ?? "", s.offer?.unproven ?? [], standsOf(s.offer, [s.brand.name])));
+
 /** Who the idea is for. The brand's sentence about itself is among the brand's facts already, so it isn't said twice. */
-function whoFor(audience: PageOffer["audience"]): string {
+function whoFor(s: PageSources): string {
+  const audience = s.offer?.audience;
   if (!audience || audience.from === "brand_line") return "";
-  const words = audience.words.map(fenced).join("; ");
+  const words = audience.words.map((w) => said(s, w)).filter(Boolean).join("; ");
+  if (!words) return "";
   return audience.from === "brand_map" ? `Who the brand is for (this idea may be for only some of them): ${words}` : `Who it's for: ${words}`;
 }
 
 export function ideaFacts(s: PageSources): string {
   const { offer } = s;
-  // Less any word nothing proves yet: what Vizzy never reads here it can't repeat.
-  const line = (text: string | null | undefined) => fenced(withoutClaims(text ?? "", offer?.unproven ?? []));
+  const line = (text: string | null | undefined) => said(s, text);
   return [
     `Heading: ${fenced(s.idea.name)}`,
     s.idea.product ? `Product name: ${fenced(s.idea.product)}` : "",
     line(offer?.what) ? `What it is: ${line(offer?.what)}` : "",
-    offer ? whoFor(offer.audience) : "",
+    whoFor(s),
     line(offer?.price) ? `What it costs, to say once on the page with the amount as written: ${line(offer?.price)}` : "",
     offer?.proven.length ? `What it can prove, to say no more than: ${offer.proven.map((c) => `${fenced(c.word)} (${fenced(c.proof)})`).join("; ")}` : "",
-    s.idea.hypothesis ? `What the team expects, and for whom: ${fenced(s.idea.hypothesis)}` : "",
+    line(s.idea.hypothesis) ? `What the team expects, and for whom: ${line(s.idea.hypothesis)}` : "",
     s.idea.joinWords ? `Join words: ${fenced(s.idea.joinWords)}` : "",
   ]
     .filter(Boolean)
@@ -54,7 +58,7 @@ export function brandFacts(s: PageSources): string {
   return [
     `Name: ${fenced(s.brand.name) || "(not set)"}`,
     s.brand.category ? `What kind of business: ${fenced(s.brand.category)}` : "",
-    s.brand.statement ? `What it is: ${fenced(s.brand.statement)}` : "",
+    said(s, s.brand.statement) ? `What it is: ${said(s, s.brand.statement)}` : "",
     s.brand.isNot.length ? `What it is not: ${s.brand.isNot.map(fenced).join("; ")}` : "",
   ]
     .filter(Boolean)

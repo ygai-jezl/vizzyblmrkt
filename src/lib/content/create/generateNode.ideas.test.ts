@@ -84,7 +84,7 @@ describe("what a writer is told of the brand's ideas", () => {
     expect(patch.madeBy!.sources).not.toContain("ideas");
   });
 
-  it("reads nothing of theirs for a brand with no idea out yet, and still writes when they can't be read", async () => {
+  it("reads nothing of theirs for a brand with no idea out yet, and still writes when they can't be read, and says so", async () => {
     db = new FakeFirestore();
     expect((await write(node({ id: "hub" }))).madeBy!.sources).not.toContain("ideas");
     expect(lastPrompt()).not.toContain("brand_ideas");
@@ -92,8 +92,15 @@ describe("what a writer is told of the brand's ideas", () => {
     vi.spyOn(db, "collection").mockImplementation(() => {
       throw new Error("unavailable");
     });
-    expect(await write(node({ id: "hub" }))).toMatchObject({ status: "generated" });
+    for (const [name, run] of PIECES) {
+      const patch = await run();
+      expect(patch, name).toMatchObject({ status: "generated" });
+      expect(patch.warnings, name).toContain("ideas_unread");
+    }
     expect(warn.mock.calls.flat().join(" ")).toContain("the brand's ideas couldn't be read");
+    // Off, nobody is told of ideas they can't see.
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    expect((await write(node({ id: "hub" }))).warnings).not.toContain("ideas_unread");
     warn.mockRestore();
   });
 });
@@ -111,6 +118,22 @@ describe("an article and the check that follows it", () => {
     expect(proofBlock).toContain("Baked in Leeds");
     expect(proofBlock).toContain(BISCUITS);
     expect(patch.madeBy!.sources).toEqual(expect.arrayContaining(["proof", "ideas"]));
+  });
+
+  it("doesn't check an article while the ideas can't be read, as it would call the brand's own price wrong", async () => {
+    const n = article({ body: "# T\n\nA box costs £12.", status: "generated" });
+    const generate = vi.fn(async (_prompt: string) => "OK");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const down = new FakeFirestore();
+    const open = down.collection.bind(down);
+    vi.spyOn(down, "collection").mockImplementation((name) => {
+      if (name === "campaigns") throw new Error("unavailable");
+      return open(name);
+    });
+    const r = await checkPlanBlogFacts(ctx, { workspace: { id: "ws1", name: "Acme", audience: null }, plan: blogPlan(n), nodeId: "hub" }, { db: down, generate, retrieve: (async () => null) as never, now: () => new Date(NOW) });
+    expect(r).toEqual({ ok: false, status: 502, error: "check_unavailable" });
+    expect(generate).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("knows the price an article gives as the brand's own, and only while the switch is on", async () => {

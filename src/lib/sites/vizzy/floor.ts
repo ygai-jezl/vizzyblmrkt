@@ -1,5 +1,5 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
-import { claimsSaid } from "@/lib/ideas/claimWords";
+import { claimsSaid, standsOf } from "@/lib/ideas/claimWords";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
@@ -381,6 +381,8 @@ export interface FloorField {
   needsCount?: boolean;
   /** Where the idea's own name may show as it is, even with a word in it that nothing proves yet. */
   isTitle?: boolean;
+  /** A person's own words here now. Left as they are, a claim in them is theirs, not Vizzy's. */
+  before?: string;
 }
 
 /** Cleans a field the model wrote: no addresses but the brand's own, no dashes as punctuation, within its limit. */
@@ -393,7 +395,7 @@ export function tidyField(text: string, max: number, keep: ReadonlySet<string> =
  * where it stands as a title.
  */
 export function unprovenIn(text: string, s: Pick<PageSources, "brand" | "idea" | "offer">, isTitle = false): string[] {
-  return claimsSaid(text, s.offer?.unproven ?? [], isTitle ? [s.brand.name, s.idea.name, s.idea.product] : [s.brand.name]);
+  return claimsSaid(text, s.offer?.unproven ?? [], standsOf(s.offer, isTitle ? [s.brand.name, s.idea.name, s.idea.product] : [s.brand.name]));
 }
 
 function problemOf(text: string, known: ReadonlySet<string>, claims: readonly string[]): RewriteAsk["problem"] | null {
@@ -412,7 +414,8 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   const known = knownNumbers(sourceText(sources));
   const own = ownDomains(sources);
   const everything = sourceText(sources);
-  const problem = (text: string, f: FloorField) => problemOf(text, known, unprovenIn(text, sources, f.isTitle));
+  const theirs = (text: string, f: FloorField) => f.before !== undefined && squash(text) === squash(tidyField(f.before, f.max, own));
+  const problem = (text: string, f: FloorField) => problemOf(text, known, theirs(text, f) ? [] : unprovenIn(text, sources, f.isTitle));
   const texts: Record<string, string> = {};
   for (const f of fields) {
     texts[f.key] = tidyField(f.text, f.max, own);

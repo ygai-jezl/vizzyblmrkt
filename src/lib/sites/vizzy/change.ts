@@ -52,7 +52,7 @@ export interface Changed {
   /** Whether anything changed: false when Vizzy's words were the same, or none passed the floor. */
   changed: boolean;
   checks: PageCheck[];
-  /** Words the person asked for that Vizzy may not say, as nothing proves them yet (IDEA_OFFER_ENABLED). */
+  /** Words Vizzy left out as nothing proves them yet (IDEA_OFFER_ENABLED): asked for, or in the words it changed. */
   leftOut: string[];
 }
 
@@ -144,8 +144,6 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const kind = input.block;
   const ask = fenced(input.ask);
   if (!ask) return { ok: false, status: 400, error: "ask_missing" };
-  // Asked to make a claim nothing proves yet: Vizzy won't, and says so.
-  const leftOut = unprovenIn(ask, sources);
   const current = page.draft.blocks.find((b): b is VizzyBlock => b.kind === kind);
   if (!current) return { ok: false, status: 400, error: "block_not_found" };
 
@@ -182,7 +180,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   // The block's own words are part of what a number may come from.
   const withCurrent = { ...sources, knowledge: [...sources.knowledge, { id: "NOW", text: currentText(current), title: "" }] };
   const rewrite = rewriteWith(sources, usage, generate);
-  const fields = (list: Array<[string, number, string, Pick<FloorField, "needsCount" | "isTitle">?]>): FloorField[] => list.map(([key, max, fallback, more]) => ({ key, text: str(a[key]), max, fallback, ...more }));
+  const fields = (list: Array<[string, number, string, Pick<FloorField, "needsCount" | "isTitle">?]>): FloorField[] => list.map(([key, max, fallback, more]) => ({ key, text: str(a[key]), max, fallback, before: fallback, ...more }));
 
   const kept = keptWith(ownDomains(sources));
   let next: VizzyBlock;
@@ -221,7 +219,10 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
     case "faq": {
       const picks = pickedQuestions(Array.isArray(a.faq) ? a.faq.map((f) => ({ q: Number((f as Record<string, unknown>)?.q), answer: str((f as Record<string, unknown>)?.answer) })) : [], offeredQuestions);
       const { texts } = await floorFields(
-        picks.map((p) => ({ key: `faq.${p.q}`, text: p.answer, max: BLOCK_LIMITS.answer, fallback: current.items.find((i) => i.question === offeredQuestions[p.q - 1])?.answer ?? null })),
+        picks.map((p) => {
+          const now = current.items.find((i) => i.question === offeredQuestions[p.q - 1])?.answer;
+          return { key: `faq.${p.q}`, text: p.answer, max: BLOCK_LIMITS.answer, fallback: now ?? null, before: now };
+        }),
         withCurrent,
         rewrite,
       );
@@ -241,6 +242,10 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   }
 
   const block = BlockSchema.parse(next);
+  // Asked to make a claim nothing proves yet, or one the person had typed went as the words around it changed: Vizzy says so.
+  const claimed = (b: VizzyBlock) => unprovenIn(currentText(b), sources, b.kind === "hero");
+  const stays = new Set(claimed(block));
+  const leftOut = [...new Set([...unprovenIn(ask, sources), ...claimed(current).filter((word) => !stays.has(word))])];
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
   if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks, leftOut } };
   const r = await save(draft);

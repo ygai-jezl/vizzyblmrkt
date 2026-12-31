@@ -1,5 +1,5 @@
 import { getMessage } from "@/lib/i18n/messages";
-import { claimsSaid } from "@/lib/ideas/claimWords";
+import { claimsSaid, standsOf } from "@/lib/ideas/claimWords";
 import { offerToTell } from "@/lib/ideas/offer";
 import { brandLookKey } from "@/lib/looks/looks";
 import type { PageLookKey } from "@/lib/looks/keys";
@@ -28,7 +28,9 @@ export function firstDraft(
   const look: PageLookKey = brandLookKey(tenant) ?? "clean";
   const offer = offerToTell(campaign);
   const about = [offer?.what, campaign.fromSignup ? tenant?.signupLink?.making : null];
-  const lede = about.find((line) => line && !claimsSaid(line, offer?.unproven ?? [], [tenant?.tenantName ?? ""]).length) ?? "";
+  const fine = (line: string | null | undefined): line is string => !!line && !claimsSaid(line, offer?.unproven ?? [], standsOf(offer, [tenant?.tenantName])).length;
+  const lede = about.find(fine) ?? "";
+  const join = campaign.configurationStyleJson.joinButtonLabel;
   return PageDraftSchema.parse({
     look,
     blocks: [
@@ -38,7 +40,7 @@ export function firstDraft(
         eyebrow: product && product.toLowerCase() !== heading.toLowerCase() ? product : "",
         heading,
         lede: fit(lede, BLOCK_LIMITS.lede),
-        button: fit(campaign.configurationStyleJson.joinButtonLabel || t("widget.signup.joinCta"), BLOCK_LIMITS.button),
+        button: fit(fine(join) ? join : t("widget.signup.joinCta"), BLOCK_LIMITS.button),
       },
       { id: "waitlist", kind: "waitlist", heading: t("page.waitlist.heading"), line: t("page.waitlist.line") },
       { id: "count", kind: "count", hidden: campaign.hideCounts, line: t("page.count.line") },

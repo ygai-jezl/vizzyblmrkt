@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandMap } from "@/lib/types/brandMap";
 import type { Tenant } from "@/lib/types/tenant";
-import { claimRule, ideaFacts, voiceText } from "./prompt";
+import { brandFacts, claimRule, ideaFacts, voiceText } from "./prompt";
 import { gatherPageSources, knowledgeQueries, SOURCE_LIMITS } from "./sources";
 
 // What Vizzy writes a page from: this brand's idea, saved brand map, voice and knowledge only.
@@ -138,6 +138,37 @@ describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
     const s = await read(shop("milkshakes"));
     expect(claimRule(s, "8.")).toMatch(/^\n8\. Never make these claims or hint at them, in any language[^\n]*: "organic"\./);
     expect(ideaFacts(s)).not.toContain("can prove");
+  });
+
+  it("reads none of the brand's words with that claim in them, nor the join button's, and keeps the brand's name", async () => {
+    on();
+    const says = { hypothesis: "Cafés will pay more for organic milk.", offer: { ...stored("milkshakes"), audience: "Cafés with organic menus" } };
+    const button = { configurationStyleJson: { joinButtonLabel: "Get organic milk" } };
+    const organic = { ...map, identity: { ...map.identity, statement: "Organic Fields sells organic milk." } };
+    const named = { ...tenant, tenantName: "Organic Fields" };
+    const more = { loadTenant: async () => named, brandMap: async () => organic };
+    const s = await read(shop("milkshakes", button, says), more);
+    expect(ideaFacts(s)).toContain("Who it's for: Cafés with menus");
+    expect(ideaFacts(s)).toContain("What the team expects, and for whom: Cafés will pay more for milk.");
+    expect(ideaFacts(s)).not.toContain("Join words");
+    expect(s.idea.joinWords).toBe("");
+    expect(brandFacts(s)).toContain("Name: Organic Fields\n");
+    expect(brandFacts(s)).toContain("What it is: Organic Fields sells milk.");
+    // All of it is there to read while the switch is off.
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    const off = await read(shop("milkshakes", button, says), more);
+    expect(ideaFacts(off)).toBe("Heading: Organic milkshakes\nWhat the team expects, and for whom: Cafés will pay more for organic milk.\nJoin words: Get organic milk");
+    expect(brandFacts(off)).toContain("What it is: Organic Fields sells organic milk.");
+  });
+
+  it("keeps a claim that has proof whole, though a word in it has none alone", async () => {
+    on();
+    const claims = [
+      { word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" },
+      { word: "organic cotton", proof: "Our cotton is certified.", by: "usr_ana", at: "2026-12-31T10:00:00.000Z" },
+    ];
+    const s = await read(shop("shirts", {}, { offer: { what: "Organic shirts in organic cotton", claims } }), { brandMap: async () => null });
+    expect(ideaFacts(s)).toContain("What it is: shirts in organic cotton");
   });
 
   it("says who the idea is for from the brand map when the idea doesn't, and the tone a person picked", async () => {

@@ -12,6 +12,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
+import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { keepDraft } from "@/lib/aiDrafts/keep";
 import { chapterParts } from "@/lib/aiDrafts/places/chapter";
@@ -57,17 +58,19 @@ export async function POST(req: Request, { params }: RouteParams) {
   const queryText = [ebook.title, chapter.title, chapter.summary, plan.scope.industryLens]
     .filter(Boolean)
     .join(" — ");
-  const rag = await retrieveSemanticKnowledgeContext({
-    ctx,
-    ownerKind: "workspace",
-    ownerId: workspaceId,
-    queryText,
-    limit: 8,
-    bypassEnabledFlag: true,
-    ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
-  }).catch(() => null);
-
-  const brandVoice = await activeBrandVoiceText(ctx.tenantId, ws.brandVoice);
+  const [rag, brandVoice, ideas] = await Promise.all([
+    retrieveSemanticKnowledgeContext({
+      ctx,
+      ownerKind: "workspace",
+      ownerId: workspaceId,
+      queryText,
+      limit: 8,
+      bypassEnabledFlag: true,
+      ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
+    }).catch(() => null),
+    activeBrandVoiceText(ctx.tenantId, ws.brandVoice),
+    ideasToTell(ctx),
+  ]);
   const prompt = buildChapterPrompt({
     bookTitle: ebook.title,
     spark: plan.scope.spark,
@@ -77,6 +80,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     chapterSummary: chapter.summary,
     knowledgeContext: rag?.formatted ?? "",
     proofAssets: plan.knowledge.proofAssets,
+    ideas: ideasBlock(ideas),
     brandVoice,
     audience: ws.audience ?? null,
   });

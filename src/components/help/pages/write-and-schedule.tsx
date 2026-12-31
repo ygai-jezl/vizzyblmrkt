@@ -25,6 +25,7 @@ import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { POST_GAP_WORDS } from "@/lib/content/create/postGapWords";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, ISSUES_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
@@ -1038,6 +1039,9 @@ export default function WriteAndScheduleHelp({
           [POST_GAP_WORDS.post_link_left_out, "Nothing is broken: the post was written without its link. Blog hubs have Article address. For any other, add the link to the post yourself."],
           [POST_GAP_WORDS.post_detail_left_out, "Read the post. It is complete without that sentence."],
           [POST_GAP_WORDS.promo_missing_link, "Read the post before you schedule it, as its job is to send people to the hub."],
+          ...(isIdeaOfferEnabled()
+            ? ([[POST_GAP_WORDS.ideas_unread, "Nothing is broken. Read the piece for a price or a claim such as organic, or press Regenerate in a minute."]] as Array<[string, string]>)
+            : []),
           [
             "Connect LinkedIn in Settings › Connections first",
             "Ask an admin to connect it in Settings › Connections, then press Schedule again.",

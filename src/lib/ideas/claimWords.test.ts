@@ -19,6 +19,39 @@ describe("finding a word that needs proof", () => {
     ["Bio", "Frische Biomilch aus der Region"],
     ["有機", "この牛乳は有機です"],
     ["café-grade", "Cafe\u0301 grade beans"],
+    // The longer form is what they typed, and the plain word is what our AI writes.
+    ["Organically", "Organic milk"],
+    ["Naturally", "It's all natural"],
+    ["sustainably", "Sustainable shirts"],
+    ["sustainability", "sewn sustainably"],
+    // One word or two.
+    ["Fairtrade", "Fair trade coffee"],
+    ["Fairtrade", "fair-trade coffee"],
+    ["fair trade", "Fairtrade coffee"],
+    ["handmade", "Hand-made bowls"],
+    ["eco-friendly", "Ecofriendly paint"],
+    ["recycled", "re-cycled sails"],
+    // Accents, marks and capitals.
+    ["orgánico", "ORGANICO"],
+    ["orgánico", "Leche orgánica"],
+    ["organic", "İt is ORGANİC"],
+    ["world's best", "The world’s best oats"],
+    ["organic", "or\u00adganic oats"],
+    ["natürlich", "Natürliche Seife"],
+    ["nachhaltig", "Nachhaltige Mode"],
+    ["durable", "Une mode durablement belle"],
+    ["sostenible", "Moda con sostenibilidad"],
+    // Scripts with no spaces, or with endings and beginnings joined on.
+    ["유기농", "유기농으로 만든 우유"],
+    ["천연", "천연의 맛"],
+    ["عضوي", "الحليب العضوي"],
+    ["オーガニック", "オーガニックコットン"],
+    ["organic", "organicクッキー"],
+    ["CE", "CE認証"],
+    ["100% natural", "It's 100 % natural"],
+    ["vegan", "Vegane Kekse"],
+    ["eco", "Eco-packaging"],
+    ["fair", "Fairer pay"],
   ])("finds %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word])).toEqual([word]);
   });
@@ -31,6 +64,17 @@ describe("finding a word that needs proof", () => {
     ["free range", "A free tasting on the range"],
     ["?", "Is it for you?"],
     ["", "Anything at all"],
+    ["eco", "The local economy"],
+    ["eco", "An ecosystem of apps"],
+    ["bio", "A short biography"],
+    ["free", "Straight from the freezer, for freelancers"],
+    ["fair", "At the fairground"],
+    ["stable", "A stabbing pain"],
+    ["proven", "The provenance of the milk"],
+    ["pure", "Tomato purée"],
+    ["vegan", "Fruit, veg and herbs"],
+    ["artisan", "Art is an adventure"],
+    ["100% natural", "1100% natural"],
   ])("doesn't find %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word]).filter((w) => w !== "?")).toEqual([]);
   });
@@ -40,14 +84,30 @@ describe("finding a word that needs proof", () => {
   });
 
   it("lets a name stand as it is written, and nothing beyond it", () => {
-    const names = ["Organic Fields"];
+    const names = { names: ["Organic Fields"] };
     expect(claimsSaid("Join Organic Fields today", ["organic"], names)).toEqual([]);
     expect(claimsSaid("Organic Fields sells organic milk", ["organic"], names)).toEqual(["organic"]);
     // Not the same words in a sentence, nor a longer word that starts the same.
     expect(claimsSaid("Milk from organic fields", ["organic"], names)).toEqual(["organic"]);
     expect(claimsSaid("Organic Fieldstone", ["organic"], names)).toEqual(["organic"]);
     // A name that is only the word would let every claim through.
-    expect(claimsSaid("Organic milk", ["organic"], ["Organic", " "])).toEqual(["organic"]);
+    expect(claimsSaid("Organic milk", ["organic"], { names: ["Organic", " "] })).toEqual(["organic"]);
+    // The brand's own name inside its idea's: the longer one is taken as a whole.
+    expect(claimsSaid("Try Organic Fields Vegan Box", ["organic", "vegan"], { names: ["Organic Fields", "Organic Fields Vegan Box"] })).toEqual([]);
+    expect(claimsSaid("ORGANIC FIELDS", ["organic"], names)).toEqual([]);
+    expect(claimsSaid("Nina’s Organic Dairy, est. 2026", ["organic"], { names: ["Nina's Organic Dairy"] })).toEqual([]);
+    expect(claimsSaid("Organic Fieldsの牛乳", ["organic"], names)).toEqual([]);
+    expect(claimsSaid("유기농마을은 열려 있어요", ["유기농"], { names: ["유기농마을"] })).toEqual([]);
+    expect(claimsSaid("유기농마을의 유기농 우유", ["유기농"], { names: ["유기농마을"] })).toEqual(["유기농"]);
+  });
+
+  it("lets a longer phrase with proof stand, and the word on its own never", () => {
+    const proven = { proven: ["organic cotton"] };
+    expect(claimsSaid("Shirts in organic cotton", ["organic"], proven)).toEqual([]);
+    expect(claimsSaid("Organic-cotton shirts, organic dyes", ["organic"], proven)).toEqual(["organic"]);
+    // The other way round: proof for the word says nothing of the longer claim.
+    expect(claimsSaid("Certified organic oats", ["certified organic"], { proven: ["organic"] })).toEqual(["certified organic"]);
+    expect(withoutClaims("Organic cotton shirts, organic dyes", ["organic"], proven)).toBe("Organic cotton shirts, dyes");
   });
 
   it("reads a word full of marks as a word, never as a pattern", () => {
@@ -64,9 +124,15 @@ describe("taking the words out of a line our AI reads", () => {
     ["£12 a box, carbon-neutral", ["carbon neutral"], "£12 a box"],
     ["有機の牛乳", ["有機"], "の牛乳"],
     ["Organic", ["organic"], ""],
+    ["Café beans, FAIR TRADE, freshly ground", ["Fairtrade"], "Café beans, freshly ground"],
+    ["Milk, orgánica y fresca", ["orgánico"], "Milk, y fresca"],
   ])("%s, without %s", (line, words, left) => {
     expect(withoutClaims(line, words)).toBe(left);
     expect(claimsSaid(left, words)).toEqual([]);
+  });
+
+  it("never cuts a name", () => {
+    expect(withoutClaims("Organic milk from Organic Fields", ["organic"], { names: ["Organic Fields"] })).toBe("milk from Organic Fields");
   });
 
   it("leaves a line that says none of them exactly as it was", () => {

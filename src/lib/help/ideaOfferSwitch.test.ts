@@ -79,6 +79,12 @@ describe("the help on saying what an idea is", { timeout: 30_000 }, () => {
     expect(html("launch-and-waitlist")).toContain('id="what-it-is"');
   });
 
+  it("on: says what to do when a piece was written without the ideas, and only then", async () => {
+    const { POST_GAP_WORDS } = await import("@/lib/content/create/postGapWords");
+    expect((await load(true))("write-and-schedule")).toContain(POST_GAP_WORDS.ideas_unread);
+    expect((await load(false))("write-and-schedule")).not.toContain(POST_GAP_WORDS.ideas_unread);
+  });
+
   it("needs ideas, as the lines do", async () => {
     const md = await load(true, { LAUNCH_IDEAS_ENABLED: "" });
     expect(md("launch-and-waitlist")).not.toContain("Say what it is");

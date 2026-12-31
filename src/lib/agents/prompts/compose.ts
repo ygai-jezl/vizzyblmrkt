@@ -1,6 +1,6 @@
 import { fence } from "@/lib/brandMap/lineChecks";
 import type { IdeaAudience } from "@/lib/ideas/audience";
-import { withoutClaims } from "@/lib/ideas/claimWords";
+import { standsOf, withoutClaims } from "@/lib/ideas/claimWords";
 import type { OfferToTell } from "@/lib/ideas/offer";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { strategyPicks, type Strategy } from "@/lib/types/campaign";
@@ -77,24 +77,25 @@ function promptLines(...parts: string[]): string {
   return said.length ? `${said.join("\n")}\n` : "";
 }
 
+/** Some words about the idea, less any claim nothing proves yet. Its own name is told apart, and stays as it is. */
+const saidOf = (text: string | null | undefined, offer: OfferToTell | null) => withoutClaims(text ?? "", offer?.unproven ?? [], standsOf(offer));
+
 /**
  * Who the idea is for. A person's pick is said as it is. The brand's own words are fenced as
  * untrusted, and named for what they are, because one idea may be for only some of its people.
  */
-export function ideaAudienceSection(audience: IdeaAudience | null): string {
+export function ideaAudienceSection(audience: IdeaAudience | null, offer: OfferToTell | null = null): string {
   if (!audience) return "";
-  const words = audience.words.join("; ");
+  const words = audience.words.map((w) => saidOf(w, offer)).filter(Boolean).join("; ");
+  if (!words) return "";
   if (audience.from === "idea") return `Target audience: ${words}`;
   if (audience.from === "idea_line") return fencedContext("Who this idea is for, in its founder's words", "audience", words);
   if (audience.from === "brand_map") return fencedContext("Who the brand is for, in its own words (this may be for only some of them)", "audience", words);
   return fencedContext("What the brand says it is, and who it's for (this may be for only some of them)", "audience", words);
 }
 
-/** One of the idea's lines, less any word nothing proves yet. */
-const lineOf = (offer: OfferToTell | null, key: "what" | "price") => withoutClaims(offer?.[key] ?? "", offer?.unproven ?? []);
-
 /** What the idea is, in its founder's words. */
-const whatSection = (offer: OfferToTell | null) => fencedContext("What this idea is, in its founder's words", "what_it_is", lineOf(offer, "what"));
+const whatSection = (offer: OfferToTell | null) => fencedContext("What this idea is, in its founder's words", "what_it_is", saidOf(offer?.what, offer));
 
 /**
  * What an idea's words may and may not claim. A word with no proof is one a brand could have to stand
@@ -129,8 +130,8 @@ export function ideaSection(idea: IdeaPrompt): string {
   return promptLines(
     `Campaign goal: ${GOAL_WORDS[strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST"]}`,
     whatSection(offer),
-    ideaAudienceSection(audience),
-    fencedContext("What it costs, in its founder's words. Give it only where a price helps, with the amount as written, and never give another", "price", lineOf(offer, "price")),
+    ideaAudienceSection(audience, offer),
+    fencedContext("What it costs, in its founder's words. Give it only where a price helps, with the amount as written, and never give another", "price", saidOf(offer?.price, offer)),
     ...claimSections(offer),
     toneLine(idea),
     notes ? `Extra tone notes from the founder: ${notes}` : "",
@@ -143,7 +144,7 @@ export function ideaPictureSection(idea: IdeaPrompt): string {
   const { offer } = idea;
   return promptLines(
     whatSection(offer),
-    ideaAudienceSection(idea.audience),
+    ideaAudienceSection(idea.audience, offer),
     fencedContext("Claims its founder can't prove yet. Show no label, seal, badge or certificate that makes one", "not_proven", offer?.unproven.join("; ")),
     toneLine(idea),
     brandVoiceSection(idea.brandVoice),

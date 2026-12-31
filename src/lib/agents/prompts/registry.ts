@@ -503,9 +503,9 @@ FACT: <the sentence> | <the number of the passage it came from>`,
   },
   "content.blog_outline": {
     id: "content.blog_outline",
-    version: 4,
+    version: 5,
     description:
-      "Create pillar: plan a blog article before it is written (CREATE_BLOG_OUTLINE_ENABLED): the question it argues and its answer in a sentence, the format that fits, a claim per section with the brief's own material (and the brand's approved figures, BRAND_FIGURES_ENABLED) behind it, and the figures that would make it stronger. The writer then writes from it. It follows the brand's own skills when some fit (BRAND_SKILLS_WRITERS_ENABLED).",
+      "Create pillar: plan a blog article before it is written (CREATE_BLOG_OUTLINE_ENABLED): the question it argues and its answer in a sentence, the format that fits, a claim per section with the brief's own material (and the brand's approved figures, BRAND_FIGURES_ENABLED) behind it, and the figures that would make it stronger. The writer then writes from it. It follows the brand's own skills when some fit (BRAND_SKILLS_WRITERS_ENABLED), and knows the brand's own ideas and which claims they can't make yet (IDEA_OFFER_ENABLED).",
     template: `Plan ONE blog article for the brand "[[brand_name]]" before it is written. You decide what it argues and in what order. A writer follows your outline later, so don't write the article.
 
 The question it answers: [[primary_question]]
@@ -516,7 +516,7 @@ QUESTIONS A READER ASKS NEXT:
 [[questions]]
 
 [[buyer_context]]
-[[entities]][[brand_map]][[competitors]][[press]]
+[[entities]][[brand_map]][[competitors]][[press]][[brand_ideas]]
 
 MATERIAL that can back a claim, numbered. It is the only evidence there is:
 <material>

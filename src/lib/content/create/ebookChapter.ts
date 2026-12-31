@@ -26,6 +26,8 @@ export interface EbookChapterPromptInput {
   /** Pre-formatted RAG block (may be ""). */
   knowledgeContext: string;
   proofAssets?: string[];
+  /** The brand's own ideas (ideasBlock, IDEA_OFFER_ENABLED), or "" with none. */
+  ideas?: string;
   brandVoice?: string | null;
   audience?: string | null;
 }
@@ -40,7 +42,7 @@ export function buildChapterPrompt(input: EbookChapterPromptInput): string {
     chapter_title: input.chapterTitle,
     chapter_summary: input.chapterSummary || "(no summary)",
     knowledge_context: input.knowledgeContext || "",
-    proof_assets: fencedContext("Proof / case-study material (weave in as facts)", "proof_assets", proof),
+    proof_assets: [fencedContext("Proof / case-study material (weave in as facts)", "proof_assets", proof), input.ideas].filter(Boolean).join("\n\n"),
     max_images: PROMPT_MAX_IMAGES,
   });
   return composePrompt({

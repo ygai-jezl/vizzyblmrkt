@@ -185,6 +185,8 @@ export async function checkPlanBlogFacts(
     // What the brand's own ideas are and cost, as the writer had them (IDEA_OFFER_ENABLED).
     ideasToTell(ctx, deps.db),
   ]);
+  // Unread, there is no check: it would list the founder's own price to correct.
+  if (!ideas) return { ok: false, status: 502, error: "check_unavailable" };
 
   const result = await checkBlogFacts(
     {

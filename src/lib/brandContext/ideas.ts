@@ -1,8 +1,8 @@
 import { audienceWith } from "@/lib/ideas/audience";
-import { claimsSaid, withoutClaims } from "@/lib/ideas/claimWords";
+import { claimsSaid, standsOf, withoutClaims } from "@/lib/ideas/claimWords";
 import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { offerToTell, type OfferToTell } from "@/lib/ideas/offer";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { resolveProductName, type Campaign, type IdeaStatus } from "@/lib/types/campaign";
 
@@ -25,6 +25,8 @@ const OUT_THERE: ReadonlySet<IdeaStatus> = new Set<IdeaStatus>(["testing", "vali
 export interface ToldIdea {
   id: string;
   name: string;
+  /** The brand's own name, which stays whole though a claim sits in it. */
+  brand: string;
   launched: boolean;
   /** Its own line, never what stands in for it: a stand-in is the brand's, which writers have already. */
   audience: string | null;
@@ -34,7 +36,7 @@ export interface ToldIdea {
 const changedAt = (c: Campaign): string => [c.createdAt, c.idea?.statusAt, c.idea?.offerAt].reduce<string>((a, b) => (b && b > a ? b : a), "");
 
 /** Which ideas to tell of, from the brand's own. Pure. */
-export function pickIdeas(campaigns: readonly Campaign[]): ToldIdea[] {
+export function pickIdeas(campaigns: readonly Campaign[], brandName = ""): ToldIdea[] {
   return campaigns
     .filter((c) => !c.linkOnly && !c.archivedAt && !c.idea?.justAList && c.idea?.status && OUT_THERE.has(c.idea.status))
     .sort((a, b) => changedAt(b).localeCompare(changedAt(a)))
@@ -42,7 +44,7 @@ export function pickIdeas(campaigns: readonly Campaign[]): ToldIdea[] {
       const offer = offerToTell(c);
       const who = audienceWith(c, null);
       const audience = who?.from === "idea_line" ? who.words[0]! : null;
-      return offer || audience ? [{ id: c.id, name: resolveProductName(c), launched: c.idea?.status === "launched", audience, offer }] : [];
+      return offer || audience ? [{ id: c.id, name: resolveProductName(c), brand: brandName, launched: c.idea?.status === "launched", audience, offer }] : [];
     })
     .slice(0, IDEAS_MAX);
 }
@@ -51,7 +53,12 @@ export function pickIdeas(campaigns: readonly Campaign[]): ToldIdea[] {
 export async function ideasToTell(ctx: TenantContext, db?: FirestoreLike): Promise<ToldIdea[] | null> {
   if (!isIdeaOfferEnabled()) return [];
   try {
-    return pickIdeas(await forTenant(ctx, db).campaigns.find({ orderBy: [["createdAt", "desc"]], limit: READ_MAX }));
+    const [campaigns, brandName] = await Promise.all([
+      forTenant(ctx, db).campaigns.find({ orderBy: [["createdAt", "desc"]], limit: READ_MAX }),
+      // Without it a brand called Organic Fields loses a word of its name, and no more than that.
+      getTenantById(ctx.tenantId, db).then((t) => t?.tenantName ?? "", () => ""),
+    ]);
+    return pickIdeas(campaigns, brandName);
   } catch {
     console.warn("[ideas] the brand's ideas couldn't be read, so what we write leaves out what they are");
     return null;
@@ -63,7 +70,7 @@ export function ideaText(idea: ToldIdea, opts: { proofs?: boolean } = {}): strin
   const { offer, audience } = idea;
   const unproven = offer?.unproven ?? [];
   const line = (label: string, text: string | null | undefined) => {
-    const left = withoutClaims(text ?? "", unproven).replace(/[.\s]+$/, "");
+    const left = withoutClaims(text ?? "", unproven, standsOf(offer, [idea.brand])).replace(/[.\s]+$/, "");
     return left ? [`${label}: ${left}.`] : [];
   };
   const inName = claimsSaid(idea.name, unproven).length > 0;

@@ -50,6 +50,22 @@ describe("firstDraft", () => {
     }
   });
 
+  it("takes the usual words for a button that makes a claim nothing proves yet, and keeps a name", () => {
+    const offer = { what: "Weekly suppers", claims: [{ word: "organic", proof: null, by: null, at: "2026-12-31T10:00:00.000Z" }] };
+    const button = (joinButtonLabel: string, tenantName = "Fernhill Plants") =>
+      blockOf(firstDraft({ ...idea, configurationStyleJson: { joinButtonLabel }, idea: { status: "testing", offer } } as Parameters<typeof firstDraft>[0], { tenantName }, "en"), "hero").button;
+    expect(button("Get organic suppers")).toBe("Get organic suppers");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    try {
+      expect(button("Get organic suppers")).toBe("Join the waitlist");
+      expect(button("Get my suppers")).toBe("Get my suppers");
+      expect(button("Join Organic Fields", "Organic Fields")).toBe("Join Organic Fields");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("takes the page language's default words for the Waitlist and Count", () => {
     const d = firstDraft(idea, brand, "en");
     expect(blockOf(d, "waitlist").heading).toBe("Be first in line");

@@ -1,9 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { blockOf, findBlock } from "../blocks/schema";
+import { blockOf, findBlock, type PageDraft } from "../blocks/schema";
 import { getSitePage, makeSitePage, saveSitePageDraft } from "../pages/service";
 import { changeIdeaPage } from "./change";
 
@@ -148,25 +148,72 @@ describe("changeIdeaPage", () => {
 });
 
 describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
-  it("keeps the words before, and says which word it left out", async () => {
+  beforeEach(() => {
     vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
     vi.stubEnv("IDEA_OFFER_ENABLED", "true");
-    try {
-      const fake = new FakeFirestore();
-      const claims = [{ word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" }];
-      fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z", idea: { status: "testing", offer: { what: "One rare plant a month", claims } } });
-      const db = fake as unknown as FirestoreLike;
-      await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
-      const before = blockOf((await getSitePage(A, "box", { db }))!.draft, "waitlist");
-      const generate = gen({ heading: before.heading, line: "Our organic plants, first." });
-      const r = await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "say they're organically grown" }, deps(db, generate));
-      expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: ["organic"] } });
-      expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "waitlist")).toEqual(before);
-      expect(generate.mock.calls[0]![0]).toMatch(/they clear on the page\.\n9\. Never make these claims[^\n]*"organic"/);
-      // Asked for something else, nothing was left out.
-      expect(await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "shorter" }, deps(db, gen({ heading: "Be first", line: "We'll write." })))).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
-    } finally {
-      vi.unstubAllEnvs();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** An idea with "organic" unproven, its page made and, when given, a block the person typed. */
+  async function claimed(typed?: (b: PageDraft["blocks"][number]) => PageDraft["blocks"][number]): Promise<FirestoreLike> {
+    const fake = new FakeFirestore();
+    const claims = [{ word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" }];
+    fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z", idea: { status: "testing", offer: { what: "One rare plant a month", claims } } });
+    const db = fake as unknown as FirestoreLike;
+    await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
+    if (typed) {
+      const page = (await getSitePage(A, "box", { db }))!;
+      await saveSitePageDraft(A, "box", { ...page.draft, blocks: page.draft.blocks.map(typed) }, { db, tenant, nowMs: NOW - 2000, expectUpdatedAt: page.updatedAt });
     }
+    return db;
+  }
+  const draftOf = async (db: FirestoreLike) => (await getSitePage(A, "box", { db }))!.draft;
+
+  it("keeps the words before, and says which word it left out", async () => {
+    const db = await claimed();
+    const before = blockOf(await draftOf(db), "waitlist");
+    const generate = gen({ heading: before.heading, line: "Our organic plants, first." });
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "say they're organically grown" }, deps(db, generate));
+    expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: ["organic"] } });
+    expect(blockOf(await draftOf(db), "waitlist")).toEqual(before);
+    expect(generate.mock.calls[0]![0]).toMatch(/they clear on the page\.\n9\. Never make these claims[^\n]*"organic"/);
+    // Asked for something else, nothing was left out.
+    expect(await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "shorter" }, deps(db, gen({ heading: "Be first", line: "We'll write." })))).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
+  });
+
+  it("leaves a line the person typed as it is when it wasn't the one changed", async () => {
+    const lede = "Organic pots, sent monthly.";
+    const db = await claimed((b) => (b.kind === "hero" ? { ...b, lede } : b));
+    const { button } = blockOf(await draftOf(db), "hero");
+    const generate = gen({ eyebrow: "", heading: "Rare plants, monthly", lede, button });
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "a shorter heading" }, deps(db, generate));
+    expect(r).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
+    expect(blockOf(await draftOf(db), "hero")).toMatchObject({ heading: "Rare plants, monthly", lede });
+    // Nothing was asked to be written again over it.
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says which word went when the line that held it was changed", async () => {
+    const db = await claimed((b) => (b.kind === "hero" ? { ...b, lede: "Organic pots, sent monthly." } : b));
+    const hero = blockOf(await draftOf(db), "hero");
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "make the line warmer" }, deps(db, gen({ eyebrow: "", heading: hero.heading, lede: "Pots worth waiting for, sent monthly.", button: hero.button })));
+    expect(r).toMatchObject({ ok: true, value: { changed: true, leftOut: ["organic"] } });
+    expect(blockOf(await draftOf(db), "hero").lede).toBe("Pots worth waiting for, sent monthly.");
+  });
+
+  it("holds an answer to the same rule, and leaves one it didn't change", async () => {
+    const items = [
+      { question: "What soil do you use?", answer: "Organic compost." },
+      { question: "When do you post?", answer: "On Mondays." },
+    ];
+    const db = await claimed((b) => (b.kind === "faq" ? { ...b, items } : b));
+    const generate = vi
+      .fn<typeof generateJsonWithSchema>()
+      .mockResolvedValueOnce(JSON.stringify({ faq: [{ q: 1, answer: "Organic compost." }, { q: 2, answer: "On Mondays, in organic card." }] }))
+      .mockResolvedValueOnce(JSON.stringify({ "faq.2": "On Mondays, in card." }));
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "faq", ask: "say what it comes in" }, deps(db, generate));
+    expect(r).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
+    expect(findBlock(await draftOf(db), "faq")!.items).toEqual([items[0], { ...items[1], answer: "On Mondays, in card." }]);
+    expect(generate.mock.calls[1]![0]).not.toContain("faq.1");
   });
 });

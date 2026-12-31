@@ -98,6 +98,15 @@ describe("how an idea is told", () => {
     expect(ideaText(told("shirts"))).not.toContain("Its name may be");
   });
 
+  it("keeps the brand's own name whole, though the claim sits in it", async () => {
+    store(idea("milk", { what: "Organic milk from Organic Fields", claims: [{ word: "organic", proof: null }] }));
+    db.seed("tenants", ACME.tenantId, {
+      ...{ id: ACME.tenantId, tenantName: "Organic Fields", rootDomain: "fields.example", status: "active", region: "us", allowedOrigins: ["https://fields.example"] },
+      ...{ billingTier: "mvp_free", ownerId: "usr_1", createdAt: at(1), updatedAt: at(1) },
+    });
+    expect(ideaText((await ideasToTell(ACME, db))![0]!)).toContain("What it is: milk from Organic Fields. Nothing proves");
+  });
+
   it("never says what a yes is, or the steps after the waitlist, for any idea", () => {
     for (const { key, offer } of SEVEN_IDEAS) {
       const text = ideaText(told(key), { proofs: true });

@@ -116,11 +116,12 @@ function ChooseAction({ label, value, onChoose, options }: { label: string; valu
   );
 }
 
-/** Under what a site marks: an account that couldn't be read, and how to get what isn't in the list. */
-function SiteNotes({ tool, accounts }: { tool: string; accounts: readonly AccountActions[] }) {
+/** Under what a site marks: that the one they have isn't there, an account that couldn't be read, and how to get what isn't in the list. */
+function SiteNotes({ tool, accounts, gone }: { tool: string; accounts: readonly AccountActions[]; /** The one they have isn't marked any more. */ gone: boolean }) {
   const read = accounts.filter((a) => !a.problem);
   return (
     <>
+      {gone ? <p>{W.notMarkedNow(tool)}</p> : null}
       {accounts.map(({ connectionId, problem }) =>
         problem ? (
           <p key={connectionId}>
@@ -168,10 +169,17 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
   const [error, setError] = useState<string | null>(null);
 
   const marked = Array.isArray(listed) ? listed.flatMap((a) => a.actions) : [];
-  // Only what is marked now: the one they chose, else the one they have, else the only one there is.
-  const siteKey = [onSite, picked, marked.length === 1 ? numberKey(marked[0]!.number) : null].find((k) => marked.some((o) => numberKey(o.number) === k)) ?? "";
+  const isMarked = (k: string | null) => marked.some((o) => numberKey(o.number) === k);
+  // Only what is marked now: the one they chose, else the one they have, else the only one there is. That one is
+  // never chosen for somebody whose own isn't there: they would swap their number without having asked to.
+  const theirsAway = theirs === "action" && Array.isArray(listed) && !isMarked(picked);
+  const siteKey = [onSite, picked, marked.length === 1 && !theirsAway ? numberKey(marked[0]!.number) : null].find(isMarked) ?? "";
+  /** Whether their own account could be read, and doesn't mark it now. */
+  const gone = theirsAway && listed.some((a) => !a.problem && picked!.startsWith(`action|${a.connectionId}|`));
   const keys: Record<Kind, string> = { signups: signupsKey, payments: account, action: siteKey, event: action };
   const key = (row && keys[row]) || null;
+  /** Whether what it came to last week is in, or doesn't have to be asked for. */
+  const told = key === null || key in said;
 
   useEffect(() => {
     if (!isAdmin || !siteAsked) return;
@@ -189,7 +197,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
   }, [isAdmin, siteAsked]);
 
   useEffect(() => {
-    if (!isAdmin || !key || key in said) return;
+    if (!isAdmin || !key || told) return;
     const left = new AbortController();
     void fetch(`/api/admin/insights/result?number=${encodeURIComponent(key)}`, { signal: left.signal })
       .then(async (res) => (res.ok ? ((await res.json()) as { said: string | null }).said : W.notCounted))
@@ -198,7 +206,7 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
         if (!left.signal.aborted) setSaid((s) => ({ ...s, [key]: words }));
       });
     return () => left.abort();
-  }, [isAdmin, key, said]);
+  }, [isAdmin, key, told]);
 
   async function use() {
     if (!key) return;
@@ -269,11 +277,12 @@ export function PickNumber({ options, picked, signupsLastWeek, isAdmin, children
           <ToCome name={W.payments} from={W.from} choice={payments} />
         ) : null}
         {site?.state === "ready" ? (
-          <Row name={W.site} hint={marked.length === 1 ? W.oneAction(marked[0]!.name, marked[0]!.source) : W.siteHint(site.tool)} checked={row === "action"} onPick={pick("action")}>
-            {marked.length > 1 ? <ChooseAction label={W.siteChoose} value={siteKey} onChoose={choose("action", setOnSite)} options={marked} /> : null}
+          <Row name={W.site} hint={marked.length === 1 && !theirsAway ? W.oneAction(marked[0]!.name, marked[0]!.source) : W.siteHint(site.tool)} checked={row === "action"} onPick={pick("action")}>
+            {marked.length > 1 || (marked.length && theirsAway) ? <ChooseAction label={W.siteChoose} value={siteKey} onChoose={choose("action", setOnSite)} options={marked} /> : null}
             {row === "action" && !Array.isArray(listed) ? beside(listed === "unread" ? W.notChecked : W.siteLooking(site.tool)) : lastWeek(row === "action" ? key : null)}
-            <div aria-live="polite" className={`basis-full space-y-1 ${SMALL}`}>
-              {row === "action" && Array.isArray(listed) ? <SiteNotes tool={site.tool} accounts={listed} /> : null}
+            {/* As far in as the row's own words, past its button. */}
+            <div aria-live="polite" className={`basis-full space-y-1 pl-[25px] ${SMALL}`}>
+              {row === "action" && Array.isArray(listed) ? <SiteNotes tool={site.tool} accounts={listed} gone={gone} /> : null}
             </div>
           </Row>
         ) : site ? (

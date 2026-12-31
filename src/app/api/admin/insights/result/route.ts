@@ -61,12 +61,18 @@ async function offered(ctx: TenantContext, key: string): Promise<ResultOption | 
   return list?.state === "unread" ? failed("unread", 503) : failed("not_offered", 400);
 }
 
+/** Our own records couldn't be read: said as that, and never as nothing there. */
+function unread(what: string, err: unknown): NextResponse {
+  console.warn(`[results] ${what}:`, err instanceof Error ? err.message : err);
+  return failed("unread", 503);
+}
+
 export async function GET(req: Request) {
   const ctx = await adminOnly();
   if (ctx instanceof NextResponse) return ctx;
   const asked = new URL(req.url).searchParams;
   if (asked.get("actions") === "1") {
-    const accounts = await onSite(ctx);
+    const accounts = await onSite(ctx).catch((err) => unread("what the site marks couldn't be listed", err));
     return accounts instanceof NextResponse ? accounts : NextResponse.json({ accounts }, NO_STORE);
   }
   const key = KeySchema.safeParse(asked.get("number"));
@@ -77,8 +83,7 @@ export async function GET(req: Request) {
     if (!brand) return failed("not_found", 404);
     return NextResponse.json({ said: await lastWeekInWords(ctx, brand, option) }, NO_STORE);
   } catch (err) {
-    console.warn("[results] last week couldn't be counted:", err instanceof Error ? err.message : err);
-    return failed("unread", 503);
+    return unread("last week couldn't be counted", err);
   }
 }
 
@@ -89,8 +94,12 @@ export async function PUT(req: Request) {
   if (ctx instanceof NextResponse) return ctx;
   const parsed = SaveSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return failed("invalid_input", 400);
-  const option = await offered(ctx, parsed.data.number);
-  if (option instanceof NextResponse) return option;
-  if (!(await setTenantResultPick(ctx.tenantId, { ...option, by: ctx.userId ?? null }))) return failed("not_found", 404);
-  return NextResponse.json({ number: parsed.data.number }, NO_STORE);
+  try {
+    const option = await offered(ctx, parsed.data.number);
+    if (option instanceof NextResponse) return option;
+    if (!(await setTenantResultPick(ctx.tenantId, { ...option, by: ctx.userId ?? null }))) return failed("not_found", 404);
+    return NextResponse.json({ number: parsed.data.number }, NO_STORE);
+  } catch (err) {
+    return unread("the number couldn't be saved", err);
+  }
 }

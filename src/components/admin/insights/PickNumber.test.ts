@@ -454,11 +454,53 @@ describe("something on their site", () => {
   it("starts at none when the one they have isn't marked any more, or its account is gone", async () => {
     await mount({ ...SITE, app: null }, { picked: "action|dcn_shop|tour_booked" });
     expect([here().radio.checked, host.querySelector("select")!.value, use()!.disabled]).toEqual([true, "", true]);
+    expect(beside()).toContain("The one you have isn't marked as a key event in Google Analytics 4 any more. YouGrow still counts it.");
     await act(async () => root.unmount());
     root = createRoot(host);
     await mount({ ...SITE, app: null }, { picked: "action|dcn_gone|order_placed" });
     expect([rows().some((r) => r.radio.checked), use()!.disabled]).toEqual([false, true]);
     expect(links()).toContainEqual([W.keep, "/admin/analytics"]);
+    await choose(W.site);
+    expect(beside()).not.toContain("The one you have");
+  });
+
+  it("never takes the only one there is in place of the one they have", async () => {
+    siteList = () => Response.json({ accounts: [marks(SHOP, ["purchase", "Purchase", "0 last week"])] });
+    await mount({ ...SITE, app: null }, { picked: "action|dcn_shop|tour_booked" });
+    expect([here().radio.checked, here().words[1], use()!.disabled]).toEqual([true, W.siteHint(GA), true]);
+    expect(offered()).toEqual([["", W.siteChoose], ["action|dcn_shop|purchase", "Purchase"]]);
+    expect(beside()).toContain(W.notMarkedNow(GA));
+    await press();
+    expect(sent).toEqual([]);
+    // It is theirs to choose.
+    await chooseAction("action|dcn_shop|purchase");
+    await press();
+    expect(sent).toEqual([["/api/admin/insights/result", { number: "action|dcn_shop|purchase" }]]);
+  });
+
+  it("says nothing of theirs, and takes no other, while the account it is from can't be read", async () => {
+    const [shop, blog] = [{ connectionId: "dcn_shop", source: `${GA} for Kiln shop` }, { connectionId: "dcn_blog", source: `${GA} for Kiln blog` }];
+    siteList = () => Response.json({ accounts: [{ ...marks(shop), problem: { said: "We couldn't read Google Analytics 4 for Kiln shop.", href: "/s" } }, marks(blog, ["newsletter_joined", "Newsletter joined", "2 last week"])] });
+    await mount({ ...SITE, site: { state: "ready", tool: GA, accounts: [shop, blog] }, app: null }, { picked: "action|dcn_shop|order_placed" });
+    expect([here().radio.checked, here().words[1], use()!.disabled]).toEqual([true, W.siteHint(GA), true]);
+    expect(beside()).toContain("We couldn't read Google Analytics 4 for Kiln shop.");
+    expect(beside()).not.toContain("The one you have");
+    expect(offered()).toEqual([["", W.siteChoose], ["action|dcn_blog|newsletter_joined", "Newsletter joined"]]);
+  });
+
+  it("coming in late doesn't have what they went on to counted twice", async () => {
+    let list!: (r: Response) => void;
+    let payments!: (r: Response) => void;
+    let gone = false;
+    siteList = () => new Promise((resolve) => (list = resolve));
+    said["payments|dcn_stripe"] = (init) => new Promise((resolve) => ((payments = resolve), init!.signal!.addEventListener("abort", () => (gone = true))));
+    await mount({ ...SITE, app: null });
+    await choose(W.site);
+    await choose(W.payments);
+    await act(async () => list(Response.json({ accounts: [ORDERS] })));
+    expect([gone, asked]).toEqual([false, ["the site", "payments|dcn_stripe"]]);
+    await act(async () => payments(Response.json({ said: "£700 last week" })));
+    expect(row(W.payments).beside.textContent).toContain("£700 last week");
   });
 });
 

@@ -179,6 +179,21 @@ describe("something done on the brand's site", () => {
     expect(await (await list()).json()).toMatchObject({ accounts: [{ actions: [], problem: { said: "We couldn't read Google Analytics 4." } }] });
   });
 
+  it("503s, and never as a page of our own error, when the brand's own record couldn't be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    store.db = failingFirestore(db, { collections: ["tenants"] });
+    for (const answer of [await list(), await get(ORDER), await put({ number: ORDER }), await put({ number: "signups" })]) expect([answer.status, await answer.json()]).toEqual([503, { error: "unread" }]);
+    expect(warn).toHaveBeenCalled();
+    expect(picked()).toBeUndefined();
+  });
+
+  it("is never one with no name to read", async () => {
+    sees([...DID, { action: "  ", on: "2026-11-12", times: 90 }]);
+    expect((await (await list()).json()).accounts[0].actions.map((a: { name: string }) => a.name)).toEqual(["Order placed"]);
+    expect((await put({ number: `action|${SITE_CONNECTION}|  ` })).status).toBe(400);
+    expect(picked()).toBeUndefined();
+  });
+
   it("can have the longest name a site may give", async () => {
     // A hundred characters, each of them two in the text a browser sends.
     const long = String.fromCodePoint(0x1f3fa).repeat(100);

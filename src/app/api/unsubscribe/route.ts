@@ -39,7 +39,8 @@ export async function POST(req: Request) {
     verified.version === 2
       ? await applyLifecycleUnsubscribe(verified.claims, scope, urlToken ? "list-unsubscribe" : "preferences-page")
       : await applyUnsubscribe(verified.claims, "footer", { oneClick: !!urlToken });
-  if (!ok) return NextResponse.json({ error: "tenant_not_found" }, { status: 404 });
+  // The brand couldn't be read. One that has been deleted is ok: it sends nothing more.
+  if (!ok) return NextResponse.json({ error: "try_again" }, { status: 503 });
   return NextResponse.json({ ok: true, scope: verified.version === 2 ? scope : "all" });
 }
 

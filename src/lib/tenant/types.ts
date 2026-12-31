@@ -54,6 +54,8 @@ export type OrderDir = "asc" | "desc";
 export interface DocSnapLike {
   readonly id: string;
   readonly exists: boolean;
+  /** When the server read it, by its own clock. */
+  readonly readTime?: { toMillis(): number };
   data(): Record<string, unknown> | undefined;
 }
 export interface QueryDocLike {
@@ -103,6 +105,11 @@ export interface DocRefLike {
 }
 export interface CollectionLike extends QueryLike {
   doc(id?: string): DocRefLike;
+  /**
+   * Every document in the collection, whoever's it is, and every id that has only subcollections left
+   * because its document was deleted. Optional: not every fake has it.
+   */
+  listDocuments?(): Promise<Array<Pick<DocRefLike, "id">>>;
 }
 /**
  * The subset of a Firestore transaction the repository uses. Mirrors firebase-admin:

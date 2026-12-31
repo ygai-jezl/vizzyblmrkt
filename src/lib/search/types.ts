@@ -313,6 +313,8 @@ export interface SearchStore {
    * only when it is one of `kinds`.
    */
   nearest(kinds: ReaderKind[], vector: number[], opts: { statuses: SearchStatus[]; limit: number }): Promise<NearestHit[]>;
+  /** How many chunks this brand has in the index. */
+  size(): Promise<number>;
   /** Delete everything this brand has in the index; returns how many chunks went. */
   clear(): Promise<number>;
   /**

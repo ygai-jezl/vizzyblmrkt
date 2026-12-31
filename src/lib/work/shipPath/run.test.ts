@@ -3,6 +3,7 @@ import { createWorkTask, getWorkShipPath, TenantValidationError, WORK_LOG, WORK_
 import { LOOP_LANE, moveShipLane, readShipLane, SHIP_LANE_DOC_ID } from "@/lib/tenant/loopLane";
 import { watchQueriesAtOnce } from "@/lib/tenant/testing/countReads";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG } from "../testing/fixtures";
@@ -368,6 +369,13 @@ describe("which repo a step belongs to", () => {
   it("is nobody's once the brand's Work is kept by another organisation", async () => {
     brand(LUMEN_US, OTHER_ORG, [REPO.repo]);
     said(await add(), `${DAY}T10:00:00.000Z`, { step: "released" });
+    expect(await run()).toMatchObject({ repos: 0, left: 0 });
+    expect(us.dump(WORK_SHIP_PATHS)).toEqual([]);
+  });
+
+  it("isn't read while the brand is stopped", async () => {
+    said(await add(), `${DAY}T10:00:00.000Z`, { step: "released", where: "npm", by: "person" });
+    setStopped(control, LUMEN_US, true);
     expect(await run()).toMatchObject({ repos: 0, left: 0 });
     expect(us.dump(WORK_SHIP_PATHS)).toEqual([]);
   });

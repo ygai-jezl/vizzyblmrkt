@@ -199,6 +199,29 @@ describe("a brand's record that can't be read", () => {
   }
 });
 
+describe("a send that failed, sent again from the same account", () => {
+  for (const [what, broadcast] of [["the newsletter", {}], ["a launch's email", LAUNCH]] as const) {
+    const again = async (says: string | null) => {
+      vi.clearAllMocks();
+      mc.audience = "old-list";
+      mc.fns.getCampaignStatus.mockImplementation(async (_cfg, id) => (id === "mc_old" ? says : "save"));
+      const db = seeded({ broadcast: { ...broadcast, status: "failed", mailchimpCampaignId: "mc_old", mailchimpAudienceId: "old-list", subject: "Fixed subject" }, job: { status: "failed", attempts: 5, lastError: "set_content:timeout" } });
+      await enqueueBroadcast(ctx, "bc_1", "ws_nl", T, db);
+      await processEmailJobs(ctx, 25, db);
+      return { made: mc.fns.createCampaign.mock.calls.map((c) => c[1].subject), sent: mc.fns.sendCampaign.mock.calls.map((c) => c[1]) };
+    };
+
+    it(`${what} goes with its words as they are now, while Mailchimp holds the old one as a draft`, async () => {
+      expect(await again("save")).toEqual({ made: ["Fixed subject"], sent: ["mc_new"] });
+    });
+
+    it(`${what} never goes twice: the old one is kept when Mailchimp says anything else`, async () => {
+      for (const says of ["sent", "sending", "schedule"]) expect(await again(says), says).toEqual({ made: [], sent: [] });
+      for (const says of [null, "paused"]) expect(await again(says), String(says)).toEqual({ made: [], sent: ["mc_old"] });
+    });
+  }
+});
+
 describe("a send that failed in the old account", () => {
   const OLD = { mailchimpCampaignId: "mc_old", mailchimpAudienceId: "old-list" };
   const FAILED = { status: "failed", ...OLD };

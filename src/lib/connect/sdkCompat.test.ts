@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach, beforeAll, beforeEach } from "vitest";
+import { describe, it, expect, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { YouGrow, YouGrowError } from "../../../sdk/node/src/index";
 import type * as Sdk from "../../../sdk/node/src/index";
 import { contextResponse, createVerifier } from "../../../sdk/node/src/server";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
 import type { TenantContext } from "@/lib/tenant/types";
 import { createConnection } from "./keys";
 import { __resetConnectionCaches } from "./connectionAuth";
@@ -67,6 +68,7 @@ describe("SDK ↔ platform compatibility", () => {
 
   it("the SDK client works end to end against the real API v2 handlers", async () => {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A", { region: "eu" });
     const { connection, secret } = await createConnection(ctx, { name: "Acme", kind: "custom" }, db);
     const yg = new YouGrow({ keyId: connection.keyId, secret, origin: "https://yougrow.test", fetch: platformFetch({ db }) });
 
@@ -107,6 +109,7 @@ describe("SDK ↔ platform compatibility", () => {
 
   it("the platform's 400s reach the SDK as a YouGrowError naming the field", async () => {
     const db = new FakeFirestore();
+    seedBrand(db, "ten_A", { region: "eu" });
     const { connection, secret } = await createConnection(ctx, { name: "Acme", kind: "custom" }, db);
     const yg = new YouGrow({ keyId: connection.keyId, secret, origin: "https://yougrow.test", fetch: platformFetch({ db }), maxRetries: 0 });
     const err = await yg.users.update("u1", { subscribed: "no" } as never).catch((e: unknown) => e);
@@ -114,6 +117,17 @@ describe("SDK ↔ platform compatibility", () => {
     expect(err).toMatchObject({ status: 400, code: "invalid", fields: [{ path: "subscribed" }] });
     const bad = new YouGrow({ keyId: connection.keyId, secret: "ygs_wrong", origin: "https://yougrow.test", fetch: platformFetch({ db }), maxRetries: 0 });
     await expect(bad.users.get("u1")).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("a stopped brand reaches the SDK as an error that says so, not tried again", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, "ten_A", { region: "eu" });
+    const { connection, secret } = await createConnection(ctx, { name: "Acme", kind: "custom" }, db);
+    setStopped(db, "ten_A", true);
+    const platform = vi.fn(platformFetch({ db }));
+    const yg = new YouGrow({ keyId: connection.keyId, secret, origin: "https://yougrow.test", fetch: platform, maxRetries: 2 });
+    await expect(yg.users.update("u1", { firstName: "Alex" })).rejects.toMatchObject({ status: 403, code: "brand_stopped", message: expect.stringContaining("stopped in YouGrow") });
+    expect(platform).toHaveBeenCalledTimes(1);
   });
 
   it("a product built on the SDK's verifier answers the platform's context pull", async () => {

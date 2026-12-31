@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkTask, deferWorkDeliveries, TenantValidationError, WORK_LOG, WORK_TASKS, type WorkStores } from "@/lib/tenant";
+import { setStopped } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetDeliveryCaches } from "@/lib/integrations/githubApp";
 import type { Region } from "@/lib/types/tenant";
@@ -1122,6 +1123,22 @@ describe("which connection reads a task", () => {
     await lane();
     expect(stored(t).delivery).toMatchObject({ step: "in_review" });
     expect(gh.calls.filter((c) => c.includes("/access_tokens"))).toEqual(["POST /app/installations/8/access_tokens"]);
+  });
+
+  it("never reads one through a stopped brand's connection, and tries the organisation's others", async () => {
+    const stop = (id: string) => setStopped(control, id, true);
+    stop(LUMEN_EU);
+    const t = await addTask({ brandId: null, addedFrom: LUMEN_EU, region: "eu" });
+    await lane();
+    expect(stored(t).delivery).toMatchObject({ step: "in_review" });
+    expect(gh.calls.filter((c) => c.includes("/access_tokens"))).toEqual(["POST /app/installations/7/access_tokens"]);
+    // With nobody left to read it through, it isn't read.
+    stop(LUMEN_US);
+    gh.calls = [];
+    const later = await addTask({ brandId: null, addedFrom: LUMEN_EU, region: "eu" });
+    await lane();
+    expect(stored(later).delivery?.prs[0]?.read).toMatchObject({ ok: false, why: "no_app" });
+    expect(repoCalls()).toEqual([]);
   });
 
   it("says why a repository can't be read: not on the App's list, a classic connection, or none", async () => {

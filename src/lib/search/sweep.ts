@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { embeddingBatch } from "@/lib/plans/meter";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import { searchStoreFor } from "@/lib/tenant/searchIndex";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
@@ -294,7 +294,7 @@ export async function runSearchSweeps(opts: { deadlineMs: number; startedMs?: nu
   const family = isSearchFamilyIndexEnabled();
   const storeOf = (ctx: TenantContext) => deps.storeFor?.(ctx) ?? deps.store ?? searchStoreFor(ctx);
   const ctxOf = (t: Tenant): TenantContext => ({ tenantId: t.id, region: t.region, source: "system" });
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   // A brand's family turn carried on from an earlier check. A note that can't be read, or that was
   // kept longer ago than its carries could be (NOTE_LIFE_MS, judged by its `at`), counts as none;
   // one that is there at all is taken away once the brand's family is done.

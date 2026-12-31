@@ -1,5 +1,5 @@
 import { C, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
-import { Messages, NextPage, Open } from "@/components/help/blocks";
+import { Messages, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -11,6 +11,9 @@ import { WHY_SENTENCE } from "@/lib/consent/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { SETTINGS_WORDS } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
+import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
+import { postFailureText } from "@/lib/distribute/uiModel";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
@@ -30,6 +33,83 @@ export default function TroubleshootingHelp({
     <article>
       <H1>Why isn&apos;t this working?</H1>
       <Lead>Find what you&apos;re seeing. Each one says why it happens and how to fix it.</Lead>
+
+      <H2 id="brand-stopped">Signing in says my brand is stopped</H2>
+      <P>
+        Whoever runs your YouGrow stopped it. Nobody can open the brand, its pages are closed and nothing goes out for it, but
+        nothing is deleted. Ask them to start it again, then sign in as you always do.
+      </P>
+      <P>
+        If it is a brand you had switched to, you are still signed in, and the button takes you to your own. What you typed in
+        the stopped brand after it closed wasn&apos;t saved, in it or in yours.
+      </P>
+      <Messages
+        rows={[
+          [AUTH_MESSAGES.brandStopped, "Your sign-in works: it's the brand that is closed. Press Sign out to sign in with another account, or the button that names your own brand."],
+          [AUTH_MESSAGES.brandGone, "The brand you had switched to was deleted by whoever runs your YouGrow. Your own brand is untouched."],
+          [AUTH_MESSAGES.brandUnreadable, "YouGrow couldn't tell whether your brand is open, so it let nobody in. Wait a minute, then sign in again."],
+        ]}
+      />
+
+      <H2 id="brand-started">My brand was started again, and some things didn&apos;t go out</H2>
+      <P>
+        Nothing goes out late. What came due while the brand was stopped is marked not sent, so you choose what still makes
+        sense. Anything due later goes at its time.
+      </P>
+      <P>
+        If your app is connected, start with it. What it sent while the brand was stopped was refused, but for people who said no
+        to email. Events from then aren&apos;t kept, so your app&apos;s numbers for those days stay too low.
+      </P>
+      <Steps>
+        <li>
+          Wait a minute, then have your app send every user&apos;s current state again. Without it, people who were active look
+          quiet, and a journey for quiet people emails them.
+        </li>
+        <li>Turn your journeys on again.</li>
+        <li>
+          Have your app send everyone once more. A journey for new users then takes in whoever signed up meanwhile, unless it is
+          longer ago than <strong>Ignore events older than (hours)</strong> in the journey&apos;s settings.
+        </li>
+      </Steps>
+      <P>
+        A journey that starts from something else, such as somebody opting in, doesn&apos;t take in the people who did that while
+        the brand was stopped.
+      </P>
+      <P>Then go through the rest:</P>
+      <UL>
+        <li>
+          <strong>Journeys</strong> come back paused, with everyone&apos;s place kept. Turn each one on again in{" "}
+          <Open href="/admin/lifecycle">Journeys</Open>, or on {w.a}&apos;s journey page for its welcome emails. Whoever has
+          waited too long by then leaves instead of getting a late email: over 90 days for welcome emails, or past{" "}
+          <strong>Stop after (days)</strong> in the settings of the others.
+        </li>
+        <li>
+          <strong>Posts</strong> show as failed on the Calendar tab and in <Open href="/admin/approvals">Review</Open>. Press{" "}
+          <strong>Reschedule</strong> on the ones you still want.
+        </li>
+        <li>
+          <strong>Newsletters and emails</strong> show as failed. Send or schedule them again.
+        </li>
+        <li>
+          <strong>Invites</strong>: start a new wave. It can pick the people who missed theirs.
+        </li>
+        <li>
+          <strong>Investor updates</strong>: open the update. It says how many people haven&apos;t had it, and{" "}
+          <strong>Finish sending</strong> sends it to them.
+        </li>
+        <li>
+          <strong>Offboarding emails</strong> that were due can&apos;t be sent again. Write to those people yourself. Nor can a
+          comment that was waiting for a post to do well, once the post&apos;s three days are over.
+        </li>
+      </UL>
+      <Messages
+        rows={[
+          [postFailureText(STOPPED_WHEN_DUE), "It never went out, so rescheduling it can't post it twice."],
+          [postFailureText(STOPPED_AS_IT_WENT), "Look for it on the account. If it's there, leave it as it is."],
+          [broadcastErrorText(STOPPED_WHEN_DUE), "Nobody got it. Check it still reads right, then send it."],
+          [broadcastErrorText(STOPPED_AS_IT_WENT), "Press Send again. If Mailchimp has sent it already, YouGrow only marks it sent."],
+        ]}
+      />
 
       <H2 id="default-address">My emails come from an address that isn&apos;t mine</H2>
       <P>

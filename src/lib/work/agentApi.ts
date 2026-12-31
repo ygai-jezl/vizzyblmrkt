@@ -24,7 +24,7 @@ import { logDay, type LogDayView } from "./log";
 import { seesRetroRow } from "./retro";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
-import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { mapLimit, multiBrandOf, nowOf, seesBrand, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentSuggestions } from "./waiting";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, taskPage } from "./service";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, codingAgentWords, ENTRY_STATE_LABEL, regionsFullText, WORK_COPY, whenWords, whoWords, type KeyWho } from "./screenWords";
@@ -234,7 +234,6 @@ function refused<T>(r: Extract<WorkResult<T>, { ok: false }>): ApiResult {
 
 const badBody = (error: z.ZodError): ApiResult => ({ status: 400, body: { error: "invalid_input", message: WORK_MESSAGES.invalid_input, issues: error.issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) } });
 
-const multiBrandOf = (scope: WorkScope) => scope.brands.length > 1;
 const brandNameOf = (scope: WorkScope) => (id: string) => scope.brands.find((b) => b.id === id)?.name;
 
 /** A brand the person named, by id or name, "whole business", or left out for the session brand. */
@@ -420,7 +419,7 @@ async function suggestionsFor(scope: WorkScope, deps: WorkDeps, o: { agents: boo
   });
   const declined = per.flatMap(([d]) => d!).sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
   const open = per.flatMap(([, o]) => o!).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, WAITING_READ);
-  const seen = (s: SuggestedTask) => scope.view === "organisation" || s.brandId === scope.session.id;
+  const seen = (s: SuggestedTask) => seesBrand(scope, s.brandId);
   const tz = scope.session.timeZone;
   const words = { multiBrand: multiBrandOf(scope), brandName: brandNameOf(scope) };
   const dismissed = declined
@@ -726,7 +725,7 @@ export async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kin
       const { row } = await findWorkLogRow(scope.organisationId, ref.ref, deps);
       // The Log's own retro filter (mineOf): a weekly retro entry is no one's evidence but an
       // operator's, so Vizzy or a key can neither cite one nor learn one exists from its id.
-      if (!row || !(scope.view === "organisation" || row.brandId === scope.session.id) || !seesRetroRow(scope, row)) continue;
+      if (!row || !seesBrand(scope, row.brandId) || !seesRetroRow(scope, row)) continue;
       logRows.push(row);
     }
     refs.push(ref);

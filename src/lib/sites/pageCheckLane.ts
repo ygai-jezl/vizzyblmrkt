@@ -1,5 +1,5 @@
 import { forTenant, type LivePageStores } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listAllTenants, listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { parsePageTagClaims } from "@/lib/types/pageTag";
@@ -50,7 +50,7 @@ export async function runPageChecks(opts: { deadlineMs: number }, deps: PageChec
   const result: PageCheckLaneResult = { brands: 0, checked: 0, changed: 0, dropped: 0 };
   if (!isSitesPagesEnabled()) return result;
   const clock = deps.clock ?? Date.now;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended");
+  const tenants = await listOpenTenants(deps.listTenants);
   const offset = tenants.length ? Math.floor(clock() / PAGE_CHECKS.TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   for (const t of order) {
@@ -120,7 +120,7 @@ export async function runTagRechecks(
   const result: TagCheckLaneResult = { brands: 0, checked: 0, dropped: 0 };
   if (!isSitesTagVerifyEnabled()) return result;
   const clock = deps.clock ?? Date.now;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended" && (t.pageTagOrigins?.length ?? 0) > 0);
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => (t.pageTagOrigins?.length ?? 0) > 0);
   const offset = tenants.length ? Math.floor(clock() / TAG_CHECKS.TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   for (const t of order) {
@@ -145,7 +145,8 @@ export async function runTagRechecks(
 /**
  * The scheduled tick's page lane: the daily pass over brands' own addresses first (built/daily.ts),
  * then the weekly tag checks (a couple at most), then the daily page checks, sharing one read of the
- * brands. Each part does nothing with its switch off.
+ * brands. Each part does nothing with its switch off. A stopped brand's address is looked at too,
+ * since that is how its pages leave it; nothing else here runs for one.
  */
 export async function runPageLane(
   opts: { deadlineMs: number },

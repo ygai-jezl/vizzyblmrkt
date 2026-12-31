@@ -163,6 +163,41 @@ export async function forgetEditMemory(
   return true;
 }
 
+/** Pages of a bank's memories read at most, so a broken page token can't run for ever. */
+const MAX_PAGES = 10_000;
+
+/**
+ * Every memory of a brand's people, by its id, for Delete a brand (src/lib/brands/delete.ts). Only
+ * a whole scope can be asked for, and the brand's people may have left, so this lists the bank and
+ * keeps those whose scope names the brand. It asks Google for names and scopes only, never what a
+ * memory says.
+ */
+export async function listBrandMemories(tenantId: string, io: MemoryBankIo = defaultIo()): Promise<string[]> {
+  if (!tenantId) throw new Error("memory_scope_invalid");
+  const ids: string[] = [];
+  let next = "";
+  for (let pages = 0; pages < MAX_PAGES; pages++) {
+    const query = new URLSearchParams({ pageSize: "100", fields: "memories(name,scope),nextPageToken", ...(next ? { pageToken: next } : {}) });
+    const page = (await call(io, "GET", `/memories?${query}`)) as { memories?: RawMemory[]; nextPageToken?: string } | null;
+    // No bank at the set id: never taken for a bank with nothing in it.
+    if (page === null) throw new Error("memory_bank_404");
+    for (const m of page.memories ?? []) {
+      const id = m.scope?.tenant_id === tenantId ? m.name?.match(MEMORY_ID)?.[1] : undefined;
+      if (id) ids.push(id);
+    }
+    if (!page.nextPageToken) return ids;
+    if (page.nextPageToken === next) throw new Error("memory_bank_list_loop");
+    next = page.nextPageToken;
+  }
+  throw new Error("memory_bank_list_too_many");
+}
+
+/** Delete a memory by the id listBrandMemories gave. One that is gone already is fine. */
+export async function deleteBrandMemory(id: string, io: MemoryBankIo = defaultIo()): Promise<void> {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error("memory_bad_id");
+  await call(io, "DELETE", `/memories/${id}`);
+}
+
 /** Forget everything Vizzy has learned about how this person edits in this brand. */
 export async function forgetAllEditMemories(
   ctx: Pick<TenantContext, "tenantId" | "userId">,

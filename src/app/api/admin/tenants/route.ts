@@ -7,6 +7,7 @@ import {
   addTenantMember,
   ensureBrandOrganisation,
   getTenantById,
+  isStoppedBrand,
   reusableOrganisationId,
   TenantIsolationError,
 } from "@/lib/tenant";
@@ -107,7 +108,8 @@ export async function POST(req: Request) {
       // and re-ensure membership + cookie below. Otherwise the name is genuinely
       // taken by someone else.
       const existing = await getTenantById(id);
-      if (!existing || existing.ownerId !== ctx.userId) {
+      // Nor one of theirs that was stopped: a place on its team now would outlast its deletion.
+      if (!existing || existing.ownerId !== ctx.userId || isStoppedBrand(existing)) {
         return NextResponse.json(
           { error: "id_taken", message: `The brand name "${name}" is already taken. Try another.` },
           { status: 409 },

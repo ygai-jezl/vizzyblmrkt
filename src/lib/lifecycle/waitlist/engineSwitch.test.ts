@@ -3,6 +3,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import type { EmailMessage, EmailResult } from "@/lib/email";
 
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
 // The original engine's worker sends through the email module; capture it.
 const outbox: Array<{ engine: string; msg: EmailMessage }> = [];
 vi.mock("@/lib/email", async (importOriginal) => {
@@ -16,10 +18,12 @@ vi.mock("@/lib/email", async (importOriginal) => {
   };
 });
 
+import { holdBackOverdue } from "@/lib/brands/startAgain";
 import { processEmailJobs } from "@/lib/email/delivery";
 import { enrolSignupInWaitlistJourney } from "@/lib/journey/router";
-import { setJourneyState } from "@/lib/journey/service";
-import { publishLifecycleJourney } from "../service";
+import { countWaitingForLaunch, setJourneyState } from "@/lib/journey/service";
+import { setLaunchArchived } from "@/lib/tenant/launchArchive";
+import { publishLifecycleJourney, setLifecycleJourneyStatus } from "../service";
 import { countDoubleSends, engineStatus, reconcileWaitlistDrains, switchEngine } from "./engineSwitch";
 import { waitlistJourneyId } from "./ids";
 import { runWaitlistTick } from "./tick";
@@ -65,6 +69,7 @@ const GRAPH = {
 
 function world(opts: { original?: "active" | "paused" | "draft" | "none" } = {}) {
   const db = new FakeFirestore();
+  store.db = db;
   seedLaunch(db);
   if (opts.original !== "none") {
     db.seed("journeys", `journey_${CAMPAIGN_ID}`, {
@@ -224,6 +229,198 @@ describe("switching a launch to the lifecycle engine", () => {
     expect((await forTenant(system, w.db).lifecycleJourneys.getById(id))!.backfill).toMatchObject({ status: "done", enrolled: 3 });
     await w.tick();
     expect(w.lifecycle().sort()).toEqual(["ada@example.test Welcome", "grace@example.test Welcome", "lin@example.test Welcome"]);
+  });
+});
+
+describe.each<[string, (db: FakeFirestore) => Promise<unknown>]>([
+  ["its stopped brand is started again", () => holdBackOverdue(system)],
+  [
+    "it is archived and restored",
+    async (db) => {
+      const sink = { put: async () => undefined };
+      await setLaunchArchived(ctx, CAMPAIGN_ID, "archive", {}, db, sink);
+      await setLaunchArchived(ctx, CAMPAIGN_ID, "restore", {}, db, sink);
+    },
+  ],
+])("a launch with a journey on each engine, once %s", (_when, pauseBoth) => {
+  const statuses = async (db: FakeFirestore) => {
+    const repo = forTenant(system, db);
+    return [(await repo.journeys.getById(`journey_${CAMPAIGN_ID}`))!.status, (await repo.lifecycleJourneys.getById(waitlistJourneyId(CAMPAIGN_ID)))!.status];
+  };
+  const turnOn = (db: FakeFirestore) => setJourneyState(ctx, CAMPAIGN_ID, "activate", db);
+  const waiting = async (db: FakeFirestore) => countWaitingForLaunch(ctx, (await forTenant(system, db).campaigns.getById(CAMPAIGN_ID))!, db);
+  /** Grace is part way through on the newer engine, and the launch is back on the original. */
+  const switchedBack = async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+    await w.join("grace");
+    await w.tick();
+    await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+    return w;
+  };
+  /** What somebody does on the newer journey's own page. */
+  const onItsOwnPage = (db: FakeFirestore, status: "active" | "paused") => setLifecycleJourneyStatus(ctx, waitlistJourneyId(CAMPAIGN_ID), status, { db });
+
+  it("switched back: turning its emails on again, those on the new engine finish there", async () => {
+    const w = await switchedBack();
+    vi.setSystemTime(T0 + 2 * H);
+    await pauseBoth(w.db);
+    expect(await statuses(w.db)).toEqual(["paused", "paused"]);
+    // Her second email comes due while both are paused: she waits.
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome"]);
+
+    // Settings says so before anyone turns them on.
+    expect(await waiting(w.db)).toBe(1);
+    expect(await turnOn(w.db)).toMatchObject({ ok: true, moved: { released: 1, expired: 0 } });
+    expect(await statuses(w.db)).toEqual(["active", "active"]);
+    await w.worker();
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
+    expect(w.original()).toEqual([]);
+  });
+
+  it("switched back, the newer journey paused on its own page first: turning the launch's emails on leaves it paused", async () => {
+    const w = await switchedBack();
+    await onItsOwnPage(w.db, "paused");
+    vi.setSystemTime(T0 + 2 * H);
+    await pauseBoth(w.db);
+    vi.setSystemTime(T0 + 30 * H);
+    await w.tick();
+    expect(await waiting(w.db)).toBe(0);
+    expect(await turnOn(w.db)).not.toHaveProperty("moved");
+    expect(await statuses(w.db)).toEqual(["active", "paused"]);
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome"]);
+    // Whoever paused it turns it on there, and she carries on.
+    await onItsOwnPage(w.db, "active");
+    await w.tick();
+    expect(w.lifecycle()).toEqual(["grace@example.test Welcome", "grace@example.test Second"]);
+  });
+
+  it("switched back: once both are on again, the newer journey is its own page's to pause", async () => {
+    const w = await switchedBack();
+    await pauseBoth(w.db);
+    await turnOn(w.db);
+    expect(await statuses(w.db)).toEqual(["active", "active"]);
+    await onItsOwnPage(w.db, "paused");
+    await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+    await turnOn(w.db);
+    expect(await statuses(w.db)).toEqual(["active", "paused"]);
+    // The same when it was turned on there, rather than with the launch.
+    await onItsOwnPage(w.db, "active");
+    await pauseBoth(w.db);
+    await onItsOwnPage(w.db, "active");
+    await onItsOwnPage(w.db, "paused");
+    await turnOn(w.db);
+    expect(await statuses(w.db)).toEqual(["active", "paused"]);
+  });
+
+  it("moved: turning its emails on again, those on the original engine finish there, and the next pause is an ordinary one", async () => {
+    const w = world();
+    await w.join("ada");
+    await w.worker();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 + H });
+    await pauseBoth(w.db);
+    expect(await statuses(w.db)).toEqual(["paused", "paused"]);
+    vi.setSystemTime(T0 + 30 * H);
+    await w.worker();
+    expect(w.original()).toEqual(["ada@example.test Welcome"]);
+    expect(await waiting(w.db)).toBe(1);
+    expect(await turnOn(w.db)).toMatchObject({ ok: true, held: { released: 1, expired: 0 } });
+    expect(w.original()).toEqual(["ada@example.test Welcome", "ada@example.test Second"]);
+    expect(w.db.raw("journeys", `journey_${CAMPAIGN_ID}`)!.keepsPlaces ?? null).toBeNull();
+  });
+
+  it("rehearsing: the rehearsal goes on with it, and nobody is told that people waited there", async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 });
+    await w.join("ada");
+    await pauseBoth(w.db);
+    expect(await statuses(w.db)).toEqual(["paused", "paused"]);
+    await w.tick();
+    expect(w.lifecycle()).toEqual([]);
+    // Ada waits on the original engine only: her rehearsal is nobody's email.
+    const hers = w.db.dump("email_jobs").filter((j) => j.status === "held").length;
+    expect([await waiting(w.db), w.db.dump("waitlist_enrolments").filter((e) => e.heldReason).length]).toEqual([hers, 1]);
+
+    const on = await turnOn(w.db);
+    expect(on).toMatchObject({ ok: true });
+    expect(on).not.toHaveProperty("moved");
+    expect(await statuses(w.db)).toEqual(["active", "active"]);
+    await w.worker();
+    await w.tick();
+    expect(w.original()).toEqual(["ada@example.test Welcome"]);
+    expect(w.lifecycle()).toEqual(["jez@sandbox.test Welcome"]);
+  });
+
+  it("a rehearsal that has ended stays off", async () => {
+    const w = world();
+    await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 });
+    await switchEngine(ctx, CAMPAIGN_ID, "end_rehearsal", { db: w.db, nowMs: T0 + H });
+    await pauseBoth(w.db);
+    await turnOn(w.db);
+    expect(await statuses(w.db)).toEqual(["active", "paused"]);
+  });
+
+  it("wherever turning them on fails, the launch says they are on only when both are", async () => {
+    const seen = new Set<string>();
+    for (let n = 1; ; n += 1) {
+      const w = world();
+      await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+      await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+      await pauseBoth(w.db);
+      let writes = 0;
+      w.db.writeFails = () => (writes += 1) === n;
+      await turnOn(w.db).catch(() => undefined);
+      w.db.writeFails = undefined;
+      const after = await statuses(w.db);
+      seen.add(after.join(" "));
+      if (writes < n) break;
+      // Off: whoever pressed it can press it again.
+      if (after[1] === "paused") expect(after[0], `failed at write ${n}`).toBe("paused");
+    }
+    expect([...seen].sort()).toEqual(["active active", "paused active", "paused paused"]);
+  });
+});
+
+it("a moved launch whose emails are paused, then switched back: turning them on lets everyone go, on both engines", async () => {
+  const w = world();
+  await w.join("ada");
+  await w.worker();
+  await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 });
+  await w.join("grace");
+  await w.tick();
+  await setJourneyState(ctx, CAMPAIGN_ID, "pause", w.db);
+  await switchEngine(ctx, CAMPAIGN_ID, "rollback", { db: w.db, nowMs: T0 + H });
+  vi.setSystemTime(T0 + 30 * H);
+  await w.worker();
+  await w.tick();
+  expect(await countWaitingForLaunch(ctx, (await forTenant(system, w.db).campaigns.getById(CAMPAIGN_ID))!, w.db)).toBe(2);
+  expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: true, held: { released: 1 }, moved: { released: 1 } });
+  await w.worker();
+  await w.tick();
+  expect([w.original(), w.lifecycle()]).toEqual([
+    ["ada@example.test Welcome", "ada@example.test Second"],
+    ["grace@example.test Welcome", "grace@example.test Second"],
+  ]);
+});
+
+describe("a moved launch paused before its brand was stopped", () => {
+  it.each([
+    [89, ["ada@example.test Welcome", "ada@example.test Second"]],
+    [91, ["ada@example.test Welcome"]],
+  ])("nobody on its original half gets an email months late: %i days", async (days, emails) => {
+    const w = world();
+    await w.join("ada");
+    await w.worker();
+    await switchEngine(ctx, CAMPAIGN_ID, "switch", { db: w.db, nowMs: T0 + H });
+    await setJourneyState(system, CAMPAIGN_ID, "pause", w.db);
+    // Her second email came due a day after the first, and no worker has run since.
+    vi.setSystemTime(T0 + (days * 24 + 24) * H);
+    expect(await setJourneyState(ctx, CAMPAIGN_ID, "activate", w.db)).toMatchObject({ ok: true, held: { expired: 2 - emails.length } });
+    expect(w.original()).toEqual(emails);
   });
 });
 

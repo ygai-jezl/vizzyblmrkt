@@ -841,4 +841,17 @@ describe("processScheduledPostsForAllTenants", () => {
     expect(r.perTenant).toHaveLength(2);
     expect(r.perTenant.find((p) => p.tenantId === "t_bad")).toMatchObject({ error: "region down" });
   });
+
+  it("posts nothing for a stopped brand (Work task 81)", async () => {
+    const drained: string[] = [];
+    const r = await processScheduledPostsForAllTenants(100, {
+      listTenants: async () => [{ id: "t_ok", region: "us", status: "active" }, { id: "t_stopped", region: "us", status: "suspended" }] as Tenant[],
+      drain: async (ctx) => {
+        drained.push(ctx.tenantId);
+        return { processed: 1, done: 1, failed: 0 };
+      },
+    });
+    expect(drained).toEqual(["t_ok"]);
+    expect(r).toMatchObject({ tenants: 1, processed: 1 });
+  });
 });

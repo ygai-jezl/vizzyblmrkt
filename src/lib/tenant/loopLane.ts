@@ -28,8 +28,8 @@ import type { Region } from "@/lib/types/tenant";
  *   the Log each region's paths hold (./workShipPaths.ts). Days only.
  *
  * Every mark id is built here from the brand's own record as the lane read it from the registry,
- * never from a request. A mark is erased with its organisation, and a brand's own mark with its
- * brand, once a path deletes either (the ontology names the gap).
+ * never from a request. A mark goes with its organisation, and a brand's own mark with its brand
+ * (eraseOrganisationTraces in ./brandDeletion.ts).
  */
 export const LOOP_LANE = "loop_lane" as const;
 

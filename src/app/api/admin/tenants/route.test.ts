@@ -17,7 +17,8 @@ const tenant = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/tenant", async () => {
   const errors = await vi.importActual<typeof import("@/lib/tenant/errors")>("@/lib/tenant/errors");
-  return { ...tenant, TenantIsolationError: errors.TenantIsolationError };
+  const { isStoppedBrand } = await vi.importActual<typeof import("@/lib/tenant/registry")>("@/lib/tenant/registry");
+  return { ...tenant, isStoppedBrand, TenantIsolationError: errors.TenantIsolationError };
 });
 // An empty org_<id> taken up again has its organisation connections disconnected first (Connectors 3).
 const orgConnections = vi.hoisted(() => ({ clearOrganisationIdForReuse: vi.fn(async () => 0) }));
@@ -105,6 +106,13 @@ describe("POST /api/admin/tenants", () => {
     expect((await POST(req())).status).toBe(409);
     expect(tenant.addTenantMember).not.toHaveBeenCalled();
     expect(tenant.ensureBrandOrganisation).not.toHaveBeenCalled();
+  });
+
+  it("409s when it is a brand of theirs that was stopped, and puts nobody on its team", async () => {
+    tenant.createTenant.mockRejectedValueOnce(new TenantIsolationError("tenant ten_acme already exists"));
+    tenant.getTenantById.mockResolvedValueOnce({ id: "ten_acme", ownerId: "usr_creator", status: "suspended" });
+    expect((await POST(req())).status).toBe(409);
+    expect(tenant.addTenantMember).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -170,6 +170,18 @@ export async function runMirrorScript(target: MirrorTarget, script: string, opts
 }
 
 /**
+ * One statement with bound parameters on a mirror dataset, as the operator's Delete a brand runs it
+ * (./brandViews.ts). THROWS on any failure, as runMirrorScript does and runQuery doesn't: a brand's
+ * views are never said to be gone because BigQuery couldn't be asked.
+ */
+export async function runMirrorQuery(target: MirrorTarget, sql: string, params: Record<string, string>): Promise<Record<string, unknown>[]> {
+  const client = await getClient(target.project);
+  if (!client) throw new Error("bigquery_client_unavailable");
+  const [rows] = await client.query({ query: sql, params, location: target.location });
+  return rows as Record<string, unknown>[];
+}
+
+/**
  * Run a parameterized query against a region's dataset. Returns the rows, or
  * `null` on any failure (missing table, auth, quota) — callers treat null as
  * "BigQuery unavailable for this slice" and fall back / show absent.

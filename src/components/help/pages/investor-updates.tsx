@@ -205,6 +205,11 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [UPDATE_ERRORS.stale_version!, "Reload the page, then make your change again."],
           [UPDATE_ERRORS.already_sent!, "Draft next month's update instead."],
           [UPDATE_ERRORS.sent_kept!, "A sent update stays as what investors were told."],
+          [UPDATE_WORDS.notSentStopped(1), `An admin chooses ${UPDATE_WORDS.finishSending} on the update's page. Nobody we know had it gets it again.`],
+          [
+            UPDATE_WORDS.maybeSentStopped(1),
+            `Whoever runs your YouGrow stopped the brand just as that email was going out, so nobody can say whether it arrived. ${UPDATE_WORDS.finishSending} sends it again with the rest. Leave it if you'd rather nobody got it twice.`,
+          ],
           [UPDATE_ERRORS.comparisons_changed!, "Read the numbers again on the page, then choose Send again."],
           [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
           [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],

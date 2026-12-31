@@ -1,3 +1,4 @@
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
 import { LIST_REVIEW } from "@/lib/lists/words";
 import { isListsVizzyEnabled } from "@/lib/lists/flags";
 import { forTenant, getTenantById, organisationContextFor } from "@/lib/tenant";
@@ -848,6 +849,8 @@ export function failedPostItem(
   if (err === "linkedin_page_not_connected")
     return { ...base, title: "Connect your LinkedIn page to publish this post", href: connect, action: "Connect" };
   if (err.startsWith("x_publish:")) return { ...base, title: "X rejected this post", href: distribute, action: "Open" };
+  if (err === STOPPED_WHEN_DUE) return { ...base, title: "A post wasn't sent, because this brand was stopped", href: distribute, action: "Open" };
+  if (err === STOPPED_AS_IT_WENT) return { ...base, title: "Check whether this post went out", href: distribute, action: "Open" };
   return { ...base, title: "A post couldn't publish", href: distribute, action: "Open" };
 }
 

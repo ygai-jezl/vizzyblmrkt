@@ -1,6 +1,6 @@
 import { readFieldList } from "@/lib/audience/fieldList";
 import { offsetMs } from "@/lib/lifecycle/sendWindow";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import { getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { RecordField } from "@/lib/types/recordField";
@@ -161,7 +161,7 @@ export async function runRaiseFollowups(opts: { deadlineMs: number }, deps: Foll
   if (!isRaiseFollowupsEnabled()) return result;
   const clock = deps.clock ?? Date.now;
   if (!isFollowUpTick(clock())) return result;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => t.status !== "suspended");
+  const tenants = await listOpenTenants(deps.listTenants);
   const order = runOrder(tenants, clock());
   const stop = () => opts.deadlineMs - clock() < 1_000;
   for (const t of order) {

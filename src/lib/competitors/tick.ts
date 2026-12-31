@@ -1,5 +1,5 @@
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
@@ -48,7 +48,7 @@ export async function runCompetitorChecks(opts: { deadlineMs: number }, deps: Ti
   const clock = deps.clock ?? Date.now;
   const scan = isScanTick(clock());
   result.scanned = scan;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tenantMayUse(t, "competitors"));
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "competitors"));
 
   // What is due, across brands: setups always, checks on a scan tick.
   const due: Array<{ ctx: TenantContext; id: string }> = [];

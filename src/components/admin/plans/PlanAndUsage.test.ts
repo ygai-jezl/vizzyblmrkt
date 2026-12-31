@@ -73,13 +73,13 @@ function proOwner(over: Partial<UsageSummary> = {}): UsageSummary {
 }
 
 describe("Plan and usage", () => {
-  it("shows an owner the plan, every brand on it with its region and Suspended, and the totals", () => {
+  it("shows an owner the plan, every brand on it with its region and Stopped, and the totals", () => {
     const text = render(proOwner());
     expect(text).toContain("Your plan Northwind Group Pro");
     expect(text).toContain("Since 3 November 2026");
     expect(text).toContain("Brands on this plan");
     expect(text).toContain("Northwind United States This brand");
-    expect(text).toContain("Northwind Labs Europe Suspended");
+    expect(text).toContain("Northwind Labs Europe Stopped");
     expect(text).toContain("Your organisation");
     expect(text).toContain("Brands 2 of 3");
     expect(text).toContain("Users 2, no limit");

@@ -23,8 +23,13 @@ describe("why a broadcast didn't send", () => {
     expect(broadcastErrorText("stop_catch_up:unreadable")).toMatch(/^Mailchimp didn't answer .* so nothing was sent\. Try again in a few minutes\.$/);
   });
 
+  it("says the brand was stopped, and whether it may have gone out", () => {
+    expect(broadcastErrorText("brand_stopped")).toBe("This brand was stopped when it was due, so it wasn't sent. Send or schedule it again if you still want it to go out.");
+    expect(broadcastErrorText("brand_stopped_as_it_went")).toMatch(/it may have gone out\. Sending it again is safe/);
+  });
+
   it("say the rest the same way in both words", () => {
-    for (const code of ["mailchimp_config:shared_not_configured", "must_be_future", "not_schedulable", "nope", null]) {
+    for (const code of ["mailchimp_config:shared_not_configured", "must_be_future", "not_schedulable", "brand_stopped", "brand_stopped_as_it_went", "nope", null]) {
       expect(broadcastErrorText(code, "weekly", true)).toBe(broadcastErrorText(code, "weekly"));
       expect(broadcastErrorText(code, "weekly", true)).not.toMatch(/\blaunch/i);
     }

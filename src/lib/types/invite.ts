@@ -73,7 +73,7 @@ export const InviteSchema = z.object({
   /** Random, URL-safe. Travels to the product as `yg_invite`; nothing else does. */
   code: z.string(),
   status: InviteStatus,
-  /** Why it wasn't sent: "unsubscribed", "left_waitlist", "no_email", "cancelled". */
+  /** Why it wasn't sent: "unsubscribed", "left_waitlist", "no_email", "cancelled", "brand_stopped" (a later wave can send that one). */
   skipReason: z.string().nullable().optional(),
   // Funnel flags — they only ever move forward (false → true), so counts are equality queries.
   invited: z.boolean(),

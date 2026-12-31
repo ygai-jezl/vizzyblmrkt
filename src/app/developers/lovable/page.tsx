@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, H1, H2, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
 import { docsOrigin } from "@/lib/developers/flags";
-import { isLovableConnectEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
+import { isBuilderAiOn } from "@/lib/connect/builders/on";
+import { isLovableConnectEnabled } from "@/lib/connect/flags";
 import {
   lovableDeleteCode,
   lovableEveryoneCode,
@@ -271,7 +272,7 @@ export default function LovableDocs() {
         </>
       ) : null}
 
-      {isLovableMcpEnabled() ? (
+      {isBuilderAiOn("lovable") ? (
         <>
           <H2 id="lovable-ai">Let Lovable&apos;s AI call YouGrow</H2>
           <P>

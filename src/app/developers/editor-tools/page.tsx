@@ -14,7 +14,8 @@ import {
   type SitesErrorRow,
 } from "@/lib/developers/editorToolsDocs";
 import { BUILDERS } from "@/lib/connect/builders";
-import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
+import { isBuilderAiOn } from "@/lib/connect/builders/on";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
 import { HOSTING_INSTRUCTIONS, HOSTING_TOOL_WORDS, LIMITS_LINE, SAVED_WORDS } from "@/lib/sites/built/words";
 import { UPLOAD_LIMIT } from "@/lib/sites/built/upload";
@@ -71,7 +72,7 @@ export default function EditorToolsDocs() {
   const reads = SITES_TOOLS.filter((t) => t.kind === "read");
   const writes = SITES_TOOLS.filter((t) => t.kind === "write");
   const base44 = isBase44McpEnabled();
-  const lovable = isLovableMcpEnabled();
+  const lovable = isBuilderAiOn("lovable");
   const stacks = pageStacks().filter((s) => s !== "base44" || base44);
   const more = isSitesMoreEditorsEnabled();
   const hosting = isSitesHostingEnabled();

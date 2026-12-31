@@ -35,7 +35,7 @@ vi.mock("next/navigation", () => ({
 const APP = "https://app.example.com";
 const guide = () => pageMarkdown("lovable", APP)!;
 /** What lets Lovable's AI sign in to YouGrow, besides the guide's own switches. */
-const AI_ON = ["LOVABLE_MCP_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
+const AI_ON = ["LOVABLE_MCP_ENABLED", "LIFECYCLE_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
 /** Every line of a file, as the page or the prompt shows it. */
 const lines = (code: string) => code.split("\n").filter((l) => l.trim());
 

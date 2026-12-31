@@ -33,37 +33,42 @@ export function LaunchChecklist({ steps, ideas = false }: { steps: LaunchCheckli
               >
                 {s.done ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
               </span>
-              <div className="min-w-0 flex-1">
-                <p className={`text-sm ${s.done ? "text-neutral-500" : "font-medium"}`}>
-                  {s.label}
-                  <span className="sr-only">{s.done ? " (done)" : ""}</span>
-                </p>
-                <p className="truncate text-xs text-neutral-500">{s.detail}</p>
-                {s.warning && !s.done ? (
-                  <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
-                    <TriangleAlert size={12} aria-hidden className="mt-0.5 shrink-0" />
-                    {s.warning}
+              {/* What it asks and what to press share a line where both fit, and take one each where they don't. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className={`text-sm ${s.done ? "text-neutral-500" : "font-medium"}`}>
+                    {s.label}
+                    <span className="sr-only">{s.done ? " (done)" : ""}</span>
                   </p>
-                ) : null}
+                  <p className="truncate text-xs text-neutral-500">{s.detail}</p>
+                  {s.warning && !s.done ? (
+                    <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400">
+                      <TriangleAlert size={12} aria-hidden className="mt-0.5 shrink-0" />
+                      {s.warning}
+                    </p>
+                  ) : null}
+                </div>
+                {s.done ? null : (
+                  <div className="flex shrink-0 items-center gap-3">
+                    {s.howTo ? (
+                      <HowToLink path={s.howTo} className="inline-flex shrink-0 items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-400">
+                        <BookOpen size={12} aria-hidden />
+                        How to
+                      </HowToLink>
+                    ) : null}
+                    <Link
+                      href={s.href}
+                      className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium ${
+                        isNext
+                          ? "bg-neutral-900 text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+                          : "border border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+                      }`}
+                    >
+                      {isNext ? "Do this next" : "Open"}
+                    </Link>
+                  </div>
+                )}
               </div>
-              {s.howTo && !s.done ? (
-                <HowToLink path={s.howTo} className="inline-flex shrink-0 items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-400">
-                  <BookOpen size={12} aria-hidden />
-                  How to
-                </HowToLink>
-              ) : null}
-              {!s.done ? (
-                <Link
-                  href={s.href}
-                  className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium ${
-                    isNext
-                      ? "bg-neutral-900 text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-                      : "border border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-                  }`}
-                >
-                  {isNext ? "Do this next" : "Open"}
-                </Link>
-              ) : null}
             </li>
           );
         })}

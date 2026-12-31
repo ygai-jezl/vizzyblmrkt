@@ -4,6 +4,31 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0067 · A LinkedIn carousel is kept as words and parts of pictures, and drawn from the brand's own font files (2026-12-31)
+
+**Context.** The best posts we made for ourselves were made outside YouGrow: slides with real screens of the product, cropped to the part that matters, in the brand's own type. Nothing in YouGrow could make them. The carousel builder it has lays text over a picture. Work task 90.
+
+**Decision.**
+- A carousel is data on its post: what each slide says, and which part of which picture it shows. It never says where things go or what they look like. `src/lib/carousel/layout.ts` works that out from those words and Brand, the same way for every brand. So a changed word can't break a slide, a changed font reaches every slide that isn't posted yet, and an agent reads the same words a person does.
+- One piece of code decides how a slide looks. The server draws its files with it, and the editor shows what it answers. What somebody sees while they work is what LinkedIn gets.
+- Words are drawn as shapes read from the brand's own font files. The library that paints a slide keeps one list of fonts for a whole server, so the second brand to draw could get the first one's font, or a plain one, and nothing would say so. A font that can't draw a letter is swapped for one that can, for that text, and scripts this can't join up yet count as ones it can't draw.
+- A slide keeps a crop in the picture's own pixels, never as a picture of its own. It can be moved later, the full picture stays sharp, and swapping an older screen for a newer one is one change.
+- What is covered, such as a customer's name, belongs to the picture in that carousel and not to one slide. Another slide with the same picture can't show it by mistake. The files have the cover painted in, with nothing under it.
+- New screenshots are private. They used to be public files, like a logo. A product's screen can have a customer on it, so only the brand's own team can open one, and nothing is public until a person posts it. Those added before stay as they are, and the screen says which.
+- A picture of another tab is taken by the browser's own share window, which asks which tab each time and shows that it is sharing. YouGrow never sees the tab before somebody picks it.
+- Every save has a version, so two people can't overwrite each other. The second is told, and picks whose to keep.
+- Beside each slide the editor says what a phone can't show: small words, a soft picture, an edge that runs through a word, and what a reader should be told is made up. That is advice. A slide with nothing in it is not: a carousel isn't drawn as files until every slide is finished and it has a name.
+- The files are made when somebody asks for them, and kept beside the post, private, until something on a slide changes. They go with the post.
+- One switch, `CAROUSELS_ENABLED`. A copy can open it for some brands first.
+
+**Why not a web page and a browser that takes a picture of it.** That is how the ones outside YouGrow were made, and it needs a service of its own with a browser in it, slow to start and heavy on memory. Drawing takes a fraction of a second a slide in the app that is already there. The ones made that way were the test: all eight slides of the first carousel come out the same to the eye from a brand's settings alone.
+
+**Why not have an image model make them.** It redraws a screen instead of showing it, so the words on it change. Somebody deciding whether to try a product should see the product.
+
+**Consequences.** A new kind of slide needs a layout here, not a template a brand uploads. Emoji aren't drawn yet, and neither are Arabic, Hebrew, Hindi or Thai: such a slide leaves them out and says so. Pictures count toward the server's memory, so slides are drawn one at a time and the size of a picture is held to a limit. Vizzy reads a carousel's words with the rest of a post's plan and can't change one yet. LinkedIn can't be sent one yet either: until it can, somebody downloads the PDF and posts it, and the card says so.
+
+---
+
 ## ADR-0066 · An idea says what it is in the founder's own words, and a word that needs proof waits for it (2026-12-31)
 
 **Context.** YouGrow grew up around software. An idea had a goal, a target count and an audience picked from a list of software buyers, and nothing that said what it was. So a page for vegan dog biscuits, a milk shake or a jumper was written from its name and whatever the brand map held, and the page's own check took its price off, as nothing we had read said it. We looked at a form for each kind of thing: ingredients for food, sizes for clothes, a stack for software. Work task 87.

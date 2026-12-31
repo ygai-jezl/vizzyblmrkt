@@ -1215,7 +1215,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. With CAROUSELS_ENABLED, a LinkedIn post also keeps its carousel (`carousel`): what each slide says, which part of which of the brand's pictures it shows and what is covered on them, with a number that goes up on each save. Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
@@ -1228,10 +1228,11 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
   - `removePlanPage` in `src/lib/content/blog/pageActions.ts`, on removing the record
+  - `forgetCarouselFiles` in `src/lib/carousel/keptFiles.ts`, on removing the record (its post is taken off the canvas, or the whole plan is deleted: the files made of a carousel)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings`, `slide_look`, `slide_checks` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1370,7 +1371,8 @@ How the brand looks and sounds: voice, colours, email style, image style and its
   - `brand_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
   - `brand/{tenantId}/logos/{file}`, Cloud Storage, in `src/lib/tenant/brandLogo.ts`. Logo files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
   - `brand/{tenantId}/fonts/{file}`, Cloud Storage, in `src/lib/tenant/brandFontStore.ts`. Font files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
-  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons, graphics, screenshots, email header images and idea page pictures; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons, graphics, screenshots added before they were private, email header images and idea page pictures; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `brand/{tenantId}/private-screenshots/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Screenshots, private: only the brand's own team can open one (CAROUSELS_ENABLED); residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
   - `brand/{tenantId}/{file}`, Cloud Storage, in `src/lib/tenant/brandAsset.ts`. Brand guideline files, read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. The looks learned from image votes, `brandKit.learnedImageStyle` and `imageStyle.learned`, used only while IMAGE_STYLE_VERSIONS_ENABLED is off; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region. Goes with its brand.
 - Links: `brand` through brandKit, brandVoice, imageStyle (with its learned looks), imageStyleSuggestion and look on the brand record
@@ -2863,6 +2865,7 @@ Stores that don't keep to the brand's region.
 - Brand kit: `brand/{tenantId}/logos/{file}` in `src/lib/tenant/brandLogo.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `brand/{tenantId}/fonts/{file}` in `src/lib/tenant/brandFontStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `brand/{tenantId}/{category}/{file}` in `src/lib/tenant/brandAssetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+- Brand kit: `brand/{tenantId}/private-screenshots/{file}` in `src/lib/tenant/brandAssetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `brand/{tenantId}/{file}` in `src/lib/tenant/brandAsset.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `tenants` in `src/lib/tenant/control.ts`. The brand record is in the control plane, in the United States, whatever the brand's region.
 - Brand skill: `brand/{tenantId}/skills/{skillId}/{file}` in `src/lib/tenant/brandSkillStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
@@ -2892,11 +2895,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-168 kinds: 21 learn, 0 fleet only, 27 own, 39 gap and 81 none.
+170 kinds: 21 learn, 0 fleet only, 27 own, 40 gap and 82 none.
 
-217 call sites: 24 learn, 0 fleet only, 37 own, 49 gap and 107 none.
+219 call sites: 24 learn, 0 fleet only, 37 own, 50 gap and 108 none.
 
-Not learning: 156 of 217 call sites, under gap and none lines.
+Not learning: 158 of 219 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3077,6 +3080,8 @@ No line says this yet.
   - `src/lib/raise/ready/check.ts`
 - `deck_outline` (rule, Deck sections by kind and stage), look again by 2027-05-01. Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.
   - `src/lib/raise/docs/outlines.ts`
+- `slide_look` (rule, How a carousel's slides look), look again by 2027-05-01. Colours, fonts and the logo come from Brand, and where things go, how large the words are and which kinds of slide are dark follow one rule for every brand, and which carousels people read to the end is not counted yet.
+  - `src/lib/carousel/layout.ts`
 - `canvas.site_page` (canvas), look again by 2027-06-16. With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.
   - `src/lib/canvas/kinds/sitePage.ts`
 - `brand_strategy` (AI purpose, Proposing the brand strategy), look again by 2027-06-23. The brand strategy keeps each focus star a person kept or removed and each claim they edited, but that is a few edits a quarter, and a claim is a fact that has to stand on its proof rather than on what the team changed before.
@@ -3314,6 +3319,8 @@ No line says this yet.
   - `src/lib/newsletter/clippings.ts`
 - `figures_offered` (rule, Product figures offered for articles). The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn.
   - `src/lib/brandFigures/offers.ts`
+- `slide_checks` (rule, What to look at on a carousel's slides). The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.
+  - `src/lib/carousel/checks.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

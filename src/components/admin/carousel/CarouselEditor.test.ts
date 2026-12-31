@@ -62,7 +62,8 @@ describe("the card on a LinkedIn post", () => {
   it("offers a first carousel, or opens the one it has", () => {
     const started = { version: 3, title: "", slides: slides(2) };
     expect([W.make, W.open].map((name) => !!button(card({ carousel: started }), name))).toEqual([false, true]);
-    expect(card({ carousel: started })).toContain(W.cardHas(2));
+    expect(card({ carousel: started }).replaceAll("&#x27;", "'")).toContain(`${W.cardHas(2)} ${W.cardPosting}`);
+    expect(card({})).not.toContain("schedule");
     for (const none of [{}, { carousel: null }, { carousel: { ...started, slides: [] } }]) expect([W.make, W.open].map((name) => !!button(card(none), name))).toEqual([true, false]);
   });
 });

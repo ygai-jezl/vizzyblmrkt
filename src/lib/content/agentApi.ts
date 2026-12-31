@@ -18,6 +18,9 @@ import { listSituations, readSituation } from "@/lib/brandMap/situations";
 import { isBlogBrandMapEnabled } from "./blog/flags";
 import { loadArticleMap } from "./blog/mapActions";
 import { mayMakeCarousels } from "@/lib/carousel/access";
+import { unfinishedOn } from "@/lib/carousel/checks";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { carouselOf, wordsOn, type Carousel } from "@/lib/carousel/types";
 
 /**
  * What Vizzy (the content_ops agent, nav v2 phase 4) may READ to draft or edit a
@@ -202,9 +205,19 @@ export async function agentContentPlan(
         ...(originals ? { edit: editBlock(originals.get(n.id) ?? null, n) } : {}),
         // The brand's skills its writer followed, by name (BRAND_SKILLS_WRITERS_ENABLED), so Vizzy says which from our record.
         ...(isBrandSkillsWritersEnabled() && n.skills?.used.length ? { followedSkills: n.skills.used.map((s) => s.name) } : {}),
+        ...(isCarouselsEnabled() && carouselOf(n) ? { carousel: carouselBlock(carouselOf(n)!) } : {}),
       })),
   };
   return { status: 200, body: originals ? { ...body, meanings: meaningsOf(numberKeys(body)) } : body };
+}
+
+/** A LinkedIn post's carousel (CAROUSELS_ENABLED): what each slide says, what its pictures show as words, and what it still needs. */
+function carouselBlock({ title, slides, firstComment }: Carousel) {
+  return {
+    name: title,
+    slides: slides.map((slide, i) => ({ number: i + 1, kind: slide.kind, words: wordsOn({ ...slide, alt: undefined }), shows: slide.alt || null, stillNeeds: unfinishedOn(slide) })),
+    firstComment: firstComment || null,
+  };
 }
 
 /** A piece's AI draft and how a person changed it: the last approval's measures, else the copy as it is now. */

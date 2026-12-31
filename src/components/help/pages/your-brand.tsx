@@ -4,6 +4,8 @@ import { ANGLE_CARD_TITLE } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
@@ -45,6 +47,8 @@ import {
  * angles, which Write and schedule explains. With image style learning (IMAGE_PICKS_LEARNING_ENABLED,
  * Work task 54, `imagePicks`) it says when Image style offers a style the team keeps picking, and
  * with notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
+ * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says who can open a screenshot, and
+ * what to write about one.
  */
 export default function YourBrandHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -52,6 +56,7 @@ export default function YourBrandHelp({
   angleLearning = isAngleLearningOn(),
   imagePicks = isImagePicksLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
+  carousels = isCarouselsEnabled(),
 }: HelpBodyProps = {}) {
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
@@ -217,6 +222,28 @@ export default function YourBrandHelp({
           each image counts once. Vizzy reads this before it suggests a style in chat. It leaves out a style an admin dismissed and a
           channel you kept, unless you ask for one by name.
         </P>
+      ) : null}
+
+      {carousels ? (
+        <>
+          <H2 id="screenshots">Keep your screenshots ready</H2>
+          <P>
+            The same screenshots go on your <Open href="/help/make-a-carousel">carousels</Open>. A photo of what you sell belongs there too. For
+            each one, press <strong>{SCREENSHOT_WORDS.sayWhat}</strong>, or <strong>{SCREENSHOT_WORDS.edit}</strong> to change what it says.
+          </P>
+          <UL>
+            <li>
+              <strong>{SCREENSHOT_WORDS.shows}</strong>: one sentence, read out to people who can&apos;t see the picture.
+            </li>
+            <li>
+              <strong>{SCREENSHOT_WORDS.madeUp}</strong>: tick it, and every slide that shows the picture says so.
+            </li>
+          </UL>
+          <P>
+            Only people in your brand can open a screenshot you add now. One added before that still opens for anyone who has its link, and says so
+            under it. To make it private, add it again and delete the old one.
+          </P>
+        </>
       ) : null}
 
       <H2 id="voice">Write your brand voice</H2>

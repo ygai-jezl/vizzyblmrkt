@@ -27,6 +27,7 @@ import WhatsNewFromPullRequestsHelp from "./pages/whats-new-from-pull-requests";
 import ProgrammesAndKnowledgeHelp from "./pages/programmes-and-knowledge";
 import BrandMapHelp from "./pages/brand-map";
 import SkillsHelp from "./pages/skills";
+import MakeACarouselHelp from "./pages/make-a-carousel";
 import WriteAndScheduleHelp from "./pages/write-and-schedule";
 import SeeWhatMovedHelp from "./pages/see-what-moved";
 import WhatYouGrowLearnedHelp from "./pages/what-yougrow-learned";
@@ -89,6 +90,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "brand-map": BrandMapHelp,
   "skills": SkillsHelp,
   "write-and-schedule": WriteAndScheduleHelp,
+  "make-a-carousel": MakeACarouselHelp,
   "see-what-moved": SeeWhatMovedHelp,
   "what-yougrow-learned": WhatYouGrowLearnedHelp,
   "weekly-retro": WeeklyRetroHelp,

@@ -18,6 +18,10 @@ describe("the checks beside a slide", () => {
     expect([lines(done, fine), lines(done, fine, [], true)]).toEqual([[W.good], [W.goodMadeUp]]);
   });
 
+  it("say nothing is good while there is one thing to do, or one that would make it better", () => {
+    expect([lines(done, { ...fine, advice: ["tiny_picture"] }), lines(done, { ...fine, gone: ["people"] })]).toEqual([[W.advice.tiny_picture], [W.pictureGone]]);
+  });
+
   it("say nothing is good before anybody has looked", () => expect(lines(done)).toEqual([]));
 
   it("say what's left first, then what is wrong, then what would make it better", () => {

@@ -445,6 +445,12 @@
             "url": "https://app.example.test/help/write-and-schedule"
           },
           {
+            "page": "make-a-carousel",
+            "title": "Make a carousel",
+            "summary": "Give a LinkedIn post slides with screens of your product or photos of what you sell, in your brand's own look.",
+            "url": "https://app.example.test/help/make-a-carousel"
+          },
+          {
             "page": "see-what-moved",
             "title": "See what moved",
             "summary": "Pick the one number you want more of, and see each week how it moved, what you sent and what came from it.",

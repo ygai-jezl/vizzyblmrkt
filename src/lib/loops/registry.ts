@@ -102,6 +102,8 @@ export const RULE_DECISIONS = {
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
   newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
   figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
+  slide_look: { label: "How a carousel's slides look", file: "src/lib/carousel/layout.ts" },
+  slide_checks: { label: "What to look at on a carousel's slides", file: "src/lib/carousel/checks.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -643,6 +645,13 @@ export const LOOPS = {
     "The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.",
   ),
   figures_offered: none("The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn."),
+  slide_look: gap(
+    "Colours, fonts and the logo come from Brand, and where things go, how large the words are and which kinds of slide are dark follow one rule for every brand, and which carousels people read to the end is not counted yet.",
+    LATER,
+  ),
+  slide_checks: none(
+    "The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.",
+  ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

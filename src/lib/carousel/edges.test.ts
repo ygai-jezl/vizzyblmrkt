@@ -60,6 +60,13 @@ describe("the edges of a crop", () => {
     expect([x % 8 >= 5, Math.abs(x - 202) <= 4]).toEqual([true, true]);
   });
 
+  it("don't go further than 16 of the page's pixels for a gap", () => {
+    // One solid block from 100 to 300, with no thin spaces to stop at.
+    const block = { data: Uint8Array.from({ length: 400 * 60 }, (_, i) => (i % 400 >= 100 && i % 400 < 300 && Math.floor(i / 400) % 4 < 2 ? 30 : 250)), width: 400, height: 60 };
+    const left = (x: number) => cleanEdges({ x, y: 0, width: 150, height: 60 }, block, { width: 400, height: 60 }, ["left"]).x;
+    expect([left(110), left(125)]).toEqual([97, 125]);
+  });
+
   it("stay where they are when there is no gap near, as in a photo", () => {
     let seed = 3;
     const grain = Uint8Array.from({ length: 400 * 300 }, () => (seed = (seed * 1103515245 + 12345) % 2147483648) % 256);

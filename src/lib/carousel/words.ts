@@ -51,6 +51,7 @@ export const EDITOR_WORDS = {
   card: "Carousel",
   cardHint: "Slides that go with this post. LinkedIn shows them as a carousel people swipe through.",
   cardHas: (n: number) => `This post has a carousel of ${slides(n)}.`,
+  cardPosting: "YouGrow can't post a carousel yet. If you schedule this post, only its words go out. Open the carousel, download the PDF and post it on LinkedIn yourself.",
   make: "Make a carousel",
   open: "Open the carousel",
   cardNotSaved: "Couldn't save your changes, so the carousel stays closed. Try again.",

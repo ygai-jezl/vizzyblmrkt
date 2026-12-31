@@ -11,7 +11,7 @@ export function CarouselCard({ node, onOpen, disabled }: { node: { carousel?: Ca
   return (
     <section className="mb-4 space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
       <h4 className="text-xs font-medium text-neutral-600 dark:text-neutral-300">{W.card}</h4>
-      <p className="text-xs text-neutral-500">{slides ? W.cardHas(slides) : W.cardHint}</p>
+      <p className="text-xs text-neutral-500">{slides ? `${W.cardHas(slides)} ${W.cardPosting}` : W.cardHint}</p>
       <Button disabled={disabled} onClick={onOpen}>
         <Layers size={14} />
         {slides ? W.open : W.make}

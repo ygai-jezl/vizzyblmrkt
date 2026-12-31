@@ -32,7 +32,7 @@ import { retroSuggestionOf, suggestedMeasureText, suggestionOf } from "./suggest
 import { retroCheckLine, seesRetro } from "./retro";
 import { LOOPS_SECTION_HREF } from "./retroView";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
-import { onOpenList, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
+import { isClosedStatus, SET_BY_MEASURE, type WorkStatus, type WorkTask } from "./types";
 import { WORK_MESSAGES } from "./words";
 import { suggestionForForm } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
@@ -639,7 +639,7 @@ export async function openRow(scope: WorkScope, ref: number, filters: WorkFilter
   if ("unread" in r) return { kind: "unread", ref, regions: r.unread };
   const now = nowOf(deps);
   const row = rowOf(r.page, { timeZone: zoneForTask(scope, r.page.task), now, ideaName: (b, i) => r.ideaNames[`${b}:${i}`], ideaWords: isIdeaWordsEnabled() });
-  return { kind: "task", ref, screen: r, row, kept: !shownOn(filters, r.page, now) };
+  return { kind: "task", ref, screen: r, row, kept: !shownOn(filters, r.page) };
 }
 
 // --- The Log -----------------------------------------------------------------------------------
@@ -730,7 +730,7 @@ export async function logScreen(scope: WorkScope, day: string | null, deps: Work
     screen: {
       ...chromeOf(scope),
       day: rest,
-      openCount: loaded.tasks.filter((t) => onOpenList(t, nowOf(deps))).length,
+      openCount: loaded.tasks.filter((t) => !isClosedStatus(t.status)).length,
       checks,
       names,
       brandNames: Object.fromEntries(scope.brands.map((b) => [b.id, b.name])),

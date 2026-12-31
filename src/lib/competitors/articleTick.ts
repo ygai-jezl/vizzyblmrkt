@@ -143,8 +143,10 @@ async function datePostsOnce(ctx: TenantContext, c: Competitor, nowIso: string, 
   try {
     const robots = await robotsFor(new URL(c.news.url).origin, deps);
     if (mayFetch(robots, c.news.url)) {
-      const page = await fetchHtml(c.news.url, deps);
-      if (page.ok) dated = await datePosts(ctx, c.id, listingCards(page.text, c.news.url, c.news.url, c.site, new Date((deps.clock ?? Date.now)())), deps);
+      const at = c.news.url;
+      const now = new Date((deps.clock ?? Date.now)());
+      const page = await fetchHtml(at, (p) => listingCards(p.text, at, at, c.site, now), deps);
+      if (page.ok) dated = await datePosts(ctx, c.id, page.value, deps);
     }
   } catch (err) {
     console.warn("[competitors] dating posts failed", err instanceof Error ? err.message.slice(0, 200) : "error");
@@ -253,12 +255,12 @@ export async function readOneArticle(
   }
   const robots = await robotsFor(origin, deps);
   if (!mayFetch(robots, a.url)) return stop({ status: "skipped", problem: "blocked" }, "skipped");
-  const got = await fetchHtml(a.url, deps);
+  const got = await fetchHtml(a.url, (p) => readArticlePage(p.text, p.url, c.site, now), deps);
   if (!got.ok) {
     if (got.reason === "not_found") return stop({ status: "skipped", problem: "removed" }, "skipped");
     return notRead(ctx, a, leaseId, got.reason === "turned_away" ? "turned_away" : "unreachable", false, refresh, deps);
   }
-  const page = readArticlePage(got.text, got.url, c.site, now);
+  const page = got.value;
   if (page.words < MIN_ARTICLE_WORDS) return stop({ status: "skipped", problem: "not_an_article", words: page.words }, "skipped");
   const cand = await candidatesFor(ctx, c, brandName, [page.title, page.description, ...page.headings].join("\n"), deps);
   const found = await readArticle(page, cand, { name: c.name, timeoutMs: Math.max(1, timeLeft()), usage }, deps);

@@ -1,5 +1,49 @@
-import { describe, it, expect } from "vitest";
-import { extractBrandImageUrl } from "./paletteFromWebsite";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import type { AiUsage } from "@/lib/agents/gemini";
+import type { Homepage } from "./homepage";
+import { extractBrandImageUrl, extractPaletteFromDomain } from "./paletteFromWebsite";
+
+const mocks = vi.hoisted(() => ({ page: null as Homepage | null, generate: vi.fn(async (_prompt: string): Promise<string | null> => null) }));
+vi.mock("./homepage", () => ({ fetchHomepage: async () => mocks.page }));
+vi.mock("@/lib/agents/gemini", async (original) => ({ ...(await original<typeof import("@/lib/agents/gemini")>()), generateText: (prompt: string) => mocks.generate(prompt) }));
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return {
+    ...real,
+    withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms),
+    withinTimeOr: <T, F>(work: () => T, otherwise: F, what: string, ms?: number) => real.withinTimeOr(work, otherwise, what, limit.ms ?? ms),
+  };
+});
+
+describe("extractPaletteFromDomain", () => {
+  const usage = {} as AiUsage;
+  const answer = JSON.stringify({ palette: [{ hex: "#123456", label: "Tea" }] });
+  afterEach(() => {
+    limit.ms = undefined;
+    vi.restoreAllMocks();
+    mocks.generate.mockReset();
+  });
+
+  it("asks with the page's own colours and words", async () => {
+    mocks.page = { html: "<style>a{color:#123456}</style>", text: "Fernhill sells tea.", baseUrl: "https://example.com/" };
+    mocks.generate.mockResolvedValue(answer);
+    expect(await extractPaletteFromDomain("example.com", { usage })).toMatchObject([{ hex: "#123456" }]);
+    expect(mocks.generate.mock.calls[0]![0]).toContain("#123456");
+    expect(mocks.generate.mock.calls[0]![0]).toContain("Fernhill sells tea.");
+  });
+
+  it("asks with the words alone when the page's markup would hold the server for minutes", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mocks.page = { html: "<meta ".repeat(400_000), text: "Fernhill sells tea.", baseUrl: "https://example.com/" };
+    mocks.generate.mockResolvedValue(answer);
+    limit.ms = 100;
+    expect(await extractPaletteFromDomain("example.com", { usage })).toMatchObject([{ hex: "#123456" }]);
+    expect(mocks.generate.mock.calls[0]![0]).toContain("(none found)");
+    expect(mocks.generate.mock.calls[0]![0]).toContain("Fernhill sells tea.");
+  });
+});
 
 describe("extractBrandImageUrl", () => {
   const base = "https://example.com/";

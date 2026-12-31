@@ -10,6 +10,12 @@ import { addressScore, articlesToWatch, keyWords, LIVE_WATCH, runLiveWatch, wake
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 import { SAMPLE_ARTICLE } from "./testing/sampleArticle";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms) };
+});
 vi.mock("./hubActions", async (importOriginal) => ({ ...(await importOriginal<typeof import("./hubActions")>()), keepApprovedSeen: vi.fn(async () => true) }));
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -237,6 +243,25 @@ describe("the live watch lane", () => {
     const s = site({ [`${SITE}/robots.txt`]: { body: "User-agent: *\nAllow: /", type: "text/plain" } });
     await run(db, { fetch: s.fetch });
     expect((await watchDoc(db))!.lastError).toBe("no_sitemap");
+  });
+
+  it("ends a pass at a sitemap file that would hold the server for minutes, and finds the article in the files after it next time", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const db = new FakeFirestore();
+    seed(db, draft());
+    const s = standardSite();
+    const files = ["bad-1", "bad-2", "post-sitemap"].map((f) => `${SITE}/${f}.xml`);
+    s.files[`${SITE}/sitemap_index.xml`] = { body: `<sitemapindex>${files.map((p, i) => `<sitemap><loc>${p}</loc><lastmod>2026-11-2${3 - i}</lastmod></sitemap>`).join("")}</sitemapindex>`, type: "application/xml" };
+    for (const [i, p] of files.slice(0, 2).entries()) s.files[p] = { body: `<urlset>${"<url>".repeat(40_000 + i)}`, type: "application/xml" };
+    limit.ms = 100;
+    for (const pass of [0, 1, 2]) {
+      const r = await run(db, { fetch: s.fetch }, T0 + pass * LIVE_WATCH.SOON_MS);
+      expect(files.filter((p) => s.opened.includes(p))).toEqual(files.slice(0, pass + 1));
+      expect(r).toMatchObject({ brands: 1, found: pass === 2 ? 1 : 0 });
+    }
+    limit.ms = undefined;
+    vi.restoreAllMocks();
+    expect(await hub(db)).toMatchObject({ status: "approved", blog: { live: { url: `${SITE}/blog/${SLUG}` } } });
   });
 
   it("keeps out of pages the brand's robots.txt keeps us out of", async () => {

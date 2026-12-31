@@ -17,9 +17,17 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => ({
   },
 }));
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTimeOr: <T, F>(work: () => T, otherwise: F, what: string, ms?: number) => real.withinTimeOr(work, otherwise, what, limit.ms ?? ms) };
+});
+
 afterEach(() => {
   vi.clearAllMocks();
   counted.calls = [];
+  limit.ms = undefined;
 });
 
 const ANSWER = [
@@ -157,6 +165,28 @@ describe("research for the brand map", () => {
     expect(r.ok && r.items.some((i) => i.change.type === "add_profile" && i.change.url === "https://x.com/acme_example")).toBe(true);
     // One Research with Google, counted once it answered.
     expect(counted.calls).toEqual([["research_google", 1]]);
+  });
+
+  it("drafts without profile links when finding them on the home page would hold the server for minutes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    limit.ms = 100;
+    const r = await proposeBrandMap(
+      { tenantId: "ten_acme", region: "us", source: "idtoken" },
+      { current: BrandMapDecidedSchema.parse({}) },
+      {
+        grounded: (async () => ({ text: ANSWER, model: "m", sources: [], supports: [] })) as never,
+        modelReady: () => true,
+        retrieve: (async () => ({ formatted: "Acme Pulse sends a weekly report.", chunks: [] })) as never,
+        sitePages: async () => ({ pages: [], repoPaths: [] }),
+        fetchHome: async () => ({ html: `<a href="https://x.com/acme_example">X</a>${"<script ".repeat(300_000)}`, text: "Acme.", baseUrl: "https://acme.example/" }),
+        plans: (async () => []) as never,
+        now: () => new Date("2026-10-14T09:00:00.000Z"),
+      },
+    );
+    expect(r.ok && r.items.some((i) => i.change.type === "add_subject")).toBe(true);
+    expect(r.ok && r.items.some((i) => i.change.type === "add_profile")).toBe(false);
+    expect(warn.mock.calls.flat().join()).toContain("a home page's profile links");
+    warn.mockRestore();
   });
 
   it("refuses without a model, and with nothing to read", async () => {

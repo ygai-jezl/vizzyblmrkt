@@ -18,6 +18,8 @@ describe("figures", () => {
     expect(normalizeFigure("2.0")).toBe("2");
     expect(normalizeFigure("14.20")).toBe("14.2");
     expect(normalizeFigure("007")).toBe("7");
+    expect(normalizeFigure("10.00")).toBe("10");
+    expect(normalizeFigure(`0.${"0".repeat(2_000_000)}1`)).toHaveLength(2_000_003);
     expect([...figureSet("from 550 to 2,300 in 4 weeks")]).toEqual(["550", "2300", "4"]);
   });
 

@@ -803,20 +803,12 @@ export type DeliveryDetail = z.infer<typeof DeliveryDetailSchema>;
 
 /**
  * The stored `open`: not Done or Dropped, or Done while a measure's check still waits for its read,
- * so the (organisationId, open, closedAt) read finds the task when its check comes due.
+ * so the (organisationId, open, closedAt) read finds the task when its check comes due. Only for
+ * reading: the Open list and its count leave out every Done task, and Checks due shows it.
  */
 export function workTaskOpen(t: { status: WorkStatus; check: Pick<WorkCheck, "setBy"> | null }): boolean {
   if (!isClosedStatus(t.status)) return true;
   return t.status === "done" && t.check?.setBy === SET_BY_MEASURE;
-}
-
-/**
- * On the Open list and in its count (the plan's small call): not Done or Dropped, or Done while
- * its measure's check is due. A Done task whose check is still to come is closed until then.
- */
-export function onOpenList(t: { status: WorkStatus; check: Pick<WorkCheck, "setBy" | "at"> | null }, now: Date): boolean {
-  if (!isClosedStatus(t.status)) return true;
-  return t.status === "done" && t.check?.setBy === SET_BY_MEASURE && t.check.at !== null && Date.parse(t.check.at) <= now.getTime();
 }
 
 export const WorkTaskSchema = z

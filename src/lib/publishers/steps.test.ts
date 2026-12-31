@@ -11,6 +11,24 @@ import { updatePublisher, watchPublisher } from "./store";
 import { refreshBrandDue } from "./brandState";
 import { NO_FEED_MESSAGE, PROBLEM_TEXT, unsortableText } from "./words";
 
+/** The time limit a test asks for; the real one when it asks for none. Each file it stops still moves the clock on by the real one. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined, stopped: 0 }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return {
+    ...real,
+    withinTime: <T>(work: () => T, ms?: number) => {
+      try {
+        return real.withinTime(work, limit.ms ?? ms);
+      } catch (err) {
+        limit.stopped += 1;
+        t += real.HOLD_LIMIT_MS;
+        throw err;
+      }
+    },
+  };
+});
+
 /**
  * A publisher's life against a made-up site, The Health Desk: its feed found from the site, a
  * section or the feed itself, or a news sitemap; its history from its posts API; then daily checks
@@ -104,7 +122,10 @@ beforeEach(() => {
   vi.stubEnv("COMPETITORS_ENABLED", "true");
   vi.stubEnv("PUBLISHERS_ENABLED", "true");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  limit.ms = undefined;
+});
 
 async function watched(address: string, until = 60_000): Promise<Publisher> {
   const r = await watchPublisher(ctx, { address }, deps);
@@ -190,6 +211,87 @@ describe("finding a publisher's feed", () => {
     expect(p).toMatchObject({ status: "needs_you", problem: "no_feed", nextCheckAt: null });
     expect(PROBLEM_TEXT[p.problem!]).toBe(NO_FEED_MESSAGE);
     expect(nextStep(p, t)).toBeNull();
+  });
+
+  it("asks robots.txt about 50 news files of an index at most, however many it lists", async () => {
+    const child = (i: number) => `${W}/${i < 50 ? "private" : "open"}/news-${i}.xml`;
+    web.set(`${W}/robots.txt`, { body: `User-agent: *\nDisallow: /private\nSitemap: ${W}/sitemap_index.xml\n`, type: "text/plain" });
+    web.set(`${W}/`, { body: html(""), type: "text/html" });
+    web.delete(`${W}/feed/`);
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${Array.from({ length: 2_000 }, (_, i) => `<sitemap><loc>${child(i)}</loc></sitemap>`).join("")}</sitemapindex>` });
+    expect(await watched(`${W}/`)).toMatchObject({ status: "needs_you", problem: "no_feed" });
+    expect(fetched.filter((u) => /news-\d/.test(u))).toEqual([]);
+    // One place sooner, and it is found.
+    web.set(`${W}/sitemap_index.xml`, { body: `<sitemapindex>${Array.from({ length: 2_000 }, (_, i) => `<sitemap><loc>${child(i + 1)}</loc></sitemap>`).join("")}</sitemapindex>` });
+    db = new FakeFirestore();
+    deps = { ...deps, db };
+    await watched(`${W}/`);
+    expect(fetched.filter((u) => /news-\d/.test(u))).toEqual([child(50)]);
+  });
+
+  describe("a file made so badly that reading it would hold the server for minutes", () => {
+    const USUAL = ["/feed", "/feed/", "/rss", "/rss.xml", "/feed.xml", "/atom.xml", "/index.xml"];
+    const RUN_MS = 20_000;
+    /** No two numbers give the same file. */
+    const bad = (n: number) => ({ body: `<rss>${"<item>".repeat(40_000 + n)}`, type: "application/rss+xml" });
+    let good: Page;
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      good = web.get(`${W}/feed/`)!;
+      web.delete(`${W}/feed/`);
+      limit.ms = 100;
+      limit.stopped = 0;
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("is stopped once at however many addresses it answers, and the good feed after it is found", async () => {
+      for (const path of ["/feed", "/feed/", "/rss"]) web.set(`${W}${path}`, bad(0));
+      web.set(`${W}/rss.xml`, good);
+      expect(await watched(`${W}/`, RUN_MS)).toMatchObject({ status: "watching", feedUrl: `${W}/rss.xml` });
+      expect(limit.stopped).toBe(1);
+      // The page links to it, and it is one of the usual addresses: asked for once.
+      expect(fetched.filter((u) => u === `${W}/feed/`)).toHaveLength(1);
+    });
+
+    it("doesn't hide the good feed or news sitemap after two different ones", async () => {
+      web.set(`${W}/feed/`, bad(0));
+      web.set(`${W}/feed`, bad(1));
+      web.set(`${W}/atom.xml`, good);
+      expect(await watched(`${W}/`, RUN_MS)).toMatchObject({ status: "watching", feedUrl: `${W}/atom.xml` });
+
+      for (const path of USUAL) web.delete(`${W}${path}`);
+      web.set(`${W}/robots.txt`, { body: ["news-1", "news-2", "news-3"].map((n) => `Sitemap: ${W}/${n}.xml`).join("\n"), type: "text/plain" });
+      web.set(`${W}/news-1.xml`, bad(2));
+      web.set(`${W}/news-2.xml`, bad(3));
+      web.set(`${W}/news-3.xml`, {
+        body: `<urlset xmlns:news="http://www.google.com/schemas/sitemap-news/0.9"><url><loc>${W}/running/knees</loc><news:news><news:publication_date>2026-12-01T08:00:00Z</news:publication_date><news:title>Running with sore knees</news:title></news:news></url></urlset>`,
+      });
+      db = new FakeFirestore();
+      deps = { ...deps, db };
+      t = T0;
+      expect(await watched(`${W}/`, RUN_MS)).toMatchObject({ status: "watching", feedUrl: `${W}/news-3.xml` });
+    });
+
+    it("may be the very feed, so a site with nothing else is tried again and counted, never told it has no feed", async () => {
+      web.set(`${W}/feed/`, bad(0));
+      let p = await watched(`${W}/`, RUN_MS);
+      for (const failures of [1, 2]) {
+        expect(p).toMatchObject({ status: "finding", failures, problem: null });
+        expect(Date.parse(p.nextCheckAt!)).toBeGreaterThan(t + 3_000_000);
+        t = Date.parse(p.nextCheckAt!);
+        p = (await advancePublisher(ctx, p.id, t + RUN_MS, deps))!;
+      }
+      expect(p).toMatchObject({ status: "needs_you", failures: 3, problem: "feed_unreachable" });
+    });
+
+    it("ends the find when a site has one at every address, and counts it, so it isn't asked again for ever", async () => {
+      USUAL.forEach((path, i) => web.set(`${W}${path}`, bad(i)));
+      const p = await watched(`${W}/`, RUN_MS);
+      expect(p).toMatchObject({ status: "finding", failures: 1, problem: null });
+      // The run's own time: 20 seconds, less what is kept back for saving.
+      expect(t - T0).toBeLessThanOrEqual(RUN_MS);
+      expect(limit.stopped).toBe(6);
+    });
   });
 
   it("needs a person when robots.txt keeps us from the page and every feed", async () => {
@@ -423,6 +525,19 @@ describe("the daily check", () => {
       expect(p.failures).toBe(i);
     }
     expect(p).toMatchObject({ status: "needs_you", problem: "feed_unreachable" });
+  });
+
+  it("takes a feed made so badly that reading it would hold the server for minutes as one it can't read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let p = await watched(`${W}/`);
+    web.set(`${W}/feed/`, { body: `<rss>${"<item>".repeat(150_000)}`, type: "application/rss+xml" });
+    t = Date.parse(p.nextCheckAt!);
+    limit.ms = 100;
+    p = (await advancePublisher(ctx, p.id, t + 60_000, deps))!;
+    limit.ms = undefined;
+    expect(p).toMatchObject({ status: "watching", failures: 1 });
+    expect(warn.mock.calls.flat().join("\n")).toContain("a file that takes too long to read");
+    warn.mockRestore();
   });
 
   it("backs off a check that throws, so it doesn't run again on every scheduled run", async () => {

@@ -14,7 +14,7 @@ import { autopilotHolds } from "@/lib/autopilot/planLock";
 import { platformOrigin } from "@/lib/platform/origin";
 import { siteOf } from "@/lib/knowledge/site";
 import { htmlToText } from "@/lib/content/create/siteText";
-import { fetchHtml, fetchSitemapFile, mayFetch, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
+import { fetchHtml, fetchSitemapFile, hadEnough, mayFetch, newSiteCost, robotsFor, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
 import { asHttps, COMMON_SITEMAP_PATHS, onSite, pageKey, parseSitemap, type SitemapEntry } from "@/lib/competitors/sitemap";
 import { robotsSitemaps } from "./crawlers";
 import { articleAddressProblem } from "./address";
@@ -245,7 +245,7 @@ interface SitemapRead {
   error: string | null;
 }
 
-/** Read the brand's sitemap files, newest first, as far as the time allows (the rest is queued). */
+/** Read the brand's sitemap files, newest first, as far as the time allows and until they have held the server long enough (the rest is queued). */
 async function readSitemaps(site: string, doc: LiveWatchDoc, budget: Budget, fetchDeps: FetchDeps): Promise<SitemapRead> {
   const origin = new URL(site).origin;
   const key = siteOf(site);
@@ -264,13 +264,13 @@ async function readSitemaps(site: string, doc: LiveWatchDoc, budget: Budget, fet
   const found: string[] = [];
   let read = 0;
   while (files.length && read < LIVE_WATCH.MAX_SITEMAP_FILES) {
-    if (left(budget) < LIVE_WATCH.MIN_LEFT_MS) break;
+    if (left(budget) < LIVE_WATCH.MIN_LEFT_MS || hadEnough(fetchDeps)) break;
     const url = files.shift()!;
     if (!mayFetch(robots, url)) continue;
-    const got = await fetchSitemapFile(url, fetchDeps);
+    const got = await fetchSitemapFile(url, (f) => parseSitemap(f.text), fetchDeps);
     read += 1;
     if (!got.ok) continue;
-    const parsed = parseSitemap(got.text);
+    const parsed = got.value;
     if (parsed.kind === "unknown") continue;
     if (tryCommon && !found.length) found.push(url);
     if (parsed.kind === "index") {
@@ -301,17 +301,18 @@ interface OpenedPage {
 /** Open a page found on the sitemap, as the brand's robots.txt allows. */
 async function openPage(url: string, robots: Robots, fetchDeps: FetchDeps): Promise<OpenedPage | null> {
   if (!mayFetch(robots, url)) return null;
-  const got = await fetchHtml(url, fetchDeps);
-  if (!got.ok) return null;
-  const html = got.text;
-  return {
-    url: got.url || url,
-    title: readPageMeta(html).title,
-    h1: readH1(html),
-    text: htmlToText(html),
-    publishedAt: readPostMeta(html).publishedAt,
-    dates: readPageDates(html),
-  };
+  const got = await fetchHtml(
+    url,
+    ({ text: html }) => ({
+      title: readPageMeta(html).title,
+      h1: readH1(html),
+      text: htmlToText(html),
+      publishedAt: readPostMeta(html).publishedAt,
+      dates: readPageDates(html),
+    }),
+    fetchDeps,
+  );
+  return got.ok ? { url: got.url || url, ...got.value } : null;
 }
 
 /** Run `work` over `items`, `limit` at a time. */
@@ -436,7 +437,7 @@ async function sitemapPass(
   const site = await brandSite(ctx, tenant, deps);
   if (!site) return { ...out, state: { site: "", sitemaps: [], queue: [], lastError: "no_site" } };
   const fetchDeps: FetchDeps = { agent: liveAgent(), maxSitemapBytes: LIVE_WATCH.SITEMAP_BYTES, ...(deps.fetch ? { fetch: deps.fetch } : {}) };
-  const read = await readSitemaps(site, doc, budget, fetchDeps);
+  const read = await readSitemaps(site, doc, budget, { ...fetchDeps, cost: newSiteCost() });
   const state = { site, sitemaps: read.sitemaps, queue: read.queue, lastError: read.error };
   if (!read.robots || !read.entries.length) return { ...out, more: read.queue.length > 0, state };
 

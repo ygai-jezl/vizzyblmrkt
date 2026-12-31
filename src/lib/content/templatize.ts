@@ -15,6 +15,7 @@ import {
   DEFAULT_BLOCK_TYPE,
 } from "@/lib/content/blocks";
 import { CHANNELS, isChannel, channelBlueprint, DEFAULT_CHANNEL } from "@/lib/content/channels";
+import { htmlToText } from "@/lib/content/create/siteText";
 import { WRITING_RULES } from "@/lib/content/writingRules";
 import { reconcilePlaceholders, orphanPlaceholders, bodyTokens } from "@/lib/content/placeholders";
 import { safeFetch, readTextCapped } from "@/lib/security/ssrf";
@@ -95,21 +96,6 @@ async function fetchReadableText(url: string): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-function htmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<\/(p|div|li|h[1-6]|br|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 function deriveTitle(text: string): string {

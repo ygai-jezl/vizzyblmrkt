@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import { forTenant } from "./repository";
 import { TenantIsolationError, TenantValidationError } from "./errors";
@@ -110,6 +110,25 @@ describe("TenantCollection isolation", () => {
 
     expect(await forTenant(ctxA, db).signups.count()).toBe(2);
     expect(await forTenant(ctxB, db).signups.count()).toBe(1);
+  });
+
+  // Firestore reads an index one way round only, so a count that asks for an order has to pass it on.
+  it("count() asks Firestore for the order it was given, and for none when it was given none", async () => {
+    const db = new FakeFirestore();
+    db.seed("signups", "s1", signup({ tenantId: "ten_A" }));
+    db.seed("signups", "s2", signup({ tenantId: "ten_A", createdAt: "2026-06-01T16:00:00Z" }));
+    const query = Object.getPrototypeOf(Object.getPrototypeOf(db.collection("signups"))) as { orderBy(field: string, dir?: string): unknown };
+    const orderBy = vi.spyOn(query, "orderBy");
+    try {
+      const { signups } = forTenant(ctxA, db);
+      expect(await signups.count([["createdAt", ">=", "2026-06-10"]], [["createdAt", "desc"]])).toBe(1);
+      expect(orderBy.mock.calls).toEqual([["createdAt", "desc"]]);
+      orderBy.mockClear();
+      expect(await signups.count([["createdAt", ">=", "2026-06-10"]])).toBe(1);
+      expect(orderBy).not.toHaveBeenCalled();
+    } finally {
+      orderBy.mockRestore();
+    }
   });
 
   it("refuses cross-tenant update/delete and leaves the foreign doc intact", async () => {

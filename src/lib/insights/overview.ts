@@ -1,5 +1,5 @@
 import { forTenant } from "@/lib/tenant";
-import type { WhereClause } from "@/lib/tenant/repository";
+import type { FindOptions, WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CountRow } from "@/lib/analytics/analytics";
 import { computeBqEmailStats, computeBqSignupSources } from "@/lib/analytics/bigquery";
@@ -18,8 +18,9 @@ import { emailNames } from "./names";
 /**
  * Insights › Overview (nav v2 phase 4): four tiles, twelve weeks of signups, where
  * signups come from, the best email, and the funnel. Every read fails soft to "—".
- * No new indexes: ranges reuse signups(tenantId, createdAt) and
- * email_events(tenantId, type, createdAt); everything else is equality-only.
+ * No new indexes: ranges reuse signups(tenantId, createdAt), signups(tenantId, status,
+ * createdAt newest first) for the removed ones, and email_events(tenantId, type, createdAt);
+ * everything else is equality-only.
  */
 
 const DAY = 86_400_000;
@@ -75,10 +76,14 @@ export interface InsightsOverview {
   funnel: Funnel | null;
 }
 
-/** Sign-ups in each window, oldest first; with `withoutRemoved`, less the removed ones in it. A window whose either count fails is null. */
+/**
+ * Sign-ups in each window, oldest first; with `withoutRemoved`, less the removed ones in it. A window
+ * whose either count fails is null. The removed ones are counted newest first: sign-ups by status are
+ * only indexed that way round, and a range with no order asks for the other.
+ */
 async function countSignupWindows(ctx: TenantContext, windows: ReadonlyArray<{ start: Date; end: Date }>, db: FirestoreLike | undefined, withoutRemoved: boolean): Promise<WeekPoint[]> {
   const repo = forTenant(ctx, db).signups;
-  const count = (where: WhereClause[]) => soft("signups by window", repo.count(where), null as number | null);
+  const count = (where: WhereClause[], orderBy?: FindOptions["orderBy"]) => soft("signups by window", repo.count(where, orderBy), null as number | null);
   return Promise.all(
     windows.map(async ({ start, end }) => {
       const range: WhereClause[] = [
@@ -86,7 +91,7 @@ async function countSignupWindows(ctx: TenantContext, windows: ReadonlyArray<{ s
         ["createdAt", "<", end.toISOString()],
       ];
       if (!withoutRemoved) return { start: start.toISOString().slice(0, 10), signups: await count(range) };
-      const [all, removed] = await Promise.all([count(range), count([["status", "==", "deleted"], ...range])]);
+      const [all, removed] = await Promise.all([count(range), count([["status", "==", "deleted"], ...range], [["createdAt", "desc"]])]);
       return { start: start.toISOString().slice(0, 10), signups: all === null || removed === null ? null : Math.max(0, all - removed) };
     }),
   );

@@ -3,6 +3,7 @@ import { generateTextWithFile, isGeminiConfigured } from "@/lib/agents/gemini";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
+import { withinTimeOr } from "@/lib/security/timeLimit";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { MAX_BRAND_PDF_BYTES, sniffPdf } from "@/lib/tenant/brandAsset";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -172,7 +173,7 @@ export async function readImport(ctx: TenantContext, input: { fileName: string; 
     tenantId: ctx.tenantId,
     fileName: nameOf(input.fileName),
     // The file's own count; the last page something was found on when it can't be told.
-    pages: Math.max(pdfPageCount(input.bytes), found.pages),
+    pages: Math.max(withinTimeOr(() => pdfPageCount(input.bytes), 0, "counting a PDF's pages"), found.pages),
     at: new Date(deps.nowMs ?? Date.now()).toISOString(),
     by: ctx.userId ?? null,
     searches: found.searches,

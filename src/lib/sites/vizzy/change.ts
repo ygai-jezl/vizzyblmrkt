@@ -244,7 +244,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const block = BlockSchema.parse(next);
   // Asked to make a claim nothing proves yet, or one the person had typed went as the words around it changed: Vizzy says so.
   const claimed = (b: VizzyBlock) => unprovenIn(currentText(b), sources, b.kind === "hero");
-  const stays = new Set(claimed(block));
+  const stays = new Set(claimed(next));
   const leftOut = [...new Set([...unprovenIn(ask, sources), ...claimed(current).filter((word) => !stays.has(word))])];
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
   if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks, leftOut } };

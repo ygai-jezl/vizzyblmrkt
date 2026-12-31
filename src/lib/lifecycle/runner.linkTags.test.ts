@@ -32,6 +32,8 @@ const inHtml = (s: string) => s.replaceAll("&", "&amp;");
 const made = (address: string, tag: string) => `<a href="${address}?${inHtml(tag)}" mc:disable-tracking>${address}</a>`;
 
 beforeEach(() => {
+  // One clock for the emails a test compares: their unsubscribe links carry the second they were made in.
+  vi.useFakeTimers({ toFake: ["Date"], now: T0 });
   vi.stubEnv("LINK_TAGS_ENABLED", "true");
   vi.stubEnv("WAITLIST_ENGINE_ENABLED", "true");
   vi.stubEnv("LIFECYCLE_MODE_CEILING", "live");
@@ -39,6 +41,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://launch.example");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });

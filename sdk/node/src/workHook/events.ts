@@ -13,7 +13,7 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  * | SessionStart | `start`: the ids, how it started, the model, the chat's name, where it runs, the repo, branch, head and folder |
  * | Stop | `stop`, at most once a minute: turns, the head and branch, the commits since the start, the chat's name when it changed, and `waiting`; between those, `status` `waiting` |
  * | PreCompact | nothing: it prints the facts Work last answered |
- * | PostCompact | `compact`: Claude Code's summary, after the scan here |
+ * | PostCompact | `compact`: Claude Code's summary, after the scan here; never a subagent's own |
  * | SessionEnd | `end`: the reason |
  * | UserPromptSubmit | `status` `working`, from a process of its own; it prints nothing |
  * | Notification | `status`: `waiting` (idle), or `needs_you` (a permission or a question); never the notification's words |
@@ -73,6 +73,8 @@ export interface HookInput {
   reason?: (typeof END_REASONS)[number];
   /** A Notification's type, such as `permission_prompt`: never its words. */
   notificationType?: string;
+  /** The event is a subagent's own. It carries the chat's session id, and only its `agent_id` tells them apart. */
+  subagent?: boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -145,6 +147,7 @@ export function parseHookInput(text: string): HookInput | null {
     summary: str(o.compact_summary),
     reason: oneOf(o.reason, END_REASONS) ?? (typeof o.reason === "string" ? "other" : undefined),
     notificationType: typeof o.notification_type === "string" && /^[a-z_]{1,40}$/.test(o.notification_type) ? o.notification_type : undefined,
+    subagent: str(o.agent_id) ? true : undefined,
   };
 }
 

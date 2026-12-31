@@ -4,6 +4,23 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0064 · What people do on a brand's own site can be its number, by its name in Google Analytics (2026-12-31)
+
+**Context.** A shop, a studio or a clinic takes its orders and bookings on its own site. It has no waitlist, often no payment tool YouGrow reads, and no app that sends us anything, so ADR-0062 left it with nothing to pick. Most of them count these things in Google Analytics already, which lets a site mark the events that matter to it as key events. YouGrow read only the total of those, and that adds somebody who joined a newsletter to somebody who placed an order. Work task 82.
+
+**What Google answers.** The plan was to ask Google with a test call first, as its guide seemed not to say. It does: the guide to reports shows how often one event happened on each date, with `eventCount` held to one `eventName`, and the Admin API lists the events a property marks (`keyEvents.list`). Both need only the permission a connection already has, so nobody signs in again. What the guide shows no example of is the visit's own tag and first page (`sessionManualAdContent`, `landingPage`) beside the count of one event. If Google turns that one down, a week keeps its number and says that what brought it couldn't be read.
+
+**Decision.**
+- The Google Analytics connector has a second stream, `site_actions`, with a switch of its own, `CONNECTOR_GA4_ACTIONS_ENABLED`. While it is off the stream isn't offered, and neither is the line on the connection's page that says what it reads. A manifest can now name such a switch for any stream, and must have a line for it.
+- Only what the site marks as a key event can be picked. A site sends dozens of events, and marking is how its owner says which ones matter.
+- How often is every time the event happened, and not Google's own count of key events. That one starts on the day somebody marks it, and a brand that marks its bookings today should still see last week's.
+- Google is asked live: when an admin picks, and then once a week for the number and for what brought it. The plan was to collect it each day beside the totals. A week is counted once, from the Wednesday, when Google has finished with its days, so a daily copy would keep every action and page of a site for 90 days and tell nobody anything more.
+- Vizzy's own reads of a connection leave this stream out, as they have no way to name an action. Vizzy gets the weeks that were kept, like the card.
+
+**Consequences.** It is what Google Analytics saw. Somebody who turns its cookies down is never in it, so it can be lower than the orders in the shop's own list. The seven days are the property's own, as a payment tool's are.
+
+---
+
 ## ADR-0063 · One number, one week: a brand picks one number, and each week keeps how it moved beside what went out (2026-12-28)
 
 **Context.** A founder with little time can't tell which of the things they do brings people in. Insights shows many counts and none of them says what was sent that week. The quarter's goal takes any words for how they'll know, and nothing ever counts them. Work task 82.

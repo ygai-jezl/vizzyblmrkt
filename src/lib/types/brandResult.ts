@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { EVENT_NAME_RE } from "./productConnection";
 
+/** Something people do on a site, by the name the site gives it (booking_completed). Google Analytics takes nearly any name, so only control characters are refused. */
+export const SITE_ACTION_RE = /^[^\p{Cc}]{1,100}$/u;
+
 /**
  * The one number a brand wants more of (BRAND_RESULT_ENABLED, src/lib/results). Every kind here is
  * something YouGrow can count for the brand: nobody types a number.

@@ -3,7 +3,7 @@ import { isConnectorInvestorsEnabled, isFundMomentumConnectorEnabled } from "./f
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { testFirmsManifest, testMcpManifest } from "./testing/mcpServer";
-import { allConnectors, BUILT_METHODS, CONNECTOR_SWITCHES, getConnector, knownConnector, listConnectors, METHOD_SWITCHES, readyMethods, refusals, streamOffered, withOfferedStreams } from "./registry";
+import { allConnectors, BUILT_METHODS, CONNECTOR_SWITCHES, getConnector, knownConnector, listConnectors, METHOD_SWITCHES, readyMethods, refusals, STREAM_SWITCHES, streamOffered, withOfferedStreams } from "./registry";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -163,6 +163,39 @@ describe("the connector registry", () => {
     expect(withOfferedStreams(people)).toBe(people);
     // A manifest with nothing about people comes back as it is either way.
     expect(withOfferedStreams(m)).toBe(m);
+  });
+
+  it("offers GA4's actions, and the line that says what they read, only with their own switch, GA4's and the core", () => {
+    const m = knownConnector("google-analytics")!;
+    const names = () => withOfferedStreams(m).produces.map((p) => p.stream);
+    const line = () => withOfferedStreams(m).shares.some((s) => s.stream === "site_actions");
+    expect([names(), line()]).toEqual([["site_traffic"], false]);
+    vi.stubEnv("CONNECTOR_GA4_ACTIONS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GA4_ENABLED", "true");
+    expect([names(), line()]).toEqual([["site_traffic"], false]);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    expect(withOfferedStreams(m)).toBe(m);
+    expect([names(), line()]).toEqual([["site_traffic", "site_actions"], true]);
+    vi.stubEnv("CONNECTOR_GA4_ACTIONS_ENABLED", "TRUE");
+    expect([names(), line()]).toEqual([["site_traffic"], false]);
+    vi.stubEnv("CONNECTOR_GA4_ACTIONS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_GA4_ENABLED", "false");
+    expect([names(), line()]).toEqual([["site_traffic"], false]);
+    // Its other lines, and every other connector's, are as they were.
+    expect(withOfferedStreams(m).shares).toEqual(m.shares.filter((s) => !s.stream));
+    for (const other of allConnectors()) if (other.id !== m.id) expect(other.produces.some((p) => p.switch) || other.shares.some((s) => s.stream), other.id).toBe(false);
+  });
+
+  it("has a reader for every switch a stream names, and refuses a connector that names one nobody reads", () => {
+    for (const m of allConnectors()) for (const p of m.produces) if (p.switch) expect(STREAM_SWITCHES[p.switch], p.switch).toBeDefined();
+    const ga = knownConnector("google-analytics")!;
+    const unread = { ...ga, produces: ga.produces.map((p) => (p.switch ? { ...p, switch: "CONNECTOR_NOBODY_ENABLED" } : p)) };
+    expect(refusals(unread)).toEqual(["google-analytics: no switch reads CONNECTOR_NOBODY_ENABLED"]);
+    // One nobody reads is never offered either.
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_NOBODY_ENABLED", "true");
+    expect(streamOffered({ liveBy: ["day"], personal: false, switch: "CONNECTOR_NOBODY_ENABLED" })).toBe(false);
+    expect(streamOffered({ liveBy: ["day"], personal: false })).toBe(true);
   });
 
   it("offers a stream of firms only with CONNECTOR_INVESTORS_ENABLED and the core", () => {

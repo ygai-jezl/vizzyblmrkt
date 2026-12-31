@@ -82,30 +82,34 @@ export const STREAM_SHAPES = ["numbers", "events", "records", "text", "files", "
 /**
  * The shared keys a stream may join on (ontology rule: one way of writing each). link is one of the
  * provider's own share links, by the provider's id for it; person is a person, named by email in
- * the provider's rows and by their contact id once matched.
+ * the provider's rows and by their contact id once matched; action is something people do on a site,
+ * by the name the site gives it; tag is the code YouGrow put on a link it sent (src/lib/linkTags).
  */
-export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea", "link"] as const;
+export const JOIN_KEYS = ["day", "page", "topic", "person", "company", "idea", "link", "action", "tag"] as const;
 export type JoinKey = (typeof JOIN_KEYS)[number];
 /**
  * The fixed list of dimensions a live read may group by. A month is a whole calendar month, its
  * row keyed by its first day (a month's row joins on day), offered only while
  * CONNECTOR_MONTHS_ENABLED is on (registry.ts streamOffered). A link is a row for each of the
- * provider's share links, a person a row for each thing a person did (an events stream).
+ * provider's share links, a person a row for each thing a person did (an events stream). An action is
+ * a row for each thing a site marks as worth counting. A tag is a row for each of our tagged links that
+ * brought somebody who then did one action, and for each page the others landed on.
  */
-export const LIVE_BY = ["day", "page", "topic", "landing", "month", "link", "person"] as const;
+export const LIVE_BY = ["day", "page", "topic", "landing", "month", "link", "person", "action", "tag"] as const;
 export type LiveBy = (typeof LIVE_BY)[number];
 /** The groupings a day is collected by: never a month, as a collected day is one day's totals. */
 export const COLLECT_BY = ["day", "page", "topic", "landing"] as const;
 /** The shared key each grouping's rows join on: a landing page is a page, a month its first day. */
-export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page", month: "day", link: "link", person: "person" };
+export const LIVE_BY_JOINS: Readonly<Record<LiveBy, JoinKey>> = { day: "day", page: "page", topic: "topic", landing: "page", month: "day", link: "link", person: "person", action: "action", tag: "tag" };
 /**
  * The filters a live read may use, where its stream lists them: one page path, or one of the
  * provider's own ids (a link's, a view's) for an MCP stream whose call is about one thing. Google
  * Analytics matches the page exactly; Search Console matches it on every host of the site, keeping
  * hosts apart (src/lib/connectors/handlers/searchConsole.ts, pagePattern). An id is sent to the
- * tool as it is (the stream's mcp fill "id") and joins on nothing.
+ * tool as it is (the stream's mcp fill "id") and joins on nothing. An action is named exactly as the
+ * site names it: a stream that takes one is about one action at a time, except grouped by action.
  */
-export const LIVE_FILTERS = ["page", "id"] as const;
+export const LIVE_FILTERS = ["page", "id", "action"] as const;
 /**
  * The kinds of data a connector gives, which features read by kind and never by vendor
  * (src/lib/connectors/byUse.ts, ADR-0019): vizzy.read (Vizzy may read it), searches, traffic,
@@ -140,6 +144,9 @@ export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRo
 /** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them; never a search for firms. */
 export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> }; find?: unknown }) =>
   !stream.find && (!stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime"));
+
+/** True when a read of a stream is about one action by its name: a stream of a site's actions, unless it is grouped by action. */
+export const needsAction = (stream: { liveFilters?: readonly string[] }, by: LiveBy): boolean => by !== "action" && (stream.liveFilters ?? []).includes("action");
 
 /**
  * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
@@ -768,9 +775,12 @@ export const ShareSchema = z
      * (CONNECTOR_PERSONAL_DATA_ENABLED), as the personal streams it describes are offered only then.
      */
     personal: z.literal(true).optional(),
+    /** A read line about one stream with a switch of its own, shown only while that stream is offered. */
+    stream: z.string().optional(),
   })
   .strict()
-  .refine((s) => !s.personal || s.direction === "read", "only a read line is about people");
+  .refine((s) => !s.personal || s.direction === "read", "only a read line is about people")
+  .refine((s) => !s.stream || s.direction === "read", "only a read line is about a stream");
 
 /**
  * The features that offer more of a connector while their own switch is on: saving a deck as Google
@@ -850,6 +860,8 @@ export const ProduceSchema = z
     timeZone: z.string().refine(isTimeZone, "an IANA time zone such as America/Los_Angeles").optional(),
     /** How a read's days match the provider's own report, in plain words, for people and agents. */
     days: Copy().optional(),
+    /** A switch of its own that holds this stream back beside the connector's (registry.ts streamOffered). */
+    switch: ConnectorSwitch.optional(),
     /**
      * True when a row is about a person: offered only while this copy reads personal data from
      * connectors (CONNECTOR_PERSONAL_DATA_ENABLED), once its privacy notice and data processing
@@ -912,6 +924,7 @@ export const ProduceSchema = z
     for (const by of p.liveBy) {
       if (!Object.values(p.joins).includes(LIVE_BY_JOINS[by])) ctx.addIssue({ code: "custom", message: `liveBy ${by} has no key that joins on it` });
     }
+    if (p.liveBy.includes("tag") && !(p.liveFilters ?? []).includes("action")) ctx.addIssue({ code: "custom", message: "a stream read by tag is about one action: it needs liveFilters action" });
     const byMonth = p.liveBy.includes("month");
     if (p.maxMonths !== undefined && !byMonth) ctx.addIssue({ code: "custom", message: "maxMonths is only for a stream read by month" });
     // An MCP call names one grain in its fixed arguments, so a stream read by month is read by month only.
@@ -1219,6 +1232,10 @@ export const ConnectorManifestSchema = z
     // What it reads about people is said in its own line, shown only while personal data is read.
     const personal = m.produces.some((p) => p.personal);
     if (personal !== m.shares.some((s) => s.personal)) ctx.addIssue({ code: "custom", message: "a personal stream and a personal shares line come together" });
+    // The same for a stream with a switch of its own: what it reads is said in a line that comes and goes with it.
+    const held = m.produces.filter((p) => p.switch).map((p) => p.stream);
+    const said = new Set(m.shares.flatMap((s) => (s.stream ? [s.stream] : [])));
+    if (held.length !== said.size || held.some((s) => !said.has(s))) ctx.addIssue({ code: "custom", message: "a stream with a switch and a shares line that names it come together" });
     // An MCP server's tools say so by code; a token connector's own hooks tell a plan's refusal apart.
     if (m.planNeeded && !mcp?.toolErrors?.plan?.length && !m.connect.some((c) => c.method === "token_fields")) ctx.addIssue({ code: "custom", message: "planNeeded is for a connector whose tools refuse for the plan (toolErrors.plan), or one read with a pasted token" });
   });

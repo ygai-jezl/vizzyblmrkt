@@ -772,7 +772,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "broadcast", via: "the newsletters sent that week, by id", many: true },
       { to: "content_plan", via: "the articles that went live that week or brought some of the number, by id", many: true },
       { to: "lifecycle_journey", via: "the journeys whose emails went out that week, by id", many: true },
-      { to: "data_connection", via: "number.connectionId, when the number is payments", many: false },
+      { to: "data_connection", via: "number.connectionId, when the number is payments or an action on the brand's site", many: false },
       { to: "product", via: "number.connectionId, when the number is something an app does", many: false },
     ],
     events: [],
@@ -783,7 +783,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers; the posts, newsletters and articles are searched as themselves" },
-    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
+    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "ga4Actions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
   },
   {
     id: "trending_topic",

@@ -1,7 +1,7 @@
 import type { SnapshotNote, SnapshotRow } from "@/lib/types/metricSnapshot";
 import { newestDue, nextAt, planDays } from "../collect/schedule";
 import { cleanPagePath } from "../paths";
-import { addDays, cappedNote, daysIn, daysWords, earlierDay, isTimeZone, laterDay, nothingYetNote, PERIOD_DAYS, resolveWindow, todayIn, type LivePeriod } from "../period";
+import { addDays, cappedNote, daysIn, daysWords, earlierDay, isTimeZone, laterDay, nothingYetNote, PERIOD_DAYS, resolveWindow, todayIn, type LivePeriod, type ReadPeriod } from "../period";
 import { connectorFetch } from "../safeFetch";
 import { googleFailure } from "./searchConsole";
 import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, VerifyHook } from "./types";
@@ -78,7 +78,7 @@ interface Property {
   type: string;
 }
 
-const text = (v: unknown, max = 200): string | null => (typeof v === "string" && v.length <= max ? v : null);
+export const text = (v: unknown, max = 200): string | null => (typeof v === "string" && v.length <= max ? v : null);
 
 /** The properties in one accountSummaries.list page, and its next page token; null when it isn't one. */
 export function summariesFrom(body: unknown): { properties: Property[]; next: string } | null {
@@ -137,7 +137,8 @@ export const propertyCheck: VerifyHook = async (input, deps) => {
   return r.properties.some((p) => p.id === input.account) ? { ok: true } : { ok: false, code: "account_refused", retryAfterSec: null };
 };
 
-const count = (v: unknown): number | null => {
+/** One of Google's values as a number of things, or null when it isn't one. */
+export const count = (v: unknown): number | null => {
   const n = typeof v === "string" && v.trim() !== "" ? Number(v) : typeof v === "number" ? v : Number.NaN;
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
@@ -187,7 +188,7 @@ export function reportBody(by: By, range: { startDate: string; endDate: string }
   };
 }
 
-interface ReportBody {
+export interface ReportBody {
   metricHeaders?: unknown;
   rows?: unknown;
   totals?: unknown;
@@ -221,12 +222,81 @@ export function notFinalNote(from: string, to: string): string {
   return `Google Analytics can take a day or two to finish a day's numbers, so ${daysWords(from, to)} may be low.`;
 }
 
+/** Days as Google takes them: dates, or its relative ones. */
+export interface DateRange {
+  startDate: string;
+  endDate: string;
+}
+
 /**
- * Read a property the way Google Analytics' own reports do:
+ * Asks a property for one report, over its days the way Google Analytics' own reports count them:
  * - a named period is sent as Google's relative dates (28daysAgo to yesterday), so Google works
  *   the days out in the property's time zone, which its answer names (metadata.timeZone);
  * - explicit days are sent as asked; when the last one isn't over yet in the property's zone,
- *   the read is made again ending yesterday there, with a dated note;
+ *   the read is made again ending yesterday there, with a dated note. When none of them is over,
+ *   there is nothing to report on: `body` is null, and the note says so.
+ */
+export async function reportOver(
+  input: Parameters<LiveHook>[0],
+  deps: Parameters<LiveHook>[1],
+  json: (range: DateRange, days: number) => Record<string, unknown>,
+): Promise<{ ok: true; body: ReportBody | null; period: ReadPeriod; notes: string[] } | HookFailure> {
+  const { query } = input;
+  const ask = async (range: DateRange, days: number): Promise<{ ok: true; body: ReportBody } | HookFailure> => {
+    const res = await connectorFetch({ manifest: input.manifest, connection: input.connection, url: runReportUrl(input.account), method: "POST", json: json(range, days), token: input.token }, deps);
+    if (!res.ok) return googleFailure(res);
+    return res.body && typeof res.body === "object" ? { ok: true, body: res.body as ReportBody } : { ok: false, code: "bad_response", retryAfterSec: null };
+  };
+  let from = query.from ?? "";
+  let to = query.to ?? "";
+  let read = await ask(query.period ? relativeRange(query.period) : { startDate: from, endDate: to }, query.period ? PERIOD_DAYS[query.period] : daysIn(from, to));
+  if (!read.ok) return read;
+  const zone = (read.body.metadata as { timeZone?: unknown } | undefined)?.timeZone;
+  const timeZone = isTimeZone(zone) ? zone : null;
+  const propertyToday = todayIn(deps.now ?? new Date(), timeZone ?? "UTC");
+  const yesterday = addDays(propertyToday, -1);
+  const settled = addDays(propertyToday, -LAG_DAYS);
+  const notes: string[] = [];
+  if (query.period) {
+    to = yesterday;
+    from = addDays(to, -(PERIOD_DAYS[query.period] - 1));
+  } else if (to > yesterday) {
+    // The last day asked isn't over in the property's zone: read again, ending on its yesterday.
+    const window = resolveWindow({ from, to }, yesterday);
+    if (window.empty) return { ok: true, body: null, period: { from, to, timeZone, finalThrough: settled }, notes: [nothingYetNote("Google Analytics", from, to, yesterday)] };
+    to = window.to;
+    notes.push(cappedNote("Google Analytics", yesterday));
+    read = await ask({ startDate: from, endDate: to }, daysIn(from, to));
+    if (!read.ok) return read;
+  }
+  return { ok: true, body: read.body, period: { from, to, timeZone, finalThrough: earlierDay(settled, to) }, notes };
+}
+
+/** What Google says of how it worked a report's numbers out, as notes, and whether that makes them less than exact. */
+export function asidesOf(body: ReportBody): { notes: string[]; inexact: boolean } {
+  const meta = (body.metadata ?? {}) as { subjectToThresholding?: unknown; dataLossFromOtherRow?: unknown; samplingMetadatas?: unknown };
+  const heldBack = meta.subjectToThresholding === true;
+  const sampled = Array.isArray(meta.samplingMetadatas) && meta.samplingMetadatas.length > 0;
+  const quota = (body.propertyQuota ?? {}) as { tokensPerDay?: unknown; tokensPerHour?: unknown };
+  const [day, hour] = [remaining(quota.tokensPerDay), remaining(quota.tokensPerHour)];
+  const low = (day !== null && day < LOW_TOKENS.day) || (hour !== null && hour < LOW_TOKENS.hour);
+  return {
+    notes: [
+      ...(heldBack ? [THRESHOLD_NOTE] : []),
+      ...(meta.dataLossFromOtherRow === true ? [OTHER_NOTE] : []),
+      ...(sampled ? [SAMPLED_NOTE] : []),
+      ...(low ? [QUOTA_NOTE] : []),
+    ],
+    inexact: heldBack || sampled,
+  };
+}
+
+/** Says which of the days read aren't finished yet, or nothing when they all are. */
+export const notFinalIn = (period: ReadPeriod): string[] =>
+  period.finalThrough && period.to > period.finalThrough ? [notFinalNote(laterDay(period.from, addDays(period.finalThrough, 1)), period.to)] : [];
+
+/**
+ * Read a property the way Google Analytics' own reports do (its days: reportOver):
  * - pages are grouped by unifiedPagePathScreen with views, active users and key events (Pages and
  *   screens), web paths only; landing pages by landingPage with sessions, active users and key
  *   events (Landing page), with no filter so the totals are the report's, and its "(not set)" row
@@ -241,42 +311,12 @@ export const runReport: LiveHook = async (input, deps) => {
   if (!input.account) return { ok: false, code: "account_needed", retryAfterSec: null };
   if (!PROPERTY_RE.test(input.account)) return { ok: false, code: "account_refused", retryAfterSec: null };
   const by = query.by as By;
-  const now = deps.now ?? new Date();
   const limit = Math.max(1, Math.min(100, Math.trunc(query.limit)));
-  const rowsFor = (days: number) => (by === "day" ? Math.min(days, 100) : limit);
-  const call = (range: { startDate: string; endDate: string }, days: number) =>
-    connectorFetch(
-      { manifest: input.manifest, connection: input.connection, url: runReportUrl(input.account), method: "POST", json: reportBody(by, range, rowsFor(days), query.page), token: input.token },
-      deps,
-    );
-
-  const notes = new Set<string>();
-  let from = query.from ?? "";
-  let to = query.to ?? "";
-  let res = await call(query.period ? relativeRange(query.period) : { startDate: from, endDate: to }, query.period ? PERIOD_DAYS[query.period] : daysIn(from, to));
-  if (!res.ok) return googleFailure(res);
-  let body = res.body as ReportBody | null;
-  if (!body || typeof body !== "object") return { ok: false, code: "bad_response", retryAfterSec: null };
-  const zone = (body.metadata as { timeZone?: unknown } | undefined)?.timeZone;
-  const timeZone = isTimeZone(zone) ? zone : null;
-  const propertyToday = todayIn(now, timeZone ?? "UTC");
-  const yesterday = addDays(propertyToday, -1);
-  if (query.period) {
-    to = yesterday;
-    from = addDays(to, -(PERIOD_DAYS[query.period] - 1));
-  } else if (to > yesterday) {
-    // The last day asked isn't over in the property's zone: read again, ending on its yesterday.
-    const window = resolveWindow({ from, to }, yesterday);
-    if (window.empty) {
-      return { ok: true, rows: [], notes: [nothingYetNote("Google Analytics", from, to, yesterday)], period: { from, to, timeZone, finalThrough: addDays(propertyToday, -LAG_DAYS) }, more: false };
-    }
-    to = window.to;
-    notes.add(cappedNote("Google Analytics", yesterday));
-    res = await call({ startDate: from, endDate: to }, daysIn(from, to));
-    if (!res.ok) return googleFailure(res);
-    body = res.body as ReportBody | null;
-    if (!body || typeof body !== "object") return { ok: false, code: "bad_response", retryAfterSec: null };
-  }
+  const read = await reportOver(input, deps, (range, days) => reportBody(by, range, by === "day" ? Math.min(days, 100) : limit, query.page));
+  if (!read.ok) return read;
+  const { body, period } = read;
+  if (!body) return { ok: true, rows: [], notes: read.notes, period, more: false };
+  const notes = new Set<string>(read.notes);
   if (body.rows !== undefined && !Array.isArray(body.rows)) return { ok: false, code: "bad_response", retryAfterSec: null };
 
   const headers = Array.isArray(body.metricHeaders) ? (body.metricHeaders as Array<{ name?: unknown }>).map((h) => (typeof h?.name === "string" ? h.name : "")) : [];
@@ -310,16 +350,7 @@ export const runReport: LiveHook = async (input, deps) => {
   const more = rowCount !== null && rowCount > listed.length;
   if (more && by !== "day") notes.add(showingNote(by, rows.length, rowCount));
 
-  const meta = (body.metadata ?? {}) as { subjectToThresholding?: unknown; dataLossFromOtherRow?: unknown; samplingMetadatas?: unknown };
-  if (meta.subjectToThresholding === true) notes.add(THRESHOLD_NOTE);
-  if (meta.dataLossFromOtherRow === true) notes.add(OTHER_NOTE);
-  if (Array.isArray(meta.samplingMetadatas) && meta.samplingMetadatas.length) notes.add(SAMPLED_NOTE);
-  const quota = (body.propertyQuota ?? {}) as { tokensPerDay?: unknown; tokensPerHour?: unknown };
-  const day = remaining(quota.tokensPerDay);
-  const hour = remaining(quota.tokensPerHour);
-  if ((day !== null && day < LOW_TOKENS.day) || (hour !== null && hour < LOW_TOKENS.hour)) notes.add(QUOTA_NOTE);
-  const finalThrough = earlierDay(addDays(propertyToday, -LAG_DAYS), to);
-  if (to > finalThrough) notes.add(notFinalNote(laterDay(from, addDays(finalThrough, 1)), to));
+  for (const note of [...asidesOf(body).notes, ...notFinalIn(period)]) notes.add(note);
 
   const sorted =
     by === "day"
@@ -332,7 +363,7 @@ export const runReport: LiveHook = async (input, deps) => {
           }
           return String(a[by]).localeCompare(String(b[by]));
         });
-  return { ok: true, rows: sorted, notes: [...notes], period: { from, to, timeZone, finalThrough }, ...(totals ? { totals } : {}), more };
+  return { ok: true, rows: sorted, notes: [...notes], period, ...(totals ? { totals } : {}), more };
 };
 
 // --- Collecting (Connectors 2, ADR-0012) ----------------------------------------------------------

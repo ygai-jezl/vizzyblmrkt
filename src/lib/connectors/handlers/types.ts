@@ -67,6 +67,8 @@ export interface LiveQuery {
   page?: string;
   /** One of the provider's own ids (a link's, a view's), where the stream's tool is about one thing. */
   id?: string;
+  /** One action on a site, by the name the site gives it, for a stream of them (manifest.ts needsAction). */
+  action?: string;
   /**
    * Read only the provider's final numbers (Search Console's dataState final), ending where they
    * usually are final. For collecting days that won't change (Connectors 2); never from a request.
@@ -94,10 +96,12 @@ export type LiveRow = Record<string, string | number | null>;
  * - unreadMeasures: when the shape as a whole is read, the measures no row reads, each judged on
  *   its own: absent on every row, holding something that isn't a number or nothing on any row, or
  *   money whose every amount was left out for want of a currency (their numbers are null). Absent
- *   when there are none, and never for an empty list.
+ *   when there are none, and never for an empty list;
+ * - inexact: the provider held some small numbers back, or worked these out from a sample (a note
+ *   says which), so a reader that keeps them can say so. Given by a stream of a site's actions.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; currencyFailed?: ConnectorErrorCode; unreadShape?: true; unreadMeasures?: string[] }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; currencyFailed?: ConnectorErrorCode; unreadShape?: true; unreadMeasures?: string[]; inexact?: true }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */

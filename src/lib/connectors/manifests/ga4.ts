@@ -24,9 +24,14 @@ const SCOPE = "https://www.googleapis.com/auth/analytics.readonly";
  *   names; there is no fixed timeZone here. A day's numbers settle within about 2 days. Each
  *   request spends a few of the property's tokens (200,000 a day for a standard property); the
  *   limits here stay far below.
+ * - One action by its name (site_actions, CONNECTOR_GA4_ACTIONS_ENABLED, ADR-0064): the events the
+ *   property marks, from the Admin API's keyEvents.list, and how often one happened, by day or by what
+ *   brought it. Read live when an admin picks one as the brand's number, then once a week, never
+ *   collected.
  * - Hosts: analyticsdata.googleapis.com, analyticsadmin.googleapis.com and Google's token endpoint.
  */
-export const ga4Manifest = {
+// Typed rather than `satisfies`: its streams' keys differ, which a literal type can't hold in one list.
+export const ga4Manifest: ConnectorManifestInput = {
   schema: 1,
   id: "google-analytics",
   name: "Google Analytics 4",
@@ -91,6 +96,14 @@ export const ga4Manifest = {
       needs: [SCOPE],
     },
     {
+      what: "How often an action you mark as a key event happened, by its name",
+      detail: "such as a booking or an order, by day, with the link YouGrow sent or the page that the visit began on",
+      direction: "read",
+      where: "Read when an admin picks one as the number you want more of, then once a week. Only the week's counts are kept, never a visit.",
+      needs: [SCOPE],
+      stream: "site_actions",
+    },
+    {
       what: "The Google Analytics properties your Google account, or the address you share with, can see",
       direction: "read",
       where: "Listed once so you can pick one.",
@@ -123,8 +136,22 @@ export const ga4Manifest = {
         lag: "Each day is read two days later, then again a week later, once Google Analytics no longer changes it.",
       },
     },
+    {
+      stream: "site_actions",
+      description: "How often an action marked as a key event happened on the site, by its name, and which tagged link or landing page brought it.",
+      shape: "numbers",
+      keys: ["day", "action", "tag", "landing"],
+      measures: ["ga4Actions"],
+      joins: { day: "day", action: "action", tag: "tag", landing: "page" },
+      lagDays: 2,
+      days: "Each time an action happened counts, on the day it was in the property's own time zone.",
+      personal: false,
+      liveBy: ["action", "day", "tag"],
+      liveFilters: ["action"],
+      switch: "CONNECTOR_GA4_ACTIONS_ENABLED",
+    },
   ],
   uses: ["vizzy.read", "signals.traffic"],
   hooks: { live: "googleAnalytics.runReport", accounts: "googleAnalytics.properties", collect: "googleAnalytics.collectDays" },
   disconnect: "Disconnecting deletes the sign in YouGrow keeps. To end access at Google too, remove YouGrow from your Google account's third party connections.",
-} satisfies ConnectorManifestInput;
+};

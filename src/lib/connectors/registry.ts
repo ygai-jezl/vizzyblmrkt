@@ -5,6 +5,7 @@ import {
   isConnectorMonthsEnabled,
   isConnectorPersonalDataEnabled,
   isFundMomentumConnectorEnabled,
+  isGa4ActionsEnabled,
   isGa4ConnectorEnabled,
   isGa4SignInEnabled,
   isGoogleDriveConnectorEnabled,
@@ -47,6 +48,8 @@ export { allConnectors, knownConnector };
  *   streams.
  * - A stream read by month is offered only while CONNECTOR_MONTHS_ENABLED is on: off, an offered
  *   connector lists, reads and verifies without it, exactly as before.
+ * - A stream whose manifest names a switch of its own (GA4's actions, ADR-0064), and the shares line
+ *   about it, is offered only while that switch is on.
  * - A stream of firms (finding investors) is offered only while CONNECTOR_INVESTORS_ENABLED is on. A
  *   connector left with no stream to offer isn't offered at all, so one that only finds investors
  *   needs both that switch and its own.
@@ -75,6 +78,11 @@ export const CONNECTOR_SWITCHES: Readonly<Record<string, () => boolean>> = {
 /** The switches a sign-in method may name for itself, read through src/lib/connectors/flags.ts. */
 export const METHOD_SWITCHES: Readonly<Record<string, () => boolean>> = {
   CONNECTOR_GA4_SIGNIN_ENABLED: isGa4SignInEnabled,
+};
+
+/** The switches a stream may name for itself, read through src/lib/connectors/flags.ts. */
+export const STREAM_SWITCHES: Readonly<Record<string, () => boolean>> = {
+  CONNECTOR_GA4_ACTIONS_ENABLED: isGa4ActionsEnabled,
 };
 
 /** Whether a sign-in method's own switch, when its manifest names one, is on. Unknown is off. */
@@ -109,6 +117,7 @@ export function refusals(m: ConnectorManifest, built: readonly ConnectMethodName
   for (const c of m.connect) if (!built.includes(c.method)) out.push(`${m.id}: the ${c.method} sign-in is not built yet`);
   if (!CONNECTOR_SWITCHES[m.switch]) out.push(`${m.id}: no switch reads ${m.switch}`);
   for (const c of m.connect) if (c.method === "oauth_pkce" && c.switch && !METHOD_SWITCHES[c.switch]) out.push(`${m.id}: no switch reads ${c.switch}`);
+  for (const p of m.produces) if (p.switch && !STREAM_SWITCHES[p.switch]) out.push(`${m.id}: no switch reads ${p.switch}`);
   return out;
 }
 
@@ -116,20 +125,24 @@ const CATALOG = allConnectors();
 
 /**
  * Whether a stream is offered on this copy now: one read by month needs CONNECTOR_MONTHS_ENABLED,
- * one about people CONNECTOR_PERSONAL_DATA_ENABLED, and one of firms CONNECTOR_INVESTORS_ENABLED.
+ * one about people CONNECTOR_PERSONAL_DATA_ENABLED, one of firms CONNECTOR_INVESTORS_ENABLED, and one
+ * with a switch of its own that switch.
  */
-export function streamOffered(p: Pick<ProducedStream, "liveBy" | "personal"> & Partial<Pick<ProducedStream, "shape">>): boolean {
+export function streamOffered(p: Pick<ProducedStream, "liveBy" | "personal"> & Partial<Pick<ProducedStream, "shape" | "switch">>): boolean {
+  if (p.switch && !STREAM_SWITCHES[p.switch]?.()) return false;
   return (!p.liveBy.includes("month") || isConnectorMonthsEnabled()) && (!p.personal || isConnectorPersonalDataEnabled()) && (p.shape !== "firms" || isConnectorInvestorsEnabled());
 }
 
 /**
- * A manifest with only the streams offered now, and its shares lines about people only while its
- * personal streams are: the same manifest when every one is.
+ * A manifest with only the streams offered now, and its shares lines about people, or about one
+ * stream, only while those streams are: the same manifest when every one is.
  */
 export function withOfferedStreams(m: ConnectorManifest): ConnectorManifest {
   const people = isConnectorPersonalDataEnabled();
-  if (m.produces.every(streamOffered) && (people || !m.shares.some((s) => s.personal))) return m;
-  return { ...m, produces: m.produces.filter(streamOffered), shares: people ? m.shares : m.shares.filter((s) => !s.personal) };
+  const held = new Set(m.produces.filter((p) => !streamOffered(p)).map((p) => p.stream));
+  const shares = m.shares.filter((s) => (people || !s.personal) && !(s.stream && held.has(s.stream)));
+  if (!held.size && shares.length === m.shares.length) return m;
+  return { ...m, produces: m.produces.filter((p) => !held.has(p.stream)), shares };
 }
 
 /**

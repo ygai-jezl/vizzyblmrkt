@@ -338,6 +338,14 @@ export const MEANINGS = {
     source: "Google Analytics 4, Data API",
     caveat: "Which events count is set in the property, and marking a new one counts only from then on.",
   },
+  ga4Actions: {
+    name: "Times an action happened on the site",
+    definition: "Times one action happened on the site, such as a booking or an order, by the name the site gives it.",
+    grain: "one action in one Google Analytics property, on one day or in one week (the property's time zone), or for one tagged link or landing page over the days read",
+    unit: "count",
+    source: "Google Analytics 4, Data API",
+    caveat: "Each time counts, so one person can be in it more than once, and nobody Google Analytics can't see is in it.",
+  },
   // AI answers (signals.ai_answers, ADR-0019): how a brand shows up in the answers of AI engines
   // such as ChatGPT, Claude, Gemini and Perplexity, as an AI answers tool that asks them a brand's
   // monitored prompts reports it. Namespaced, because plain mentions and citations mean other things.

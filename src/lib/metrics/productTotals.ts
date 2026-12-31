@@ -3,7 +3,7 @@ import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { productNameOf } from "@/lib/connect/environments";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { entitiesFor } from "@/lib/lifecycle/entities";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getTenantById } from "@/lib/tenant";
 import type { WhereClause } from "@/lib/tenant/repository";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandFigureKind, FigurePeriod } from "@/lib/types/brandFigure";
@@ -29,7 +29,9 @@ import type { MeasureKey } from "./measures";
  *   to SETTLE_DAYS after. An event or step with nothing from before the period, or nothing since, is
  *   not counted: it may have started or stopped arriving part way through, and the total would be
  *   too low. Only people who count can show it, never staff trying it out, and one that only
- *   arrived after the month shows nothing: it has to have happened after it. UTC because nothing
+ *   arrived after the month shows nothing: it has to have happened after it. A stop of the brand
+ *   leaves a gap no event shows, since what its app sent meanwhile was refused: with one in the
+ *   period, or as its last events were still to arrive, there is no figure. UTC because nothing
  *   says where a business is: a product's own time zone setting is for its emails, and starts as one
  *   for everybody. countedLine says UTC.
  * - who and often read every one of the month's events (kept 90 days), by when each happened. Past
@@ -100,6 +102,8 @@ export type TotalGap =
   | "not_whole"
   /** Nothing of it since the period, so the period may not be whole. */
   | "stopped"
+  /** The brand was stopped in the period or just after, so the period isn't whole. */
+  | "brand_stopped"
   /** Too few people on the other side of it: who didn't, who isn't active, or who did it again. How many is never said. */
   | "few_left"
   /** A share that rounds to nothing. */
@@ -247,6 +251,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
   const months = new Map<string, Promise<EventMonth>>();
   /** Account to the read that says who each of its accounts is. */
   const known = new Map<string, Promise<Map<string, Someone>>>();
+  let brand: ReturnType<typeof getTenantById> | null = null;
   let weeks: Promise<FirstWeeks> | null = null;
   let steps: Promise<ReadonlyMap<string, Sent[]>> | null = null;
   let measures: MeasureReader | null = null;
@@ -257,9 +262,16 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
     return at >= FIRST_REAL_DATE && at <= now.getTime() ? at : NaN;
   };
 
+  /** Whether the brand was stopped in this period, or in as many days after it as what happened in it takes to arrive. */
+  async function hadAStop(period: FigurePeriod, days: number): Promise<boolean> {
+    const { stops = [] } = (await (brand ??= getTenantById(ctx.tenantId, deps.db))) ?? {};
+    return stops.some((s) => s.from <= new Date(Date.parse(endOf(period.to)) + days * DAY_MS).toISOString() && s.to >= startOf(period.from));
+  }
+
   async function readMonth(event: string): Promise<EventMonth> {
     const period = wholeMonths(now, 1, TOTAL_LIMITS.LATE_DAYS);
     const none = (gap: TotalGap, seen: number | null = null): EventMonth => ({ period, gap: { gap, seen, seenOf: seen === null ? null : "events" }, times: 0, people: 0, things: null });
+    if (await hadAStop(period, TOTAL_LIMITS.LATE_DAYS)) return none("brand_stopped");
     const from = startOf(period.from);
     const to = endOf(period.to);
     const settled = endOf(isoDay(Date.parse(startOf(period.to)) + TOTAL_LIMITS.SETTLE_DAYS * DAY_MS));
@@ -420,6 +432,7 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
   async function readFirstWeeks(): Promise<FirstWeeks> {
     const period = wholeMonths(now, TOTAL_LIMITS.COHORT_MONTHS, TOTAL_LIMITS.FIRST_DAYS + TOTAL_LIMITS.LATE_DAYS);
     const out: FirstWeeks = { period, signedUp: new Set(), did: new Map(), arrivals: {} };
+    if (await hadAStop(period, TOTAL_LIMITS.FIRST_DAYS + TOTAL_LIMITS.LATE_DAYS)) return { ...out, gap: "brand_stopped" };
     const from = startOf(period.from);
     const [first, last] = [Date.parse(from), Date.parse(endOf(period.to))];
     const events = (catalog?.events ?? []).map((e) => e.name).filter((e) => !STATE_EVENTS.has(e));
@@ -543,6 +556,8 @@ export function productTotals(ctx: TenantContext, product: Product, deps: TotalD
         if (v.why === "nothing") return none("too_few", 0, period);
         return none(v.why === "off" || v.why === "no_activity_date" ? v.why : "unreadable", null, period);
       }
+      // Whoever was active while the brand was stopped looks quiet until the app sends them again, so the count could be too low.
+      if (ask.kind === "active" && (await hadAStop({ from: isoDay(now.getTime() - (v.clockDays ?? 0) * DAY_MS), to: day }, 0))) return none("brand_stopped", null, period);
       if (v.value < FIGURE_FLOOR) return none("too_few", v.value, period);
       if (ask.kind === "active") {
         const everyone = await measure("productUsers");

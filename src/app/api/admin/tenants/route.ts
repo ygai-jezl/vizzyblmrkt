@@ -7,6 +7,7 @@ import {
   addTenantMember,
   ensureBrandOrganisation,
   getTenantById,
+  isStoppedBrand,
   reusableOrganisationId,
   TenantIsolationError,
 } from "@/lib/tenant";
@@ -82,6 +83,7 @@ export async function POST(req: Request) {
   }
 
   const now = new Date().toISOString();
+  let hasOrganisation = false;
   try {
     await createTenant({
       id,
@@ -107,40 +109,49 @@ export async function POST(req: Request) {
       // and re-ensure membership + cookie below. Otherwise the name is genuinely
       // taken by someone else.
       const existing = await getTenantById(id);
-      if (!existing || existing.ownerId !== ctx.userId) {
+      // Nor one of theirs that was stopped: a place on its team now would outlast its deletion.
+      if (!existing || existing.ownerId !== ctx.userId || isStoppedBrand(existing)) {
         return NextResponse.json(
           { error: "id_taken", message: `The brand name "${name}" is already taken. Try another.` },
           { status: 409 },
         );
       }
+      // In one already: its first, which it may have left, isn't cleared for it.
+      hasOrganisation = Boolean(existing.organisationId);
     } else {
       throw err;
     }
   }
 
   await addTenantMember(ctx.userId, id, "admin"); // idempotent
-  if (isPlansEnabled()) await startOrganisation(id, ctx.userId);
+  if (isPlansEnabled() && !hasOrganisation) await startOrganisation(id, ctx.userId);
   await setActiveTenantCookie(id); // land the user in the brand they just made
   return NextResponse.json({ ok: true, id }, { status: 201 });
 }
 
 /**
- * Give the new brand its own organisation. Safe on a retry: a brand that has an
- * organisation already is left where it is ("exists"), so it is never moved or
- * counted twice. A failure is logged with a code only and the brand is still
- * made: a brand with no organisation reads as open (no plan), and
- * scripts/backfill-organisations.ts gives it one.
+ * Give the new brand its own organisation. Safe on a retry: a brand that gets one
+ * meanwhile is left where it is ("exists"), so it is never moved or counted twice.
+ * A failure is logged with a code only and the brand is still made: a brand with
+ * no organisation reads as open (no plan), and scripts/backfill-organisations.ts
+ * gives it one.
  */
 async function startOrganisation(tenantId: string, userId: string): Promise<void> {
   try {
     // An empty org_<id> taken up again never carries a sign in (Connectors 3): its connections go
     // first. Read raw, as ensureBrandOrganisation decides, so one that doesn't parse is cleared too.
     const reused = await reusableOrganisationId(tenantId);
-    if (reused) await clearOrganisationIdForReuse(reused, userId);
+    const cleared = reused ? await clearOrganisationIdForReuse(reused, userId) : null;
+    if (reused && !cleared) {
+      // Another request is giving it that one just now, as when the form is sent twice.
+      console.error("[admin/tenants] organisation_link_failed", { code: "held" });
+      return;
+    }
     const res = await ensureBrandOrganisation(tenantId, {
       plan: newOrganisationPlan(),
       createdBy: userId,
       ownerIds: [userId],
+      ...(cleared ? { hold: cleared.hold } : {}),
     });
     if (res.status === "conflict" || res.status === "missing_brand") {
       console.error("[admin/tenants] organisation_link_failed", { code: res.status });

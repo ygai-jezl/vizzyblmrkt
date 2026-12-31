@@ -64,8 +64,20 @@ describe("what Vizzy reads", () => {
     expect(r.refs).toEqual(expect.arrayContaining(["fig:bfg_clinics_nov"]));
   });
 
+  it("says which articles still state one the brand withdrew, apart from what may be used", async () => {
+    seedFigure(db);
+    expect((await read()).body.products[0]).not.toHaveProperty("withdrawnButStillInArticles");
+    seedFigure(db, { status: "withdrawn", withdrawnBy: "usr_admin", withdrawnAt: "2026-12-21T09:00:00.000Z", articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
+    const [p] = (await read()).body.products;
+    expect(p!.approved).toEqual([]);
+    expect(p!.withdrawnButStillInArticles).toEqual({
+      figures: [{ figure: "1,437 clinics took a booking in November 2026", withdrawnOn: "2026-12-21", stillStatedIn: [{ title: "Online booking", url: "/admin/workspace/ws_1/create/plan_1" }] }],
+    });
+  });
+
   it("explains every number it gives, and names nobody", async () => {
     seedFigure(db);
+    seedFigure(db, { id: "bfg_back", kind: "often", thing: null, thingKind: null, words: "bookings were made", status: "withdrawn", withdrawnBy: "usr_admin", withdrawnAt: "2026-12-21T09:00:00.000Z", articles: [{ ref: "ws_1/plan_1", title: "Online booking", at: "2026-12-20T09:00:00.000Z" }] });
     const { body } = await read();
     const { meanings, ...rest } = body;
     expect([...numberKeys(rest)].filter((k) => !(k in MEANINGS))).toEqual([]);

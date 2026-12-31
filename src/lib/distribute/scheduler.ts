@@ -1,4 +1,4 @@
-import { forTenant, getTenantById, isActiveBrand, listAllTenants, TenantIsolationError } from "@/lib/tenant";
+import { forTenant, getTenantById, isActiveBrand, listOpenTenants, TenantIsolationError } from "@/lib/tenant";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { isPostMetricsDetailEnabled } from "./flags";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
@@ -12,6 +12,7 @@ import { uploadLinkedInImage } from "@/lib/social/linkedin/media";
 import { personUrn } from "@/lib/social/linkedin/oauth";
 import { readWorkspaceAsset } from "@/lib/workspace/assetStore";
 import { isSocialPublishEnabled, buildXThread, classifyPublishResult } from "./publishX";
+import { tagLinkedInPost, tagThread } from "./tagPost";
 import {
   AUTO_PLUG_DELAY_MS,
   AUTO_PLUG_POLL_INTERVAL_MS,
@@ -20,12 +21,13 @@ import {
 } from "./autoPlug";
 import { isClosedLoopEnabled } from "./feedback/retrieveExemplars";
 import {
+  isReadLate,
   PERFORMANCE_FETCH_DELAY_MS,
   PERFORMANCE_POLL_INTERVAL_MS,
   PERFORMANCE_WINDOW_MS,
 } from "./feedback/harvest";
 import { xToCommon, linkedinToCommon, parseHashtags, computeMeasurement } from "./feedback/metrics";
-import { reconcileTenantRewards } from "./feedback/reconcile";
+import { LEARNING_MS, reconcileTenantRewards, type LearningTime } from "./feedback/reconcile";
 import { injectionCohortForNode, isPostPatternsInjectEnabled } from "./feedback/patterns";
 import { refreshTrendingTopics, isTrendingTopicsEnabled } from "@/lib/agents/trending";
 import { fetchLinkedInShareStatistics } from "@/lib/social/linkedin/stats";
@@ -76,7 +78,7 @@ import type { PpsResult } from "./pps";
 
 const MAX_ATTEMPTS = 3;
 /** Visibility timeout: a "processing" claim older than this is reclaimable. */
-const LEASE_MS = 5 * 60_000;
+export const LEASE_MS = 5 * 60_000;
 
 /**
  * Reflect a distribution transition onto the source Create canvas node so its badge follows
@@ -86,7 +88,7 @@ const LEASE_MS = 5 * 60_000;
  * caught + logged. Only the primary `publish` job maps to a node badge; auto-plug / performance
  * follow-up jobs (which reuse the same link-back triple) no-op here.
  */
-async function reflectNodeDistribution(
+export async function reflectNodeDistribution(
   ctx: TenantContext,
   post: ScheduledPost,
   distributionStatus: ContentDistributionStatus,
@@ -112,9 +114,20 @@ async function reflectNodeDistribution(
   }
 }
 
+/** One brand's drain: its due posts go out, then it learns from the ones before them. */
 export async function processScheduledPosts(
   ctx: TenantContext,
   limit = 25,
+  db?: FirestoreLike,
+): Promise<{ processed: number; done: number; failed: number }> {
+  const sent = await publishDuePosts(ctx, limit, db);
+  await learnFromPosts(ctx, db);
+  return sent;
+}
+
+async function publishDuePosts(
+  ctx: TenantContext,
+  limit: number,
   db?: FirestoreLike,
 ): Promise<{ processed: number; done: number; failed: number }> {
   const nowMs = Date.now();
@@ -211,11 +224,17 @@ export async function processScheduledPosts(
       if (exhausted) await reflectNodeDistribution(ctx, claimed, "failed", db);
     }
   }
+  return { processed, done, failed };
+}
+
+/** What a brand's drain does once its posts are out: score the ones before them, and look at what is
+ *  trending. Never throws. `time` is what the run has left for the scoring, when it drains many brands. */
+async function learnFromPosts(ctx: TenantContext, db?: FirestoreLike, time?: LearningTime): Promise<void> {
   // Closed-loop reward reconciliation: score any settled-but-unscored posts (gated + bounded
   // inside; a no-op when the loop is off or nothing has settled). Fail-soft — a reconciliation
   // error must never fail the publish drain.
   try {
-    await reconcileTenantRewards(ctx, db);
+    await reconcileTenantRewards(ctx, db, time);
   } catch (err) {
     console.warn("[distribute] reward reconcile failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
   }
@@ -227,7 +246,7 @@ export async function processScheduledPosts(
       const tenant = await getTenantById(ctx.tenantId, db);
       // With AI credits on, only for a brand a person opened in the last 14 days (decision 37):
       // trending is the biggest scheduled cost a brand has, and it is free, so it runs where it is used.
-      if (isAiCreditsEnabled() && !isActiveBrand(tenant, Date.now())) return { processed, done, failed };
+      if (isAiCreditsEnabled() && !isActiveBrand(tenant, Date.now())) return;
       // A concrete brand/domain the researcher can look up — NOT a tone summary (which degrades
       // relevance and inflates the empty-result rate).
       const industry = [tenant?.tenantName, tenant?.rootDomain].filter(Boolean).join(" — ");
@@ -241,7 +260,6 @@ export async function processScheduledPosts(
       console.warn("[distribute] trending refresh failed:", err instanceof Error ? err.message.slice(0, 200) : "error");
     }
   }
-  return { processed, done, failed };
 }
 
 /** Cap the grounded trend refresh so it can't outlive its slice of the sequential drain. */
@@ -322,12 +340,14 @@ async function publishPost(
       });
       return "parked";
     }
-    const parts = buildXThread(post.threadParts, renderedVariant ?? post.body);
+    const copy = renderedVariant ?? post.body;
+    const { parts, record: tagPatch } = await tagThread(ctx, tenant, post, { copy, parts: buildXThread(post.threadParts, copy) }, db);
     const outcome = classifyPublishResult(await publishToX({ parts, accessToken }));
     if (outcome.kind === "published") {
       await repo.update(post.id, {
         status: "done",
         ...renderPatch,
+        ...tagPatch,
         publishedRef: { platform: "x", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now },
         processedAt: now,
         lastError: null,
@@ -358,7 +378,7 @@ async function publishPost(
         status: "failed",
         ...renderPatch,
         ...(outcome.posted
-          ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now } }
+          ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now }, ...tagPatch }
           : {}),
         lastError: `x_publish:${outcome.reason}`,
         processedAt: now,
@@ -441,10 +461,11 @@ async function publishPost(
         else imageNote = `li_image:${up.reason}`;
       }
     }
+    const { text, record: tagPatch } = await tagLinkedInPost(ctx, tenant, post, renderedVariant ?? post.body, db);
     const outcome = classifyPublishResult(
       await postToLinkedIn({
         authorUrn,
-        text: renderedVariant ?? post.body,
+        text,
         accessToken,
         imageUrn,
         // Only meaningful when an image actually attached; harmless otherwise.
@@ -455,6 +476,7 @@ async function publishPost(
       await repo.update(post.id, {
         status: "done",
         ...renderPatch,
+        ...tagPatch,
         publishedRef: { platform: "linkedin", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now, authorUrn },
         processedAt: now,
         // Surface a dropped-image note even on success so the operator can see the post
@@ -477,7 +499,7 @@ async function publishPost(
         status: "failed",
         ...renderPatch,
         ...(outcome.posted
-          ? { publishedRef: { platform: "linkedin_unconfirmed", publishedAt: now } }
+          ? { publishedRef: { platform: "linkedin_unconfirmed", publishedAt: now }, ...tagPatch }
           : {}),
         lastError: `li_publish:${outcome.reason}`,
         processedAt: now,
@@ -710,30 +732,39 @@ async function runAutoPlugComment(
   }
 
   // Fire: post the comment as a reply under the source tweet.
+  const comment = post.autoPlug.commentBody;
+  const { parts, record: tagPatch } = await tagThread(ctx, tenant, post, { copy: comment, parts: [comment] }, db);
   const outcome = classifyPublishResult(
     await publishToX({
-      parts: [post.autoPlug.commentBody],
+      parts,
       accessToken,
       replyToId: post.sourceRemoteId,
     }),
   );
+  // The comment's link carries its post's code, so the post has it too. Best effort: the job has it.
+  const recordOnPost = async () => {
+    if (tagPatch.linkTag) await repo.update(scheduledPostDedupeKey(post.workspaceId, post.contentPlanId, post.nodeId), tagPatch).catch(() => undefined);
+  };
   if (outcome.kind === "published") {
     await repo.update(post.id, {
       status: "done",
       autoPlug: { ...post.autoPlug, firedAt: now },
+      ...tagPatch,
       publishedRef: { platform: "x", remoteId: outcome.remoteId, url: outcome.url, publishedAt: now },
       processedAt: now,
       lastError: null,
     });
+    await recordOnPost();
     return "done";
   }
   if (outcome.kind === "park") {
     await repo.update(post.id, {
       status: "failed",
-      ...(outcome.posted ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now } } : {}),
+      ...(outcome.posted ? { publishedRef: { platform: "x_unconfirmed", publishedAt: now }, ...tagPatch } : {}),
       lastError: `autoplug_publish:${outcome.reason}`,
       processedAt: now,
     });
+    if (outcome.posted) await recordOnPost();
     return "parked";
   }
   throw new Error(`autoplug_publish:${outcome.reason}`); // clean failure → worker retries
@@ -970,7 +1001,7 @@ async function runPerformanceFetch(
   const measurement = snapshots.length ? computeMeasurement(snapshots, now) : null;
   if (measurement) {
     try {
-      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true });
+      await writePostMeasurement(ctx, ppId, measurement, db, { late: post.backfill === true || isReadLate(startMs, nowMs) });
     } catch (err) {
       console.warn(
         "[runPerformanceFetch] measurement write failed:",
@@ -994,8 +1025,8 @@ export interface DistributeDrainResult {
 }
 
 /**
- * Fan the Distribute worker out over EVERY tenant, across all regional databases
- * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
+ * Fan the Distribute worker out over every tenant that is running, across all regional databases
+ * (US/EU/Asia): a stopped brand posts nothing. The scheduled (Cloud Scheduler) worker calls this: a single cron
  * has no one tenant context. One tenant's failure is logged and skipped so it can
  * never stall the others.
  */
@@ -1009,9 +1040,8 @@ export async function processScheduledPostsForAllTenants(
     ) => Promise<{ processed: number; done: number; failed: number }>;
   } = {},
 ): Promise<DistributeDrainResult> {
-  const listTenants = deps.listTenants ?? listAllTenants;
-  const drain = deps.drain ?? processScheduledPosts;
-  const tenants = await listTenants();
+  const drain = deps.drain ?? publishDuePosts;
+  const tenants = await listOpenTenants(deps.listTenants);
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -1030,6 +1060,9 @@ export async function processScheduledPostsForAllTenants(
       perTenant.push({ tenantId: t.id, region: t.region, error: msg });
     }
   }
+  // Once every brand's posts are out, so none goes out late for what another brand's have to teach.
+  const time: LearningTime = { left: LEARNING_MS };
+  for (const t of tenants) await learnFromPosts({ tenantId: t.id, region: t.region, source: "system" }, undefined, time);
   return { tenants: tenants.length, processed, done, failed, perTenant };
 }
 

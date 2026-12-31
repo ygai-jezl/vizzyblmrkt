@@ -16,7 +16,6 @@ const ROOT = process.cwd();
  * once a type claims it with the tool that returns it.
  */
 const NOT_SERVED_YET: Record<string, string> = {
-  conversions: "Nothing counts it yet; a Work measure shows it in the brand's own word.",
   pmLinkViews: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
   pmLinkViewers: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
   pmViewSeconds: "Read for one Papermark link at a time, which Vizzy's generic reads don't take; the Room gives it to Vizzy next.",
@@ -38,6 +37,7 @@ const HELD_NOWHERE: Record<string, string> = {
   find_order: "A search's firms are shown and never kept: only the firms an admin adds are, as companies.",
   find_suggest: "Whether the line shows is worked out each time the board opens; only an admin's Not for us is kept, on the brand.",
   idea_audience: "It is read from the brand map each time something is written for an idea, and never kept on the idea.",
+  result_too_few: "The card and Vizzy's answer work it out each time from the count the week keeps, and keep none of it.",
 };
 
 /**

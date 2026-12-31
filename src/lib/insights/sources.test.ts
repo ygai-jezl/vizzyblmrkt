@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bqSourceCaseSql, classifySignupSource, CONTENT_SOURCES } from "./sources";
+import { bqSourceCaseSql, classifySignupSource, CONTENT_SOURCES, SOURCE_LABEL, sourceLabel } from "./sources";
 
 describe("signup sources", () => {
   it("classifies by referral, UTM tags, then the referring site", () => {
@@ -19,6 +19,14 @@ describe("signup sources", () => {
 
   it("marks posts, newsletters and other social as content", () => {
     expect([...CONTENT_SOURCES].sort()).toEqual(["linkedin", "newsletter", "other_content", "x"]);
+  });
+
+  it("names the newsletter row for journey emails too once their links are tagged, and no other row changes", () => {
+    const keys = Object.keys(SOURCE_LABEL) as (keyof typeof SOURCE_LABEL)[];
+    expect(classifySignupSource({ utm: { source: "email", medium: "email" } })).toBe("newsletter");
+    for (const key of keys) expect(sourceLabel(key, false)).toBe(SOURCE_LABEL[key]);
+    expect(keys.filter((key) => sourceLabel(key, true) !== SOURCE_LABEL[key])).toEqual(["newsletter"]);
+    expect(sourceLabel("newsletter", true)).toBe("Newsletters and emails");
   });
 
   it("builds the BigQuery CASE from the same rules, constants only", () => {

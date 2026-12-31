@@ -79,6 +79,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a Draft run", () => {
+  it("says its article came from the autopilot, with RULE_RESULTS_KEPT_ENABLED on", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const { deps } = setup();
+    await step(await draftRun(deps), deps);
+    expect(await getContentPlan(A, "ws1", "ap_aaaaaaaaaaaaaaaaaaaaaaaa", deps.db)).toMatchObject({ cameFrom: "autopilot" });
+  });
+
   it("makes the full workflow, step by step, locked while it writes, and never approves or schedules it", async () => {
     const { deps } = setup();
     const id = await draftRun(deps);
@@ -90,6 +97,7 @@ describe("a Draft run", () => {
     // Nothing of a competitor's in it, and the switch off: the brief is as it always was.
     expect(plan!.blog).not.toHaveProperty("theirFigures");
     expect(plan!.blog).not.toHaveProperty("suggested");
+    expect(plan).not.toHaveProperty("cameFrom");
 
     expect(await step(id, deps)).toMatchObject({ step: "write", askedIds: ["note_1"] });
     expect(await step(id, deps)).toMatchObject({ step: "check" });

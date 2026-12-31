@@ -10,7 +10,8 @@ import type { Region } from "@/lib/types/tenant";
  * plane, `page_reports/{id}`: the people who run this copy (LOOPS_OPERATOR_EMAILS) read them across
  * every brand, so they can't live in one brand's region. A report keeps the brand, the idea, the
  * reason, the visitor's words, its state and times. Never the visitor's name, address, IP or
- * browser: the form asks them to leave personal details out. Erased with the idea.
+ * browser: the form asks them to leave personal details out. Erased with the idea, but for the one
+ * its page was taken down for, which stays as long as the take down does (./pageTakedowns.ts).
  */
 
 const COLLECTION = "page_reports";
@@ -23,7 +24,7 @@ export type PageReportReason = (typeof PAGE_REPORT_REASONS)[number];
 export const PAGE_REPORT_STATES = ["open", "dismissed", "taken_down", "restored"] as const;
 export type PageReportState = (typeof PAGE_REPORT_STATES)[number];
 
-/** The most reports a list reads: a few hundred at most, sorted in code. */
+/** How many reports a list reads at once, sorted in code. */
 export const PAGE_REPORTS_LISTED = 300;
 
 export interface PageReportRecord {
@@ -80,26 +81,28 @@ export async function getPageReport(id: string, db: FirestoreLike = defaultDb())
 }
 
 /**
- * Reports in one state, the newest PAGE_REPORTS_LISTED, newest first. Firestore orders them, on the
- * index page_reports (state, createdAt desc), so past that many the list is still the newest and
- * not whichever the database returns first. While the index is missing or still building after a
- * deploy, the rows come unordered and are sorted here, as before.
+ * Reports in one state, newest first: the newest PAGE_REPORTS_LISTED, or `upTo`, and whether there are
+ * `more`. Firestore orders them, on the index page_reports (state, createdAt desc), so past that many the
+ * list is still the newest and not whichever the database returns first. While the index is missing or
+ * still building after a deploy, the rows come unordered and are sorted here, as before. One that can't
+ * be read is left out, and never hides that there are older ones.
  */
-export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb()): Promise<PageReportRecord[]> {
+export async function listPageReports(state: PageReportState, db: FirestoreLike = defaultDb(), upTo = PAGE_REPORTS_LISTED): Promise<{ reports: PageReportRecord[]; more: boolean }> {
   const inState = db.collection(COLLECTION).where("state", "==", state);
   const snap = await inState
     .orderBy("createdAt", "desc")
-    .limit(PAGE_REPORTS_LISTED)
+    .limit(upTo + 1)
     .get()
     .catch((err: unknown) => {
       if (!isIndexNotReady(err)) throw err;
       console.warn(`[page-reports] ${state} reports read unordered: the page_reports index is missing or building`);
-      return inState.limit(PAGE_REPORTS_LISTED).get();
+      return inState.limit(upTo + 1).get();
     });
-  return snap.docs
+  const reports = snap.docs
     .map((d) => read(d.id, d.data()))
     .filter((r): r is PageReportRecord => r !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { reports: reports.slice(0, upTo), more: snap.docs.length > upTo };
 }
 
 /**
@@ -176,13 +179,23 @@ export async function movePageReportsFor(tenantId: string, campaignId: string, c
   return moved;
 }
 
-/** Erase every one of an idea's reports, with the idea, round by round. Returns how many went. */
+/**
+ * Erase an idea's reports, with the idea, round by round. The one its page is down for stays, since
+ * the page is restored from it; each is erased together with a look at the take down, so one made in
+ * the same moment keeps its row too. Returns how many went.
+ */
 export async function deletePageReportsFor(tenantId: string, campaignId: string, db: FirestoreLike = defaultDb()): Promise<number> {
+  const down = pageTakedownRef(tenantId, campaignId, db);
+  const erase = (id: string) =>
+    db.runTransaction(async (txn) => {
+      if ((await txn.get(down)).data()?.reportId === id) return false;
+      txn.delete(db.collection(COLLECTION).doc(id));
+      return true;
+    });
   let gone = 0;
   for (let round = 0; round < ROUNDS; round++) {
     const rows = await listPageReportsFor(tenantId, campaignId, db);
-    await Promise.all(rows.map((r) => db.collection(COLLECTION).doc(r.id).delete()));
-    gone += rows.length;
+    gone += (await Promise.all(rows.map((r) => erase(r.id)))).filter(Boolean).length;
     if (rows.length < PAGE_REPORTS_LISTED) break;
   }
   return gone;

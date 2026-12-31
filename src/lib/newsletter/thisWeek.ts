@@ -2,6 +2,7 @@ import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listReadyHubs, type ReadyHub } from "@/lib/distribute/weeklyHubs";
+import { place } from "@/lib/nav/places";
 import { metaSnippet } from "@/components/admin/workspace/create/preview/contentPreviewHelpers";
 import type { Broadcast } from "@/lib/types/broadcast";
 import type { ContentPlan } from "@/lib/types/contentPlan";
@@ -12,7 +13,7 @@ import { issueClippings } from "./clippings";
 import { openGaps, sectionsIn } from "./gaps";
 import { issueHead } from "./head";
 import { issueHref, issuePlanId, issueWeek, weekOf } from "./issue";
-import { ISSUE_GAP_WORDS, SECTION_WORDS } from "./words";
+import { ISSUE_GAP_WORDS, SECTION_WORDS, THIS_WEEK_WORDS, issueSendError } from "./words";
 
 /**
  * The newsletter's This week page (Work task 57): this week's issue and where it is, who gets it,
@@ -70,6 +71,31 @@ export function whatsNewProductsOf(view: Pick<NewsletterView, "products"> & { ne
     .map((p) => ({ id: p.id, name: p.name }));
 }
 
+/** Something to know before sending, and where to put it right. */
+export interface SendWarning {
+  text: string;
+  link: { label: string; href: string } | null;
+}
+
+/**
+ * What This week says beside Send now: no Mailchimp to send with, in the words a refused send uses,
+ * and the ticked lists new people don't reach, whose reasons are in the newsletter's Settings. An
+ * archived launch takes nobody new and Settings says so already, so it isn't named.
+ */
+export function sendWarningsOf(
+  view: Pick<NewsletterView, "launches" | "mailchimpConnect" | "mailchimpProblem"> & { newsletter: Pick<NonNullable<NewsletterView["newsletter"]>, "id" | "settings"> },
+): SendWarning[] {
+  const { id, settings } = view.newsletter;
+  const out: SendWarning[] = [];
+  if (view.mailchimpProblem) out.push({ text: issueSendError(view.mailchimpProblem), link: view.mailchimpConnect ? { label: THIS_WEEK_WORDS.openConnections, href: place("integrations").href } : null });
+  const ticked = view.launches.filter((l) => settings.lists.includes(l.id));
+  const dry = ticked.filter((l) => l.feed && l.feed.state !== "ok" && l.feed.state !== "unreadable");
+  const unread = ticked.filter((l) => l.feed?.state === "unreadable");
+  if (dry.length) out.push({ text: THIS_WEEK_WORDS.notFilling(dry.map((l) => l.name)), link: { label: THIS_WEEK_WORDS.seeWhy, href: `/admin/workspace/${id}/settings` } });
+  if (unread.length) out.push({ text: THIS_WEEK_WORDS.notChecked(unread.map((l) => l.name)), link: null });
+  return out;
+}
+
 export interface ThisWeekView {
   newsletter: { id: string; name: string };
   /** "week of 21 Dec 2026". */
@@ -88,6 +114,8 @@ export interface ThisWeekView {
   /** What the opening will be written from, until the issue is written: null then, and `count` null when the clippings can't be read. */
   clippings: { count: number | null; wordless: number; firstIssue: boolean; hasBrief: boolean } | null;
   whatsNew: Array<{ id: string; name: string }>;
+  /** Said beside Send now, so nobody takes the page for ready when it isn't. */
+  warnings: SendWarning[];
   /** Only admins send or schedule; members can still write the issue. */
   canSend: boolean;
 }
@@ -144,6 +172,7 @@ export async function loadThisWeek(
     leftOut: hub && piece ? openGaps(piece, nl.settings.whatsNew.heading).filter((g) => g !== "not_rewritten").map((g) => ISSUE_GAP_WORDS[g]) : [],
     clippings: hub ? null : { count: read ? read.items.length : null, wordless: read?.wordless ?? 0, firstIssue: !read?.since, hasBrief: !!(piece?.brief?.trim() || plan?.scope.spark.trim()) },
     whatsNew: whatsNewProductsOf({ products: view.products, newsletter: nl }),
+    warnings: sendWarningsOf({ ...view, newsletter: nl }),
     canSend: ctx.role === "admin",
   };
 }

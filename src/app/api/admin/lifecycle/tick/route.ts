@@ -25,6 +25,8 @@ import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import { isBqAnonymiseDeletedEnabled } from "@/lib/analytics/flags";
 import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
+import { isPlansEnabled } from "@/lib/plans/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -100,6 +102,15 @@ export const dynamic = "force-dynamic";
  * each repo ships (src/lib/work/shipPath/run.ts). It runs with the delivery lane off too, from the
  * steps the Log's entries say.
  *
+ * One number, one week (BRAND_RESULT_ENABLED, Work task 82) runs about every 30 minutes, at a tick of
+ * its own (every 15th, at offset 12): from the Wednesday after a week ends, it counts the number each
+ * brand picked and keeps the week with what went out in it, up to 3 brands a run
+ * (src/lib/results/tick.ts).
+ *
+ * What a brand's move to another organisation left behind (PLANS_ENABLED, ADR-0020) is looked for on
+ * every tick, within its own 20 seconds: one query, which nearly always finds no brand
+ * (src/lib/work/moves.ts).
+ *
  * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs in
  * two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, judged by when the tick started. It
  * starts with the tick, beside the journeys, because it only submits BigQuery jobs and waits for
@@ -158,6 +169,8 @@ const BQ_ANONYMISE_BUDGET_MS = 100_000;
 const DELIVERY_BUDGET_MS = 15_000;
 /** How you ship's daily run (WORK_SHIP_PATH_ENABLED): every 5th tick at offset 0, and nothing to do but once a day. Up to 10 s for each busy repo. */
 const SHIP_PATH_BUDGET_MS = 30_000;
+/** What a brand's move left behind (PLANS_ENABLED): nearly always one query. */
+const WORK_MOVES_BUDGET_MS = 20_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -187,8 +200,10 @@ export async function POST(req: Request) {
   const bqAnonymise = isBqAnonymiseDeletedEnabled();
   const delivery = isWorkDeliveryEnabled();
   const shipPath = isWorkShipPathEnabled();
+  const resultWeeks = isBrandResultEnabled();
+  const workMoves = isPlansEnabled();
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery || shipPath))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery || shipPath || resultWeeks || workMoves))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -381,6 +396,18 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
+      const resultWeeksRun = resultWeeks
+        ? timedTickJob("result-weeks", async () => {
+            const { runResultWeeks, RESULT_WEEKS_BUDGET_MS } = await import("@/lib/results/tick");
+            // Up to 3 brands, one whose number is a tool's only with time left for its slowest answer (15 s).
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + RESULT_WEEKS_BUDGET_MS);
+            // Whose turn it is, judged when the tick began: the journeys before it can take up to 80 s.
+            return runResultWeeks({ deadlineMs, startedMs: started });
+          }).catch((err: unknown) => {
+            console.warn(`[result-weeks] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
       const voiceInsightsRun = voiceInsights
         ? timedTickJob("voice-insights", async () => {
             const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + VOICE_INSIGHTS_BUDGET_MS);
@@ -418,6 +445,16 @@ export async function POST(req: Request) {
             (r) => (r.skipped === "tick" || r.skipped === "done" ? "" : `repos=${r.repos} tasks=${r.tasks} failed=${r.failedReads} left=${r.left}${r.skipped ? ` skipped=${r.skipped}` : ""}`),
           ).catch((err: unknown) => {
             console.warn(`[ship-path] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return null;
+          })
+        : Promise.resolve(null);
+      const workMovesRun = workMoves
+        ? timedTickJob("work-moves", async () => {
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + WORK_MOVES_BUDGET_MS);
+            const { finishWorkMoves } = await import("@/lib/work/moves");
+            return finishWorkMoves({ deadlineMs });
+          }).catch((err: unknown) => {
+            console.warn(`[work-moves] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
             return null;
           })
         : Promise.resolve(null);
@@ -495,6 +532,8 @@ export async function POST(req: Request) {
       const bqAnonymiseResult = await bqAnonymiseRun;
       const deliveryResult = await deliveryRun;
       const shipPathResult = await shipPathRun;
+      const resultWeeksResult = await resultWeeksRun;
+      const workMovesResult = await workMovesRun;
       return NextResponse.json({
         ok: true,
         mode: "all_tenants",
@@ -525,6 +564,8 @@ export async function POST(req: Request) {
           ? { delivery: { regions: deliveryResult.regions, tasks: deliveryResult.tasks, prs: deliveryResult.prs, calls: deliveryResult.calls, failed: deliveryResult.failedReads, open: deliveryResult.open } }
           : {}),
         ...(shipPathResult && !shipPathResult.skipped ? { shipPath: { regions: shipPathResult.regions, repos: shipPathResult.repos, tasks: shipPathResult.tasks, failed: shipPathResult.failedReads, left: shipPathResult.left } } : {}),
+        ...(resultWeeksResult?.brands ? { resultWeeks: resultWeeksResult } : {}),
+        ...(workMovesResult?.brands ? { workMoves: workMovesResult } : {}),
         ...(bqAnonymiseResult ? { bqAnonymise: { window: bqAnonymiseResult.window, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
       });
     } finally {

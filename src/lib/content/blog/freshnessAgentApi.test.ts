@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seedSearchConsole } from "@/lib/connectors/testing/signals";
 import { MEANINGS, numberKeys } from "@/lib/metrics/meanings";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
-import { agentArticlesDue, NEWER_SOURCE_NOTE, NOTE, THEIR_POINTS_NOTE } from "./freshnessAgentApi";
+import { agentArticlesDue, NEWER_SOURCE_NOTE, NOTE, RESULTS_NOTE, THEIR_POINTS_NOTE } from "./freshnessAgentApi";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "u1" } as TenantContext;
 
@@ -97,6 +98,46 @@ describe("Vizzy's articles due a refresh", () => {
     ]);
     for (const k of numberKeys(body)) expect(MEANINGS, k).toHaveProperty(k);
     expect(body.meanings).toHaveProperty("resultsNeeded");
+  });
+});
+
+describe("list_articles_due and what articles got from Google (RULE_RESULTS_KEPT_ENABLED)", () => {
+  const CONN = `dcn_${"a".repeat(20)}`;
+  const part = { clicks: 56, impressions: 1120, position: 8, days: 28, daysCut: 2 };
+  const kept = (planId: string, over: Record<string, unknown> = {}) => ({ tenantId: "ten_A", planId, workspaceId: "ws1", began: "live", startDay: "2026-08-30", cameFrom: "next_up", connectionId: CONN, gen: 0, changedOn: null, d28: part, d56: { clicks: null, impressions: null, position: null, days: 0, daysCut: 0 }, d90: null, ...over });
+
+  it("gives each part with a meaning for every number, newest first, only from connections Vizzy may read", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const db = new FakeFirestore();
+    seed(db);
+    await seedSearchConsole(A, db, CONN);
+    db.seed("freshness_watch", "fw_ten_A", { ...(db.raw("freshness_watch", "fw_ten_A") as object), pages: ["p1", "p2"].map((p) => ({ key: `acme.example/blog/${p}`, planId: p, workspaceId: "ws1" })) });
+    expect((await agentArticlesDue(A, { db })).body).not.toHaveProperty("articleResults");
+    db.seed("article_results", "ares_p1_live", kept("p1"));
+    db.seed("article_results", "ares_p1_rv", kept("p1", { began: "refresh", startDay: "2026-10-10", changedOn: "2026-11-01" }));
+    db.seed("article_results", "ares_p2_live", kept("p2", { connectionId: `dcn_${"b".repeat(20)}` }));
+    db.seed("article_results", "ares_gone_live", kept("gone"));
+    db.seed("article_results", "ares_theirs", kept("p1", { tenantId: "ten_B" }));
+    const body = (await agentArticlesDue(A, { db })).body as { articleResults: Array<Record<string, unknown>>; note: string; meanings: Record<string, unknown> };
+    expect(body.articleResults).toEqual([
+      expect.objectContaining({ articleId: "p1", began: "its page showed a refresh", beganOn: "2026-10-10", pageChangedAgainOn: "2026-11-01" }),
+      {
+        articleId: "p1",
+        page: "acme.example/blog/p1",
+        began: "went live",
+        beganOn: "2026-08-30",
+        ideaCameFrom: "one of Next up's picks",
+        parts: [
+          { days: "1 to 28", searchClicks: 56, searchImpressions: 1120, searchPosition: 8, daysCollected: 28, daysPageCut: 2 },
+          { days: "29 to 56", searchClicks: null, searchImpressions: null, searchPosition: null, daysCollected: 0, daysPageCut: 0 },
+        ],
+      },
+    ]);
+    expect(body.note).toBe(NOTE + RESULTS_NOTE);
+    for (const k of numberKeys(body)) expect(MEANINGS, k).toHaveProperty(k);
+    expect(body.meanings).toHaveProperty("daysCollected");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "false");
+    expect((await agentArticlesDue(A, { db })).body).not.toHaveProperty("articleResults");
   });
 });
 

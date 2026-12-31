@@ -73,8 +73,9 @@ describe("addresses", () => {
   it("read a confirm link's landing, a share link's ref and the utm values", () => {
     expect(landingFrom("?yg_verified=1&yg_rt=REF_1")).toEqual({ verified: true, referralToken: "REF_1", test: false });
     expect(landingFrom("?yg_verified=1&yg_rt=<script>&yg_test=1")).toEqual({ verified: true, referralToken: null, test: true });
-    expect(refFrom("?ref=abc123")).toBe("abc123");
-    expect(refFrom("?ref=a%20b")).toBeNull();
+    expect(refFrom("?ref=K7M2P9QXA")).toBe("K7M2P9QXA");
+    // A site's own ref is nobody's code: another length, small letters, or a character we never use.
+    for (const own of ["producthunt", "nav", "newslette", "K7M2P9QX", "K7M2P9QXAB", "K7M2P9QX0", "a%20b", ""]) expect(refFrom(`?ref=${own}`), own).toBeNull();
     expect(utmFrom("?utm_source=news&utm_medium=email&x=1")).toEqual({ source: "news", medium: "email" });
     expect(utmFrom("?x=1")).toBeUndefined();
   });

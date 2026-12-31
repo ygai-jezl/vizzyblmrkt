@@ -14,13 +14,15 @@ import { DeliveryPanel } from "./DeliveryPanel";
 import { EnrolmentsPanel } from "./EnrolmentsPanel";
 import { TimelinePreview } from "./TimelinePreview";
 import { AnalyticsPanel } from "./AnalyticsPanel";
+import { ScreenDraftSkills } from "@/components/admin/workspace/create/DraftSkills";
+import type { JourneySkills } from "@/lib/types/brandSkill";
 import { GeneratePanel } from "./GeneratePanel";
 import { CopyJourneyPanel } from "./CopyJourneyPanel";
 import { LifecycleChatPanel } from "./LifecycleChatPanel";
 import { useShell } from "../nav/ShellProvider";
 import { useWords } from "../nav/WordsProvider";
 import { ideaWord } from "@/lib/nav/terms";
-import { fieldOptions, issueText, startLabel, waitlistFieldOptions, type GraphIssue, type JourneyDetail } from "./model";
+import { fieldOptions, heldText, issueText, onResumeText, startLabel, waitlistFieldOptions, type GraphIssue, type JourneyDetail } from "./model";
 import {
   draftForSave,
   isJourneyDraftCard,
@@ -88,6 +90,9 @@ export function JourneyEditor({
   const [name, setName] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
+  // The brand's skills Generate's emails followed, and the ones someone said aren't for this journey.
+  const [skills, setSkills] = useState<JourneySkills | null>(null);
+  const [notSkills, setNotSkills] = useState<string[]>([]);
   const [copying, setCopying] = useState(false);
   const [staleFromChat, setStaleFromChat] = useState(false);
   // The Email style control was touched since the draft loaded (journey styles on).
@@ -114,8 +119,10 @@ export function JourneyEditor({
     dirtyRef.current = dirty;
   }, [dirty]);
   const onChatSaved = useCallback(
-    (card: { id: string }) => {
+    (card: { id: string; kind?: string }) => {
       if (card.id !== journeyId) return;
+      // Vizzy's emails take the place of the ones these were about; Vizzy says what its own followed.
+      if (card.kind !== "journey_style") setSkills(null);
       if (dirtyRef.current) setStaleFromChat(true);
       else void load();
     },
@@ -386,6 +393,7 @@ export function JourneyEditor({
       </div>
 
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
+      <ScreenDraftSkills skills={skills} not={notSkills} press="Generate" onNot={(id) => setNotSkills((now) => [...now, id])} />
       {askExisting !== null ? (
         <div
           role="alertdialog"
@@ -409,11 +417,8 @@ export function JourneyEditor({
           </div>
         </div>
       ) : null}
-      {waitlist && journey.status === "paused" && detail.held ? (
-        <Banner tone="info">
-          {detail.held} {detail.held === 1 ? "person is" : "people are"} waiting while this is paused. They carry on when you resume it.
-        </Banner>
-      ) : null}
+      {waitlist && journey.status === "paused" && detail.held ? <Banner tone="info">{heldText(detail.held, detail.mayEnd)}</Banner> : null}
+      {journey.status === "paused" && detail.resume ? <Banner tone="info">{onResumeText(detail.resume)}</Banner> : null}
       {waitlist && launch?.archived ? <Banner tone="info">This {w.one} is archived, so nothing is sent until it&rsquo;s restored.</Banner> : null}
       {staleFromChat ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
@@ -435,9 +440,11 @@ export function JourneyEditor({
           journeyId={journey.id}
           // A journey that continues from another is rebuilt as the sequence that follows it.
           after={(chain && chain.journeys.find((j) => j.id === continuesFromId(journey.draft.settings))) || null}
+          notSkills={notSkills}
           onCancel={() => setGenerating(false)}
-          onDone={(notes) => {
+          onDone={(notes, followed) => {
             setGenerating(false);
+            setSkills(followed);
             setMsg({
               tone: notes.length ? "info" : "ok",
               text: notes.length ? `Draft rebuilt — ${notes.join("; ")}.` : "Draft rebuilt with fresh copy. Review it, then publish.",

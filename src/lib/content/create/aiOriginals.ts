@@ -89,6 +89,7 @@ export async function pinOriginal(
     stamp: stampOf(args.madeBy),
     sources: [...new Set(args.madeBy?.sources ?? [])],
     ...(args.madeBy?.examples?.length ? { examples: args.madeBy.examples.slice(0, 5) } : {}),
+    ...(args.madeBy?.skills?.length ? { skills: args.madeBy.skills.map(({ skillId, version }) => ({ skillId, version })) } : {}),
     // What went in, by id (STAMP_INPUTS_ENABLED): the writer gives a pack only with the switch on.
     ...(args.madeBy?.pack ? { pack: args.madeBy.pack } : {}),
   };

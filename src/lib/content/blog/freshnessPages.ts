@@ -19,6 +19,10 @@ export const SEARCH_CONSOLE_REASONS: ReadonlySet<FreshnessReasonKind> = new Set<
 export const fromSearchConsole = (reasons: readonly FreshnessReason[] | undefined) => (reasons ?? []).some((r) => SEARCH_CONSOLE_REASONS.has(r.kind));
 export const withoutSearchConsole = (reasons: readonly FreshnessReason[]) => reasons.filter((r) => !SEARCH_CONSOLE_REASONS.has(r.kind));
 
+/** A reason kept as its words alone (a refresh review's, and its record's), told by how those two are said. */
+const SEARCH_CONSOLE_WORDS = /^Search Console: |\bclicks in the \d+ days to .+, down from /;
+export const saidFromSearchConsole = (reason: string) => SEARCH_CONSOLE_WORDS.test(reason);
+
 /** A Search Console host or a site address as a bare host: no scheme, "sc-domain:", "www." or path. */
 export function bareHost(host: string): string {
   return host
@@ -56,6 +60,30 @@ export function accountCovers(account: string, host: string): boolean {
   return h === a || (account.trim().toLowerCase().startsWith("sc-domain:") && h.endsWith(`.${a}`));
 }
 
+/**
+ * Whether a property reads this page, by its key: its host, and for a URL-prefix property with a
+ * path ("https://example.com/shop/") only the pages under it.
+ */
+export function accountReads(account: string, key: string): boolean {
+  const slash = key.indexOf("/");
+  if (slash < 0 || !accountCovers(account, key.slice(0, slash))) return false;
+  if (!/^https?:\/\//i.test(account.trim())) return true;
+  try {
+    return key.slice(slash).startsWith(new URL(account.trim()).pathname);
+  } catch {
+    return true;
+  }
+}
+
+/** The connections whose property reads this page, a domain's first: it reads every address of the site, one address's may read none of the article's. */
+export const readersOf = <T extends { account: string }>(conns: readonly T[], key: string): T[] => {
+  const isDomain = (c: T) => Number(c.account.trim().toLowerCase().startsWith("sc-domain:"));
+  return conns.filter((c) => c.account && accountReads(c.account, key)).sort((a, b) => isDomain(b) - isDomain(a));
+};
+
+/** A page's key with no slash at its end: a site may answer at either, and Search Console names the one it sends people to. */
+export const samePage = (key: string): string => key.replace(/\/+$/, "");
+
 /** The brand's freshness watch record, or null while freshness is off or the watch hasn't looked yet. */
 export async function readFreshnessWatch(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<FreshnessWatchDoc | null> {
   if (!isBlogFreshnessEnabled()) return null;
@@ -88,14 +116,18 @@ export interface LiveArticle {
  * The brand's live blog articles, as the freshness watch looks at them: a blog hub with its live
  * mark and a published date, in a plan that isn't archived, within LIVE_ARTICLES. A programme whose
  * plans can't be read is passed over, unless `strict` (How it went's monthly look), when the read
- * throws: a month added up from some of the articles would read as fewer articles.
+ * throws: a month added up from some of the articles would read as fewer articles. `onMore` is told
+ * when a limit of LIVE_ARTICLES was reached, so an article may be missing.
  */
-export async function liveArticles(ctx: TenantContext, db?: FirestoreLike, opts: { strict?: boolean } = {}): Promise<LiveArticle[]> {
+export async function liveArticles(ctx: TenantContext, db?: FirestoreLike, opts: { strict?: boolean; onMore?: () => void } = {}): Promise<LiveArticle[]> {
   const out: LiveArticle[] = [];
-  const programmes = (await forTenant(ctx, db).workspaces.find({ where: [], limit: 200 })).filter((w) => !w.archivedAt).slice(0, LIVE_ARTICLES.MAX_PROGRAMMES);
+  const running = (await forTenant(ctx, db).workspaces.find({ where: [], limit: 200 })).filter((w) => !w.archivedAt);
+  const programmes = running.slice(0, LIVE_ARTICLES.MAX_PROGRAMMES);
+  if (running.length > programmes.length) opts.onMore?.();
   for (const ws of programmes) {
     const read = listRecentContentPlans(ctx, ws.id, LIVE_ARTICLES.PLANS_PER_PROGRAMME, db);
     const plans = opts.strict ? await read : await read.catch(() => [] as ContentPlan[]);
+    if (plans.length >= LIVE_ARTICLES.PLANS_PER_PROGRAMME) opts.onMore?.();
     for (const plan of plans) {
       if (plan.status === "archived" || plan.topology.hubChannel !== "blog") continue;
       const hub = plan.graph.nodes.find((n) => n.type === "hub" && n.channel === "blog");

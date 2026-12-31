@@ -9,6 +9,7 @@ import {
   normalizeVector,
   parsePredictResponse,
   embedQuery,
+  embedDocument,
   embedDocuments,
   embedForSearch,
   predictTokens,
@@ -247,6 +248,22 @@ describe("embedQuery", () => {
     vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500, text: async () => "boom" }));
     expect(await embedQuery("q", "us")).toBeNull();
+  });
+});
+
+describe("embedDocument", () => {
+  it("hands a caller's signal to the request, and a request it stops gives null", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    // A request that only ends when its signal aborts, as fetch does.
+    const fetchMock = vi.fn((_url: string, init: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const stop = new AbortController();
+    const pending = embedDocument("a", "us", { signal: stop.signal });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    stop.abort(new Error("timed_out"));
+    expect(await pending).toBeNull();
   });
 });
 

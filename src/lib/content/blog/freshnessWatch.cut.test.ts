@@ -99,8 +99,9 @@ async function tick(db: FakeFirestore, now: Date, cut = false) {
 
 const watch = async (db: FakeFirestore) => (await forTenant(A, db).freshnessWatch.getById(freshnessWatchId("ten_A")))!;
 const sweptAt = async (db: FakeFirestore, planId: string) => (await getContentPlan(A, "ws1", planId, db))!.graph.nodes[0]!.blog?.freshness?.sweptAt ?? null;
-const PAGE_NEW = { key: "acme.example/blog/new", planId: "plan_new", workspaceId: "ws1" };
-const PAGE_OLD = { key: "acme.example/blog/old", planId: "plan_old", workspaceId: "ws1" };
+const LIVE_SINCE = { since: "2026-10-20", updatedOn: null };
+const PAGE_NEW = { key: "acme.example/blog/new", planId: "plan_new", workspaceId: "ws1", ...LIVE_SINCE };
+const PAGE_OLD = { key: "acme.example/blog/old", planId: "plan_old", workspaceId: "ws1", ...LIVE_SINCE };
 
 beforeEach(() => {
   checked.length = 0;
@@ -181,7 +182,7 @@ describe("a freshness look cut short", () => {
     expect(await sweptAt(db, "plan_newest")).toBe(NEXT_TICK.toISOString());
     const doc = await watch(db);
     expect(doc.due.map((d) => d.planId).sort()).toEqual(["plan_new", "plan_newest"]);
-    expect(doc.pages).toEqual([{ key: "acme.example/blog/newest", planId: "plan_newest", workspaceId: "ws1" }, PAGE_NEW]);
+    expect(doc.pages).toEqual([{ key: "acme.example/blog/newest", planId: "plan_newest", workspaceId: "ws1", ...LIVE_SINCE }, PAGE_NEW]);
     expect(doc).toMatchObject({ counts: { fresh: 0, soon: 0, due: 2 }, lookStartedAt: null });
   });
 

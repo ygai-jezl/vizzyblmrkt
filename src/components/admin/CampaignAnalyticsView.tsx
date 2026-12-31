@@ -175,7 +175,7 @@ function UtmTable({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.value} className="border-b border-neutral-100 last:border-0 dark:border-neutral-900">
-                  <td className="px-3 py-1.5">{r.value}</td>
+                  <td className="px-3 py-1.5" title={r.label ? r.value : undefined}>{r.label ?? r.value}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{r.count}</td>
                 </tr>
               ))}

@@ -40,6 +40,10 @@ interface SenderDomain {
   detail?: string;
   capabilities?: DomainCapabilities;
   ownership?: { method: string };
+  /** This brand has to show a record of its own, the last row of `records` (src/lib/domains/ownership.ts). */
+  ownRecord?: "needed" | "unread" | "found";
+  /** Verified, but the provider last said otherwise: a second look decides (src/lib/domains/look.ts). */
+  doubtedAt?: string;
 }
 
 interface ConfigResponse {
@@ -62,11 +66,12 @@ function missingRecords(d: SenderDomain): number {
 }
 
 /**
- * A domain the page should keep checking: not verified yet, or (with record checks
- * on) verified with records still missing, since Verified needs only ownership and DKIM.
+ * A domain the page should keep checking: not verified yet, verified but waiting for a second look,
+ * or (with record checks on) verified with records still missing, since Verified needs only
+ * ownership and DKIM.
  */
 function needsCheck(d: SenderDomain, recordChecks: boolean): boolean {
-  return d.status !== "verified" || (recordChecks && missingRecords(d) > 0);
+  return d.status !== "verified" || Boolean(d.doubtedAt) || (recordChecks && missingRecords(d) > 0);
 }
 
 const INPUT_CLASS =
@@ -137,6 +142,8 @@ export function DomainsSettings() {
 
   const verifiedDomains = domains.filter((d) => d.status === "verified");
   const hasPendingDomains = domains.some((d) => needsCheck(d, recordChecks));
+  // The doubts that stand: a new one starts the poller's count again, so the page shows what comes of it.
+  const doubts = domains.map((d) => d.doubtedAt ?? "").join(",");
 
   // Latest domains, readable by the background poller without re-subscribing it.
   const domainsRef = useRef(domains);
@@ -226,7 +233,7 @@ export function DomainsSettings() {
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [providerConfigured, hasPendingDomains, pollVerify]);
+  }, [providerConfigured, hasPendingDomains, doubts, pollVerify]);
 
   async function addDomain() {
     const value = newDomain.trim().toLowerCase();
@@ -521,6 +528,7 @@ export function DomainsSettings() {
                 key={d.domain}
                 domain={d}
                 recordChecks={recordChecks}
+                canCheck={providerConfigured}
                 busy={busyDomain === d.domain}
                 routingBusy={routingBusy === d.domain}
                 routingChallenge={routingChallenge[d.domain]}
@@ -686,6 +694,7 @@ function StatusBadge({ status }: { status: DomainStatus }) {
 function DomainCard({
   domain,
   recordChecks,
+  canCheck,
   busy,
   routingBusy,
   routingChallenge,
@@ -696,6 +705,8 @@ function DomainCard({
 }: {
   domain: SenderDomain;
   recordChecks: boolean;
+  /** There is an email provider to ask, so a second look will be taken. */
+  canCheck: boolean;
   busy: boolean;
   routingBusy: boolean;
   routingChallenge?: DnsRecord;
@@ -707,6 +718,8 @@ function DomainCard({
   const webRouting = domain.capabilities?.webRouting ?? false;
   const verified = domain.status === "verified";
   const missing = missingRecords(domain);
+  // Verified, and the provider last said otherwise: a second look decides (src/lib/domains/look.ts).
+  const doubted = verified && Boolean(domain.doubtedAt);
   // Verified needs only ownership and DKIM, so SPF or DMARC can still be missing.
   const stillToAdd = verified && recordChecks && missing > 0;
   return (
@@ -722,7 +735,7 @@ function DomainCard({
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          {!verified || stillToAdd ? (
+          {!verified || doubted || stillToAdd ? (
             <button type="button" onClick={onVerify} className={OUTLINE_BTN} disabled={busy}>
               {busy ? "Checking…" : verified ? "Check again" : "Verify"}
             </button>
@@ -739,7 +752,21 @@ function DomainCard({
         </div>
       </div>
 
-      {stillToAdd ? (
+      {doubted ? (
+        <>
+          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+            The last time we looked, we couldn&apos;t confirm this domain.
+            {canCheck
+              ? " We look again by ourselves in a few minutes, with this page open or not. If the answer is the same, it goes back to Pending."
+              : null}
+          </p>
+          <DnsRecordsTable
+            records={domain.records}
+            recordChecks={recordChecks}
+            intro={`${recordChecks ? "A" : "Apart from DMARC, a"} record without a tick is one we couldn't find. Check it's still at your DNS provider.`}
+          />
+        </>
+      ) : stillToAdd ? (
         <>
           <p className="text-sm text-neutral-500">
             Verified and ready to send. {missing === 1 ? "1 record" : `${missing} records`} still to
@@ -776,6 +803,12 @@ function DomainCard({
           {!domain.verifyTxtKey ? (
             <p className="text-xs text-neutral-400">
               Click Verify to fetch this domain&apos;s ownership record.
+            </p>
+          ) : null}
+          {domain.ownRecord === "needed" || domain.ownRecord === "unread" ? (
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              One more record is needed to show this domain is yours. It&apos;s the last one in the list.
+              {domain.ownRecord === "unread" ? " We couldn't look it up just now. Press Verify to try again." : null}
             </p>
           ) : null}
           <DnsRecordsTable records={domain.records} recordChecks={recordChecks} />

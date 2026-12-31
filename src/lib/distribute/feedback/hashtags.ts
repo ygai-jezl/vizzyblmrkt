@@ -6,7 +6,7 @@ import type { PostPerformance } from "@/lib/types/postPerformance";
 /**
  * P6 tier (i) — the OWNED hashtag leaderboard: our own top-performing posts grouped by the hashtags
  * they used, ranked by the drift-normalized composite engagement. A read view over post_performance
- * (reuses the per-channel [tenantId,channel,rewardStatus,publishedAt] index — no new index), grouped
+ * (the per-channel [tenantId,channel,rewardStatus,publishedAt] index serves it), grouped
  * + ranked in memory. Cross-account/field leaderboards have no LinkedIn API (see the theme radar,
  * which reuses trending_topics instead).
  */
@@ -64,6 +64,7 @@ function toPost(p: PostPerformance): LeaderboardPost | null {
 /**
  * Build the leaderboard across all channels: group scored posts by each hashtag they used, rank the
  * tags by post volume (then median composite), and within each tag keep the top posts by composite.
+ * Throws when a channel can't be read, so the page says so and never shows "none yet" instead.
  */
 export async function getHashtagLeaderboard(
   ctx: TenantContext,
@@ -71,8 +72,7 @@ export async function getHashtagLeaderboard(
 ): Promise<HashtagLeaderboardEntry[]> {
   const posts: PostPerformance[] = [];
   for (const channel of STEERING_CHANNELS) {
-    const chan = await listScoredForChannel(ctx, channel, PER_CHANNEL_SCAN, opts.db).catch(() => []);
-    posts.push(...chan);
+    posts.push(...(await listScoredForChannel(ctx, channel, PER_CHANNEL_SCAN, opts.db)));
   }
   const byTag = new Map<string, LeaderboardPost[]>();
   for (const p of posts) {

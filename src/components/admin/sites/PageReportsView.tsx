@@ -38,6 +38,7 @@ function Row({ row, children }: { row: PageReportRow; children: React.ReactNode 
       <p className="text-xs text-neutral-500">
         {row.state === "taken_down" ? PAGE_REPORT_WORDS.takenDownOn.replace("{when}", day(row.decidedAt)) : PAGE_REPORT_WORDS.sent.replace("{when}", day(row.createdAt))}
       </p>
+      {row.state === "taken_down" && row.ideaGone ? <p className="text-sm">{PAGE_REPORT_WORDS.ideaGone}</p> : null}
       {children}
     </li>
   );
@@ -53,6 +54,17 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const read = (upTo: number) => fetch(`/api/admin/page-reports?upTo=${upTo}`).then((r) => (r.ok ? (r.json() as Promise<PageReportLists>) : null)).catch(() => null);
+
+  async function older(upTo: number) {
+    setBusy(true);
+    setProblem(null);
+    const further = await read(upTo);
+    setBusy(false);
+    if (further) setLists(further);
+    else setProblem(PAGE_REPORT_ERRORS.failed);
+  }
+
   async function act(row: PageReportRow, action: "take_down" | "finish" | "dismiss" | "restore") {
     setBusy(true);
     setProblem(null);
@@ -62,18 +74,33 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
       body: JSON.stringify({ action }),
     }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { error?: string; report?: { behind?: boolean } } | null;
-    setBusy(false);
     setAsk(null);
     if (!res?.ok) {
+      setBusy(false);
       setProblem(reportError(out?.error));
       return;
     }
-    const fresh = await fetch("/api/admin/page-reports").then((r) => (r.ok ? (r.json() as Promise<PageReportLists>) : null)).catch(() => null);
+    // As far down as they were being read, so the place in the list is kept. Busy until it is in: a read
+    // that goes further down, asked for meanwhile, could come back first and be undone by this one.
+    const fresh = await read(lists.upTo);
+    setBusy(false);
     if (fresh) setLists(fresh);
     // A page put back leaves this list, so what is left to do is said here. One taken down keeps its line.
     if (action === "restore" && out?.report?.behind) setProblem(PAGE_REPORT_WORDS.restoreBehind);
     else if (!fresh && out?.report?.behind) setProblem(PAGE_REPORT_WORDS.behind);
   }
+
+  /** Under a list that goes on: a way to its older reports, or how far down it goes. */
+  const rest = (more: boolean) => {
+    const { next, upTo } = lists;
+    if (!more) return null;
+    if (next === null) return <p className="text-sm text-neutral-500">{PAGE_REPORT_WORDS.newestOnly.replace("{n}", upTo.toLocaleString("en-GB"))}</p>;
+    return (
+      <Button disabled={busy} onClick={() => older(next)}>
+        {PAGE_REPORT_WORDS.older}
+      </Button>
+    );
+  };
 
   const confirm = (row: PageReportRow) =>
     ask?.row.id === row.id ? (
@@ -116,6 +143,7 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
             ))}
           </ul>
         )}
+        {rest(lists.more.open)}
       </Section>
       <Section title={PAGE_REPORT_WORDS.down}>
         {lists.down.length === 0 ? (
@@ -141,6 +169,7 @@ export function PageReportsView({ initial }: { initial: PageReportLists }) {
             ))}
           </ul>
         )}
+        {rest(lists.more.down)}
       </Section>
     </div>
   );

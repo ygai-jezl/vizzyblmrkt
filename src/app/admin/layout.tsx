@@ -26,7 +26,9 @@ import { buildersHelp } from "@/lib/help/builders";
 import { learningHelpProps } from "@/lib/help/learning";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isPhoneLayoutEnabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -61,6 +63,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -165,6 +168,8 @@ export default async function AdminLayout({
     const theme = isThemeSwitchEnabled()
       ? parseThemePreference((await cookies()).get(THEME_COOKIE)?.value)
       : "system";
+    // On a phone the page gets the whole width, and the sidebar, Vizzy and How to open over it.
+    const phone = isPhoneLayoutEnabled();
     const crumbNames = {
       launches: Object.fromEntries([...launches, ...archivedLaunches].map((l) => [l.id, l.name])),
       workspaces: Object.fromEntries(workspaces.map((w) => [w.id, w.name])),
@@ -187,6 +192,8 @@ export default async function AdminLayout({
     const work = isWorkEnabled();
     // Publishers are on: Brand › Competitors is Who we watch in the crumbs (a server switch, so a prop).
     const watchNames = isPublishersEnabled();
+    // A brand picks its one number: Insights' How to, and what the drawer's pages say of it.
+    const brandResult = isBrandResultEnabled();
     const shell = (
       <>
         <SessionKeeper />
@@ -210,8 +217,9 @@ export default async function AdminLayout({
             ideas={ideaWords}
             watch={watchNames}
             organisation={isOrganisationJoinEnabled() && !isConnectorsSharingEnabled() ? "brands" : undefined}
+            brandResult={brandResult}
           />
-          <main className="min-w-0 flex-1 px-6 py-6">
+          <main className={`min-w-0 flex-1 px-6 py-6${phone ? " max-md:px-4 max-md:py-4" : ""}`}>
             <DeveloperDocsProvider enabled={docs}>
               <WordsProvider ideas={ideaWords}>{children}</WordsProvider>
             </DeveloperDocsProvider>
@@ -235,7 +243,7 @@ export default async function AdminLayout({
       </>
     );
     return (
-      <AdminThemeRoot initial={theme}>
+      <AdminThemeRoot initial={theme} phone={phone}>
         {/* The toast sits above every page and inside the theme, so one raised just before a
             client navigation still shows on the next page, in the chosen theme. */}
         <ToastProvider>
@@ -263,6 +271,8 @@ export default async function AdminLayout({
               personFirm={isPersonFirmPanelEnabled()}
               consentCheck={isConsentCheckEnabled()}
               consentWording={isConsentWordingEnabled()}
+              linkTags={isLinkTagsEnabled()}
+              brandResult={brandResult}
               deckLooks={isRaiseDeckLooksEnabled()}
               lookResults={isRaiseLookResultsEnabled()}
               roomChat={isRoomChatEnabled()}
@@ -310,6 +320,7 @@ export default async function AdminLayout({
               workSignals={isWorkSignalsEnabled()}
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}
+              skillsWriters={isBrandSkillsWritersEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}
               brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}

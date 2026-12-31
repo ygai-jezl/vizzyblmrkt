@@ -80,6 +80,10 @@ export const SentSchema = z.object({
   recipients: z.number().int().min(0),
   /** How many of them were queued; less than recipients only while a send is being finished. */
   queued: z.number().int().min(0),
+  /** The rest weren't sent it, as the brand was stopped when it was due (src/lib/brands/startAgain.ts). Gone once the send is finished. */
+  stopped: z.literal(true).optional(),
+  /** Of the rest, how many may have had it all the same: theirs was on its way as the brand stopped. Gone with `stopped`. */
+  unsure: z.number().int().min(1).optional(),
   /** The sign-up ids it was for, fixed at Send: exactly these are queued, and nobody who confirmed later. Read whole only. */
   to: z.array(Text(128)).max(L.recipients).optional(),
   subject: Text(L.subject + 20),
@@ -96,6 +100,16 @@ export const SentSchema = z.object({
   privacyUrl: Text(600).optional(),
 });
 export type Sent = z.infer<typeof SentSchema>;
+
+/** How many people a sent update has gone to: everyone it was for, less any it couldn't go to while the brand was stopped. */
+export const wentTo = (sent: Pick<Sent, "recipients" | "queued" | "stopped">): number => (sent.stopped ? sent.queued : sent.recipients);
+
+/** Who an update couldn't go to while the brand was stopped: those who never had it, and those who may have, as theirs was on its way. */
+export function heldBack(sent: Pick<Sent, "recipients" | "queued" | "stopped" | "unsure">): { never: number; unsure: number } {
+  const left = sent.stopped ? sent.recipients - sent.queued : 0;
+  const unsure = Math.min(sent.unsure ?? 0, left);
+  return { never: left - unsure, unsure };
+}
 
 export const RaiseUpdateSchema = z.object({
   id: z.string().regex(RAISE_UPDATE_ID),

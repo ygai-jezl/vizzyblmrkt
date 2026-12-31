@@ -2,7 +2,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { DeliveryMode, LifecycleJourney, LifecycleSettings } from "@/lib/types/lifecycle";
 import type { ConsentBasis, ConsentPolicy } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
-import { registrableDomain } from "@/lib/domains/registrableDomain";
+import { heldDomain } from "@/lib/domains/registrableDomain";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { looksLikeEmail } from "./testRecipients";
 
@@ -36,12 +36,12 @@ export function isTestRecipient(
   return Boolean(email) && [...emails, ...userIds.filter(looksLikeEmail)].some((e) => normalizeEmail(e) === email);
 }
 
-/** Registrable domains of the tenant's VERIFIED sending domains. */
+/** The names the brand holds, from its VERIFIED sending domains: fernhill.uk.com, never all of uk.com. */
 export function verifiedSendingDomains(tenant: Tenant | null | undefined): Set<string> {
   return new Set(
     (tenant?.emailSenderConfig?.domains ?? [])
       .filter((d) => d.status === "verified")
-      .map((d) => registrableDomain(d.domain))
+      .map((d) => heldDomain(d.domain))
       .filter((d): d is string => Boolean(d)),
   );
 }
@@ -57,7 +57,7 @@ export function isOwnOrVerifiedAddress(
 ): boolean {
   const e = email.trim().toLowerCase();
   if (opts.ownEmail && e === opts.ownEmail.trim().toLowerCase()) return true;
-  const domain = registrableDomain(e.slice(e.lastIndexOf("@") + 1));
+  const domain = heldDomain(e.slice(e.lastIndexOf("@") + 1));
   return Boolean(domain) && verifiedSendingDomains(opts.tenant).has(domain!);
 }
 

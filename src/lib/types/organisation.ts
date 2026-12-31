@@ -30,6 +30,11 @@ export const ORGANISATION_CHANGE_KINDS = [
   "plan.changed",
   "brand.joined",
   "brand.left",
+  // Someone stopped the brand, or started it again (src/lib/brands/stop.ts).
+  "brand.stopped",
+  "brand.started",
+  // The brand was deleted (src/lib/brands/delete.ts). The one row that names its region.
+  "brand.deleted",
   "organisation.renamed",
   "owners.changed",
   // An organisation's own AI credits a month (aiCreditsOverride): from and to hold the number, or "plan" for none.
@@ -112,6 +117,18 @@ export const OrganisationSchema = z.object({
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
   /**
+   * The brand whose deletion takes this organisation with it, once that is on its way: no other brand
+   * may join it from then on, or theirs would go too. Written by closeOrganisation
+   * (src/lib/tenant/brandDeletion.ts), and gone with the organisation.
+   */
+  closingFor: Id.optional().catch(undefined),
+  /**
+   * While it is empty and somebody is clearing it, so that its id can be taken up again: whose hold on it
+   * that is, and until when nobody else may have one (holdOrganisationId in
+   * src/lib/tenant/organisations.ts). Gone once it is taken up. Damaged reads as none.
+   */
+  clearing: z.object({ hold: z.string().min(1).max(60), until: z.string().max(40) }).optional().catch(undefined),
+  /**
    * Keep full transcripts of coding sessions (K's Work slice, decision S15): an owner's choice for
    * the whole organisation, with who made it and when. Missing or null reads as off.
    */
@@ -127,7 +144,9 @@ export type Organisation = z.infer<typeof OrganisationSchema>;
  * `script:<label>`, `backfill:<label>`, "seed" or "selfhost": staff data only, never an end user.
  * `from` and `to` hold plan ids, names, or the owners added and removed. A `connection.*` row names
  * the organisation's connection (`connectionId`, an `ocn_` id) and, in `tenantId`, the brand it
- * was connected from: ids only, never a part, a token or an address.
+ * was connected from: ids only, never a part, a token or an address. A `brand.deleted` row's id is
+ * the brand's own (brandDeletedRowId in src/lib/tenant/organisations.ts), and it says which region
+ * the brand's data was in: it is all that is left of the brand, and why its id is never used again.
  */
 const ChangeValue = z.union([z.string().max(200), z.array(Id).max(MAX_ORGANISATION_OWNERS)]);
 export const OrganisationChangeSchema = z.object({
@@ -137,6 +156,7 @@ export const OrganisationChangeSchema = z.object({
   to: ChangeValue.optional(),
   tenantId: Id.optional(),
   connectionId: z.string().regex(/^ocn_[a-z2-7]{20}$/).optional(),
+  region: z.enum(["us", "eu", "asia"]).optional(),
   actor: z.string().min(1).max(200),
   at: z.string().min(1),
 });

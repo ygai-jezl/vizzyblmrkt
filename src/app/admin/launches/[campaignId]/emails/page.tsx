@@ -2,10 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Mail, Megaphone, Newspaper, Route, Send } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
+import { stillThereShort } from "@/components/admin/engineWords";
 import { LaunchSenderWarning } from "@/components/admin/LaunchSenderWarning";
 import { forTenant } from "@/lib/tenant";
 import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
-import { countFinishingOnOriginal } from "@/lib/lifecycle/waitlist/engineSwitch";
+import { countFinishingOnOriginal, stillOnLifecycle } from "@/lib/lifecycle/waitlist/engineSwitch";
 import { launchEmails, percent, type SentSummary } from "@/lib/journey/launchEmails";
 import { WAITLIST_STATUS_LABEL } from "@/lib/journey/waitlistJourneys";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -99,6 +100,8 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
     welcome.view.engine === "lifecycle" && welcome.legacy && !welcome.legacy.retiredAt
       ? await countFinishingOnOriginal(ctx, campaignId).catch(() => 0)
       : 0;
+  // ...and those still on the new one after switching back.
+  const stillThere = campaign ? await stillOnLifecycle(ctx, campaign).catch(() => null) : null;
   const base = `/admin/launches/${campaignId}`;
   const words = isIdeaWordsEnabled();
   const word = ideaWord(words);
@@ -139,7 +142,8 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
             (emails.journey.emails
               ? `Automated · ${emails.journey.emails} email${emails.journey.emails === 1 ? "" : "s"} for everyone who joins`
               : "Automated emails for everyone who joins. Not set up yet.") +
-            (finishing ? ` · ${finishing.toLocaleString("en-GB")} ${finishing === 1 ? "person" : "people"} finishing on the original engine` : "")
+            (finishing ? ` · ${finishing.toLocaleString("en-GB")} ${finishing === 1 ? "person" : "people"} finishing on the original engine` : "") +
+            (stillThere ? ` · ${stillThereShort(stillThere)}` : "")
           }
           action={
             <Link href={emails.journey.href} className={BUTTON}>

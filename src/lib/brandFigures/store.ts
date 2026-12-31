@@ -71,9 +71,13 @@ export async function usableFigures(ctx: TenantContext, deps: FigureDeps = {}): 
   return usable.sort((a, b) => a.approvedAt.localeCompare(b.approvedAt) || a.id.localeCompare(b.id));
 }
 
-/** Whether this product has a figure the brand still stands by, so it can be withdrawn whatever became of the product. */
+/**
+ * Whether the tab still has something of this product's to show, whatever became of the product: a
+ * figure to withdraw, or one an article still states.
+ */
 export async function holdsFigures(ctx: TenantContext, connectionId: string, deps: FigureDeps = {}): Promise<boolean> {
-  return (await forTenant(ctx, deps.db).brandFigures.find({ where: [["connectionId", "==", connectionId], ["status", "==", "approved"]], limit: 1 })).length > 0;
+  const rows = await forTenant(ctx, deps.db).brandFigures.find({ where: [["connectionId", "==", connectionId]], limit: BRAND_FIGURE_LIMITS.MAX_STORED });
+  return rows.some((f) => f.status === "approved" || (f.articles ?? []).length > 0);
 }
 
 /** These figures as they are now, whatever their status or age: what an article that states them is checked against. */
@@ -141,7 +145,8 @@ export async function approveFigure(ctx: TenantContext, connectionId: string, to
 
 /**
  * Take a figure back: every month of it, since the brand no longer wants to say it. New articles
- * stop using it at once, and the ones that state it are listed on it and flagged when checked.
+ * stop using it at once. The ones that state it stay listed on it until their fact check, or a
+ * person, takes the number out.
  * Null when there is no such figure in this brand and product.
  */
 export async function withdrawFigure(ctx: TenantContext, connectionId: string, id: string, deps: FigureDeps = {}): Promise<BrandFigure | null> {

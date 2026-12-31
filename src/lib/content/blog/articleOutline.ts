@@ -3,6 +3,7 @@ import { generateTextWithDeadline, parseFirstJson, type AiUsage } from "@/lib/ag
 import { fencedContext } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { figuresForWriting } from "@/lib/brandFigures/forWriting";
+import { lastPick, skillsForNode, type AskSkills, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
 import { withoutMonth } from "@/lib/brandFigures/render";
 import { withoutReferences } from "@/lib/brandFigures/render";
 import { brandCanUse } from "@/lib/plans/brandAccess";
@@ -188,23 +189,26 @@ const STAY_ON_QUESTION =
 /**
  * The outline's prompt, from the plan and its brief alone. The writer's own blocks say what
  * competitors and the press cover, how deep they go and how the brand names things, so the outline
- * and the article read the same rules.
+ * and the article read the same rules, and follow the same skills of the brand's
+ * (BRAND_SKILLS_WRITERS_ENABLED): `skills` hands over the article's own answer, else it asks.
  */
 export async function outlinePrompt(
   ctx: TenantContext,
-  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null },
+  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null; skills?: AskSkills | null },
   deps: OutlineDeps = {},
-): Promise<{ prompt: string; byTag: Map<string, EvidenceItem>; question: string; onQuestion: boolean }> {
+): Promise<{ prompt: string; byTag: Map<string, EvidenceItem>; question: string; onQuestion: boolean; skills: SkillsForPiece | null }> {
   const { plan } = args;
+  const hub = plan.graph.nodes.find((n) => n.type === "hub");
+  // Asked first, so it runs beside every read below.
+  const asked = (args.skills ?? (hub ? skillsForNode(ctx, plan, hub, { db: deps.db }) : null))?.() ?? null;
   const editorial = isBlogEditorialEnabled();
   const whole = await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), { db: deps.db }, `${args.workspaceId}/${plan.id}`));
   const question = whole.primaryQuestion.trim() || plan.scope.spark.trim() || plan.name;
   const brief = editorial ? focusedBrief(whole, question) : whole;
   const onQuestion = editorial && !isChoosingQuestion(question);
-  const [coverage, kind, own] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now })]);
+  const [coverage, kind, own, skills] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now }), asked]);
   const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures.map(withoutMonth) } : {}) }));
   const entities = formatEntities(brief.entities);
-  const hub = plan.graph.nodes.find((n) => n.type === "hub");
   const prompt = renderPrompt("content.blog_outline", {
     brand_name: (args.map?.identity.name.trim() || brief.publisherName.trim() || plan.name).replace(/["\n]/g, " ").slice(0, 120),
     primary_question: question,
@@ -222,8 +226,9 @@ export async function outlinePrompt(
     sections: editorial ? SECTIONS_WANTED.editorial : SECTIONS_WANTED.standard,
     figures_note: own ? FIGURES_NOTE : "",
     stay_on_question: onQuestion ? STAY_ON_QUESTION : "",
+    brand_skills: skills?.block ? `\n\n${skills.block}` : "",
   });
-  return { prompt, byTag: material.byTag, question, onQuestion };
+  return { prompt, byTag: material.byTag, question, onQuestion, skills };
 }
 
 /**
@@ -232,19 +237,22 @@ export async function outlinePrompt(
  */
 export async function makeOutline(
   ctx: TenantContext,
-  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null; timeoutMs?: number },
+  args: { workspaceId: string; plan: ContentPlan; map?: ArticleMap | null; timeoutMs?: number; skills?: AskSkills | null },
   deps: OutlineDeps = {},
 ): Promise<BlogOutline | null> {
   const started = Date.now();
   const budget = args.timeoutMs ?? OUTLINE_MS;
   const usage = deps.usage ?? aiUsage(ctx, "blog_outline", { db: deps.db });
   try {
-    const { prompt, byTag, question, onQuestion } = await outlinePrompt(ctx, args, deps);
+    const { prompt, byTag, question, onQuestion, skills } = await outlinePrompt(ctx, args, deps);
     const asked = await inBrandLanguage(prompt, usage);
     const timeoutMs = budget - (Date.now() - started);
     if (timeoutMs < MIN_MS) return null;
     const raw = await (deps.generate ?? generateTextWithDeadline)(asked, { timeoutMs, json: true, thinkingBudget: blogOutlineThinkingBudget(), usage });
-    return readOutline(raw, { byTag, question, onQuestion, at: (deps.now ?? (() => new Date()))().toISOString() });
+    const outline = readOutline(raw, { byTag, question, onQuestion, at: (deps.now ?? (() => new Date()))().toISOString() });
+    // Kept so the article follows the same ones, and so a "Not for this" or a change to one of them plans it again.
+    const picked = lastPick(skills);
+    return outline && picked ? { ...outline, skills: { ...picked, used: (skills?.used ?? []).map(({ skillId, version }) => ({ skillId, version })) } } : outline;
   } catch (err) {
     console.warn(`[blog outline] not made: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return null;

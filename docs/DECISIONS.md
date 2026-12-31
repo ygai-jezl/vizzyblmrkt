@@ -4,6 +4,145 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0063 · One number, one week: a brand picks one number, and each week keeps how it moved beside what went out (2026-12-28)
+
+**Context.** A founder with little time can't tell which of the things they do brings people in. Insights shows many counts and none of them says what was sent that week. The quarter's goal takes any words for how they'll know, and nothing ever counts them. Work task 82.
+
+**Decision.**
+- A brand picks one number, on Insights, and it is kept on the brand (`resultPick`). Only what YouGrow can count can be picked: waitlist sign-ups, payments from a connected tool, or something the brand's own app reports. Nobody types a figure in, so there is nothing to keep up to date. With two accounts at one tool the brand says which one counts, since the first is often a sandbox, and they are never added together. Investors who joined the brand's updates list aren't sign-ups here.
+- A week runs from Monday to Sunday in the brand's time zone and is counted from the Wednesday after, when a tool that needs a day to finish Sunday has had it. A job that already runs does the counting, for 3 brands at a time, and stops asking a tool when its own time is nearly up.
+- Each week is counted once and kept, with what went out and what came from each (`result_weeks`, written only by `src/lib/tenant/resultWeeks.ts`). A kept week never changes, so what somebody read on Wednesday is what they read in June. A new pick starts weeks of its own and leaves the old ones as they were.
+- A number that can't be read is never a 0, and nor is an action the app has never sent: that week has no number and says why. One first sent part way through a week says the day it was counted from. That day is kept beside the app's count of the action, because the events themselves go: after 90 days, and when the person is erased, who is often whoever built the app and tried it.
+- When a tool doesn't answer, the week waits a day, twice at most, then is kept with no number and names the tool. A question that only asks which currency the account uses is held to the same rule, and so is a tool that had nearly all the time a run can give and still wasn't done. When it is YouGrow's own records that couldn't be read, or its own time or limit that ran out, the week isn't kept yet, it looks again in an hour and no tool is blamed. A kept reason has the day the tool was looked at with it, so months later nobody reads it as how things are now.
+- Only what can be seen to come from something is counted for it. A sign-up counts for the post or email whose tag was on the link that opened the page it was made on, or the page it came straight from, and otherwise for the article it was made on or came straight from. Something in an app counts for a journey email when the same person clicked in it within the day before. A payment is never put down to anything, because the tool doesn't say how the person got there. What can't be traced is shown as a number too, so the parts always add up.
+- That makes it a low count, on purpose. Everybody in a journey gets its emails, so a wider window would credit an email with what they would have done anyway.
+- So the card says "None traced", and never that something brought nobody. The first design said "None yet" once every way somebody could come unseen had been ruled out. Each review found another way, such as a site that changes page without loading one, a second click in the same email, or a form in somebody's own app, and the rules that shut them out hid most of the true ones too. "None traced" is true every time and needs no rule. Beside what nobody can be traced to there is no figure at all: a post with no tagged link in it, a newsletter for sign-ups, a journey whose clicks aren't tracked, or something whose reader was counted for another. When nobody was traced to any of it there is no total either and nothing about where the rest came from, only that nobody was seen to come. In a week whose number is 0, everything says it.
+- With fewer than 5 traced, the card says it is too few to judge by. It is a fixed rule and never learns (`result_too_few`).
+- No model is called. The card, Home and Vizzy read the kept weeks through one function (`src/lib/results/view.ts`), so all three say the same, and Vizzy gets what each number means with it.
+- Once a brand has a number it is also how they'll know on the quarter's goal, for everything that reads the goal but the month's suggestion. That one counts Google Analytics' key events and calls them by the goal's own word, so it goes on using what somebody typed, which stays on the record.
+- Disconnect deletes the weeks counted from that tool, as it promises for everything else it gave. Connected again it is a new connection, so the brand picks its number again. No longer sharing the tool with the team and Vizzy only stops new weeks: the ones there are stay for everyone, as the figures already in a deck do, and the screen that stops it says so.
+- One switch, `BRAND_RESULT_ENABLED`, which includes the Insights page the number is picked on.
+
+**Why not several numbers.** Insights has them. One is what makes the week readable, and it asks a founder to say what matters this quarter.
+
+**Why not have a model say what worked.** In most small brands fewer than 5 things a week can be traced. No model can tell more from that than a person can, and nobody could check its answer. Vizzy suggests what to do next, from the same counts and with the same warning.
+
+**Consequences.** A week the job missed altogether, because the copy was down from one Wednesday to the next, is not filled in later. The first week a brand sees is the last one that is ready, and older ones only fill up from there. Something in an app is counted each time the app tells of it, in the week it does: an app that sends a month of them in one go has them all in that week. It is traced once for each person, so the two can differ for people who do it often. New users of an app can't be picked yet: they are kept as people, not as things that happened, and counting those by week needs an index of its own. When a brand moves to another time zone, the hours between the two Mondays fall in both weeks or in neither, once. A shop or a studio that takes orders on another site can't pick those yet: the next kind is an action by name from Google Analytics. A new kind needs a way to count a week and a way to trace it, and changes nothing on the card.
+
+---
+
+## ADR-0062 · A brand can be stopped, and deleted a day later, by the people who run the copy (2026-12-28)
+
+**Context.** Once made, a brand could never be closed. Opening a copy to people who come by a link means some will leave, and somebody who asks for what they put in to be gone has to get that. What one brand has sits in about 170 places of the data map: the control plane, its region's database, four kinds of bucket, BigQuery, a search database, Vizzy's chats and memories at Google, and an organisation it may share. Its people's accounts are in Firebase Auth. Work task 81.
+
+**Decision.**
+- Two steps, a day apart. Stop closes a brand and keeps all of it, and Start again undoes it. Delete takes only a brand that has been stopped for a day, and has no way back. The day is time to change your mind, and for the answers to its last emails to come in. The copy's main brand can be neither.
+- Stopped is one state on the brand's own record, asked for where each way in begins: signing in, an app's key, a public page or form, a job, one of Vizzy's tools. What the brand owes people goes on: unsubscribe links, bounces, spam reports, erasing somebody, and a no to email that its app sends.
+- Stopping signs out the people whose own brand it is. Most who work in a brand have another of their own and are only switched to this one, so they stay signed in there. Their switch answers nothing while it names a closed brand, never their own brand in its place: a page left open would save what they type in the wrong one.
+- Start again sends nothing late. What came due meanwhile is marked not sent, with the reason, and running journeys come back paused, with everyone's place kept. Its app has to send every user's state again before one is turned on, since what it sent meanwhile was refused and a journey for people who went quiet would take in the busy ones. It sends them once more after, since a journey takes in only the new users it hears of while it is on, and only those who signed up within the hours its settings say.
+- One list says what becomes of each place: `src/lib/brands/deletePlan.ts`, with a line for every store in the ontology registry. It goes, or it stays and says why. A test fails while a store has no line, so a new feature can't be one that Delete a brand forgets, and `docs/ONTOLOGY.md` says it for each store.
+- A row goes because it has the brand's id on it, never because of where it sits. So a mistake in the list can miss something, and can't reach another brand.
+- It doesn't begin until it can finish. Each setting that says where the copy keeps something has to be there, or be said not to exist by whoever runs it. That isn't taken when a record of the brand's says something is there, but not everything has one, so it says each time what it didn't look in, and a later run looks in every place again, also once the brand has gone. The audit log is written before the first thing goes and again at the end, in the bucket nobody can change, so a copy without one can't delete a brand.
+- It can stop at any write and be run again. Each step looks for what is still there, and the brand's own record goes last. From the first step the brand can't be started again. The tests turn down each write in turn, on a made-up copy with one of everything in it, and check that the next run finishes and that no other brand lost anything.
+- An organisation goes only when no other brand is in it, by its own list and by every brand's own record: when the two don't agree, nothing goes until somebody has put that right. Before anything moves, nobody can join one that is going any more. Then the brand's own Work is taken out of every other organisation it is or was in, and only after that does it leave the one it shares: Work hides what is for a stopped brand while the brand is there, so the people it leaves behind are never shown any of it. What another brand left in one that is going is taken to where that brand is now. All of this is looked at once more right before an organisation goes, since brands can be moved while this runs.
+- It prints each place it would delete from by name, and a bucket that isn't in the copy's own project stops it. A bucket's name is the same whoever asks for it, and two copies can hold a brand with the same id.
+- Somebody who is in another brand keeps their account, which becomes that brand's. Everyone else's goes.
+- A deleted brand's id is never given to another brand, and neither are the names of its address. What stays would be about two brands otherwise, and an old link would open a stranger's page.
+- It is a script for the people who run a copy, with no switch: nothing happens until one of them runs it with `--apply`, a dry run is what it does without, and `--by` puts a label on the record.
+
+**Why not a button in the app.** Deleting takes minutes and reaches what the app's own identity is kept out of on purpose, such as the list of everyone's chats with Vizzy. It would also put the one thing with no way back a click from anybody who gets into an admin's session. A brand's owner asks the people who run their copy.
+
+**Why not mark it deleted and sweep later.** Everything would sit where it was until each place had a sweep that knows the mark, and nobody could say when it had gone. Here a run ends when nothing is left, or says where it stopped.
+
+**Consequences.** `docs/self-host.md` has the list of what stays and why. The longest lived are the audit trail, which for an idea archived, restored or deleted earlier holds its name, the email address of whoever did it and the reason they gave, and what Google keeps for a while of anything deleted. An operator's machine doesn't hold the key that opens stored sign-ins, so those are deleted here but not ended at GitHub, LinkedIn or X: the script lists them for the brand's people to end. A connection whose record can't be read stops a run until somebody puts it right, since passing over it could leave a sign-in working that nobody knows of. Every new store needs one more line than before.
+
+---
+
+## ADR-0061 · An app builder's AI that signs in opens a brand's products only when its sign in goes back to that builder, and the person ticks it (2026-12-31)
+
+**Context.** Base44's AI works with a brand's Base44 products through a Work key a person makes for it. Lovable's AI signs in instead (OAuth), with nothing to copy, and an app that signed in could open Sites or Work, never products. An app that signs in also picks its own name, so one that calls itself Lovable may be anyone's. Work task 85.
+
+**Decision.**
+- The one thing that says a sign in is Lovable's is where it goes back to: `signInReturn` in `src/lib/connect/builders/lovable.ts`, matched whole. YouGrow sends the code there and nowhere else. The app's name, its id and what it says about itself don't count.
+- It must name YouGrow's server by its address too (the resource, RFC 8707), as MCP asks of every app. A stranger could get someone to add their server to Lovable, which sends people here to sign in, and be handed the token. When that sign in names the stranger's address it's refused, and when it names none it's an ordinary app's.
+- One that borrows YouGrow's sign in address, with YouGrow's server already named in it, looks the same as Lovable's own. Nothing in the request tells them apart: only Lovable can, by checking who answered (`iss`, RFC 9207). So the Allow page names the address the person should have added in Lovable, and says to press Cancel if they added another.
+- That sign in makes a connection marked with the builder, and only the next such sign in ever joins it. So every code for it went to that builder's address. A connection without the mark, from before this or from while the switch was off, keeps what it had, and connecting again makes a marked one.
+- Its Allow page for Sites has a tick for Products, which no other sign in sees. Unticked, the tools aren't there, and an app that asks for them without that page is refused. The tick starts on, then as the connection has it. After Disconnect it starts on again.
+- It gets Base44's three tools: read how to connect an app, check that people arrive, and propose the app's steps. Each builder's AI sees only the products built with that builder, in words of its own. A proposal waits for a person on Learn from repo and changes nothing by itself. No tool gives out an app's secret or anyone's details.
+- One switch, `LOVABLE_MCP_ENABLED`, on top of Built with Lovable, the Sites tools and signing in. Off, Lovable signs in as any app does, with no mark, and a marked connection doesn't open Products.
+
+**Why not a key, as for Base44.** Lovable takes one too. But a key is a secret to copy into another tool and look after there, and signing in needs one address. Work keys lists both, and either ends there.
+
+**Why not Products for any app that signs in.** The tools are for the AI that writes the app. Someone's chat app has no use for them, and a tick that every app's page showed would soon be left on without reading.
+
+**Consequences.** YouGrow trusts Lovable to hand a sign in only to the person who began it. Someone could start one in their own Lovable account and send the link to an admin, as with any app that signs in, so the Allow page says to allow it only if you added it yourself just now. If Lovable moves its return address, its sign ins are refused while YouGrow keeps its copy of Lovable's page, a day at most, as for any app with a page. Then they work as an ordinary app's, with no tick, until a line of code has the new address. Lovable's app id is a page about itself (`https://api.lovable.dev/.well-known/oauth-client`), and the address is the one that page gives. A real sign in on dev on 31 December 2026 went back there and named the server. A test server that borrows YouGrow's sign in address is tried too, before the switch goes on in production. If Lovable hands that one the token, there are two ways on: accept it, since the Allow page warns of it, or give each brand an address of its own that nobody can guess. A version from before this one doesn't know the mark, and could join another sign in of the same app to Lovable's connection: after going back to one, disconnect Lovable's connections on Work keys before the switch goes on again. The next builder whose AI signs in needs its address in its own entry and a switch.
+
+---
+
+## ADR-0060 · What came of a fixed rule is kept before it is lost, and only an admin moves one (2026-12-30)
+
+**Context.** YouGrow has fixed numbers all through it: a search is rising at 50 impressions, an old figure makes an article due at once, an investor is quiet after 14 days. Work task 53 asked for results to move them. Most of those rules have none to learn from. Search Console's daily rows go after 90 days and nothing added them up, a review said what a person did and not why the article had come up, and an email's record didn't say which insight it carried. Four faults also taught the wrong thing: an article marked checked came up again the next day for the same reason, a failed read was stored as a result, a refresh was judged beside articles that had only just gone live, and its 28 days began when someone pressed Apply and not when the live page changed.
+
+**Decision.**
+- The faults are fixed with no switch, as they were wrong in what is already live. A refresh is measured from the day its live page was seen to change, beside articles that were live and left alone all through those days. Results measured the old way are measured again once while their days are still kept, and count for nothing until then. A refresh that Restore undid before its page changed has no result, so a later edit by hand never stands in for it.
+- Everything new is kept behind one switch, `RULE_RESULTS_KEPT_ENABLED`, and nothing it keeps changes a rule by itself. Answers people gave also need `PICKS_KEPT_ENABLED` (ADR-0054).
+- What an article got from Google is added up in three parts, days 1 to 28, 29 to 56 and 57 to 90, each once its last day is final. One total at 90 days would come too late: by then the first days have gone. A part says how many days it had, and on how many the page was cut from the 500 rows a day keeps. A day that wasn't collected is missing and never zero, and so is a page that no day read has, since that property may not be the one that reads it.
+- They start on the day an article went live and again on the day its page showed a refresh, beside where the idea came from: Next up, a suggestion, the autopilot or a person. The server works that out from what it has stored and never from what the browser says.
+- Only a person's answer counts. Marking an article checked and dismissing every change both say nothing was needed. A review where YouGrow itself found nothing says nothing, or the rule would agree with itself. Fixing only a link counts when real changes were turned down beside it, as nothing needed. Done on a review that leaves figures to change by hand says nothing either way. An article is one answer for each reason it was due for, its last one.
+- What is kept says as little as it can: ids, numbers, days and names from fixed lists. No search, no address of a page, and for an investor only the days quiet and the answer, in order, with no stage, no date and no id.
+- Google's numbers go when their connection does, those on past refreshes included, and so do the answers they led to. That is what Disconnect already promised. A result says which connection it came from, so a brand with two sites loses only one's, and it stays that connection's: another's numbers never fill in for it. When two could read the same page, it waits for the first that has it. A connection that ended before this is cleared by the next daily look, so nobody has to run anything.
+- The learning lines say what is true. Rules that wait for people to be sent something different to compare say so, rules nobody can call wrong yet say so, and two with nothing to learn are none. A line for a rule that was never built came off the list.
+
+**Why not move the numbers from results now.** There are too few. Eight articles on each side is months of writing for most brands, and opens at one hour say nothing about another. A person's answers come first, as offers an admin accepts.
+
+**Why not keep the daily rows for longer.** They hold every page and search of the site, and the promise is 90 days. The totals are a few numbers for each article.
+
+**The second step: offers an admin accepts.** Three kinds of rule may now move for one brand, each behind its own switch, and each only when an admin presses a button. All three also need `RULE_RESULTS_KEPT_ENABLED` and `PICKS_KEPT_ENABLED`, as the answers come from there.
+- `SIGNAL_CUTOFF_LEARNING_ENABLED`: how big a number a rising search, a page losing clicks or a question within reach needs before it is suggested. Review asks after 20 answers to one of them, and after every 10 more. It offers 2, 4 or 8 times YouGrow's own number, the lowest that fits: at least 10 answers below it with 9 in 10 dismissed, and at least 5 from it up with half used. A team that dismisses everything is never told that a number is why. 1 in 5 of the smaller ones still shows, picked by its own id so it is the same ones each day, and those answers are how the number can come back down.
+- `REFRESH_REASON_LEARNING_ENABLED`: whether losing clicks, an old figure, a competitor's new points or a newer source makes an article due now or only worth a look soon. The Refresh clock asks when 8 of the last 10 articles due for one needed no change. A dead link is always due, since a reader meets it today.
+- `INVESTOR_QUIET_LEARNING_ENABLED`: when someone on the investor or funding board is quiet. It is a setting first, 7, 14, 21 or 30 days for the whole brand, because the board, Review, a person's page and Vizzy must agree on who is quiet. The board asks to use the next one up when 8 of the last 10 quiet follow-ups were dismissed.
+- Only answers since the number last changed count, or an offer would be made from answers to a rule that is no longer there. Keeping a number as it is hides the offer until 10 more answers.
+- What is accepted is worked out again on the server when the button is pressed, so an old page can't set a cut off or move a reason nobody was offered. Quiet after is a setting an admin may pick anyway, so there the server checks only that the number hasn't changed since the page was opened.
+- An article is one answer for each reason, its last one. When it comes round again after someone kept or moved the reason, that is a new answer, or a brand with few articles would never be asked again.
+- Follow-ups that a longer number makes too soon are cleared as nobody's answer: the team didn't dismiss them, the setting did.
+- An accepted number is the brand's own setting, so it stays when Google is disconnected. The answers it came from go, as promised.
+- With a switch off, every brand is back on YouGrow's own number, whatever it had accepted. Nothing stored is lost.
+
+**Why an offer and not a change by itself.** These numbers decide what a team is shown. One that moved quietly would hide things nobody chose to hide, and ten answers are enough to ask a question and too few to act alone.
+
+**Consequences.** Results older than 90 days when the switch goes on are lost, so it is worth turning on early. The clock readout may go back to "too early" while old results are measured again. A brand without Search Console keeps no results, and an article whose first days were never collected says how many it had.
+
+---
+
+## ADR-0059 · A brand's skills steer the writers too: code reads the skill and puts it in the prompt, and the draft says which one it followed (2026-12-29)
+
+**Context.** Brands write down how they do a job as skills (ADR-0050), and only Vizzy followed them. An article started with Generate, or by the autopilot, ignored the same brand's own way of writing articles. The writers are single model calls with no tools, so they can't look a skill up the way Vizzy does. Work task 86.
+
+**Decision.**
+- Two steps choose a skill. The jobs a team ticks on it say which writers may follow it: with none ticked, only Vizzy does. Then one small model call (`skill_pick`) reads each ticked skill's "Use when" beside the brief, and answers with numbers from the list, at most two for a piece. With no skill ticked for the job there is no call. The brand isn't charged for it.
+- Code reads the skill and puts it in the prompt whole: the version that is on, with the text files its instructions name, up to 5,000 words in all. A second skill that doesn't fit is left out by name, and so is a file that doesn't fit or is slow to come. Nothing is cut short, since half a set of instructions can say the opposite of the whole. Scripts and drafts of a skill never go in.
+- The order is YouGrow's own rules, the brief, the skill, what was learned from the team's edits, then the usual defaults. The prompt says so, and says what a skill can't change: the output format, sources, merge fields, and never making up a figure. An article's length and tone are the skill's to set where the brief doesn't, up to 2,400 words, which is what an article has room for in any language. The checks that run on a draft in code are the same with a skill as without one. For an article a skill is never a source: a figure or a link in it needs one of its own.
+- An article's outline and its text share one pick, asked once. The outline keeps which skills it was planned with, and their versions. When one of them is changed, turned off or said not to be for the article, the next Generate makes a new outline, and the page says so beforehand, unless a person changed it: otherwise the sections would keep an order nobody asks for now. A changed brief makes no new outline, as before, even when another skill fits it now: the page has a button for that. The second pass over an article leaves a gap open where closing it would undo the skill, but always closes one about a link or a figure.
+- The pick is kept with what it was made from, the brief and the skills that were on. The same again reuses it with no call, so pressing Regenerate doesn't change the skill for no reason. It is made only from what a person or Vizzy asked for, and the clippings saved for a newsletter issue, never from what a writer wrote. An answer that leaves the piece out counts as not checked, never as "none fits".
+- A skill never stops a draft. A piece waits 6 seconds at most to know its skills and read them. Past that it is written without them, and the line under it says so.
+- The line under a draft comes from our record of what went into the prompt, never from what the model says. A canvas save can't write it. "Not for this" keeps a skill off that piece for good, and changes nothing else about the skill.
+- A journey's emails are checked together in one call, and each follows only its own skills, so one for reminders leaves the welcome email alone. The line above the journey says in how many of its emails each was used, and one use is kept for each skill, however many emails it shaped.
+- A one off email, a journey and an investor intro belong to no workflow. "Not for this" there goes with the next draft the screen asks for. A journey's kept draft and a kept intro say which skills they followed and in what version, and so does the message sent from that intro.
+- A first intro to an investor may offer or ask for a length of time the skill offers or asks for, so "could I send you 6 weeks of updates?" passes the check on made up figures. Nothing else in a skill does. An amount, a percentage or a count there may be a worked example, an old metric or a line about what never to say, and only the deck says which are true now. So may a length of time that is a claim ("we have 18 months of runway"), so the skill's line and the draft's sentence both have to read as an offer or an ask. Code looks for what an offer looks like, not for what a claim looks like: wording it doesn't know costs a plain intro, never a wrong claim. What is left is a claim made inside an offer with the very length the skill offers, or one the skill itself words like an offer ("we reply to customers within 5 minutes"). An intro to someone who can introduce the founder still asks for the introduction, and the skill's ask goes in the words they forward. Terms are refused whatever the skill says. An intro that fails a check becomes the plain one, which followed no skill, and the panel names the skill the refused one had, with Not for this beside it. Follow-ups follow none.
+- The app tells Vizzy which jobs have a writer that reads skills, in the list Vizzy already fetches. For those Vizzy leaves the skill to the writer and says from the tool's reply which one the draft followed; for words it writes itself it still loads the skill. This is part of the list's rev, so the switch changes what Vizzy says with no deploy of it.
+- Each use is kept with the job, the time and the tokens, like Vizzy's (ADR-0050), for the testing lab.
+- One switch, `BRAND_SKILLS_WRITERS_ENABLED`, which needs `BRAND_SKILLS_ENABLED`. With it off every prompt is the same as before, letter for letter.
+
+**Why not use ticks alone.** A job is broad and a skill is narrow. Ticks alone would put a skill for restock posts on every post.
+
+**Why not pick by similar words, or by embeddings.** "Use when" often says when a skill doesn't fit, and similar words match that part just as well as the rest.
+
+**Why not give the writers a tool to load a skill, as Vizzy has.** Each writer would become a loop of several calls, slower and harder to hold to a deadline, to choose from a list that is nearly always short.
+
+**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Articles, posts, newsletters, emails, journeys and first intros follow skills; pages, decks, investor updates and follow-ups don't yet. A one off email's draft lives only on the screen, so only its use is kept and it can't be compared with what was sent. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
+
+---
+
 ## ADR-0058 · A brand's own figures go into an article by reference: a person approves the number, and no model ever writes it (2026-12-28)
 
 **Context.** What makes an article worth reading, and worth citing, is a number nobody else has, and a brand's connected product already sends YouGrow the events behind some. A model told such a number can round it, attach it to the wrong claim or make up one beside it. A total can also say something about one person when few are behind it, and a brand may not want a number out at all. Work task 72.
@@ -3265,7 +3404,8 @@ Decision, behind the same `GITHUB_APP_LINK_ENABLED` (no new switch):
   either path, and not for a brand with no connection, since it could reach repositories no
   brand's admin checked (`github_connection_read_failed`, `github_token_failed`). A Job
   without the app keeps the static fallback, as a self-hosted copy that clones with one token
-  does today.
+  does today. Since 2026-12-28 that fallback is for the copy's main brand alone: the app marks
+  that brand's runs with `USE_COPY_GIT_TOKEN`, and no other run gets the token.
 - **Past 500.** GitHub takes at most 500 `repository_ids` for one token, and the listing reads
   the first 500. The list keeps the first 500 GitHub lists and is marked `capped`; the rest are
   held back and the line adds "YouGrow reads at most 500 repositories from one GitHub
@@ -5355,7 +5495,24 @@ accepted those departures on 26 Nov):
     moved tasks new refs from the target's counter with a change row, and a brand on its own
     brings what it kept under `org_<tenantId>`. The repoint carries on from where a stopped run
     left off, and a move tries it again before warning. An organisation a move takes past 5,000
-    tasks keeps them all; the list names the region it can't show in full.
+    tasks keeps them all; the list names the region it can't show in full. Amended 30 Dec 2026: a
+    move used to leave the rest behind when its tries failed, or its server stopped, and taking the
+    id up again erased it. Now the move's own transaction notes on the brand's record which
+    organisation it left (`workLeft`), and a job on the lifecycle tick (`src/lib/work/moves.ts`)
+    looks through each once, 5 minutes on, after a move that went well too, since a page that was
+    open may have written there. The owner is told when some is still on its way. The tasks go first,
+    and then their plans and their rows of the Log, a few hundred tasks at a time. These are looked
+    for by the task they are about, wherever they are kept, so a run that stops leaves none behind
+    that a later run wouldn't find. Until a brand's Work has gone, only an owner of the organisation
+    it left sees it there: everybody else sees their own brand's. Before an id is taken up again,
+    what is there for a brand that is somewhere else goes to that brand first. It is noted on that
+    brand's record like a move's, so the job takes the rest where this stops part way. An id is left
+    as it is while some of that can't go, while another brand's record names it, and for the first 5
+    minutes after a brand left it, when a move may still be writing there. Move out and move-brand
+    then give the brand a new id. A new brand, and one the backfill comes to, stays without an
+    organisation, and move-brand gives it one. One taker at a time clears an id: the organisation
+    says who and until when (`clearing`, 10 minutes), because a second would erase what the first had
+    just brought there.
 13. **Registry lines.** Ontology types `work_task` and `work_log` (home organisation, personal
     team, search none), the rule lines `work_check_due` (none), `work_ready` and
     `work_measure_kind` (gaps, revisit 2027-05-01), `vizzy_chat` moved from none to a gap, and the
@@ -8596,6 +8753,12 @@ Decision (engine move D1–D6, one PR, every part behind a flag off in prod):
   lifecycle) with rehearsal in shadow, a switch with no backfill, a drain that
   retires the original journey, and rollback; a pilot list
   (`WAITLIST_ENGINE_PILOT_TENANTS`, `*` = everyone); the zero-double-send check.
+  Amended 30 Dec 2026: rollback turns nothing on. A retired original comes back
+  as the launch's emails are on the lifecycle engine, so on only where those
+  reach real people, and one nobody ever published stays a draft (drafts no
+  longer retire). Whoever is still part way on the lifecycle engine is paused
+  and let go from that journey's own page, which the launch links to, and a
+  rehearsal waits until nobody is.
 - **D6** — retirement as a switch, not a deletion: `WAITLIST_LEGACY_EDITOR`
   (`read_only`, then `retired`) once every launch has moved and drained and 30
   days have passed. The original engine keeps sending whatever is queued, and

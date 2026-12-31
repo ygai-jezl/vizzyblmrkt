@@ -1,3 +1,4 @@
+import { STOPPED_AS_IT_WENT, STOPPED_WHEN_DUE } from "@/lib/brands/notSent";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { InviteWave } from "@/lib/types/invite";
@@ -54,21 +55,27 @@ export interface WaveProgress {
   signedUp: number;
   activated: number;
   skipped: number;
+  /** Of the skipped, those due while the brand was stopped: a new wave can invite them. */
+  stopped: number;
+  /** Of the skipped, those on their way as the brand stopped, so they may have gone out. A new wave can invite them too. */
+  unsure: number;
   failed: number;
 }
 
 async function waveProgress(ctx: TenantContext, waveId: string, db?: FirestoreLike): Promise<WaveProgress> {
   const inv = forTenant(ctx, db).invites;
   const w = ["waveId", "==", waveId] as const;
-  const [queued, invited, signedUp, activated, skipped, failed] = await Promise.all([
+  const [queued, invited, signedUp, activated, skipped, stopped, unsure, failed] = await Promise.all([
     inv.count([[...w], ["status", "==", "queued"]]),
     inv.count([[...w], ["invited", "==", true]]),
     inv.count([[...w], ["signedUp", "==", true]]),
     inv.count([[...w], ["activated", "==", true]]),
     inv.count([[...w], ["status", "==", "skipped"]]),
+    inv.count([[...w], ["status", "==", "skipped"], ["skipReason", "==", STOPPED_WHEN_DUE]]),
+    inv.count([[...w], ["status", "==", "skipped"], ["skipReason", "==", STOPPED_AS_IT_WENT]]),
     inv.count([[...w], ["status", "==", "failed"]]),
   ]);
-  return { queued, invited, signedUp, activated, skipped, failed };
+  return { queued, invited, signedUp, activated, skipped, stopped, unsure, failed };
 }
 
 /** Everything the Invites page needs: the lock, eligible products, the funnel, and recent waves with progress. */

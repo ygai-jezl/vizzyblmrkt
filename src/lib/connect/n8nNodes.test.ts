@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { seedBrand } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { __resetConnectionCaches } from "./connectionAuth";
@@ -140,6 +141,7 @@ const OWN = { id: "={{ $json.user_id }}", email: "={{ $json.email }}", name: "={
 /** One brand's product, and its API as n8n's HTTP Request sees it. */
 async function yougrow(password?: string) {
   const db = new FakeFirestore();
+  seedBrand(db, ctx.tenantId, { region: ctx.region });
   const { connection, secret } = await createConnection(ctx, { name: "Fernhill Plant Care", kind: "custom" }, db);
   const calls: Array<{ method: string; path: string; body: Json | null; status: number }> = [];
   /** What happens while a call waits for an answer that never comes: one for each call that fails. */

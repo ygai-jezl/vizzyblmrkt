@@ -1,7 +1,7 @@
 import { getDb, isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import type { FirestoreLike, QueryLike } from "./types";
-import { WORK_KEY_ID, WORK_KEY_LIMITS, WorkKeySchema, type WorkKey, type WorkKeyDay, type WorkKeyDayCounter, type WorkKeyInput, type WorkKeyRevokeWhy } from "@/lib/work/keys/types";
+import { keyPermissions, WORK_KEY_ID, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, WorkKeySchema, type WorkKey, type WorkKeyDay, type WorkKeyDayCounter, type WorkKeyInput, type WorkKeyRevokeWhy } from "@/lib/work/keys/types";
 import { revokedMarkOf } from "@/lib/work/keys/token";
 
 /**
@@ -236,14 +236,22 @@ export async function noteWorkKeyHook(id: string, hook: WorkKey["hook"], db?: Fi
 
 /**
  * A person's live connection for one app in one brand (Sign in with YouGrow, website builder 9),
- * or null: an app that connects its second server joins the connection it already has. Read by
- * equality on `userId`, then picked in memory, so no index.
+ * or null: an app that connects its second server joins the connection it already has. `builder` is the
+ * app builder signing in, or null: a connection made for a builder's AI is found only by that AI's next
+ * sign in, and any other sign in finds only the rest (Work task 85). Read by equality on `userId`, then
+ * picked in memory, so no index.
  */
-export async function findSignInConnection(userId: string, client: string, brandId: string, now: Date, db?: FirestoreLike): Promise<WorkKey | null> {
+export async function findSignInConnection(userId: string, client: string, brandId: string, now: Date, db?: FirestoreLike, builder: string | null = null): Promise<WorkKey | null> {
   const mine = await listWorkKeysByUser(userId, db);
   return (
     mine.find(
-      (k) => k.signIn?.client === client && k.brandId === brandId && k.revokedAt === null && k.hash !== "" && Date.parse(k.expiresAt) > now.getTime(),
+      (k) =>
+        k.signIn?.client === client &&
+        (k.signIn.builder ?? null) === builder &&
+        k.brandId === brandId &&
+        k.revokedAt === null &&
+        k.hash !== "" &&
+        Date.parse(k.expiresAt) > now.getTime(),
     ) ?? null
   );
 }
@@ -269,12 +277,21 @@ export async function endSignInTokens(id: string, server: "sites" | "work" | nul
   });
 }
 
+/** What a person allows a connection they already have: one more server, the access they chose, and Products when they were asked. */
+export interface SignInReach {
+  server: "sites" | "work";
+  access: WorkKey["access"];
+  /** Ticked or not; left out when nobody was asked, and the connection then keeps what it has. */
+  products?: boolean;
+}
+
 /**
- * Widen a live connection to another server, and set its access to what its person chose this
- * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
- * no such connection.
+ * Widen a live connection to another server, and set its access and Products to what its person
+ * chose this time. What it opens is worked out from the record inside the transaction, so another
+ * Allow at the same moment can't put back what this one took away. Only a connection changes, never a
+ * key; a revoked one is left as it was. Null when there is no such connection.
  */
-export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "permissions" | "access">, db?: FirestoreLike): Promise<WorkKey | null> {
+export async function widenSignInConnection(id: string, reach: SignInReach, db?: FirestoreLike): Promise<WorkKey | null> {
   checkId(id);
   const ref = controlDb(db).collection(WORK_KEYS).doc(id);
   const store = controlDb(db);
@@ -282,7 +299,9 @@ export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "pe
     const snap = await txn.get(ref);
     const key = snap.exists ? parsed(id, snap.data()) : null;
     if (!key || !key.signIn || key.revokedAt !== null || key.hash === "") return null;
-    const next = WorkKeySchema.safeParse({ ...key, permissions: reach.permissions, access: reach.access });
+    const held = keyPermissions(key);
+    const permissions = WORK_KEY_PERMISSIONS.filter((p) => (p === "products" && reach.products !== undefined ? reach.products : p === reach.server || held.includes(p)));
+    const next = WorkKeySchema.safeParse({ ...key, permissions, access: reach.access });
     if (!next.success) throw new TenantValidationError("bad_work_key:reach");
     txn.update(ref, { permissions: next.data.permissions, access: next.data.access });
     return next.data;

@@ -1,8 +1,10 @@
 /**
- * Where a signup came from, for Insights (nav v2 phase 4). Content links aren't
- * tagged automatically yet, so this is an ESTIMATE from UTM tags and the referring
- * site — and says so wherever it's shown. One rule table drives both the in-app
- * classifier and the BigQuery CASE expression, so the two can't drift. Pure.
+ * Where a signup came from, for Insights (nav v2 phase 4). A brand can have the links
+ * in what it sends tagged (LINK_TAGS_ENABLED, src/lib/linkTags), but a tag is lost when
+ * a visitor changes page first and other links have none, so this is an ESTIMATE from
+ * UTM tags and the referring site — and says so wherever it's shown. One rule table
+ * drives both the in-app classifier and the BigQuery CASE expression, so the two can't
+ * drift. Our own tags use its words: X is x.com, since a plain x matches nothing here. Pure.
  */
 
 export type SourceClass = "referral" | "linkedin" | "x" | "newsletter" | "other_content" | "search" | "direct";
@@ -54,6 +56,11 @@ export const SOURCE_LABEL: Record<SourceClass, string> = {
   ...(Object.fromEntries(SOURCE_RULES.map((r) => [r.key, r.label])) as Record<Exclude<SourceClass, "direct">, string>),
   direct: "Direct or unknown",
 };
+
+/** A row's name. With link tags on (LINK_TAGS_ENABLED) a journey's emails say email too, so the newsletter row holds both. */
+export function sourceLabel(key: SourceClass, linkTags: boolean): string {
+  return linkTags && key === "newsletter" ? "Newsletters and emails" : SOURCE_LABEL[key];
+}
 
 export const CONTENT_SOURCES = new Set<SourceClass>(SOURCE_RULES.filter((r) => r.content).map((r) => r.key));
 

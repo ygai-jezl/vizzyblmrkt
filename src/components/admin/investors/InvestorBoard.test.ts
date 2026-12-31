@@ -143,6 +143,10 @@ describe("moving a card", () => {
     // Passed is no longer quiet nor past its next step.
     expect(passed.totals).toEqual({ people: 3, quiet: 0, nextStepPast: 0, capped: false });
 
+    // Still in play, 16 days since their Last touch: quiet on a board that goes by 14 days, not by 21.
+    expect(movedCard(b, PRIYA, "opt_contact1").due).toEqual(["quiet", "next_step"]);
+    expect(movedCard({ ...b, quietAfterDays: 21 }, PRIYA, "opt_contact1").due).toEqual(["next_step"]);
+
     // Leave it blank: no reason. Leaving Passed clears it.
     expect(movedCard(b, PRIYA, "opt_passed01", null).passReason).toBeNull();
     const back = movedCard(passed, moved, "opt_research");

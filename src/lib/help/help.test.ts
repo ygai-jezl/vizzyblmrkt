@@ -86,17 +86,20 @@ import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
 import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
 import { INTRO_WORDS, PRIVACY_LINE, SAID_MESSAGES } from "@/lib/raise/said/words";
-import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
+import { BOARD_WORDS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
 import { FOLLOWUP_EXPIRY_DAYS } from "@/lib/raise/pipeline/followups";
 import { PERSON_ONLY_HEADERS } from "@/lib/crm/paste/columns";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
+import { RESULT_WORDS } from "@/lib/results/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { STYLE_OFFER_WORDS } from "@/lib/content/imageStyle/offerWords";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
+import { CUTOFF_WORDS, offerTitle } from "@/lib/connectors/signals/cutoffWords";
+import { REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
@@ -359,10 +362,14 @@ vi.hoisted(() => {
   process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
+  // Lovable's AI signs in: its section on Grow your Lovable app, and its lines on Work keys and Connect an AI app (Work task 85).
+  process.env.LOVABLE_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
   process.env.CONSENT_WORDING_ENABLED = "true";
+  // Link tags (Work task 82): their sections on Write and schedule and Email sending, and the messages they quote.
+  process.env.LINK_TAGS_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
   // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.
@@ -474,6 +481,8 @@ function isAppMessage(message: string): boolean {
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
+  // One number's line for an action an app has never sent, built with a made-up name.
+  if (message === RESULT_WORDS.neverSent("Your app")) return true;
   // The rules card's line when a read of the recorded chats failed, built with a made-up day.
   if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
@@ -576,6 +585,8 @@ describe("the help pages", () => {
       // SITES_MORE_EDITORS_ENABLED is on, so the two are never listed together:
       // build-in-your-editor.test.ts checks its listing with the switch on.
       if (p.slug === "build-in-your-editor") continue;
+      // See what moved needs the Insights page, whose nav switches stay off here: brandResultSwitch.test.ts checks its listing.
+      if (p.slug === "see-what-moved") continue;
       expect(index).toContain(`https://app.example.com${p.path}.md`);
     }
   });
@@ -817,7 +828,7 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "close", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
   });
@@ -1494,13 +1505,13 @@ describe("Connected data", () => {
     const text = collected(true);
     expect(text).toContain("## Collected numbers");
     expect(text).toContain("keeps them 90 days in your brand's region");
-    expect(text).toContain("Collected once a day and kept 90 days in your brand's region; Disconnect deletes them. Search Console finishes a day 2 to 3 days later. Each day keeps the top 500 pages and the top 500 searches.");
+    expect(text).toContain("Collected once a day and kept 90 days in your brand's region. An article's own totals stay with it. Disconnect deletes them all. Search Console finishes a day 2 to 3 days later. Each day keeps the top 500 pages and the top 500 searches.");
     expect(text).toContain("Each day keeps the zone's totals. Visits by people reach back about 31 days, and older days count all traffic.");
     expect(text).toMatch(/^\| Filling 90 days: 34 of 90 \|/m);
     expect(text).toContain("Disconnect deletes everything YouGrow collected for a connection, at once, whatever any switch says.");
     // What else goes for Search Console, in the product's own words: the Freshness card, Review's list and Next up.
     expect(text).toContain(COLLECT_HELP.erase);
-    expect(COLLECT_HELP.erase).toContain("For Search Console, both also take its figures off article Freshness cards and out of Articles due a refresh, and drop the Next up picks that weighed them.");
+    expect(COLLECT_HELP.erase).toContain("For Search Console, both also take its figures off article Freshness cards, past refreshes and Articles due a refresh, and drop the Next up picks that weighed them.");
     expect(text).toContain("Data sources that need you");
     const off = collected(false);
     expect(off).not.toContain("Collected numbers");
@@ -1849,6 +1860,7 @@ describe("Search", () => {
 });
 
 describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
   const connected = (connectorsCollect: boolean, connectorSignals: boolean, connectorsChat = true) =>
     docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsChat, connectorsCollect, connectorSignals }), "https://app.example.com");
   const review = (connectorsCollect: boolean, connectorSignals: boolean) =>
@@ -1873,6 +1885,17 @@ describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
     expect(dashesIn(line)).toEqual([]);
     expect(aiTellsIn(line)).toEqual([]);
     expect(page(false)).not.toContain("YouGrow keeps which they did");
+  });
+
+  it("says an article's totals outlive its days, and what deletes them, only while results are kept (RULE_RESULTS_KEPT_ENABLED)", () => {
+    const page = (resultsKept: boolean) =>
+      docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsCollect: true, connectorSignals: true, picksKept: true, resultsKept } as HelpBodyProps), "https://app.example.com");
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const on = page(true);
+    expect(on).toContain("YouGrow adds up what each live article got from Search Console before they do");
+    expect(on).toContain("Disconnect and Change property delete these too, and what your team did about articles that were losing clicks.");
+    expect(page(false)).toContain("Disconnect and Change property delete these too.");
+    expect(page(false)).not.toContain("adds up what each live article got");
   });
 
   it("lists What your numbers suggest in Review, with Plan an article and Dismiss, only while both are on", () => {
@@ -2375,6 +2398,78 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
   });
 });
 
+describe("What each article got from Google, and why it was due (RULE_RESULTS_KEPT_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const clean = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says what is added up, when, what a missing day is and what deletes it, only while it is kept", () => {
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const on = md("write-and-schedule", { resultsKept: true });
+    const from = on.indexOf("## What each article got from Google");
+    expect(from).toBeGreaterThan(-1);
+    const part = on.slice(from, on.indexOf("\n## ", from + 3));
+    for (const said of ["days 1 to 28 after it went live, days 29 to 56, and days 57 to 90", "from the day your page shows a refresh", "A missing day is never counted as zero", "They say what happened, not why", "its numbers show as not known", "when you delete the article or its programme, or when Search Console is disconnected"]) expect(part).toContain(said);
+    clean(part);
+    expect(md("write-and-schedule", { resultsKept: false })).not.toContain("What each article got from Google");
+  });
+
+  it("adds articles due a refresh and quiet follow-ups to what your team picks, in both layouts", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = md("what-yougrow-learned", { ...layout, picksKept: true, resultsKept: true });
+      for (const said of ["whether your team changed something or found nothing to change, by why it was due", "never which investor. For the newest 50 raised because they went quiet", "Search Console suggestions, articles due a refresh and investor follow-ups", "deletes the numbers kept from it, and what your team did about articles with fewer clicks."]) expect(on, JSON.stringify(layout)).toContain(said);
+      clean(on);
+      const off = md("what-yougrow-learned", { ...layout, picksKept: true, resultsKept: false });
+      expect(off).not.toContain("by why it was due");
+      expect(off).toContain("deletes the numbers kept from it.");
+    }
+  });
+});
+
+describe("Fixed rules a brand may move (Work task 53)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  /** What a page says only with the switch on: checked for house style. */
+  const added = (slug: string, prop: string, props: Record<string, boolean> = {}) => {
+    const off = new Set(md(slug, { ...props, [prop]: false }).split("\n"));
+    const lines = md(slug, { ...props, [prop]: true }).split("\n").filter((l) => !off.has(l));
+    for (const line of lines) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+    return lines.join("\n");
+  };
+
+  it("says what Review's offer of another number does, and where to put it back, in the screens' own words", () => {
+    const review = added("review-and-approvals", "signalCutoffs", { connectorsCollect: true, connectorSignals: true });
+    for (const w of [offerTitle("rising_search", { from: 50, to: 100 }), `**${CUTOFF_WORDS.take(100)}**`, `**${CUTOFF_WORDS.keep(50)}**`, `**${CUTOFF_WORDS.back}**`, `1 in ${LOOP_RULES.cutoffStillShown} of the smaller ones still shows`, `answered ${LOOP_RULES.offerRest} more`]) expect(review).toContain(w);
+    const connected = added("connected-data", "signalCutoffs", { connectorsCollect: true, connectorSignals: true });
+    for (const w of [`**${CUTOFF_WORDS.heading}**`, `**${CUTOFF_WORDS.back}**`, "it stays if you disconnect"]) expect(connected).toContain(w);
+  });
+
+  it("says when a reason is offered as look soon, which ones, and what stays due", () => {
+    for (const n of ["NEXT_PUBLIC_BLOG_DATES_ENABLED", "NEXT_PUBLIC_BLOG_FRESHNESS_ENABLED"]) vi.stubEnv(n, "true");
+    const write = added("write-and-schedule", "refreshReasons");
+    for (const w of [`When ${LOOP_RULES.reasonNothing.nothing} of the last ${LOOP_RULES.reasonNothing.of} articles`, `**${REASON_WORDS.move}**`, `**${REASON_WORDS.keep}**`, "losing clicks, old figures, a competitor's new points and a newer source", "A link that no longer opens is always due now"]) expect(write).toContain(w);
+  });
+
+  it("says who sets Quiet after, to what, and what a longer one clears, and says 14 days alone without it", () => {
+    const board = added("investors-and-funding", "quietAfter", { raiseFollowUps: true });
+    for (const w of [`**${QUIET_WORDS.label}** to 7, 14, 21 or 30 days`, `${LOOP_RULES.quietDismissed.dismissed} of the last ${LOOP_RULES.quietDismissed.of} follow-ups`, `**${QUIET_WORDS.take(21)}**`, `**${QUIET_WORDS.keep(14)}**`, "clears the follow-ups in Review that came up sooner", "14 or more days ago, or as many as your Quiet after says, or"]) expect(board).toContain(w);
+    const off = md("investors-and-funding", { raiseFollowUps: true, quietAfter: false });
+    expect(off).not.toContain(QUIET_WORDS.label);
+    expect(off).toContain("someone in a stage in play has a Last touch 14 or more days ago, or");
+    expect(off).toContain("Quiet means in a stage in play with a Last touch 14 or more days ago. Past their next step date");
+    expect(added("review-and-approvals", "quietAfter", { raiseFollowUps: true })).toContain("quiet for 14 days, or as long as your [Quiet after]");
+    expect(md("review-and-approvals", { raiseFollowUps: true, quietAfter: false })).toContain("quiet for 14 days, or whose next step date has passed");
+  });
+});
+
 describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
   const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
   const section = (text: string, heading: string) => {
@@ -2590,10 +2685,15 @@ describe("Choices that teach (Work task 54)", () => {
     imagePicks: "The style of an image.",
     notesRemovedRest: "Your team's notes.",
     linesTurnedDown: "AI lines in journey emails.",
+    signalCutoffs: "How big a number a suggestion needs.",
+    refreshReasons: "What makes an article due a refresh.",
+    quietAfter: "When an investor has gone quiet.",
   } as const;
+  /** The ones that ask an admin before anything changes; kinds and notes move by themselves. */
+  const ASKS = ["imagePicks", "linesTurnedDown", "signalCutoffs", "refreshReasons", "quietAfter"];
   const REPEATS = "Choices your team repeats";
   const only = (...on: Array<keyof typeof COUNTED>) => Object.fromEntries(Object.keys(COUNTED).map((k) => [k, on.includes(k as keyof typeof COUNTED)]));
-  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown");
+  const everywhere = only("kindLearning", "imagePicks", "notesRemovedRest", "linesTurnedDown", "signalCutoffs", "refreshReasons", "quietAfter");
 
   it("says on What YouGrow learned what is learned by counting, a line for each place that is on, in both layouts", () => {
     for (const layout of LAYOUTS) {
@@ -2604,8 +2704,7 @@ describe("Choices that teach (Work task 54)", () => {
         expect(one).toContain("by counting what your team picks, with no AI");
         expect(one).toContain("Only the newest choices count");
         for (const [other, line] of Object.entries(COUNTED)) expect(one.includes(`**${line}**`), `${place}: ${line}`).toBe(other === place);
-        // Kinds and notes move by themselves; a setting never does.
-        expect(one.includes("A setting never changes by itself")).toBe(place === "imagePicks" || place === "linesTurnedDown");
+        expect(one.includes("A setting never changes by itself"), place).toBe(ASKS.includes(place));
         plain(one);
       }
       const all = page(everywhere);
@@ -2622,8 +2721,12 @@ describe("Choices that teach (Work task 54)", () => {
     const hrefs = (props: Record<string, boolean>) => elements(HELP_BODIES["what-yougrow-learned"]!({ loops: true, imageVersions: true, ...props })).map((e) => String(e.props.href ?? ""));
     const before = new Set(hrefs(only()));
     const added = hrefs(everywhere).filter((h) => h.startsWith("/") && !before.has(h));
-    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines"]);
-    for (const href of added) expectHelpPath(href, "/help/what-yougrow-learned");
+    expect(added).toEqual(["/help/work#measure", "/help/your-brand#image-style", "/help/your-brand#seen", "/help/review-and-approvals#ai-lines", "/help/review-and-approvals#numbers", "/help/write-and-schedule#freshness", "/help/investors-and-funding#quiet-after"]);
+    // The Quiet after section is there while its switch is on, as this link is.
+    const sections = (props: HelpBodyProps) => elements(HELP_BODIES["investors-and-funding"]!(props)).filter((e) => e.type === H2).map((e) => e.props.id);
+    expect(sections({ quietAfter: true })).toContain("quiet-after");
+    expect(sections({ quietAfter: false })).not.toContain("quiet-after");
+    for (const href of added.filter((h) => !h.endsWith("#quiet-after"))) expectHelpPath(href, "/help/what-yougrow-learned");
   });
 
   it("names, under what your team picks, the choices that are counted beside the ones Vizzy learns from", () => {
@@ -2632,7 +2735,7 @@ describe("Choices that teach (Work task 54)", () => {
       expect(kept(only("notesRemovedRest"))).toContain("YouGrow counts the notes your team takes out, as above. Nothing learns from the other choices yet.");
       const all = kept({ ...everywhere, angleLearning: true, whatsNewPicksLearning: true });
       expect(all).toContain(
-        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out and the AI lines your team swaps or skips, as above. Nothing learns from the other choices yet.",
+        "Vizzy learns from the pull requests your team ticks, the angles your team turns down or changes and the styles an admin dismisses, as above. YouGrow counts the kinds of win your team sets, the image styles your team picks, the notes your team takes out, the AI lines your team swaps or skips, the Search Console suggestions your team uses or dismisses, the articles due a refresh that needed no change and the follow-ups for someone quiet that your team dismisses, as above. Nothing learns from the other choices yet.",
       );
       expect(all).not.toContain("Nothing learns from these choices yet.");
       plain(all);

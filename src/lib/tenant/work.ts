@@ -2,21 +2,22 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
-import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
+import { ifRegionIsHere, provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
 import { allocateWorkRefs, deleteWorkRefs } from "./workRefs";
 import { organisationIdFor, organisationMembership } from "./organisations";
 import { countAgentDecision } from "@/lib/loops/decisions";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
-import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
+import { changeWorkSession, eraseWorkSessionsIn, repointBrandSessions, unlinkTaskSessions, WORK_SESSION_NOTES, WORK_SESSIONS, type DroppedStream } from "./workSessions";
 import { WORK_SHIP_PATHS } from "./workShipPaths";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
+import type { WorkSession } from "@/lib/work/sessions/types";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
-import { ShipRowSchema, type ShipRow } from "@/lib/work/shipPath/types";
+import { ShipRowSchema, type ShipRepo, type ShipRow } from "@/lib/work/shipPath/types";
 import {
   DELIVERY_TOOLS,
   DeliverySchema,
@@ -819,6 +820,11 @@ async function allPages(build: () => QueryLike, limit: number = WORK_LIMITS.task
   return out;
 }
 
+/** Every row of an equality read in one region, however many there are, with only these fields of each. */
+function everyRow(query: QueryLike, ...fields: string[]): Promise<Array<{ id: string; data: Record<string, unknown> }>> {
+  return allPages(() => (fields.length && query.select ? query.select(...fields) : query), Number.MAX_SAFE_INTEGER);
+}
+
 /** Read every provisioned region, or only `regions`, naming the ones that didn't answer and the ones that gave all a read takes. */
 async function acrossRegions<T>(read: (region: Region) => Promise<RegionRead<T>>, regions: readonly Region[] = provisionedRegions()): Promise<WorkRead<T>> {
   const settled = await Promise.allSettled(regions.map((r) => read(r)));
@@ -990,6 +996,16 @@ export async function countWorkTasks(organisationId: string, stores: WorkStores 
     return { rows: [snap.data().count], unreadable: 0 };
   });
   return { count: r.rows.reduce((a, b) => a + b, 0), unanswered: r.unanswered };
+}
+
+/** Whether the organisation has tasks for its whole business, open or done, in any region. Null: not seen, and a region didn't answer. */
+export async function hasWholeBusinessTasks(organisationId: string, stores: WorkStores = {}): Promise<boolean | null> {
+  const found = await acrossRegions(async (region) => {
+    const snap = await regionStore(region, stores).collection(WORK_TASKS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", null).limit(1).get();
+    return { rows: snap.docs.map((d) => d.id), unreadable: 0 };
+  });
+  if (found.rows.length > 0) return true;
+  return found.unanswered.length > 0 ? null : false;
 }
 
 /**
@@ -1278,9 +1294,9 @@ export async function deferWorkDeliveries(region: Region, ids: readonly string[]
   const store = regionStore(region, stores);
   const wanted = [...new Set(ids)].filter((id) => WORK_TASK_ID.test(id));
   let moved = 0;
-  for (let i = 0; i < wanted.length; i += ROW_READS_AT_ONCE) {
+  for (let i = 0; i < wanted.length; i += AT_ONCE) {
     const done = await Promise.all(
-      wanted.slice(i, i + ROW_READS_AT_ONCE).map(async (id) => {
+      wanted.slice(i, i + AT_ONCE).map(async (id) => {
         try {
           await taskRef(store, id).update({ deliveryNextAt: nextAt });
           return true;
@@ -1524,15 +1540,20 @@ export interface WorkEraseCounts {
   refs: boolean;
 }
 
-/** Delete every document of one organisation in one collection, a page at a time. */
-async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, organisationId: string): Promise<number> {
+/** Throws once the organisation's id isn't the caller's to clear any more. Asked before each page that goes. */
+export type StillMine = () => Promise<void>;
+
+/**
+ * Delete every document of one organisation in one collection, a page at a time. One by one, not in a
+ * transaction: Firestore takes 10 MiB in one at most, and a page of long plans is more.
+ */
+async function deleteAllWhere(col: () => CollectionLike, organisationId: string, still: StillMine): Promise<number> {
   let n = 0;
   for (;;) {
+    await still();
     const page = await col().where(ORG_FIELD, "==", organisationId).limit(PAGE).get();
     if (page.empty) break;
-    await store.runTransaction(async (txn) => {
-      for (const d of page.docs) txn.delete(col().doc(d.id));
-    });
+    await Promise.all(page.docs.map((d) => col().doc(d.id).delete()));
     n += page.docs.length;
   }
   return n;
@@ -1544,29 +1565,33 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
  * task counter. Run when an empty organisation id is taken up again (Connectors 3's take up: a new
  * brand, the backfill, move-brand --to new and Move out), so the new owners start with no Work,
  * whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a take up
- * never goes ahead on silence.
+ * never goes ahead on silence. One this copy has no database in keeps nothing (ifRegionIsHere).
+ * `still` throws when somebody else has taken the id meanwhile: what is there by now is theirs.
  */
-export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
+export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}, still: StillMine = async () => {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
   const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: false };
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
-      const store = regionStore(region, stores);
-      out.tasks += await deleteAllWhere(store, () => store.collection(WORK_TASKS), organisationId);
-      out.rows += await deleteAllWhere(store, () => store.collection(WORK_LOG), organisationId);
-      out.plans += await deleteAllWhere(store, () => store.collection(WORK_PLANS), organisationId);
-      const parts = transcriptStoreOf(stores);
-      const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
-      out.sessions += sessions.sessions;
-      out.sessionNotes += sessions.notes;
-      out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
+      await ifRegionIsHere(undefined, async () => {
+        const store = regionStore(region, stores);
+        out.tasks += await deleteAllWhere(() => store.collection(WORK_TASKS), organisationId, still);
+        out.rows += await deleteAllWhere(() => store.collection(WORK_LOG), organisationId, still);
+        out.plans += await deleteAllWhere(() => store.collection(WORK_PLANS), organisationId, still);
+        const parts = transcriptStoreOf(stores);
+        const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId), still);
+        out.sessions += sessions.sessions;
+        out.sessionNotes += sessions.notes;
+        out.shipPaths += await deleteAllWhere(() => store.collection(WORK_SHIP_PATHS), organisationId, still);
+      });
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);
     }
   }
   if (failed.length) throw new Error(`work_erase_failed:${failed.join(",")}`);
+  await still();
   out.refs = await deleteWorkRefs(organisationId, stores.controlDb);
   if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes || out.shipPaths) {
     console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions, ${out.sessions} coding sessions with ${out.sessionNotes} notes and ${out.shipPaths} ship paths of ${organisationId} (by ${by.slice(0, 80)})`);
@@ -1580,8 +1605,100 @@ function moveWho(by: string): WorkWho {
   return by.startsWith("script:") || by === "system" ? { kind: "system", id } : { kind: "person", id };
 }
 
-/** How many moved tasks have their rows read at once. */
-const ROW_READS_AT_ONCE = 8;
+/** How many reads or writes go at once. */
+const AT_ONCE = 8;
+/** How many tasks one query asks about: the most values Firestore's `in` takes. */
+const TASKS_A_QUERY = 30;
+/** How many numbers a move takes at once for the tasks it brings. */
+const NUMBERS_AT_ONCE = 50;
+
+/** The task a Log row or a plan is about, if any. */
+const aboutOf = (row: { data: Record<string, unknown> }): string | null => (typeof row.data.taskId === "string" ? row.data.taskId : null);
+
+/** These tasks as they are now, in whatever organisation: one that was deleted isn't among them. */
+async function tasksNow(store: FirestoreLike, ids: Iterable<string | null>): Promise<Map<string, { organisationId: unknown; brandId: unknown }>> {
+  const out = new Map<string, { organisationId: unknown; brandId: unknown }>();
+  const all = [...new Set(ids)].filter((id): id is string => id !== null);
+  for (let i = 0; i < all.length; i += AT_ONCE) {
+    for (const snap of await Promise.all(all.slice(i, i + AT_ONCE).map((id) => taskRef(store, id).get()))) {
+      const data = snap.exists ? snap.data() : undefined;
+      if (data) out.set(snap.id, { organisationId: data[ORG_FIELD], brandId: data.brandId ?? null });
+    }
+  }
+  return out;
+}
+
+/** A move of a brand's Work was told to stop before it was done. What it moved stays moved, and running it again carries on. */
+export class WorkMoveCutShortError extends Error {
+  constructor() {
+    super("work_move_cut_short");
+    this.name = "WorkMoveCutShortError";
+  }
+}
+
+/** Whether a move has had its time: asked before each piece of it. */
+type Enough = () => boolean;
+const carryOn = (enough: Enough | undefined): void => {
+  if (enough?.()) throw new WorkMoveCutShortError();
+};
+
+/** Do this for each, a few at once. When one fails, those that had started are waited for and no more start. */
+async function forEachFew<T>(items: readonly T[], enough: Enough | undefined, work: (item: T, i: number) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += AT_ONCE) {
+    carryOn(enough);
+    const done = await Promise.allSettled(items.slice(i, i + AT_ONCE).map((item, j) => work(item, i + j)));
+    const failed = done.find((d) => d.status === "rejected");
+    if (failed) throw failed.reason;
+  }
+}
+
+/** Put Log rows under another organisation, a page at a time. The numbers one listed were the other organisation's. */
+async function moveRows(store: FirestoreLike, ids: readonly string[], organisationId: string, enough?: Enough): Promise<void> {
+  for (let i = 0; i < ids.length; i += PAGE) {
+    carryOn(enough);
+    const page = ids.slice(i, i + PAGE);
+    await store.runTransaction(async (txn) => {
+      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: organisationId, shown: FieldValue.delete() });
+    });
+  }
+}
+
+/** Put plan versions under another organisation, one by one: a page of long ones is more than a transaction takes (10 MiB). */
+async function movePlans(store: FirestoreLike, ids: readonly string[], organisationId: string, enough?: Enough): Promise<void> {
+  await forEachFew(ids, enough, async (id) => void (await store.collection(WORK_PLANS).doc(id).update({ [ORG_FIELD]: organisationId })));
+}
+
+/** How many Log rows and plan versions were moved. */
+interface AboutTasks {
+  rows: number;
+  plans: number;
+}
+
+/**
+ * Take what is kept about these tasks, their plans and their Log rows, to the organisation the tasks are in,
+ * from wherever a move that stopped part way left it. A few hundred tasks at a time, each lot moved as soon as
+ * it is found: a run that is told to stop has got somewhere, however many tasks the brand has. Plans go first,
+ * so while anything about a task is left behind, some of its rows are, and by those it is found again.
+ */
+async function bringAfterTasks(store: FirestoreLike, taskIds: readonly string[], organisationId: string, enough?: Enough): Promise<AboutTasks> {
+  const out: AboutTasks = { rows: 0, plans: 0 };
+  const lots: string[][] = [];
+  for (let i = 0; i < taskIds.length; i += TASKS_A_QUERY) lots.push(taskIds.slice(i, i + TASKS_A_QUERY));
+  const strayed = async (kept: CollectionLike, some: readonly string[][]) => {
+    const found = await Promise.all(some.map((ids) => everyRow(kept.where("taskId", "in", ids), ORG_FIELD)));
+    return found.flat().flatMap((d) => (d.data[ORG_FIELD] === organisationId ? [] : [d.id]));
+  };
+  for (let i = 0; i < lots.length; i += AT_ONCE) {
+    carryOn(enough);
+    const some = lots.slice(i, i + AT_ONCE);
+    const [plans, rows] = await Promise.all([strayed(store.collection(WORK_PLANS), some), strayed(store.collection(WORK_LOG), some)]);
+    await movePlans(store, plans, organisationId, enough);
+    await moveRows(store, rows, organisationId, enough);
+    out.plans += plans.length;
+    out.rows += rows.length;
+  }
+  return out;
+}
 
 /**
  * After a brand moved from one organisation to another (move-brand, Bring in, Move out): its
@@ -1590,12 +1707,18 @@ const ROW_READS_AT_ONCE = 8;
  * move never changes a brand's region). Each task takes a new ref from the organisation it joins,
  * so two never share one, with change rows for its organisation and ref. Whole business tasks stay
  * with the organisation, and so do their rows, even those filed under the brand before a change of
- * brand. Equality reads only. Whatever WORK_ENABLED says.
+ * brand. Equality reads only, each to its end. Whatever WORK_ENABLED says.
  *
- * Safe to run again after it stopped partway (a transaction refused, a passing error): each step
- * reads what is still under the organisation it left. Tasks moved by an earlier run are found in
- * the organisation it joined, by brand, and any of their rows still under the one it left move
- * then. A second run with nothing left to move moves nothing.
+ * What is about a task is kept where the task is, whoever's it is by now: a task somebody gave to
+ * another brand after it had moved has its history sent after it.
+ *
+ * Safe to run again after it stopped partway (a transaction refused, a passing error, or `enough`
+ * saying its time is up, which throws WorkMoveCutShortError): each step reads what is still under
+ * the organisation it left. Tasks moved by an earlier run are found in the organisation it joined,
+ * by brand, and what is kept about them anywhere else, here or in one it left before, moves then.
+ * Everything found is moved before more is looked for, so a run that stops always leaves less for
+ * the next one. A second run with nothing left to move moves nothing. The move's note on the
+ * brand's record has the scheduled run do that (./workMoves.ts).
  *
  * Coding sessions never keep a workstream in flight that no one can reach: a session that stays
  * (made with another brand's key) loses its links to the tasks that moved, and a session that
@@ -1609,19 +1732,23 @@ export async function repointBrandWork(
   by: string,
   stores: WorkStores = {},
   now: Date = new Date(),
+  enough?: Enough,
 ): Promise<{ tasks: number; rows: number; plans: number; sessions: number }> {
   if (!fromOrganisationId || !toOrganisationId || fromOrganisationId === toOrganisationId) return { tasks: 0, rows: 0, plans: 0, sessions: 0 };
   if (!toOrganisationId.startsWith("org_")) invalid("toOrganisationId");
   const store = regionStore(brand.region, stores);
   const at = now.toISOString();
   const write: WorkWrite = { source: { who: moveWho(by), tool: "brand_move", session: null }, at, day: at.slice(0, 10) };
-  const docs = await allPages(() => store.collection(WORK_TASKS).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brand.tenantId));
+  const docs = await everyRow(store.collection(WORK_TASKS).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brand.tenantId));
   const { rows: tasks } = tasksOf(fromOrganisationId, docs);
   tasks.sort((a, b) => a.ref - b.ref);
   let moved = 0;
-  if (tasks.length) {
-    const first = await allocateWorkRefs(toOrganisationId, tasks.length, stores.controlDb, now);
-    for (const [i, t] of tasks.entries()) {
+  // A new number each, a few at a time: a run that stops leaves a small gap in them.
+  for (let from = 0; from < tasks.length; from += NUMBERS_AT_ONCE) {
+    carryOn(enough);
+    const some = tasks.slice(from, from + NUMBERS_AT_ONCE);
+    const first = await allocateWorkRefs(toOrganisationId, some.length, stores.controlDb, now);
+    await forEachFew(some, enough, async (t, i) => {
       const ref = first + i;
       const done = await store.runTransaction(async (txn) => {
         const snap = await txn.get(taskRef(store, t.id));
@@ -1636,59 +1763,121 @@ export async function repointBrandWork(
         return true;
       });
       if (done) moved += 1;
-    }
+    });
   }
   // The tasks that stay: every task still in the organisation in this region (whole business, or
   // tagged with another brand). Rows about them stay too, even those filed under this brand from
   // before a change of brand, so their history and decisions never leave the organisation.
-  const staying = new Set(
-    (await allPages(() => store.collection(WORK_TASKS).where(ORG_FIELD, "==", fromOrganisationId))).map((d) => d.id),
-  );
+  const staying = new Set((await everyRow(store.collection(WORK_TASKS).where(ORG_FIELD, "==", fromOrganisationId), "brandId")).map((d) => d.id));
   // The brand's tasks in the organisation it joined: those moved now, and those an earlier run
   // moved before it stopped, whose rows may still be under the organisation it left.
   const arrived = new Set([
     ...tasks.map((t) => t.id).filter((id) => !staying.has(id)),
-    ...(await allPages(() => store.collection(WORK_TASKS).where(ORG_FIELD, "==", toOrganisationId).where("brandId", "==", brand.tenantId))).map((d) => d.id),
+    ...(await everyRow(store.collection(WORK_TASKS).where(ORG_FIELD, "==", toOrganisationId).where("brandId", "==", brand.tenantId), "brandId")).map((d) => d.id),
   ]);
   // Sessions that stay with the organisation (another brand's key) lose their links to the tasks
   // that moved. Their open rows end here, before the task's rows are read, so they move with it.
-  await unlinkStayingSessions(brand.tenantId, fromOrganisationId, arrived, write, stores);
-  // Their rows: the brand's own, and every row of a task that moved (rows written before it named the brand).
-  const rowIds = new Set<string>();
-  for (const d of await allPages(() => store.collection(WORK_LOG).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brand.tenantId), 50_000)) {
-    const about = d.data.taskId;
-    if (typeof about === "string" && staying.has(about)) continue;
-    rowIds.add(d.id);
-  }
-  const ids = [...arrived];
-  const planIds = new Set<string>();
-  for (let i = 0; i < ids.length; i += ROW_READS_AT_ONCE) {
-    const pages = await Promise.all(
-      ids.slice(i, i + ROW_READS_AT_ONCE).map((id) => allPages(() => store.collection(WORK_LOG).where(ORG_FIELD, "==", fromOrganisationId).where("taskId", "==", id), 50_000)),
-    );
-    for (const page of pages) for (const d of page) rowIds.add(d.id);
-    // A moved task's plan versions go with it (at most 20 a step).
-    const plans = await Promise.all(ids.slice(i, i + ROW_READS_AT_ONCE).map((id) => allPages(() => store.collection(WORK_PLANS).where(ORG_FIELD, "==", fromOrganisationId).where("taskId", "==", id), 100)));
-    for (const page of plans) for (const d of page) planIds.add(d.id);
-  }
-  const rows = [...rowIds];
-  for (let i = 0; i < rows.length; i += PAGE) {
-    const page = rows.slice(i, i + PAGE);
-    await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId, shown: FieldValue.delete() });
-    });
-  }
-  const plans = [...planIds];
-  for (let i = 0; i < plans.length; i += PAGE) {
-    const page = plans.slice(i, i + PAGE);
-    await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_PLANS).doc(id), { [ORG_FIELD]: toOrganisationId });
-    });
+  await unlinkStayingSessions(brand.tenantId, fromOrganisationId, arrived, write, stores, enough);
+  // All that is about them: their plans, and their rows, those written before they named the brand too.
+  const about = await bringAfterTasks(store, [...arrived], toOrganisationId, enough);
+  // What the Log still has there for the brand. About a task that stays, it stays. About one that is
+  // somewhere else, it goes there, and so does the rest about that task. The rest is the brand's own.
+  const its = (await everyRow(store.collection(WORK_LOG).where(ORG_FIELD, "==", fromOrganisationId).where("brandId", "==", brand.tenantId), "taskId")).filter((d) => !staying.has(aboutOf(d) ?? ""));
+  for (let i = 0; i < its.length; i += PAGE) {
+    const page = its.slice(i, i + PAGE);
+    carryOn(enough);
+    const now = await tasksNow(store, page.map(aboutOf));
+    const own = page.filter((d) => !now.has(aboutOf(d) ?? "")).map((d) => d.id);
+    await moveRows(store, own, toOrganisationId, enough);
+    about.rows += own.length;
+    const there = new Map<string, string[]>();
+    for (const [id, task] of now) {
+      if (typeof task.organisationId !== "string" || task.organisationId === fromOrganisationId) continue;
+      there.set(task.organisationId, [...(there.get(task.organisationId) ?? []), id]);
+    }
+    for (const [organisationId, ids] of there) {
+      const sent = await bringAfterTasks(store, ids, organisationId, enough);
+      about.rows += sent.rows;
+      about.plans += sent.plans;
+    }
   }
   // The coding sessions made with a key in the brand, and their notes, keeping links only to the
   // tasks that moved. Their open workstreams on tasks that stayed end in the organisation they leave.
-  const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores));
-  return { tasks: moved, rows: rows.length, plans: plans.length, sessions: sessions.sessions };
+  const sessions = await repointBrandSessions(store, brand.tenantId, fromOrganisationId, toOrganisationId, arrived, (dropped) => endStreams(fromOrganisationId, dropped, write, stores), () => carryOn(enough));
+  return { tasks: moved, ...about, sessions: sessions.sessions };
+}
+
+/** The repos an organisation's tasks have pull requests in, in one region: where it learns how they ship from (./workShipPaths.ts). */
+export async function reposOfWork(organisationId: string, region: Region, stores: WorkStores = {}): Promise<ShipRepo[]> {
+  const tasks = await everyRow(regionStore(region, stores).collection(WORK_TASKS).where(ORG_FIELD, "==", organisationId), "typedLinks");
+  const links = tasks.flatMap((t) => (Array.isArray(t.data.typedLinks) ? (t.data.typedLinks as TypedLink[]) : []));
+  return links.flatMap((link) => (link?.kind === "pull_request" ? [{ provider: link.provider, repo: link.repo }] : []));
+}
+
+/** What is kept under an organisation in one region: its tasks, and its Log rows and plans, each with the task it is about as that is now. */
+async function keptUnder(store: FirestoreLike, organisationId: string) {
+  const under = (kept: CollectionLike, ...fields: string[]) => everyRow(kept.where(ORG_FIELD, "==", organisationId), ...fields);
+  const tasks = new Map((await under(store.collection(WORK_TASKS), "brandId")).map((d) => [d.id, { organisationId: organisationId as unknown, brandId: d.data.brandId ?? null }]));
+  const [rows, plans] = [await under(store.collection(WORK_LOG), "brandId", "taskId"), await under(store.collection(WORK_PLANS), "taskId")];
+  const elsewhere = await tasksNow(store, [...rows, ...plans].map(aboutOf).filter((id) => id !== null && !tasks.has(id)));
+  const withTask = (d: { id: string; data: Record<string, unknown> }) => ({ id: d.id, brandId: d.data.brandId, task: tasks.get(aboutOf(d) ?? "") ?? elsewhere.get(aboutOf(d) ?? "") ?? null });
+  return { tasks: [...tasks.values()], rows: rows.map(withTask), plans: plans.map(withTask), sessions: await under(store.collection(WORK_SESSIONS), "brandId"), notes: await under(store.collection(WORK_SESSION_NOTES), "brandId") };
+}
+
+/** Whose the Work kept under an organisation is. */
+export interface WorkKept {
+  /** By brand: its tasks, its coding sessions and their notes, what is kept about its tasks, and what the Log says for it about no task. */
+  brands: Map<string, number>;
+  /** By organisation: what is kept here about whole business tasks that are in that one. */
+  organisations: Map<string, number>;
+}
+
+/**
+ * Whose the Work kept under an organisation is, in every region. A move that stopped part way leaves
+ * some behind (repointBrandWork takes it along when it is run again), and of any kind: tasks go first
+ * and notes last. What is about a task is whoever's the task is, wherever that is now and whichever
+ * brand the row names. What is about a whole business task of the organisation's own isn't counted.
+ */
+export async function whoseWorkIn(organisationId: string, stores: WorkStores = {}): Promise<WorkKept> {
+  const out: WorkKept = { brands: new Map(), organisations: new Map() };
+  const count = (to: Map<string, number>, id: unknown) => {
+    if (typeof id === "string" && id) to.set(id, (to.get(id) ?? 0) + 1);
+  };
+  for (const region of provisionedRegions()) {
+    await ifRegionIsHere(undefined, async () => {
+      const { tasks, rows, plans, sessions, notes } = await keptUnder(regionStore(region, stores), organisationId);
+      for (const { brandId } of tasks) count(out.brands, brandId);
+      for (const { data } of [...sessions, ...notes]) count(out.brands, data.brandId);
+      for (const { brandId, task } of [...rows, ...plans]) {
+        if (!task || task.brandId) count(out.brands, task ? task.brandId : brandId);
+        else if (task.organisationId !== organisationId) count(out.organisations, task.organisationId);
+      }
+    });
+  }
+  return out;
+}
+
+/** Take the Log rows and plans kept under an organisation to where the tasks they are about are now, in every region, until `enough`. Says how many. */
+export async function sendAfterTasks(organisationId: string, stores: WorkStores = {}, enough?: Enough): Promise<number> {
+  let sent = 0;
+  for (const region of provisionedRegions()) {
+    const store = regionStore(region, stores);
+    const kept = await ifRegionIsHere(null, () => keptUnder(store, organisationId));
+    const to = new Map<string, { rows: string[]; plans: string[] }>();
+    for (const kind of ["rows", "plans"] as const) {
+      for (const { id, task } of kept?.[kind] ?? []) {
+        if (typeof task?.organisationId !== "string" || task.organisationId === organisationId) continue;
+        if (!to.has(task.organisationId)) to.set(task.organisationId, { rows: [], plans: [] });
+        to.get(task.organisationId)![kind].push(id);
+        sent += 1;
+      }
+    }
+    for (const [there, strayed] of to) {
+      await movePlans(store, strayed.plans, there, enough);
+      await moveRows(store, strayed.rows, there, enough);
+    }
+  }
+  return sent;
 }
 
 /** A Done row ("Unlinked from this task") for each open workstream a brand move took off a session. */
@@ -1702,35 +1891,40 @@ async function endStreams(organisationId: string, dropped: readonly DroppedStrea
 
 /**
  * The sessions a brand move leaves in the organisation (made with another brand's key) that are
- * linked to tasks that moved: each loses those links, and its open workstream on each ends. A
- * region that can't be read keeps its links, which name tasks the organisation no longer has and
- * read as no task.
+ * linked to tasks that moved: each loses those links, and its open workstream on each ends. One read
+ * of the organisation's sessions in each region, however many tasks moved. A region that can't be
+ * read, and a session that this version can't, keep their links, which name tasks the organisation no
+ * longer has and read as no task.
  */
-async function unlinkStayingSessions(brandId: string, organisationId: string, arrived: ReadonlySet<string>, write: WorkWrite, stores: WorkStores): Promise<void> {
-  const ids = [...arrived];
-  const linked: Array<{ taskId: string; rows: Awaited<ReturnType<typeof listWorkSessionsOfTask>>["rows"] }> = [];
-  for (let i = 0; i < ids.length; i += ROW_READS_AT_ONCE) {
-    const reads = await Promise.all(ids.slice(i, i + ROW_READS_AT_ONCE).map(async (taskId) => ({ taskId, rows: (await listWorkSessionsOfTask(organisationId, taskId, stores)).rows })));
-    linked.push(...reads.filter((r) => r.rows.length));
-  }
-  for (const { taskId, rows } of linked) {
-    for (const s of rows) {
-      // The brand's own sessions move with it and keep the link (repointBrandSessions).
-      if (s.brandId === brandId) continue;
-      const stream = s.streams.find((x) => x.taskId === taskId);
-      const r = await changeWorkSession(
-        organisationId,
-        s.id,
-        s.region,
-        (cur) => {
-          if (!cur || !cur.taskIds.includes(taskId)) return null;
-          const taskIds = cur.taskIds.filter((x) => x !== taskId);
-          return { ...cur, taskIds, streams: cur.streams.filter((x) => x.taskId !== taskId), linkedAny: taskIds.length > 0 || cur.noTask !== null, updatedAt: write.at };
-        },
-        stores,
-      );
-      if (r.ok && stream && r.session.state !== "closed") await endStreams(organisationId, [{ sessionId: s.id, stream }], write, stores);
+async function unlinkStayingSessions(brandId: string, organisationId: string, arrived: ReadonlySet<string>, write: WorkWrite, stores: WorkStores, enough?: Enough): Promise<void> {
+  if (!arrived.size) return;
+  const regions = provisionedRegions();
+  const under = (region: Region) => regionStore(region, stores).collection(WORK_SESSIONS).where(ORG_FIELD, "==", organisationId);
+  const reads = await Promise.allSettled(regions.map((region) => ifRegionIsHere([], () => everyRow(under(region), "brandId", "taskIds"))));
+  const kept = (region: Region, what: string, err: unknown) => console.warn(`[work] ${what} in ${region} keeps its links to tasks that left ${organisationId}:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
+  for (const [i, read] of reads.entries()) {
+    const region = regions[i]!;
+    if (read.status === "rejected") {
+      kept(region, "every session", read.reason);
+      continue;
     }
+    // The brand's own sessions move with it and keep the link (repointBrandSessions).
+    const linked = read.value.filter(({ data }) => data.brandId !== brandId && Array.isArray(data.taskIds) && data.taskIds.some((id) => arrived.has(id as string)));
+    await forEachFew(linked, enough, async ({ id }) => {
+      const unlink = (cur: WorkSession | null): WorkSession | null => {
+        if (!cur || !cur.taskIds.some((x) => arrived.has(x))) return null;
+        const taskIds = cur.taskIds.filter((x) => !arrived.has(x));
+        return { ...cur, taskIds, streams: cur.streams.filter((x) => !arrived.has(x.taskId)), linkedAny: taskIds.length > 0 || cur.noTask !== null, updatedAt: write.at };
+      };
+      const r = await changeWorkSession(organisationId, id, region, unlink, stores).catch((err: unknown) => {
+        if (!(err instanceof TenantValidationError)) throw err;
+        kept(region, id, err);
+        return null;
+      });
+      if (!r?.ok || r.session.state === "closed") return;
+      const ended = (r.before?.streams ?? []).filter((x) => arrived.has(x.taskId));
+      await endStreams(organisationId, ended.map((stream) => ({ sessionId: id, stream })), write, stores);
+    });
   }
 }
 
@@ -1745,6 +1939,12 @@ export async function brandWorkHome(brand: { id: string; organisationId?: string
   if (brand.organisationId) return brand.organisationId;
   const own = organisationIdFor(brand.id);
   return (await organisationMembership(own, controlDb)).exists ? null : own;
+}
+
+/** How many of a brand's tasks in an organisation this version of the code can't read, so that no move can take them. */
+export async function countUnreadBrandWork(brand: { tenantId: string; region: Region }, organisationId: string, stores: WorkStores = {}): Promise<number> {
+  const docs = await everyRow(regionStore(brand.region, stores).collection(WORK_TASKS).where(ORG_FIELD, "==", organisationId).where("brandId", "==", brand.tenantId));
+  return tasksOf(organisationId, docs).unreadable;
 }
 
 /** How many of a brand's tasks a move would take along (move-brand's dry run). */

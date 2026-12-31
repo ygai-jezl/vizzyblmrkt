@@ -30,7 +30,7 @@ import {
   WORK_REVIEW_COPY,
 } from "./reviewCards";
 import { partOf } from "./schedule";
-import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, multiBrandOf, nowOf, seesBrand, seesTask, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentDrafts, waitingAgentSuggestions, type WaitingDraft, type WaitingSuggestion } from "./waiting";
 import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
 import { codingAgentWords, partLine, whoWords, WORK_COPY, type KeyWho } from "./screenWords";
@@ -43,7 +43,6 @@ import {
   retroCardFor,
   retroSuggestionOf,
   seesAgentItem,
-  seesSuggestion,
   stageTag,
   suggestedMeasureText,
   suggestionOf,
@@ -239,7 +238,7 @@ async function retroItems(ctx: TenantContext, scope: WorkScope, deps: WorkDeps):
   const cards = open.flatMap((a) => {
     const r = retroSuggestionOf(a);
     // A card stays with the organisation it was made for, though its brand may have moved since.
-    return r && retroCardFor(r, scope.organisationId) && seesSuggestion(scope, r.task) ? [{ a, r }] : [];
+    return r && retroCardFor(r, scope.organisationId) && seesBrand(scope, r.task.brandId) ? [{ a, r }] : [];
   });
   if (!cards.length) return [];
   const ids = cards.flatMap((x) => x.r.retro.who.flatMap((w) => (w.kind === "person" && w.id ? [w.id] : [])));
@@ -480,7 +479,7 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
   const r = await soft("scope", workScopeFor(ctx, deps), null);
   if (!r || !r.ok) return [];
   const scope = r.scope;
-  const multiBrand = scope.brands.length > 1;
+  const multiBrand = multiBrandOf(scope);
   const keysOn = isWorkKeysEnabled();
   const [checks, ready, open] = await Promise.all([
     soft("checks", dueChecks(scope, deps), { tasks: [] as WorkTaskView[], regionsDown: [] }),
@@ -512,7 +511,7 @@ export async function workReviewItems(ctx: TenantContext, deps: WorkDeps & { cou
     .filter((a) => a.agent !== "coding_agent")
     .slice(0, VIZZY_READ.shown)
     .map((a) => ({ a, s: suggestionOf(a) }))
-    .filter((x): x is { a: AgentAction; s: SuggestedTask } => x.s !== null && seesSuggestion(scope, x.s));
+    .filter((x): x is { a: AgentAction; s: SuggestedTask } => x.s !== null && seesBrand(scope, x.s.brandId));
   const ideaNames = mine.some((x) => ideaKeysOf(x.s.typedLinks).length) ? await ideaNamesOf(scope, mine.map((x) => x.s), deps) : new Map<string, string>();
   const suggestionItems = mine.map((x) => workSuggestionItem(x.a, x.s, { multiBrand, brandName: brandIn(scope, x.s.brandId)?.name ?? null, ideaNames }));
 

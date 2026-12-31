@@ -86,6 +86,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "content.segment": READS,
   "content.brand_notes_extract": "keeps the brand's notes in the words they were written in",
   "brand.skill_adapt": "keeps the language the brand's skill was written in",
+  "brand.skill_pick": "answers only with the numbers of pieces and skills, never words people read",
   "brand.extract_kit": READS,
   "brand.map_import": READS,
   "brand.map_import_place": READS,

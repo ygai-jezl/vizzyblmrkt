@@ -100,7 +100,7 @@ export async function setLaunchArchived(
     // …and its welcome journey on the lifecycle engine, if it has moved (engine move).
     const moved = await repo.lifecycleJourneys.getById(waitlistJourneyId(campaignId));
     if (moved?.status === "active") {
-      await repo.lifecycleJourneys.update(moved.id, { status: "paused", updatedAt: now });
+      await repo.lifecycleJourneys.update(moved.id, { status: "paused", pausedWithLaunch: true, updatedAt: now });
       journeyPaused = true;
     }
     // Cancel any scheduled (not-yet-sent) broadcasts so a closed launch never

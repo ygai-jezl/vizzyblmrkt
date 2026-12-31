@@ -43,6 +43,8 @@ export function evidenceLine(e: ReviewEvidence): string {
     case "new_fact":
       return `${e.detail.split(",")[0] || host(e.url)}${e.year ? `, ${e.year}` : ""}: "${e.text}"`;
     case "page_search":
+      // Blanked when its connection was disconnected (freshnessErase.ts).
+      if (!e.text) return "A search from Search Console, taken out with its connection";
       return `Search Console: "${e.text}", ${e.detail}`;
     case "dead_link":
       return `${host(e.url)} no longer opens`;

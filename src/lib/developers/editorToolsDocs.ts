@@ -1,6 +1,6 @@
 import { UNPACK_PROBLEMS } from "@/lib/sites/built/unpack";
 import { builtLine, UNPACK_WORDS, UPLOAD_WORDS } from "@/lib/sites/built/words";
-import { PRODUCTS_WORDS, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
+import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS, type ProductsWords } from "@/lib/sites/mcp/words";
 import { panelWords, YOUR_PAGES_ERRORS } from "@/lib/sites/words";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
@@ -66,22 +66,32 @@ export const SITES_TOOL_ERRORS: readonly SitesErrorRow[] = [
 ];
 
 /**
- * What a Products tool answers when it refuses (Work task 34, BASE44_MCP_ENABLED), past the ones
- * every tool can answer. editorToolsDocs.test.ts checks each against src/lib/sites/mcp/connect.ts.
+ * What a Products tool answers when it refuses, past the ones every tool can answer: the same for each app
+ * builder's AI, in that builder's words. editorToolsDocs.test.ts checks each against src/lib/sites/mcp/connect.ts.
  */
-export const PRODUCTS_TOOL_ERRORS: readonly SitesErrorRow[] = [
-  { code: "no_products", status: 403, message: PRODUCTS_WORDS.noProducts },
-  { code: "no_base44_app", status: 404, message: PRODUCTS_WORDS.noApp },
-  { code: "app_missing", status: 404, message: `${PRODUCTS_WORDS.appMissing} …` },
-  { code: "which_app", status: 409, message: `${PRODUCTS_WORDS.whichApp} …` },
-  { code: "which_app", status: 409, message: `${PRODUCTS_WORDS.sameName} …` },
-  { code: "admin_only", status: 403, message: PRODUCTS_WORDS.adminPropose, tool: "propose_catalog" },
-  { code: "nothing_proposed", status: 400, message: PRODUCTS_WORDS.nothingProposed, tool: "propose_catalog" },
-  { code: "duplicate_id", status: 400, message: PRODUCTS_WORDS.duplicateId, tool: "propose_catalog" },
-  { code: "analysis_in_progress", status: 409, message: PRODUCTS_WORDS.learning, tool: "propose_catalog" },
-  { code: "code_map_waiting", status: 409, message: PRODUCTS_WORDS.codeMapWaiting, tool: "propose_catalog" },
-  { code: "proposals_daily_cap", status: 429, message: PRODUCTS_WORDS.dailyCap, tool: "propose_catalog" },
+const productsToolErrors = (noApp: "no_base44_app" | "no_lovable_app", W: ProductsWords): readonly SitesErrorRow[] => [
+  { code: "no_products", status: 403, message: W.noProducts },
+  { code: noApp, status: 404, message: W.noApp },
+  { code: "app_missing", status: 404, message: `${W.appMissing} …` },
+  { code: "which_app", status: 409, message: `${W.whichApp} …` },
+  { code: "which_app", status: 409, message: `${W.sameName} …` },
+  { code: "admin_only", status: 403, message: W.adminPropose, tool: "propose_catalog" },
+  ...(W.readOnly ? [{ code: "read_only", status: 403, message: W.readOnly, tool: "propose_catalog" } as const, { code: "plan_read_only", status: 403, message: W.readOnly, tool: "propose_catalog" } as const] : []),
+  { code: "nothing_proposed", status: 400, message: W.nothingProposed, tool: "propose_catalog" },
+  { code: "duplicate_id", status: 400, message: W.duplicateId, tool: "propose_catalog" },
+  { code: "analysis_in_progress", status: 409, message: W.learning, tool: "propose_catalog" },
+  { code: "code_map_waiting", status: 409, message: W.codeMapWaiting, tool: "propose_catalog" },
+  { code: "proposals_daily_cap", status: 429, message: W.dailyCap, tool: "propose_catalog" },
 ];
+
+/** To Base44's AI (Work task 34, BASE44_MCP_ENABLED). */
+export const PRODUCTS_TOOL_ERRORS = productsToolErrors("no_base44_app", PRODUCTS_WORDS);
+/** To Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED). */
+export const LOVABLE_PRODUCTS_TOOL_ERRORS = productsToolErrors("no_lovable_app", LOVABLE_PRODUCTS_WORDS);
+/** To Base44's AI with Lovable's on too: they share the day's limit, so its message names neither. */
+export const BOTH_PRODUCTS_TOOL_ERRORS = productsToolErrors("no_base44_app", { ...PRODUCTS_WORDS, dailyCap: SHARED_DAILY_CAP });
+/** The ones Lovable's AI reads in other words, beside those. */
+export const LOVABLE_OWN_TOOL_ERRORS = LOVABLE_PRODUCTS_TOOL_ERRORS.filter((e) => !BOTH_PRODUCTS_TOOL_ERRORS.some((b) => b.code === e.code && b.message === e.message));
 
 /** What the hosting tools answer when they refuse (Work task 28, SITES_HOSTING_ENABLED), past the ones every tool can answer. */
 export const HOSTING_TOOL_ERRORS: readonly SitesErrorRow[] = [

@@ -283,7 +283,8 @@ export default function ConnectYourProductHelp({
             </li>
             <li>
               A month is offered only when the event was arriving before it began and still arrives after it ended. One that
-              started or stopped part way through would give a number that is too low.
+              started or stopped part way through would give a number that is too low. So would a month in which your brand was
+              stopped for a time, since what your app sent then isn&apos;t kept, and that isn&apos;t offered either.
             </li>
             <li>
               Two figures can each be fine and still give away a small group side by side: 100 people signed up, and 97 did
@@ -310,9 +311,14 @@ export default function ConnectYourProductHelp({
             <li>A brand can have up to 20 approved figures.</li>
             <li>
               Changed your mind? Press <strong>Withdraw</strong>, then <strong>Withdraw it</strong>. New articles stop using it.
-              The ones that state it stay as written, and their next fact check lists it as a number to check. The tab names
-              those articles. Once you disconnect a product its tab stays while it has approved figures, so you can still
-              withdraw them.
+              The ones that state it stay as written, and the tab lists it as <strong>Withdrawn</strong> with their names until
+              the number is gone from each. Open one and edit it, or press <strong>Check facts</strong>, which should take the number
+              out or list it under <strong>Figures to check</strong>. Two things to know: it never changes an approved article,
+              so edit that one first, and it keeps a number your knowledge or Proof gives too, so take that one out yourself.
+            </li>
+            <li>
+              Once you disconnect a product its tab stays while it has approved figures, or an article still states one, so you
+              can still withdraw them and find those articles.
             </li>
             <li>A staging copy of your product, or a sandbox, has no such tab.</li>
           </UL>

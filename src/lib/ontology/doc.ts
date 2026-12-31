@@ -1,3 +1,4 @@
+import { DELETE_PLAN, placeOf } from "@/lib/brands/deletePlan";
 import type { CallSites } from "@/lib/loops/callSites";
 import { renderLearningSection } from "@/lib/loops/learningDoc";
 import { ONTOLOGY } from "./registry";
@@ -5,9 +6,10 @@ import type { NumberDecision, OntologyType, PathDecision, PathTrigger, Place, Se
 import { PLACES } from "./types";
 
 /**
- * docs/ONTOLOGY.md, rendered from the registry (src/lib/ontology/registry.ts), with the Learning
- * section from the learning registry (src/lib/loops/registry.ts) and the call sites the script
- * finds (src/lib/loops/callSites.ts). Written by `npm run ontology:doc` (scripts/ontology-doc.ts)
+ * docs/ONTOLOGY.md, rendered from the registry (src/lib/ontology/registry.ts) and what Delete a
+ * brand does with each store (src/lib/brands/deletePlan.ts), with the Learning section from the
+ * learning registry (src/lib/loops/registry.ts) and the call sites the script finds
+ * (src/lib/loops/callSites.ts). Written by `npm run ontology:doc` (scripts/ontology-doc.ts)
  * and checked by doc.test.ts, so the file always matches both registries and the code. Registry
  * order, no dates of its own: the same inputs give the same file. Pure: the call sites come in.
  * Repo paths go in code spans so npm run agents:check checks they exist.
@@ -63,10 +65,20 @@ const PERSONAL_LABEL: Record<OntologyType["personal"], string> = {
 
 const code = (s: string) => `\`${s}\``;
 
+/** What becomes of a store when its brand is deleted. */
+function withItsBrand(s: StoreRef): string {
+  const place = placeOf(s);
+  const line = DELETE_PLAN[place];
+  if (!line) throw new Error(`${place} needs its line in src/lib/brands/deletePlan.ts`);
+  if ("stays" in line) return `Kept when its brand is deleted. ${line.stays}`;
+  if ("noBrands" in line) return `Not any brand's. ${line.noBrands}`;
+  return line.goes === "organisation" ? "Goes with its brand, but for what other brands in its organisation still have." : "Goes with its brand.";
+}
+
 function storeLine(s: StoreRef): string {
   const where = s.path ? `${code(s.collection)} at ${code(s.path)}` : code(s.collection);
   const extras = [s.note, s.residencyGap ? `residency gap: ${s.residencyGap}` : undefined].filter(Boolean).join("; ");
-  return `  - ${where}, ${DB_LABEL[s.db]}, in ${code(s.definedIn)}${extras ? `. ${capitalise(extras)}.` : ""}`;
+  return `  - ${where}, ${DB_LABEL[s.db]}, in ${code(s.definedIn)}.${extras ? ` ${capitalise(extras)}.` : ""} ${withItsBrand(s)}`;
 }
 
 function capitalise(s: string): string {
@@ -127,9 +139,10 @@ export function renderOntologyDoc(sites: CallSites, types: readonly OntologyType
   const lines: string[] = [
     "# The YouGrow ontology",
     "",
-    "Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. Don't edit this file: change a registry, then run `npm run ontology:doc`.",
+    "Generated from `src/lib/ontology/registry.ts`, `src/lib/brands/deletePlan.ts` and `src/lib/loops/registry.ts`. Don't edit this file: change one of those, then run `npm run ontology:doc`.",
     "",
     "Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. " +
+      "Each place it is kept says what becomes of it when its brand is deleted. " +
       "The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. " +
       "A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. " +
       "The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.",

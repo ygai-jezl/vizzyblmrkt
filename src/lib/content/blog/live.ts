@@ -144,6 +144,25 @@ export function textShare(articleMarkdown: string, pageText: string): { share: n
   return { share: Math.round((found / article.size) * 100) / 100, runs: article.size };
 }
 
+/** A change of one word makes this many new runs, so fewer say nothing about whether it was made. */
+const MIN_NEW_RUNS = RUN_WORDS - 1;
+
+/**
+ * Does the page show a change to the article? Whether most of the runs the change added are in its
+ * text. Null when that can't be told: it added almost nothing, or the page's text isn't the
+ * article's at all (a site that fills its pages in late).
+ */
+export function changeShows(before: string, now: string, pageText: string): boolean | null {
+  const old = runsOf(words(markdownToText(before ?? "")));
+  const current = runsOf(words(markdownToText(now ?? "")));
+  const page = runsOf(words(pageText ?? ""));
+  const shareOf = (runs: string[]) => (runs.length ? runs.filter((r) => page.has(r)).length / runs.length : 0);
+  const added = [...current].filter((r) => !old.has(r));
+  if (added.length < MIN_NEW_RUNS) return null;
+  if (shareOf(added) >= LIVE_SHARE) return true;
+  return shareOf([...old]) >= HEADING_SHARE ? false : null;
+}
+
 /**
  * Is the page the article? Most of its text there, or a heading that is the article's with some of
  * its text (an address a person saved). `strict` (a page found on the sitemap, which nobody chose)

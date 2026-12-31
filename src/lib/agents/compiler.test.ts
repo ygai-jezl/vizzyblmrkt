@@ -47,6 +47,16 @@ describe("compileBroadcast (audience-wide, MailChimp tags)", () => {
     expect(out.html).toContain("*|FNAME|*");
   });
 
+  it("has HTML tagged as its author wrote it, and plain text once it is HTML, both before the footer (LINK_TAGS_ENABLED)", () => {
+    const seen: string[] = [];
+    const tagLinks = (html: string) => `${seen.push(html) && html}<!-- tagged -->`;
+    const named = { waitlistName: "Mugs & bowls" } as unknown as Campaign;
+    const html = compileBroadcast({ subject: "s", body: '<p><a href="https://harbourkiln.example/{{waitlist_name}}">Book</a></p>' }, named, undefined, null, tagLinks);
+    const plain = compileBroadcast({ subject: "s", body: "Join {{waitlist_name}}" }, named, undefined, null, tagLinks);
+    expect(seen).toEqual(['<p><a href="https://harbourkiln.example/{{waitlist_name}}">Book</a></p>', "<p>Join Mugs &amp; bowls</p>"]);
+    for (const out of [html, plain]) expect(out.html.indexOf("<!-- tagged -->")).toBeLessThan(out.html.indexOf("data-vzb-footer"));
+  });
+
   it("raises the QA gate for ENTERPRISE_TRUST shouting subjects", () => {
     const ent = {
       waitlistName: "Beta",

@@ -100,10 +100,17 @@ describe("applyLifecycleUnsubscribe", () => {
     expect(queued.map((w) => w.data.scope)).toEqual(["all"]);
   });
 
-  it("unknown tenant: nothing happens", async () => {
+  it("a deleted brand: nothing is recorded, and there is nothing left to stop", async () => {
     const db = new FakeFirestore();
-    expect(await applyLifecycleUnsubscribe(claims, "category", "list-unsubscribe", db)).toEqual({ ok: false, tenant: null });
+    expect(await applyLifecycleUnsubscribe(claims, "category", "list-unsubscribe", db)).toEqual({ ok: true, tenant: null, gone: true });
     expect(await isSuppressedFor(ctx, "alex@acme.test", "onboarding", db)).toBe(false);
+  });
+
+  it("a brand that can't be read: not done, so it is asked again", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    db.getFails = (collection) => collection === "tenants";
+    expect(await applyLifecycleUnsubscribe(claims, "category", "list-unsubscribe", db)).toEqual({ ok: false, tenant: null });
   });
 
   it("still suppresses, but sends no webhook, when the user belongs to another connection", async () => {

@@ -16,6 +16,17 @@ export class TenantNotFoundError extends TenantError {}
  */
 export class TenantIsolationError extends TenantError {}
 
+/**
+ * The brand somebody switched to can't be opened any more: it was stopped, or deleted (`brandName` is
+ * null then). A page they have open still shows it, so a request of theirs is refused, never answered
+ * from their own brand (resolveActiveTenant, ./context.ts).
+ */
+export class ActiveBrandClosedError extends TenantError {
+  constructor(readonly brandName: string | null) {
+    super("the brand this person switched to is closed");
+  }
+}
+
 /** Malformed tenant context (e.g. missing tenantId / tenant_id claim). */
 export class TenantValidationError extends TenantError {}
 

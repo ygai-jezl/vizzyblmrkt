@@ -27,6 +27,7 @@ import type { BuilderFlags } from "@/lib/connect/builders";
 import { isBase44ConnectEnabled, isLovableConnectEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
+import { isBrandResultEnabled } from "@/lib/results/flags";
 
 /**
  * The /help pages, in reading order: one list for the help navigation, the
@@ -49,7 +50,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -76,10 +77,18 @@ export interface LearningHelpProps {
   notesRemovedRest?: boolean;
   /** Review lists the journey emails whose AI lines a team keeps turning down (isLinesTurnedDownOn()). */
   linesTurnedDown?: boolean;
+  /** Review offers how big a number a suggestion from Search Console needs (isSignalCutoffLearningEnabled()). */
+  signalCutoffs?: boolean;
+  /** The Refresh clock offers to move a reason to look soon (isRefreshReasonLearningEnabled()). */
+  refreshReasons?: boolean;
+  /** The investor board has a brand's own Quiet after, and offers a longer one (isInvestorQuietLearningEnabled()). */
+  quietAfter?: boolean;
   /** AI drafts are kept beside the version a team used (isAiDraftsKeptEnabled()). */
   draftsKept?: boolean;
   /** Suggestions are kept beside what a team chose (isPicksKeptEnabled()). */
   picksKept?: boolean;
+  /** What came of what YouGrow's fixed rules decided is kept (isRuleResultsKeptEnabled()). */
+  resultsKept?: boolean;
 }
 
 /** What the help says about app builders, each a server switch: the drawer gets them from the admin shell together (buildersHelp() in ./builders.ts). */
@@ -92,6 +101,8 @@ export interface BuildersHelp {
   tagAddresses?: boolean;
   /** Base44's AI can have a key of its own (isBase44McpEnabled()). */
   base44Ai?: boolean;
+  /** Lovable's AI can sign in and work with the brand's Lovable products (isLovableMcpEnabled()). */
+  lovableAi?: boolean;
 }
 
 /**
@@ -116,6 +127,10 @@ export interface HelpBodyProps extends LearningHelpProps {
   consentCheck?: boolean;
   /** What people agree to: the words on forms, their versions, the offers box (isConsentWordingEnabled(), piece F3). */
   consentWording?: boolean;
+  /** A brand can have the links in what it sends tagged, and Insights names what brought someone (isLinkTagsEnabled()). */
+  linkTags?: boolean;
+  /** A brand picks one number, and Insights says each week how it moved and what came from what (isBrandResultEnabled()). */
+  brandResult?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */
@@ -162,6 +177,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   sitesCanvas?: boolean;
   /** The Ask Vizzy panel can be made wider: drag its edge, split screen, full screen (isVizzyPanelSizesEnabled()). */
   vizzySizes?: boolean;
+  /** The admin portal is laid out for a phone too: the menu, Vizzy and How to open over the page (isPhoneLayoutEnabled()). */
+  phoneLayout?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */
@@ -222,6 +239,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workShipPath?: boolean;
   /** Rules a brand keeps for its coding agents, on Work's Log (isWorkRulesEnabled(), a server switch, from the shell too). */
   workRules?: boolean;
+  /** Writers follow a brand's skills for the jobs ticked on them (isBrandSkillsWritersEnabled(), a server switch, from the shell too). */
+  skillsWriters?: boolean;
   /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
   workSessionLearning?: boolean;
   /** A product's What we can say tab, and articles that state its approved figures (isBrandFiguresEnabled(), a server switch, from the shell too). */
@@ -437,6 +456,13 @@ export const HELP_PAGES: HelpPage[] = [
   page("skills", "Skills", "grow", "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.", "brand_skills"),
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
   page(
+    "see-what-moved",
+    "See what moved",
+    "grow",
+    "Pick the one number you want more of, and see each week how it moved, what you sent and what came from it.",
+    "brand_result",
+  ),
+  page(
     "what-yougrow-learned",
     "What YouGrow learned",
     "grow",
@@ -644,6 +670,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "n8n") return isN8nConnectEnabled();
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
+  if (p.onlyWhen === "brand_result") return isBrandResultEnabled();
   return true;
 }
 

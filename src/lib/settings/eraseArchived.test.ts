@@ -299,7 +299,14 @@ describe("runFieldErase, the tick's lane", () => {
     expect((await job()).state).toBe("running");
     vi.stubEnv("SETTINGS_ERASE_ENABLED", "true");
     const r = await runFieldErase({ deadlineMs: clock + 20_000 }, { ...deps(), listTenants: tenants });
-    expect(r).toMatchObject({ brands: 1, jobs: 1 });
+    expect(r).toMatchObject({ brands: 2, jobs: 1 });
+    expect((await job()).state).toBe("done");
+  });
+
+  it("finishes an erase for a brand stopped since it was asked for (Work task 81)", async () => {
+    await startFieldCount(ctx, sam, tierTarget, deps());
+    const stopped = async () => [{ ...TENANT_DOC, id: TENANT, status: "suspended" } as unknown as Tenant];
+    expect(await runFieldErase({ deadlineMs: clock + 20_000 }, { ...deps(), listTenants: stopped })).toMatchObject({ brands: 1, jobs: 1 });
     expect((await job()).state).toBe("done");
   });
 });

@@ -104,6 +104,16 @@ describe("web routing on a domain another brand proved by a tag", () => {
     expect(brand("ten_me").allowedOrigins).toEqual([]);
   });
 
+  it("goes ahead for a domain verified for sending, but not while its records couldn't be found at the last look", async () => {
+    session.getAdminContext.mockResolvedValue({ ...admin, email: "admin@elsewhere.test" });
+    db.seed("tenants", "ten_me", tenant("Me", myDomain({ status: "verified", doubtedAt: "2026-12-30T12:00:00.000Z" })));
+    expect(await (await post()).json()).toMatchObject({ ok: false, needsDns: true, record: { type: "TXT" } });
+    expect(brand("ten_me").allowedOrigins).toEqual([]);
+    db.seed("tenants", "ten_me", tenant("Me", myDomain({ status: "verified" })));
+    expect(await (await post()).json()).toMatchObject({ ok: true, domain: { ownership: { method: "mandrill_dns" } } });
+    expect(brand("ten_me").allowedOrigins).toEqual([ORIGIN]);
+  });
+
   it("goes ahead on a matching email when no brand holds the address, or its proof has lapsed", async () => {
     db.seed("tenants", "ten_me", tenant("Me", myDomain()));
     db.seed("tenants", "ten_tagged", tenant("Tagged", taggedBy("2026-01-01T00:00:00.000Z")));

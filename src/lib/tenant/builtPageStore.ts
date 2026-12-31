@@ -43,7 +43,13 @@ export interface BuiltPageStore {
   remove(owner: BuiltPageOwner, draftId: string): Promise<void>;
   /** Delete everything kept for an idea. Throws when something couldn't be. */
   removeAll(owner: BuiltPageOwner): Promise<void>;
+  /** How many drafts are kept for a brand, in all its ideas. */
+  countForBrand(brand: BuiltPageBrand): Promise<number>;
+  /** Delete everything kept for a brand. Throws when something couldn't be. */
+  removeForBrand(brand: BuiltPageBrand): Promise<void>;
 }
+
+export type BuiltPageBrand = Pick<BuiltPageOwner, "region" | "tenantId">;
 
 export interface BuiltPageStores {
   builtPages?: BuiltPageStore;
@@ -77,10 +83,31 @@ export function builtPageFolder(owner: Pick<BuiltPageOwner, "tenantId" | "campai
   return `p/${owner.tenantId}/${owner.campaignId}/`;
 }
 
+/** The folder everything kept for a brand sits in. */
+export function builtPageBrandFolder({ tenantId }: Pick<BuiltPageOwner, "tenantId">): string {
+  if (!PART.test(tenantId)) throw new Error("[builtPageStore] bad folder");
+  return `p/${tenantId}/`;
+}
+
 /** A draft's name in storage. */
 export function builtPageName(owner: Pick<BuiltPageOwner, "tenantId" | "campaignId">, draftId: string): string {
   if (!DRAFT_ID.test(draftId)) throw new Error("[builtPageStore] bad draft id");
   return `${builtPageFolder(owner)}${draftId}.zip`;
+}
+
+/**
+ * Which of these buckets aren't in this copy's own project (GOOGLE_CLOUD_PROJECT). A bucket's name is
+ * the same whichever project asks for it, and two copies can hold a brand with the same id. So a name
+ * copied from another copy's settings would have Delete a brand empty that one's folders and leave this
+ * one's. Throws when the project's buckets can't be listed.
+ */
+export async function bucketsElsewhere(names: readonly string[]): Promise<string[]> {
+  const elsewhere: string[] = [];
+  for (const name of new Set(names)) {
+    const [its] = await getStorage(adminStorageApp()).bucket(name).storage.getBuckets({ prefix: name, project: process.env.GOOGLE_CLOUD_PROJECT });
+    if (!its.some((bucket) => bucket.name === name)) elsewhere.push(name);
+  }
+  return elsewhere;
 }
 
 /** The region's bucket, or null when this copy takes no drafts there. */
@@ -128,6 +155,13 @@ export function gcsBuiltPageStore(): BuiltPageStore {
     async removeAll(owner) {
       await emptyFolder(bucket(owner.region), builtPageFolder(owner));
     },
+    async countForBrand(brand) {
+      const [files] = await bucket(brand.region).getFiles({ prefix: builtPageBrandFolder(brand) });
+      return files.length;
+    },
+    async removeForBrand(brand) {
+      await emptyFolder(bucket(brand.region), builtPageBrandFolder(brand));
+    },
   };
 }
 
@@ -154,6 +188,16 @@ export function localBuiltPageStore(root: string): BuiltPageStore {
     },
     async removeAll(owner) {
       await fsp.rm(join(root, owner.region, builtPageFolder(owner)), { recursive: true, force: true });
+    },
+    async countForBrand(brand) {
+      const kept = await fsp.readdir(join(root, brand.region, builtPageBrandFolder(brand)), { recursive: true, withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return [];
+        throw err;
+      });
+      return kept.filter((entry) => entry.isFile()).length;
+    },
+    async removeForBrand(brand) {
+      await fsp.rm(join(root, brand.region, builtPageBrandFolder(brand)), { recursive: true, force: true });
     },
   };
 }

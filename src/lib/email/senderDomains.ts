@@ -192,7 +192,9 @@ async function callSenders(
     if (!res.ok) {
       return { ok: false, reason: json?.message || json?.name || `http_${res.status}` };
     }
-    return { ok: true, data: (json ?? {}) as MandrillDomain };
+    // Cut short, empty or some other page: no answer, and never read as "not verified".
+    if (!json?.domain) return { ok: false, reason: "unreadable_answer" };
+    return { ok: true, data: json };
   } catch (err) {
     const reason =
       err instanceof Error && err.name === "TimeoutError" ? "timeout" : "request_error";

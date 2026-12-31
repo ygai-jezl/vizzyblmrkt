@@ -144,6 +144,9 @@ describe("why a figure waits", () => {
       [{ gap: "too_many", seen: null }, "More than 15,000 arrived in and just after November 2026, the most YouGrow counts."],
       [{ gap: "stopped", seen: null }, "YouGrow can't see that it was still arriving after November 2026, so the month may not be whole."],
       [{ kind: "first_week", gap: "stopped", period: cohort, seen: null }, "YouGrow can't see that it was still arriving after November 2026, so the months may not be whole."],
+      [{ gap: "brand_stopped", seen: null }, "This brand was stopped for a time in or just after November 2026, and what Acme app sent then wasn't kept. A count of that month would be too low, so YouGrow offers none."],
+      [{ kind: "first_week", gap: "brand_stopped", period: cohort, seen: null }, "This brand was stopped for a time in or just after October and November 2026, and what Acme app sent then wasn't kept. A share of those months would be wrong, so YouGrow offers none."],
+      [{ kind: "active", gap: "brand_stopped", seen: null }, "This brand was stopped lately, and what Acme app sent then wasn't kept. A count of the people using it now could be too low, so YouGrow offers none yet."],
       [{ kind: "first_week", gap: "few_left", period: cohort, seen: null }, "Fewer than 10 of the people who signed up in October and November 2026 didn't do it in their first week. YouGrow offers a share with 10 or more on each side, so it never gives away who didn't."],
       [{ kind: "active", gap: "few_left", seen: null }, "Fewer than 10 of the people signed up to Acme app aren't active. YouGrow offers this with 10 or more on each side, so it never gives away who isn't."],
       [{ kind: "often", gap: "few_left", seen: null }, null],
@@ -288,6 +291,40 @@ describe("approving", () => {
     expect((await tab()).approved.find((f) => f.kind === "who")).toMatchObject({ newer: null, noNewer: expect.stringContaining("You have already said “18 people signed up, 20 December 2026”.") });
   });
 
+  it("offers nothing of a month the brand was stopped in, and says why once", async () => {
+    const clinics = offered(await tab(), "who", "booking_made")!;
+    await approve(clinics, "clinics took a booking");
+    const stopped = (from: string, to: string) => {
+      db.seed("tenants", "ten_acme", madeUpBrand("Acme", { stops: [{ from, to }] }));
+      forgetTotals();
+    };
+    const waiting = (t: Tab) => t.waiting.filter((w) => ["who", "often", "first_week"].includes(w.kind));
+
+    // In November: neither the month nor the first weeks are whole, and what was read a moment ago can't be approved.
+    const people = offered(await tab(), "who", "report_shared")!;
+    stopped("2026-11-10T08:00:00.000Z", "2026-11-12T08:00:00.000Z");
+    const t = await tab();
+    expect(waiting(t)).toEqual([]);
+    const [month, weeks] = ["A count of that month would be too low", "A share of those months would be wrong"];
+    expect(t.notes.filter((n) => n.includes("was stopped"))).toEqual([expect.stringContaining(month), expect.stringContaining(weeks)]);
+    expect(t.notYet.filter((n) => n.why.includes("was stopped"))).toEqual([]);
+    // The one approved before it stays as it was said.
+    expect(t.approved).toMatchObject([{ value: 24, newer: null, noNewer: null }]);
+    expect(await approve(people)).toMatchObject({ status: 409, body: { error: "figure_gone", why: expect.stringContaining(month) } });
+    expect((await listFigures(ADMIN, deps())).map((f) => f.value)).toEqual([24]);
+
+    // In December only: once that month is the newest, the approved one says why it has no newer one.
+    stopped("2026-12-10T08:00:00.000Z", "2026-12-12T08:00:00.000Z");
+    expect(waiting(await tab()).map((w) => w.number)).toEqual(["48", "50%", "15"]);
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
+    now = new Date("2027-01-04T10:00:00.000Z");
+    expect((await tab()).approved[0]).toMatchObject({
+      value: 24,
+      newer: null,
+      noNewer: "This brand was stopped for a time in or just after December 2026, and what Acme app sent then wasn't kept. A count of that month would be too low, so YouGrow offers none.",
+    });
+  });
+
   it("offers a newer month beside the approved one, keeps the old until it is approved, then replaces it", async () => {
     await approve(offered(await tab(), "who", "booking_made")!, "clinics took a booking");
     seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
@@ -388,6 +425,43 @@ describe("leaving new articles", () => {
     expect((await usableFigures(ADMIN, deps())).map((x) => x.withdrawnBy)).toEqual([null]);
   });
 
+  it("keeps naming the articles that state a withdrawn one, each on its own number's row, until none does", async () => {
+    const f = await approved();
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    const shows = { ref: "ws_1/cp_2", title: "No shows", at: "2026-12-10T10:00:00.000Z" };
+    const stated = (articles: BrandFigure["articles"]) => forTenant(ADMIN, db).brandFigures.update(f.id, { articles });
+    expect((await tab()).withdrawn).toEqual([]);
+    await stated([slots, shows]);
+    await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps());
+    const t = await tab();
+    expect(t.approved).toEqual([]);
+    expect(t.withdrawn).toEqual([
+      {
+        id: f.id, kind: "who", event: "booking_made", step: null, line: "24 clinics took a booking in November 2026",
+        counted: "Different clinics with a booking_made event, 1 to 30 November 2026 (UTC). Deleted accounts aren't counted.",
+        withdrawnBy: "Sam Admin", withdrawnAt: FIGURES_NOW.toISOString(), articles: [shows, slots],
+      },
+    ]);
+    // The same number on offer again, in the same words, so the tab can show the two as one row.
+    expect(offered(t, "who", "booking_made")!.line).toBe(t.withdrawn[0]!.line);
+    // A newer month approved since isn't what they state: they stay on the old number's row.
+    seedEvents(db, [...monthOf("booking_made", "2026-12", 28), { event: "booking_made", person: 0, clinic: 0, at: "2027-01-02T09:00:00.000Z" }]);
+    now = new Date("2027-01-04T10:00:00.000Z");
+    expect((await approve(offered(await tab(), "who", "booking_made")!)).status).toBe(200);
+    expect(await tab()).toMatchObject({ approved: [{ value: 28, articles: [] }], withdrawn: [{ id: f.id, articles: [shows, slots] }] });
+    await stated([]);
+    expect((await tab()).withdrawn).toEqual([]);
+  });
+
+  it("puts a withdrawn one's articles back on it when the same number is approved again", async () => {
+    const f = await approved();
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [slots] });
+    await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps());
+    expect((await approve(offered(await tab(), "who", "booking_made")!)).status).toBe(200);
+    expect(await tab()).toMatchObject({ approved: [{ id: f.id, articles: [slots] }], withdrawn: [] });
+  });
+
   it("when its product is disconnected, and it can still be withdrawn then", async () => {
     const f = await approved();
     db.seed("product_connections", ACME_APP, acmeApp({ status: "revoked" }) as unknown as Record<string, unknown>);
@@ -395,7 +469,14 @@ describe("leaving new articles", () => {
     const t = await tab();
     expect(t).toMatchObject({ live: false, approved: [{ id: f.id, newer: null }], waiting: [], notes: ["Acme app isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one."] });
     expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(true);
+    const slots = { ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" };
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [slots] });
     expect((await deleteFigure(ADMIN, ACME_APP, { id: f.id }, deps())).status).toBe(200);
+    // Withdrawn, the tab stays while an article still states it.
+    expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(true);
+    expect(await holdsFigures(OTHER, ACME_APP, deps())).toBe(false);
+    expect(await tab()).toMatchObject({ approved: [], withdrawn: [{ id: f.id, articles: [slots] }], notes: ["Acme app isn't connected as your live product now, so new articles don't use its figures."] });
+    await forTenant(ADMIN, db).brandFigures.update(f.id, { articles: [] });
     expect(await holdsFigures(ADMIN, ACME_APP, deps())).toBe(false);
   });
 

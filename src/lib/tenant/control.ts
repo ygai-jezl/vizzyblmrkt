@@ -5,6 +5,8 @@ import type { FirestoreLike } from "./types";
 import { TenantIsolationError } from "./errors";
 import { isAiCreditsEnabled } from "@/lib/plans/flags";
 import { deriveFaviconUrl } from "./favicon";
+import { brandDeletedRowId, logChange, ORGANISATION_CHANGES, organisationIdFor, organisationIdOf } from "./organisations";
+import { isStoppedBrand } from "./registry";
 import {
   TenantSchema,
   BrandVoiceSchema,
@@ -47,6 +49,8 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
+import { RuleNumbersSchema, type RuleNumbers } from "@/lib/types/ruleNumbers";
+import { RESULT_NAME_MAX, ResultPickSchema, sameNumber, type ResultNumber, type ResultPick } from "@/lib/types/brandResult";
 import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
 import {
   BusinessProfileSchema,
@@ -74,6 +78,9 @@ import {
  * supply one, it is derived from `rootDomain`. Callers therefore never need to
  * know about favicons — every tenant gets one. (Accepts the schema INPUT type so
  * `faviconUrl` may be omitted; the default + derivation fill it in.)
+ *
+ * The id of a deleted brand is taken for good: old links, emails and logs still name it, so
+ * whoever had it next would stand in for a brand that is gone.
  */
 export async function createTenant(
   tenant: z.input<typeof TenantSchema>,
@@ -84,8 +91,13 @@ export async function createTenant(
     faviconUrl: parsed.faviconUrl || deriveFaviconUrl(parsed.rootDomain),
   };
   const { id, ...rest } = created;
+  const db = getDb() as unknown as FirestoreLike;
   try {
-    await getDb().collection("tenants").doc(id).create(rest);
+    await db.runTransaction(async (tx) => {
+      const deleted = await tx.get(db.collection(ORGANISATION_CHANGES).doc(brandDeletedRowId(id)));
+      if (deleted.exists) throw new TenantIsolationError(`tenant ${id} was deleted, and its id is never used again`);
+      tx.create(db.collection("tenants").doc(id), rest);
+    });
   } catch (err) {
     if (isAlreadyExists(err)) {
       throw new TenantIsolationError(`tenant ${id} already exists`);
@@ -101,12 +113,14 @@ export async function createTenant(
  * patch — a tenant can never be re-homed to another region. So are the
  * organisation link and the plan copy (`organisationId`, `orgPlan`): only
  * src/lib/tenant/organisations.ts writes them, in the organisation's
- * transaction. Stamps `updatedAt`. Used by admin settings, e.g. the per-tenant
- * MailChimp / email-provider config.
+ * transaction. And whether the brand is or was stopped, or is being deleted
+ * (`status`, `stoppedAt`, `stops`, `deletingAt`): only setBrandStopped below and
+ * ./brandDeletion.ts write those. Stamps `updatedAt`. Used by admin settings,
+ * e.g. the per-tenant MailChimp / email-provider config.
  */
 export async function updateTenantConfig(
   id: string,
-  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan">>,
+  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt" | "stops" | "deletingAt">>,
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<void> {
   const {
@@ -115,12 +129,51 @@ export async function updateTenantConfig(
     createdAt: _c,
     organisationId: _o,
     orgPlan: _p,
+    status: _s,
+    stoppedAt: _a,
+    stops: _t,
+    deletingAt: _d,
     ...rest
   } = patch as Record<string, unknown>;
   await db
     .collection("tenants")
     .doc(id)
     .update({ ...rest, updatedAt: new Date().toISOString() });
+}
+
+/** A figure looks back about 100 days (src/lib/metrics/productTotals.ts), so an older stop is dropped. */
+const STOPS_KEPT_DAYS = 180;
+
+/**
+ * Stop a brand or start it again on its record, with one row on its organisation's change log in the
+ * same transaction: asked twice, it changes nothing and logs nothing. A brand with no organisation
+ * logs under the id it would start in. Its `stops` keep each stop that has ended, and a change made by
+ * hand counts for as long as it can have lasted: one marked `suspended` with no `stoppedAt` was stopped
+ * since its first day, and one marked `active` with its `stoppedAt` left there was until it is stopped
+ * here. One whose deletion has begun is never started again ("deleting"): part of it may be gone. This is
+ * only the record. src/lib/brands/stop.ts is what people use: it refuses the main brand and signs people out.
+ */
+export async function setBrandStopped(
+  id: string,
+  change: { stopped: boolean; actor: string },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<"changed" | "already" | "missing" | "deleting"> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return "missing";
+    const brand = snap.data() ?? {};
+    if (!change.stopped && brand.deletingAt) return "deleting";
+    const isStopped = isStoppedBrand(brand);
+    if (change.stopped ? isStopped && typeof brand.stoppedAt === "string" : !isStopped) return "already";
+    const at = new Date().toISOString();
+    const oldest = new Date(Date.parse(at) - STOPS_KEPT_DAYS * DAY_MS).toISOString();
+    const stops = [...(TenantSchema.shape.stops.parse(brand.stops) ?? []).filter((s) => s.to > oldest), { from: brand.stoppedAt ?? brand.createdAt, to: at }];
+    if (change.stopped) tx.update(ref, { status: "suspended", stoppedAt: at, ...(isStopped || brand.stoppedAt ? { stops } : {}), updatedAt: at });
+    else tx.update(ref, { status: "active", stoppedAt: FieldValue.delete(), stops, updatedAt: at });
+    logChange(tx, db, { organisationId: organisationIdOf(snap) ?? organisationIdFor(id), kind: change.stopped ? "brand.stopped" : "brand.started", tenantId: id, actor: change.actor, at });
+    return "changed";
+  });
 }
 
 /** A brand counts as active, for scheduled trending topics, when a person opened it in this many days (decision 37). */
@@ -382,6 +435,29 @@ export async function setTenantRefresh(
 }
 
 /**
+ * Change the numbers the brand's admin accepted in place of YouGrow's own (src/lib/types/ruleNumbers.ts),
+ * the only writer of them. `change` gets what they are now and answers what they become, or null to
+ * leave them, so an offer worked out from a number that has since moved changes nothing. Returns the
+ * numbers saved, or null when nothing was. A part left out is YouGrow's own.
+ */
+export async function changeTenantRuleNumbers(
+  id: string,
+  change: (now: RuleNumbers) => RuleNumbers | null,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<RuleNumbers | null> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    const next = change(RuleNumbersSchema.safeParse(snap.data()?.ruleNumbers).data ?? {});
+    if (!next) return null;
+    const saved = RuleNumbersSchema.parse(next);
+    tx.update(ref, { ruleNumbers: saved, updatedAt: new Date().toISOString() });
+    return saved;
+  });
+}
+
+/**
  * Set the brand's time zone (BLOG_DATES_ENABLED), or with `null` go back to UTC. The caller checks
  * the zone is a real one.
  */
@@ -396,6 +472,59 @@ export async function setTenantTimeZone(
     if (!snap.exists) return false;
     // null reads as "not set" (TenantSchema's timeZone falls back to undefined).
     tx.update(ref, { timeZone, updatedAt: new Date().toISOString() });
+    return true;
+  });
+}
+
+/**
+ * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): the brand's own tick, with who
+ * set it (a user id) and when. False when the brand is gone.
+ */
+export async function setTenantLinkTags(
+  id: string,
+  input: { on: boolean; by?: string | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  const at = now.toISOString();
+  const by = input.by?.trim().slice(0, 128) || undefined;
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    tx.update(ref, { linkTags: { on: input.on, ...(by ? { by } : {}), at }, updatedAt: at });
+    return true;
+  });
+}
+
+/**
+ * The one number a brand wants more of (BRAND_RESULT_ENABLED, src/lib/results), with who picked it
+ * and when. Picking the number it already has keeps who and when, so its weeks go on as they were.
+ * The caller checks YouGrow can count it. False when the brand is gone.
+ */
+export async function setTenantResultPick(
+  id: string,
+  input: { number: ResultNumber; name: string; source: string; by?: string | null },
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  const at = now.toISOString();
+  const by = input.by?.trim().slice(0, 128) || undefined;
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const before = ResultPickSchema.safeParse((snap.data() ?? {}).resultPick);
+    const kept = before.success && sameNumber(before.data.number, input.number) ? before.data : null;
+    const who = kept ? kept.by : by;
+    const pick: ResultPick = {
+      number: input.number,
+      name: input.name.trim().slice(0, RESULT_NAME_MAX),
+      source: input.source.trim().slice(0, RESULT_NAME_MAX),
+      ...(who ? { by: who } : {}),
+      at: kept?.at ?? at,
+    };
+    tx.update(ref, { resultPick: pick, updatedAt: at });
     return true;
   });
 }
@@ -1159,21 +1288,29 @@ export async function clearTenantEmailStyleHeaderImage(
  * control-plane). A DOTTED per-channel field-path update so it touches ONLY that channel's
  * fragment — a concurrent synthesis on another channel, or a whole-tenant write, can't clobber
  * it, and it can't clobber brandKit/brandVoice. Firestore auto-creates the intermediate maps.
+ *
+ * `after` is the newest version the writer knew of (0 for none). When there is a newer one by now, as when
+ * a person went back to an earlier version meanwhile, nothing is written. Returns whether it was.
  */
 export async function setTenantLearnedChannelPatterns(
   id: string,
   channel: string,
   fragment: LearnedChannelPatterns,
-): Promise<void> {
-  const now = new Date().toISOString();
-  await getDb()
-    .collection("tenants")
-    .doc(id)
-    .update({
+  after?: number,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<boolean> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const stored = (await tx.get(ref)).data()?.learnedPostPatterns as { channelFragments?: Record<string, { latestVersion?: number }> } | undefined;
+    if (after !== undefined && (stored?.channelFragments?.[channel]?.latestVersion ?? 0) !== after) return false;
+    const now = new Date().toISOString();
+    tx.update(ref, {
       [`learnedPostPatterns.channelFragments.${channel}`]: { ...fragment, updatedAt: now },
       "learnedPostPatterns.updatedAt": now,
       updatedAt: now,
     });
+    return true;
+  });
 }
 
 /** Store/replace a tenant's encrypted git OAuth connection (control-plane). */
@@ -1672,14 +1809,18 @@ export async function removeAllowedOrigin(
 }
 
 /**
- * Append-only audit entry for a domain web-routing grant/revoke, in the flat
- * control-plane `domain_grants` collection. Every auto-grant (incl. the
- * email-match fast path) is recorded so a domain claim is always traceable.
+ * Append-only audit entry for a domain a brand was given or gave up, in the flat
+ * control-plane `domain_grants` collection: web routing (including the email-match
+ * fast path), a page address, or, with `use: "sending"`, a domain it may send
+ * email from. So a domain claim is always traceable, and a domain one brand had
+ * is known after it lets go of it (listDomainGrants in ./registry.ts).
  */
 export interface DomainGrantAudit {
   tenantId: string;
   host: string;
   action: "grant" | "revoke";
+  /** Set for a sending domain; absent for web routing and page addresses. */
+  use?: "sending";
   method?: string;
   actorUid?: string;
   recaptcha?: string;

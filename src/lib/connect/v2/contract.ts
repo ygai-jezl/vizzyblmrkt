@@ -191,6 +191,9 @@ export const EventRequestSchema = z
   .strict();
 export type EventRequest = z.infer<typeof EventRequestSchema>;
 
+/** Whether a product can send an event of this name. Sign-ups, steps, opt-outs and deletion are state, so they never arrive as one. */
+export const canSendEvent = (name: string): boolean => EventRequestSchema.safeParse({ event: name }).success;
+
 // ---- Responses (also the OpenAPI response schemas) ----------------------------
 
 /** The user's state as YouGrow holds it. */
@@ -297,11 +300,45 @@ export const MeResponseSchema = z.object({
 });
 export type MeResponse = z.infer<typeof MeResponseSchema>;
 
+/** The fields that can say no to email. */
+const NO_FIELDS = ["subscribed", "consent", "excluded"] as const;
+/** A no that a stopped brand kept of what its app sent, by user. */
+export const KeptNoSchema = z.object({ userId: z.string(), fields: z.array(z.enum(NO_FIELDS)) });
+export type KeptNo = z.infer<typeof KeptNoSchema>;
+
 export const ErrorSchema = z.object({
   error: z.string(),
   fields: z.array(FieldErrorSchema).optional(),
   message: z.string().optional(),
+  kept: z.array(KeptNoSchema).optional(),
 });
+
+/** What a stopped brand's app is told (403), whatever it asked but to delete a user. Its own code, so an app can tell it from a wrong key. */
+export const BRAND_STOPPED = {
+  error: "brand_stopped",
+  message: "This brand is stopped in YouGrow. Nothing you send is kept but a no to email, which `kept` names. You can still delete a user. Once it is started again, send every user's current state.",
+} as const;
+
+/**
+ * The part of a user's state that says no to email, or null when none of it does: opted out
+ * (`subscribed: false`), consent taken back, or `excluded`. It is all a stopped brand keeps, so that
+ * started again it knows who said no. Each field is read by itself, so a mistake in another never
+ * loses it. `saysYes` is whether a consent lets this connection send marketing email.
+ */
+export function theNoIn(body: unknown, saysYes: (basis: ConsentBasis) => boolean): Pick<UserPatch, (typeof NO_FIELDS)[number] | "updatedAt"> | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const read = <K extends keyof UserPatch>(key: K): UserPatch[K] | undefined => {
+    const one = UserPatchSchema.safeParse({ [key]: (body as Record<string, unknown>)[key] });
+    return one.success ? one.data[key] : undefined;
+  };
+  const [subscribed, consent, excluded, updatedAt] = [read("subscribed"), read("consent"), read("excluded"), read("updatedAt")];
+  const no = {
+    ...(subscribed === false ? { subscribed } : {}),
+    ...(consent !== undefined && (consent === null || !saysYes(consent)) ? { consent } : {}),
+    ...(excluded ? { excluded } : {}),
+  };
+  return Object.keys(no).length ? { ...no, ...(updatedAt ? { updatedAt } : {}) } : null;
+}
 
 /** Zod issues → the `fields` of a 400 (`path` like "traits.plan"). */
 export function fieldErrors(error: z.ZodError): Array<{ path: string; message: string }> {

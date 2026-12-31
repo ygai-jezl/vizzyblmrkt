@@ -1,3 +1,4 @@
+import type { RefreshDueReason } from "@/lib/types/articleRefresh";
 import type { BlogArticleFreshness, FreshnessClock, FreshnessReason } from "@/lib/types/contentPlan";
 import { FRESHNESS_CLOCKS } from "@/lib/types/contentPlan";
 import { isDayOnly } from "./dates";
@@ -47,6 +48,14 @@ export interface FreshnessInput {
   clockDays: FreshnessClock;
   /** Reasons found by the watch (Search Console, sources, links, questions, the page). */
   signals: FreshnessReason[];
+  /** The reasons this brand moved to look soon (softened below): none unless given. */
+  lookSoon?: readonly RefreshDueReason[];
+}
+
+/** Reasons with those a brand moved to look soon counted as soft ones (REFRESH_REASON_LEARNING_ENABLED). A dead link is never one a brand may move. */
+export function softened(reasons: readonly FreshnessReason[], lookSoon: readonly RefreshDueReason[]): FreshnessReason[] {
+  const moved = new Set<string>(lookSoon);
+  return reasons.map((r) => (r.hard && moved.has(r.kind) ? { ...r, hard: false } : r));
 }
 
 /**
@@ -64,7 +73,7 @@ export function articleFreshness(
   const due = base + input.clockDays * DAY_MS;
   const days = Math.floor((now.getTime() - base) / DAY_MS);
   const age: FreshnessReason[] = now.getTime() >= due ? [{ kind: "age", detail: `${days} days since its last update or check, on a ${input.clockDays}-day clock`, hard: true }] : [];
-  const reasons = [...age, ...input.signals].slice(0, 12);
+  const reasons = [...age, ...softened(input.signals, input.lookSoon ?? [])].slice(0, 12);
   const state = reasons.some((r) => r.hard) ? "due" : reasons.length || now.getTime() >= due - SOON_DAYS * DAY_MS ? "soon" : "fresh";
   return { state, reasons, dueAt: new Date(due).toISOString() };
 }
@@ -110,18 +119,32 @@ function withoutCitations(markdown: string): string {
 /** A credit that ends a sentence or a source line: "..., Semrush, 2024". */
 const CREDIT_YEAR = /,\s*(?:19|20)\d{2}\s*[.!?]?\s*$/;
 
+/** One old year in a sentence that states a figure from it: `stands` is the year with the sentence's figures, whatever the words round them. */
+export interface OldFigure {
+  year: number;
+  stands: string;
+}
+
 /**
- * The years at least OLD_FIGURE_YEARS old that a copy states a figure from ("In 2023, 38% of
+ * The figures a copy states from a year at least OLD_FIGURE_YEARS old ("In 2023, 38% of
  * buyers..."). A year counts only in a sentence that also states a figure, outside citations:
  * "placeholder dates from 2024" is history, and "[Semrush, 2024](...)" is an old source.
  */
-export function oldFigureYears(markdown: string, now: Date): number[] {
+export function oldFigures(markdown: string, now: Date): OldFigure[] {
   const limit = now.getUTCFullYear() - OLD_FIGURE_YEARS;
-  const years = new Set<number>();
+  const out = new Map<string, OldFigure>();
   for (const sentence of withoutCitations(markdown).split(/(?<=[.!?])\s+|\n+/)) {
     const figures = articleFigures(sentence.replace(CREDIT_YEAR, " ").replace(DAY_OF_MONTH, " "));
-    if (!figures.some((f) => !YEAR.test(f.display))) continue; // a date, not a statistic
-    for (const f of figures) if (YEAR.test(f.display) && Number(f.display) <= limit) years.add(Number(f.display));
+    const said = figures.filter((f) => !YEAR.test(f.display)).map((f) => f.display);
+    if (!said.length) continue; // a date, not a statistic
+    for (const f of figures) {
+      if (!YEAR.test(f.display) || Number(f.display) > limit) continue;
+      const stands = `${f.display}: ${[...new Set(said)].sort().join(", ")}`;
+      out.set(stands, { year: Number(f.display), stands });
+    }
   }
-  return [...years].sort();
+  return [...out.values()];
 }
+
+/** The years those figures are from, oldest first. */
+export const oldFigureYears = (markdown: string, now: Date): number[] => [...new Set(oldFigures(markdown, now).map((f) => f.year))].sort();

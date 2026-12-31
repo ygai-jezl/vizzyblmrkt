@@ -146,7 +146,7 @@ async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResul
   const r = await readFoundFirms(ctx, deps);
   if (!r.show) return { status: 409, body: { ok: false, error: "no_board", message: FIND_AGENT.needsNoBoard } };
   // The board leaves out a firm that someone on it names, so the same is done here.
-  const board = r.firms.length ? await readPipeline(ctx, { cap: BOARD_CAP, timeZone: null }, { db: deps.db }) : { setUp: false as const };
+  const board = r.firms.length ? await readPipeline(ctx, { cap: BOARD_CAP, brand: null }, { db: deps.db }) : { setUp: false as const };
   const firms = withNobody(r.firms, board.setUp ? board.columns.flatMap((c) => c.cards.map((card) => card.firm)) : []);
   const named = firms.slice(0, NEEDS_SENT);
   // With those that were too many to read: never "every firm has someone" while some weren't looked at.

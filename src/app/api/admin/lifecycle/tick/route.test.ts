@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
 // The scheduler's tick: journeys, then Competitors' checks with what is left of the request's time.
 // Each job's code loads only when its branch runs (await import()); `loaded` records which loaded.
@@ -77,6 +78,10 @@ const shipPath = vi.hoisted(() => ({
   runShipPathLane: vi.fn(async (_opts: { deadlineMs: number }): Promise<Record<string, unknown>> => ({ regions: 2, repos: 1, tasks: 6, failedReads: 1, left: 0, regionsSkipped: [] })),
 }));
 vi.mock("@/lib/work/shipPath/run", () => (loaded.add("ship-path"), shipPath));
+const resultWeeks = vi.hoisted(() => ({ RESULT_WEEKS_BUDGET_MS: 40_000, runResultWeeks: vi.fn(async () => ({ brands: 2, kept: 1, waiting: 1, failed: 0 })) }));
+vi.mock("@/lib/results/tick", () => (loaded.add("result-weeks"), resultWeeks));
+const workMoves = vi.hoisted(() => ({ finishWorkMoves: vi.fn(async (_opts: { deadlineMs: number }) => ({ brands: 0, tasks: 0, left: 0 })) }));
+vi.mock("@/lib/work/moves", () => (loaded.add("work-moves"), workMoves));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
@@ -352,6 +357,8 @@ describe("each job's code loads only when its switch is on", () => {
     ["bq-anonymise", "@/lib/analytics/anonymise", bqAnonymise],
     ["delivery", "@/lib/work/delivery/lane", delivery],
     ["ship-path", "@/lib/work/shipPath/run", shipPath],
+    ["result-weeks", "@/lib/results/tick", resultWeeks],
+    ["work-moves", "@/lib/work/moves", workMoves],
   ];
 
   /**
@@ -599,6 +606,52 @@ describe("each job's code loads only when its switch is on", () => {
     expect(bqAnonymise.runBqAnonymiseLane).not.toHaveBeenCalled();
   });
 
+  it("loads the week of a brand's one number only with BRAND_RESULT_ENABLED, within its own 40 s, told when the tick began", async () => {
+    let post = await freshRoute();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect([...loaded]).toEqual([]);
+    oneNumberOn();
+    post = await freshRoute();
+    const before = Date.now();
+    const res = await post(machine());
+    const after = Date.now();
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", resultWeeks: { brands: 2, kept: 1, waiting: 1, failed: 0 } });
+    expect([...loaded]).toEqual(["result-weeks"]);
+    expect(jobLines().some((l) => /^\[tick\] result-weeks \d+ms$/.test(l))).toBe(true);
+    const [{ deadlineMs, startedMs }] = resultWeeks.runResultWeeks.mock.calls.at(-1) as unknown as [{ deadlineMs: number; startedMs: number }];
+    expect(startedMs).toBeGreaterThanOrEqual(before);
+    expect(startedMs).toBeLessThanOrEqual(after);
+    expect(deadlineMs - before).toBeLessThanOrEqual(40_000 + 1000);
+    expect(deadlineMs - before).toBeGreaterThan(35_000);
+    // After journeys that took 80 s it has what is left of the tick's 105, not 40 s more.
+    vi.stubEnv("LIFECYCLE_ENABLED", "true");
+    runner.runLifecycleTick.mockImplementationOnce(async () => {
+      const late = Date.now() + 80_000;
+      vi.spyOn(Date, "now").mockImplementation(() => late);
+      return { tenants: 2 };
+    });
+    await post(machine());
+    const last = resultWeeks.runResultWeeks.mock.calls.at(-1) as unknown as [{ deadlineMs: number; startedMs: number }];
+    expect(last[0].deadlineMs - last[0].startedMs).toBe(105_000);
+    vi.mocked(Date.now).mockRestore();
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
+    // A run that looked at no brand adds nothing, one that fails never fails the call, and a person's call never runs it.
+    resultWeeks.runResultWeeks.mockResolvedValueOnce({ brands: 0, kept: 0, waiting: 0, failed: 0 });
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    resultWeeks.runResultWeeks.mockRejectedValueOnce(new Error("boom"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect((await post(machine())).status).toBe(200);
+      expect(warn.mock.calls.some(([line]) => String(line).startsWith("[result-weeks] tick failed: "))).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+    const runs = resultWeeks.runResultWeeks.mock.calls.length;
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    expect((await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+    expect(resultWeeks.runResultWeeks.mock.calls.length).toBe(runs);
+  });
+
   it("loads How it went's monthly look only with STRATEGY_RESULTS_ENABLED and the strategy on, within its own 25 s budget, whatever Competitors says", async () => {
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
     vi.stubEnv("BRAND_STRATEGY_ENABLED", "true");
@@ -660,6 +713,43 @@ describe("each job's code loads only when its switch is on", () => {
     post = await freshRoute();
     await post(machine());
     expect([...loaded]).toEqual(["ship-path"]);
+  });
+
+  it("finishes brand moves with only PLANS_ENABLED on, Work's switch or not, and never on an admin's own call", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    let post = await freshRoute();
+    const before = Date.now();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+    expect([...loaded]).toEqual(["work-moves"]);
+    const [{ deadlineMs }] = workMoves.finishWorkMoves.mock.calls[0]!;
+    expect(deadlineMs - before).toBeLessThanOrEqual(20_000 + 50);
+
+    // Its counts, once a brand had something left behind; a failure never fails the call.
+    workMoves.finishWorkMoves.mockResolvedValueOnce({ brands: 1, tasks: 3, left: 0 });
+    expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants", workMoves: { brands: 1, tasks: 3, left: 0 } });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    workMoves.finishWorkMoves.mockRejectedValueOnce(new Error("boom"));
+    expect((await post(machine())).status).toBe(200);
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual(["[work-moves] tick failed: boom"]);
+
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    post = await freshRoute();
+    expect((await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+    expect([...loaded]).toEqual([]);
+  });
+
+  it("keeps brand moves inside the tick's own time, however late in it they start", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    const post = await freshRoute();
+    // The clock is read as the tick begins, and 95 seconds have gone by the next time.
+    const began = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValueOnce(began).mockReturnValue(began + 95_000);
+    try {
+      expect((await post(machine())).status).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(workMoves.finishWorkMoves).toHaveBeenLastCalledWith({ deadlineMs: began + 105_000 });
   });
 
   it("loads only the connected data lane with only CONNECTORS_ENABLED on", async () => {

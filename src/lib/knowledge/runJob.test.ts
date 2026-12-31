@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import {
+  buildProductMapRunRequest,
   buildRunJobRequest,
   ingestionJobResourceName,
   isIngestionJobConfigured,
@@ -109,6 +110,22 @@ describe("the usage meter on a scrape job", () => {
     for (const v of [vars, { ...vars, usageMeter: false }]) {
       expect(buildRunJobRequest(v).overrides.containerOverrides[0]!.env.some((e) => e.name === "USAGE_METER_ENABLED")).toBe(false);
     }
+  });
+});
+
+describe("the copy's own Git token", () => {
+  it("is allowed on the main brand's runs only, and on nobody's when the copy names no main brand", () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "proj");
+    vi.stubEnv("KNOWLEDGE_JOB_NAME", "knowledge-scraper");
+    const sent = (tenantId: string) =>
+      [buildRunJobRequest({ ...vars, tenantId }), buildProductMapRunRequest({ analysisId: "ra_1", tenantId, region: "eu" })].map(
+        (r) => r.overrides.containerOverrides[0]!.env.find((e) => e.name === "USE_COPY_GIT_TOKEN")?.value,
+      );
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+    expect(sent("ten_main")).toEqual(["true", "true"]);
+    expect(sent("ten_A")).toEqual([undefined, undefined]);
+    vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "");
+    expect(sent("ten_main")).toEqual([undefined, undefined]);
   });
 });
 

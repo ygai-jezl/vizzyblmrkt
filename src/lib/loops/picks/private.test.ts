@@ -18,7 +18,7 @@ import { LOOP_DAYS } from "@/lib/tenant/loops";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
-import { readPicks } from "./keep";
+import { keepPick, pickHash, readPicks } from "./keep";
 
 // The two places nearest people's data (PICKS_KEPT_ENABLED, Work task 54): a search someone typed
 // into Google, and an investor. What a person decided is kept with its numbers, and nothing kept
@@ -85,11 +85,13 @@ describe("a suggestion from collected numbers", () => {
     await seedSearchConsole(A, db, CONN);
     await dismissSignal(A, (await seedSuggestion(A, db, CONN, "rising")).signalId, { db, now: NOW });
     db.seed(LOOP_DAYS, "lp:ten_b:data_signals:rising_search", { tenantId: "ten_b", d: { picks: [] } });
-    expect(await kept()).toHaveLength(2);
+    // What was answered about articles losing clicks came from its numbers too; an old figure didn't.
+    for (const reason of ["losing_clicks", "old_figure"] as const) await keepPick(A, "refresh_due", reason, { picked: "nothing", piece: pickHash("refresh_due", "plan_1") }, { db, now: NOW });
+    expect(await kept()).toHaveLength(4);
     vi.stubEnv("PICKS_KEPT_ENABLED", "");
     const index = new MemorySearchIndex();
     await eraseConnectionData(A, CONN, "all", { by: "u_admin", now: NOW, db, searchIndex: (ctx) => index.storeFor(ctx) });
-    expect((await kept()).map((d) => d.id)).toEqual(["lp:ten_b:data_signals:rising_search"]);
+    expect((await kept()).map((d) => d.id).sort()).toEqual(["lp:ten_a:refresh_due:old_figure", "lp:ten_b:data_signals:rising_search"]);
   });
 
   it("stays to be erased when the numbers can't be deleted, and goes on the lane's next run", async () => {
@@ -132,7 +134,7 @@ describe("an investor follow-up", () => {
     const board = await readPipeline(w.ctx, { cap: 500 }, { db, loadTenant, now: () => NOW });
     if (!board.setUp) throw new Error("not set up");
     const cards = board.columns.flatMap((c) => c.cards).filter((c) => c.due.length);
-    await proposeFollowUps(w.ctx, cards, { fields: { stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate }, now: NOW, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
+    await proposeFollowUps(w.ctx, cards, { fields: { stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate }, quietAfterDays: 14, now: NOW, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
     const open = await listOpenAgentActions(w.ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 50, now: NOW.toISOString(), db });
     const of = (i: number) => open.find((a) => a.personId === people[i])!;
     const decide = (i: number, op: "followed_up" | "dismiss") => decideFollowUp(w.ctx, of(i).id, { op, rev: of(i).rev }, { db, loadTenant, now: () => NOW, forget: () => {} });
@@ -159,7 +161,25 @@ describe("an investor follow-up", () => {
     for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Kim", "Ash", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
   });
 
+  it("keeps the quiet ones in order as days and an answer, and nothing that says whose, which stage or when", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const { w, people, decide } = await raised();
+    await decide(1, "dismiss");
+    await decide(0, "followed_up");
+    expect(await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW })).toMatchObject({ acted: 1 });
+    await clearFollowUpsAfterWrite(w.ctx, people[4]!, [w.ids.lastTouch], { type: "system", id: null }, { db, now: NOW });
+    const doc = (await kept()).find((d) => d.id === "lp:ten_a:investor_quiet:last");
+    expect(doc).toEqual({
+      id: "lp:ten_a:investor_quiet:last",
+      tenantId: "ten_a",
+      ttlAt: new Date("2027-12-01T00:00:00.000Z"),
+      d: { picks: [{ days: 22, picked: "dismissed" }, { days: 15, picked: "followed_up" }, { days: 22, picked: "followed_up" }], n: 3 },
+    });
+    for (const p of [...people, "Sam", "Priya", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_", "opt_", w.stage("contacted")]) expect(JSON.stringify(doc)).not.toContain(p);
+  });
+
   it("counts nothing with the switch off", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
     vi.stubEnv("PICKS_KEPT_ENABLED", "");
     const { decide } = await raised();
     expect((await decide(0, "dismiss")).status).toBe(200);

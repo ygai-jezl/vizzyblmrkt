@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import type { LeftInMailchimp } from "@/lib/mailchimp/sync";
 import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "./nav/WordsProvider";
 
@@ -11,14 +12,17 @@ import { useWords } from "./nav/WordsProvider";
  * also re-checks via the `confirm` field), and an optional reason is recorded on
  * the immutable audit trail. On success we leave the (now-deleted) launch and
  * return to the launches home. Rendered only for admins; the route enforces the
- * role regardless. With the words on (useWords().ideas) it names an idea.
+ * role regardless. With the words on (useWords().ideas) it names an idea. For a brand with
+ * Mailchimp, `inMailchimp` has it say who stays there, and how to find them.
  */
 export function DeleteLaunchSection({
   campaignId,
   campaignName,
+  inMailchimp = null,
 }: {
   campaignId: string;
   campaignName: string;
+  inMailchimp?: LeftInMailchimp | null;
 }) {
   const router = useRouter();
   const w = ideaWord(useWords().ideas);
@@ -77,6 +81,16 @@ export function DeleteLaunchSection({
           journeys, and queued emails. This cannot be undone. An audit record (who,
           when, how many records, and your reason) is kept for compliance.
         </p>
+        {inMailchimp ? (
+          <p className="mt-2 text-sm text-red-700/90 dark:text-red-300/80">
+            The people it added to {inMailchimp.own ? "your Mailchimp" : "Mailchimp"} stay there.{" "}
+            {inMailchimp.own
+              ? "To take them out too, look there for these tags:"
+              : "To have them taken out too, give these tags to whoever runs your YouGrow:"}{" "}
+            <span className="font-medium">{inMailchimp.tags.join(" and ")}</span>. Check their other tags first: some may be
+            in another {w.one} too.
+          </p>
+        ) : null}
       </div>
 
       <div className="space-y-1">

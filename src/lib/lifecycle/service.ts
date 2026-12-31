@@ -27,6 +27,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { zodReason } from "@/lib/connect/protocol";
 import { isAssetTranslationsEnabled } from "@/lib/i18n/flags";
+import { publishLifecycleVersion } from "@/lib/tenant/lifecyclePublish";
 import { markTranslationsQueued } from "@/lib/tenant/translations";
 import { NO_CATALOG, validateLifecycleDraft, type GraphIssue } from "./graph";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
@@ -36,7 +37,7 @@ import { isLifecycleDateStartEnabled, isLifecycleJourneyLinksEnabled, isLifecycl
 import { versionDocId } from "./enrol";
 import { isOwnOrVerifiedAddress, lifecycleSender } from "./policy";
 import { waitlistJourneyId } from "./waitlist/ids";
-import { backfillWaitlistJourney, releaseHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "./waitlist/enrol";
+import { backfillWaitlistJourney, endLongOverdueWaitlistEnrolments, releaseHeldWaitlistEnrolments, type WaitlistReleaseSummary } from "./waitlist/enrol";
 
 /**
  * Lifecycle journeys: create, edit the draft, publish immutable versions, and
@@ -465,7 +466,8 @@ export async function publishLifecycleJourney(
   if (audience?.kind === "waitlist" && journey.publishedVersion === null && deps.backfill !== false && deps.existingSignups !== "skip") {
     const campaign = await repo.campaigns.getById(audience.campaignId);
     const original = await repo.journeys.getById(`journey_${audience.campaignId}`);
-    const neverRan = !original || original.status === "draft";
+    // One that is retired moved as a draft in an earlier version: one that had run was published here as it moved.
+    const neverRan = !original || original.status === "draft" || Boolean(original.retiredAt);
     if (campaign?.waitlistEngine === "lifecycle" && neverRan) backfillCampaign = campaign;
   }
   if (backfillCampaign && deps.existingSignups === "ask") {
@@ -486,27 +488,10 @@ export async function publishLifecycleJourney(
   const liveTracking = isLifecycleSendTrackingEnabled() && !waitlist;
   const style = draft.data.settings.emailStyle ?? null;
   const translations = isAssetTranslationsEnabled();
-  let version: LifecycleVersion;
-  try {
-    version = await repo.lifecycleVersions.create(versionDocId(journey.id, number), {
-      journeyId: journey.id,
-      version: number,
-      graph: draft.data.graph,
-      pools: draft.data.pools,
-      settings: withJourneyEmailStyle(draft.data.settings, style),
-      publishedAt: now,
-      publishedBy: ctx.userId ?? ctx.email ?? null,
-      // A draft a restore filled says which version it came from (Settings › History).
-      ...(journey.draftRestoredFrom ? { restoredFrom: journey.draftRestoredFrom.version } : {}),
-    });
-  } catch (err) {
-    // Two publishes raced for the same version number.
-    if (err instanceof TenantIsolationError) return fail(409, "publish_conflict");
-    throw err;
-  }
+  // Everyone on its launch's list goes in after this: a first pass now, and the tick carries on with a big one.
+  const backfill = { status: "running" as const, cursor: null, enrolled: 0, updatedAt: now };
   const patch = {
     publishedVersion: number,
-    status: journey.status === "draft" ? ("active" as const) : journey.status,
     liveSince: journey.liveSince ?? now,
     updatedAt: now,
     // The journey it continues from, as published: how the runner finds what follows a journey.
@@ -520,37 +505,58 @@ export async function publishLifecycleJourney(
     // Its emails in other languages (ASSET_TRANSLATIONS_ENABLED): the translations lane checks them
     // against the brand's languages on its next run. Publishing itself translates nothing.
     ...(translations ? { translationsDue: true, translationsDueAt: now } : {}),
+    ...(backfillCampaign ? { backfill } : {}),
   };
-  await repo.lifecycleJourneys.update(journey.id, patch);
+  const published = await publishLifecycleVersion(
+    ctx,
+    {
+      journey,
+      id: versionDocId(journey.id, number),
+      version: {
+        journeyId: journey.id,
+        version: number,
+        graph: draft.data.graph,
+        pools: draft.data.pools,
+        settings: withJourneyEmailStyle(draft.data.settings, style),
+        publishedAt: now,
+        publishedBy: ctx.userId ?? ctx.email ?? null,
+        // A draft a restore filled says which version it came from (Settings › History).
+        ...(journey.draftRestoredFrom ? { restoredFrom: journey.draftRestoredFrom.version } : {}),
+      },
+      patch,
+    },
+    deps.db,
+  );
+  // Somebody else published it at the same moment.
+  if (!published) return fail(409, "publish_conflict");
   if (translations) {
     await markTranslationsQueued(ctx.tenantId, now, deps.db).catch((err) =>
       console.warn(`[lifecycle] translations mark ${ctx.tenantId}/${journey.id}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
     );
   }
-  const published = { ...journey, ...patch };
   if (backfillCampaign) {
-    const backfill = { status: "running" as const, cursor: null, enrolled: 0, updatedAt: now };
-    await repo.lifecycleJourneys.update(journey.id, { backfill });
-    // A first pass now; the tick carries on with a big list.
     await backfillWaitlistJourney(
       ctx,
-      { journey: { ...published, backfill }, version, campaign: backfillCampaign },
+      { ...published, campaign: backfillCampaign },
       { db: deps.db, deadlineAt: Date.now() + 15_000 },
     ).catch((err) => console.warn(`[lifecycle] backfill ${ctx.tenantId}/${journey.id}: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`));
   }
-  return ok({ journey: published, version });
+  return ok(published);
 }
 
 /**
  * Pause, resume or archive. Activating needs a published version. Resuming a
  * waitlist journey releases the people who waited while it was paused (paced),
- * and is refused while its launch is archived.
+ * and is refused while its launch is archived. Resuming a product's sign-up
+ * journey has it look again for who signed up meanwhile (./goLive.ts).
+ * `withLaunch` when its launch is paused with it: turning the launch's emails on
+ * turns this one on too.
  */
 export async function setLifecycleJourneyStatus(
   ctx: TenantContext,
   journeyId: string,
   status: "active" | "paused" | "archived",
-  deps: { db?: FirestoreLike; nowMs?: number } = {},
+  deps: { db?: FirestoreLike; nowMs?: number; withLaunch?: boolean } = {},
 ): Promise<ServiceResult<LifecycleJourney & { released?: WaitlistReleaseSummary }>> {
   const repo = forTenant(ctx, deps.db);
   const journey = await repo.lifecycleJourneys.getById(journeyId);
@@ -562,12 +568,22 @@ export async function setLifecycleJourneyStatus(
     if (campaign.archivedAt) return fail(409, "launch_archived");
   }
   const nowMs = deps.nowMs ?? Date.now();
-  const patch = { status, updatedAt: new Date(nowMs).toISOString() };
+  const withLaunch = status === "paused" && deps.withLaunch === true && isWaitlistJourney(journey);
+  const patch = {
+    status,
+    updatedAt: new Date(nowMs).toISOString(),
+    ...(withLaunch || journey.pausedWithLaunch ? { pausedWithLaunch: withLaunch || null } : {}),
+    // On again after a pause, it looks for who signed up meanwhile.
+    ...(journey.goLiveSweep ? { goLiveSweep: null } : {}),
+  };
+  const releases = status === "active" && isWaitlistJourney(journey);
+  // Nobody gets an email months late: whoever waited too long leaves before anything can go out.
+  const overdue = releases ? await endLongOverdueWaitlistEnrolments(ctx, journeyId, { now: nowMs, db: deps.db }) : 0;
   await repo.lifecycleJourneys.update(journeyId, patch);
   const next = { ...journey, ...patch };
-  if (status === "active" && isWaitlistJourney(journey)) {
+  if (releases) {
     const released = await releaseHeldWaitlistEnrolments(ctx, next, { now: nowMs, db: deps.db });
-    return ok({ ...next, released });
+    return ok({ ...next, released: { ...released, expired: released.expired + overdue } });
   }
   return ok(next);
 }

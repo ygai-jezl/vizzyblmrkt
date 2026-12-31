@@ -13,14 +13,15 @@ export const dynamic = "force-dynamic";
 export default async function AnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ campaign?: string }>;
+  searchParams: Promise<{ campaign?: string; number?: string }>;
 }) {
   const sp = await searchParams;
   // Nav v2 phase 4: this page is the Insights Overview; a launch's analytics moved
   // to the Launches tab (old ?campaign= links still land there).
   if (isInsightsHubEnabled()) {
     if (sp.campaign) redirect(`/admin/analytics/launches?campaign=${encodeURIComponent(sp.campaign)}`);
-    return <InsightsOverviewSection />;
+    // ?number=change: the brand's one number is being changed (BRAND_RESULT_ENABLED).
+    return <InsightsOverviewSection changingNumber={sp.number === "change"} />;
   }
   const ctx = await requireAdminContext();
 

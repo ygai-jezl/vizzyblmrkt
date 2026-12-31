@@ -1,10 +1,10 @@
 # The YouGrow ontology
 
-Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. Don't edit this file: change a registry, then run `npm run ontology:doc`.
+Generated from `src/lib/ontology/registry.ts`, `src/lib/brands/deletePlan.ts` and `src/lib/loops/registry.ts`. Don't edit this file: change one of those, then run `npm run ontology:doc`.
 
-Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
+Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. Each place it is kept says what becomes of it when its brand is deleted. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-139 types: 121 built and 18 planned.
+141 types: 123 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -20,8 +20,8 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages.
+  - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages. Goes with its brand.
 - Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_page` through launch_pages.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
@@ -40,8 +40,8 @@ The key a brand's own site uses to send sign-ups to one launch, sealed, with its
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `launch_site_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `launch_keys`, control plane Firestore, in `src/lib/tenant/launchKeys.ts`. The lookup from key id to brand, no secret.
+  - `launch_site_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `launch_keys`, control plane Firestore, in `src/lib/tenant/launchKeys.ts`. The lookup from key id to brand, no secret. Goes with its brand.
 - Links: `idea` through the launch id
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -58,8 +58,8 @@ The public key a page on a brand's own site carries so the waitlist parts from /
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `launch_page_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `page_keys`, control plane Firestore, in `src/lib/tenant/pageKeys.ts`. The lookup from page key to brand and launch, no personal data.
+  - `launch_page_keys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `page_keys`, control plane Firestore, in `src/lib/tenant/pageKeys.ts`. The lookup from page key to brand and launch, no personal data. Goes with its brand.
 - Links: `idea` through the launch id
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -76,7 +76,7 @@ Someone trying a launch's waitlist parts on their own computer, or from a part m
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `test_signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token.
+  - `test_signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per launch and address, for a day: the address or phone, names and answers typed into a test form, the page it came from, a `test.` confirm token, and ttlAt for the time to live; read by id, and by equality on the confirm token or the referral token. Goes with its brand.
 - Links: `idea` through test_signups.campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -94,7 +94,7 @@ A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `launch_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per page per launch (`lp:<launch id>:<page key>`): the address, how it was found, first and last visit, and the last check; read by equality on campaignId, and on connected for the daily check.
+  - `launch_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per page per launch (`lp:<launch id>:<page key>`): the address, how it was found, first and last visit, and the last check; read by equality on campaignId, and on connected for the daily check. Goes with its brand.
 - Links: `idea` through launch_pages.campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -111,7 +111,7 @@ The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABL
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `site_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id: the draft's blocks and its own look, saved by the editor as the brand works and refused when it changed since, the checks it last ran, and the live version's number; read by id.
+  - `site_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id: the draft's blocks and its own look, saved by the editor as the brand works and refused when it changed since, the checks it last ran, and the live version's number; read by id. Goes with its brand.
 - Links: `idea` through site_pages.campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -128,7 +128,7 @@ One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `site_page_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per version (`<idea id>_v<number>`); read by id, and by equality on campaignId for the Versions list, sorted in code.
+  - `site_page_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per version (`<idea id>_v<number>`); read by id, and by equality on campaignId for the Versions list, sorted in code. Goes with its brand.
 - Links: `idea` through site_page_versions.campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -144,13 +144,12 @@ A page someone built for an idea in their own editor, such as Claude Code or Ant
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` and `versions[].publishedBy` are user ids and `upload.keyId` a Work key's id; read by id, and by equality on isLive to build the brand's address.
-  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it, unless one of the last 20 published versions is made of it; no route serves one; a folder under .local/built-pages in npm run local.
-  - `live pages`, Cloud Storage, in `src/lib/tenant/livePageStore.ts`. What the pages server reads (workers/pages-server): a copy of each live page's and open preview's files, `f/{liveId}/…` with their list `m/{liveId}.json`, and what is live at each address, `h/{name}.json`, which holds the brand's id and its live ideas' ids. One private bucket for every region (SITES_LIVE_BUCKET), since all of it is public. Built from the records after every change and once a day (src/lib/tenant/liveAddresses.ts); a folder under .local/live-pages in npm run local.
+  - `built_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per idea, with the idea's id; `draft.savedBy` and `versions[].publishedBy` are user ids and `upload.keyId` a Work key's id; read by id, and by equality on isLive to build the brand's address. Goes with its brand.
+  - `built page drafts`, Cloud Storage, in `src/lib/tenant/builtPageStore.ts`. The page's files as one zip, `p/{tenantId}/{campaignId}/{draftId}.zip`, in the private bucket of the brand's region (SITES_DRAFT_BUCKET_US, _EU, _ASIA): written once under a new id, deleted when a newer draft replaces it, unless one of the last 20 published versions is made of it; no route serves one; a folder under .local/built-pages in npm run local. Goes with its brand.
+  - `live pages`, Cloud Storage, in `src/lib/tenant/livePageStore.ts`. What the pages server reads (workers/pages-server): a copy of each live page's and open preview's files, `f/{liveId}/…` with their list `m/{liveId}.json`, and what is live at each address, `h/{name}.json`, which holds the brand's id and its live ideas' ids. One private bucket for every region (SITES_LIVE_BUCKET), since all of it is public. Built from the records after every change and once a day (src/lib/tenant/liveAddresses.ts); a folder under .local/live-pages in npm run local. Goes with its brand.
 - Links: `idea` through built_pages.campaignId; `member` through draft.savedBy and versions[].publishedBy, as user ids (many)
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
 - Export: none. The brand's own page, with no one's personal data but the user ids of who saved and published it.
 - Search: `page`
@@ -165,12 +164,13 @@ What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLI
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `page_reports`, control plane Firestore, in `src/lib/tenant/pageReports.ts`. One document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state; residency gap: every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
+  - `page_reports`, control plane Firestore, in `src/lib/tenant/pageReports.ts`. One document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state; residency gap: every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place. Goes with its brand.
 - Links: `idea` through page_reports.tenantId and campaignId
 - States: `open`, `dismissed`, `taken_down`, `restored`
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
   - `deletePageReportsFor` in `src/lib/tenant/pageReports.ts`, on removing the record
+  - Gap: the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too
 - Export: none. A visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept.
 - Search: none. Read only by the people who run the copy, on Page reports.
 - Numbers: none. Review counts the open ones for the people who run the copy; never a number for a brand.
@@ -183,11 +183,11 @@ An idea's page taken down by the people who run this copy after a report (SITES_
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `page_takedowns`, control plane Firestore, in `src/lib/tenant/pageTakedowns.ts`. One document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server; residency gap: every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
+  - `page_takedowns`, control plane Firestore, in `src/lib/tenant/pageTakedowns.ts`. One document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server; residency gap: every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region. Goes with its brand.
 - Links: `idea` through page_takedowns.tenantId and campaignId; `page_report` through page_takedowns.reportId
 - Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
-  - `liftPageTakedown` in `src/lib/tenant/pageTakedowns.ts`, on removing the record
+  - `decidePageReport` in `src/lib/tenant/pageReports.ts`, on removing the record (the people who run this copy restore the page)
+  - Gap: it stays when its idea is deleted, or the brand could bring the page back by making the idea again
 - Export: none. A decision by the people who run the copy, with no one's personal data.
 - Search: none. A decision, never searched.
 - Numbers: none. No numbers an agent reads.
@@ -200,12 +200,12 @@ One person joining one launch's waitlist: their address or phone, answers, refer
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `signups`, BigQuery, in `extensions/fsbq-signups-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
-  - `signups`, BigQuery, in `extensions/fsbq-signups-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
-  - `signups`, BigQuery, in `extensions/fsbq-signups-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. A voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032).
-- Links: `idea` through campaignId; `person` through contacts.campaigns[].signupId
+  - `signups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `signups`, BigQuery, in `extensions/fsbq-signups-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
+  - `signups`, BigQuery, in `extensions/fsbq-signups-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
+  - `signups`, BigQuery, in `extensions/fsbq-signups-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. A voice chat's AI summary and topics, never what was said, as the people kind voice_chat, found by admins only (SEARCH_KIND_VOICE_CHAT_ENABLED, ADR-0032). Goes with its brand.
+- Links: `idea` through campaignId; `person` through contacts.campaigns[].signupId; `scheduled_post` through utm.content, when it is the post's linkTag (LINK_TAGS_ENABLED, read by src/lib/linkTags/names.ts); `broadcast` through utm.content, when it is the broadcast's linkTag; `launch_journey` through utm.content, a code made from the journey and its email step, kept nowhere else; `lifecycle_journey` through utm.content, a code made from the journey and its email step, kept nowhere else
 - Events: `signup.joined`, `signup.confirmed`, `signup.referred`, `signup.left`
 - States: `unverified`, `verified_active`, `offboarded`, `deleted`
 - Erase:
@@ -228,7 +228,7 @@ Themes across one launch's sign-up voice chats (VOICE_INSIGHTS_THEMES_ENABLED, A
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `voice_themes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme, and how many erases touched it (a count of no one, so a build never puts an erased sign-up back).
+  - `voice_themes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per launch (`vt_<campaignId>`), written only through `src/lib/voiceInsights/themeRecords.ts` and `themes.ts`: labels, counts and up to 500 sign-up ids a theme, and how many erases touched it (a count of no one, so a build never puts an erased sign-up back). Goes with its brand.
 - Links: `idea` through campaignId; `signup` through each theme's signupIds (many)
 - Erase:
   - `stripSignupFromThemes` in `src/lib/voiceInsights/themeRecords.ts`, on a person's erase or export (the person's erase takes each of their sign-ups out of its launch's themes, and a theme left with nobody goes)
@@ -247,7 +247,7 @@ An invite from a launch's waitlist into the product: one per person per launch, 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `invites`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `invites`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `signup` through signupId; `product_user` through productUserId; `invite_wave` through waveId
 - Events: `signup.invited`
 - Erase:
@@ -267,7 +267,7 @@ A batch of invites a launch sends together.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `invite_waves`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `invite_waves`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `idea` through campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -285,7 +285,7 @@ The older email sequence a launch sends its sign-ups, one per launch, drawn on t
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `journeys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `journeys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `idea` through campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -300,13 +300,13 @@ Spine step 2. What happened, credited to an idea where there is one.
 
 ### Email send (`email_send`)
 
-One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes.
+One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes. A journey email also keeps the hour it went and the product's insight it carried, by id, with RULE_RESULTS_KEPT_ENABLED on.
 
 - Status: built
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `email_sends`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `email_sends`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `signup` through signupId (a sign-up id, or a product user id for product journeys); `idea` through campaignId; `enrolment` through enrolmentId
 - Events: `email.sent`, `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.soft_bounced`, `email.complained`, `email.rejected`, `email.unsubscribed`
 - Person fields: `signupId` (written with the row), `personId` (written with the row)
@@ -320,7 +320,7 @@ One email sent to one person, and everything that happened to it: delivery, open
   - `exportPerson` in `src/lib/audience/personExport.ts`, on a product user's erase or export
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
 - Numbers: `sends`, `delivered`, `people`, `deliveryRate`, `uniqueOpens`, `uniqueClicks`, `openRate`, `clickRate`, `totalOpens`, `totalClicks`, `hardBounces`, `softBounces`, `deferrals`, `complaints`, `unsubscribes`, through `get_email_results`
-- Made by: `send_time`, `ab_split`, `lifecycle_lines` (see Learning)
+- Made by: `send_time`, `ab_split`, `lifecycle_lines`, `insight_pick` (see Learning)
 
 ### Email event (`email_event`)
 
@@ -330,10 +330,10 @@ One kind of thing that happened to an email for one person (sent, opened, clicke
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `email_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
-  - `email_events`, BigQuery, in `extensions/fsbq-email-events-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036).
+  - `email_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-us.env`. Dataset waitlist_us, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-eu.env`. Dataset waitlist_eu, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
+  - `email_events`, BigQuery, in `extensions/fsbq-email-events-asia.env`. Dataset waitlist_asia, mirrored from Firestore by the firestore-bigquery-export extension; a deleted document's versions are anonymised there twice a day (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036). Kept when its brand is deleted. BigQuery's copy of its sign-ups and email events. A sweep takes out who they were about within two days, while BQ_ANONYMISE_DELETED_ENABLED is on.
 - Links: `email_send` through the same journey, step, person and arm; `idea` through campaignId
 - Events: `email.sent`, `email.opened`, `email.clicked`, `email.bounced`, `email.soft_bounced`, `email.complained`, `email.rejected`, `email.unsubscribed`
 - Person fields: `signupId` (written with the row), `personId` (written with the row)
@@ -357,8 +357,8 @@ Views of a launch's sign-up form: counts per launch per day, and one row per vie
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `widget_view_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `widget_views`, BigQuery, in `src/lib/analytics/bigquery.ts`. One table per region's dataset.
+  - `widget_view_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `widget_views`, BigQuery, in `src/lib/analytics/bigquery.ts`. One table per region's dataset. Goes with its brand.
 - Links: `idea` through campaignId
 - Erase: none. Counts and page views with no person.
 - Export: none. Counts and page views with no person.
@@ -373,7 +373,7 @@ Accepted product events per connection per day by name, kept after the events th
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `product_event_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `product_event_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `product` through connectionId
 - Erase: none. Counts by event name with no person.
 - Export: none. Counts by event name with no person.
@@ -388,7 +388,7 @@ Outside numbers about the brand: Google's results for each of its questions, rea
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `brand_question` through the question it was searched for
 - Erase: none. Public search results.
 - Export: none. Public search results.
@@ -404,7 +404,7 @@ A reply, mention, like or message on one of the brand's social accounts, from th
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `social_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `social_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `social_profile` through platform and userId
 - Events: `social.engaged`
 - Erase: gap. A person's erase does not reach social engagement rows (`social_events`).
@@ -420,13 +420,29 @@ How each published post did: impressions, reactions, comments, shares and clicks
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `post_performance`, the brand's regional Firestore, in `src/lib/tenant/postPerformance.ts`
+  - `post_performance`, the brand's regional Firestore, in `src/lib/tenant/postPerformance.ts`. Goes with its brand.
 - Links: `scheduled_post` through the post it measures
 - Erase: none. The brand's own post statistics.
 - Export: none. The brand's own post statistics.
 - Search: none. Numbers; the post's text is searched as a post.
 - Numbers: `impressions`, `likes`, `comments`, `shares`, `reposts`, `quotes`, `bookmarks`, `clicks`, `engagementRate`, `linkedinEngagement`, `publishedAt`, `posts`, through `get_post_results`
 - Made by: `content_write`, `pattern_holdout` (see Learning)
+
+### Weeks of the one number (`result_week`)
+
+The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes. Goes with its brand.
+- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments; `product` through number.connectionId, when the number is something an app does
+- Erase:
+  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Numbers; the posts, newsletters and articles are searched as themselves.
+- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
 
 ### Trending topics (`trending_topic`)
 
@@ -436,7 +452,7 @@ What is being talked about in the brand's area, found with Google Search groundi
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `trending_topics`, the brand's regional Firestore, in `src/lib/tenant/trendingTopics.ts`
+  - `trending_topics`, the brand's regional Firestore, in `src/lib/tenant/trendingTopics.ts`. Goes with its brand.
 - Erase: none. Public topics, overwritten each time.
 - Export: none. Public topics.
 - Search: none. Refreshed often and read by the writer directly.
@@ -451,11 +467,11 @@ A competitor the brand watches: their sitemap's pages, their news posts, monthly
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `competitors`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `competitor_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `competitor_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `competitor_changes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `competitor_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Findings and short quotes, never the article's text.
+  - `competitors`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `competitor_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `competitor_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `competitor_changes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `competitor_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Findings and short quotes, never the article's text. Goes with its brand.
 - Links: `brand_strategy` through its group, shown under Who you compete with, and its articles, which Propose and Against your competitors read
 - Erase:
   - `removeCompetitor` in `src/lib/competitors/store.ts`, on removing the record
@@ -473,9 +489,9 @@ A big independent site writing about the brand's field that the brand watches (P
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `publishers`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove.
-  - `publisher_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text.
+  - `publishers`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `publisher_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Titles and addresses of public posts, never their text, with counters per publisher; and one state record per brand (pd_<tenantId>_state): its clean up marker, when its publishers next need work, the subjects that keep failing to embed, the days whose posts on your subjects were all read, the publisher reads made each month, whether the reads have anything to do, and the publishers whose articles are still to remove. Goes with its brand.
+  - `publisher_articles`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The posts on your subjects read in full (PUBLISHER_ARTICLES_ENABLED): findings and short quotes, never the article's text. Goes with its brand.
 - Erase:
   - `removePublisher` in `src/lib/publishers/store.ts`, on removing the record (the publisher goes; its posts stay in their days, never counted again)
   - `removePublisherArticles` in `src/lib/publishers/articleIndex.ts`, on removing the record (with the publisher: the articles read from it, and their entries in brand search)
@@ -494,7 +510,7 @@ What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the i
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `press_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand, ps_<tenantId>; public sites, names and counts.
+  - `press_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand, ps_<tenantId>; public sites, names and counts. Goes with its brand.
 - Links: `publisher` through a suggestion becomes a publisher when an admin presses Watch (many)
 - Erase:
   - `dismissSuggestion` in `src/lib/publishers/pressSignals.ts`, on removing the record (a dismissed site leaves the suggestions and stays on the dismissed list, its newest 50)
@@ -512,11 +528,11 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `data_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per connection, written only through `src/lib/tenant/dataConnections.ts`; its secrets are sealed and never leave the server.
-  - `data_connection_activity`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each change to a connection and who made it, by user id; a live read's row also keeps what was asked and the days read, never a number or a page; written with its change, never queried, deleted 90 days on by a time to live on ttlAt.
-  - `data_connection_states`, the brand's regional Firestore, in `src/lib/tenant/dataConnectionStates.ts`. A sign in under way, with Google or to a vendor's MCP server: the brand, the admin's user id and the connector, and for an MCP server the issuer, endpoints, client and resource found at the start, read by id, valid 10 minutes, claimed once and deleted, and removed by a time to live on ttlAt.
-  - `connector_oauth_clients`, control plane Firestore, in `src/lib/tenant/connectorOAuthClients.ts`. The public OAuth client this copy registered on the spot with an MCP server's authorization server, one per connector, issuer and redirect address, shared by every brand: no secret and no brand data, read by id, registered again after 90 days.
-  - `connection_parts`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. The parts a brand's organisation gives it (Connectors 3), as its `connections:shared` setting: one document per brand, id from settingsDocId, one item per part (the organisation's connection and its region, the brand record, the part, who gave it by user id), archived when the part ends, never removed; written with its settings version in the same transaction as the brand record, by `src/lib/tenant/organisationConnections.ts` only.
+  - `data_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per connection, written only through `src/lib/tenant/dataConnections.ts`; its secrets are sealed and never leave the server. Goes with its brand.
+  - `data_connection_activity`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each change to a connection and who made it, by user id; a live read's row also keeps what was asked and the days read, never a number or a page; written with its change, never queried, deleted 90 days on by a time to live on ttlAt. Goes with its brand.
+  - `data_connection_states`, the brand's regional Firestore, in `src/lib/tenant/dataConnectionStates.ts`. A sign in under way, with Google or to a vendor's MCP server: the brand, the admin's user id and the connector, and for an MCP server the issuer, endpoints, client and resource found at the start, read by id, valid 10 minutes, claimed once and deleted, and removed by a time to live on ttlAt. Goes with its brand.
+  - `connector_oauth_clients`, control plane Firestore, in `src/lib/tenant/connectorOAuthClients.ts`. The public OAuth client this copy registered on the spot with an MCP server's authorization server, one per connector, issuer and redirect address, shared by every brand: no secret and no brand data, read by id, registered again after 90 days. Not any brand's. It belongs to this copy of YouGrow, not to any brand.
+  - `connection_parts`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. The parts a brand's organisation gives it (Connectors 3), as its `connections:shared` setting: one document per brand, id from settingsDocId, one item per part (the organisation's connection and its region, the brand record, the part, who gave it by user id), archived when the part ends, never removed; written with its settings version in the same transaction as the brand record, by `src/lib/tenant/organisationConnections.ts` only. Goes with its brand.
 - Links: `brand` through tenantId; `settings_version` through the connections:shared subject, one version per part given, changed or ended (many); `member` through ownerUid, and by on each activity row; `connector_manifest` through connectorId; `organisation_connection` through source, on a part its organisation gave it
 - States: `connected`, `disconnected`
 - Erase:
@@ -540,8 +556,8 @@ An organisation's own link to an outside source of numbers (Connectors 3, ADR-00
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `organisation_connections`, the brand's regional Firestore, in `src/lib/tenant/organisationConnections.ts`. One record per organisation connection, read by id and by equality on organisationId (with connectorId) or status, in every provisioned region; its secrets are sealed and never leave the server; residency gap: kept in the region of the brand it was connected from, which may not be the region of every brand it serves: only the sign in (its token, read into server memory) and each part's brand id, region and name cross; collected numbers stay in each brand's region.
-  - `organisation_connection_activity`, the brand's regional Firestore, in `src/lib/tenant/organisationConnections.ts`. Each change to an organisation connection and who made it, by user id, and the brand a part change is about; written with its change, never queried, deleted 90 days on by a time to live on ttlAt.
+  - `organisation_connections`, the brand's regional Firestore, in `src/lib/tenant/organisationConnections.ts`. One record per organisation connection, read by id and by equality on organisationId (with connectorId) or status, in every provisioned region; its secrets are sealed and never leave the server; residency gap: kept in the region of the brand it was connected from, which may not be the region of every brand it serves: only the sign in (its token, read into server memory) and each part's brand id, region and name cross; collected numbers stay in each brand's region. Goes with its brand, but for what other brands in its organisation still have.
+  - `organisation_connection_activity`, the brand's regional Firestore, in `src/lib/tenant/organisationConnections.ts`. Each change to an organisation connection and who made it, by user id, and the brand a part change is about; written with its change, never queried, deleted 90 days on by a time to live on ttlAt. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `organisation` through organisationId; `data_connection` through parts[].useId, each brand record pointing back with source (many); `brand` through parts[].tenantId, and connectedFromTenantId (many); `member` through createdBy, signerUid, givenBy and endedBy, and by on each activity row (many); `connector_manifest` through connectorId
 - States: `connected`, `disconnected`
 - Erase:
@@ -563,7 +579,7 @@ Data collected from a connected source once a day, as its manifest's stream and 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `metric_snapshots`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A stream has no store of its own: its collected days are the metric snapshots its connection writes.
+  - `metric_snapshots`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A stream has no store of its own: its collected days are the metric snapshots its connection writes. Goes with its brand.
 - Links: `connector_manifest` through the manifest; `data_connection` through connectionId on each snapshot
 - Erase: none. No store of its own: its collected days go with the metric snapshots.
 - Export: none. Numbers about the brand's own site, with no person.
@@ -578,7 +594,7 @@ A connected source's numbers for one day, or for the 28 or 90 days to its last c
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `metric_snapshots`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One doc per connection, generation, stream, grouping and day, plus the rolled 28 and 90 day docs and Search Console's planning docs, each by a fixed id and at most 500 rows; written only through `src/lib/connectors/snapshots.ts`, read by id (Vizzy's collected numbers through `src/lib/connectors/numbers.ts`), deleted 90 days on by a time to live on ttlAt.
+  - `metric_snapshots`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One doc per connection, generation, stream, grouping and day, plus the rolled 28 and 90 day docs and Search Console's planning docs, each by a fixed id and at most 500 rows; written only through `src/lib/connectors/snapshots.ts`, read by id (Vizzy's collected numbers through `src/lib/connectors/numbers.ts`), deleted 90 days on by a time to live on ttlAt. Goes with its brand.
 - Links: `connector_stream` through the stream it was read from; `data_connection` through connectionId, and the generation it was read under
 - Erase:
   - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect erases every snapshot of the connection and Change property its old generation, whatever any switch says, and both remove a Search Console connection's searches from brand search with indexing forced on; a pending erase is retried by the lane whenever CONNECTORS_ENABLED is on)
@@ -597,7 +613,7 @@ What a brand's collected Search Console numbers suggest (Connectors 2 group 4, C
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `data_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per connection, generation, rule and key, by a fixed `dsg_` id; written only through `src/lib/connectors/signals/store.ts`, read by id or by equality on the connection; blanked on dismiss, plan or stale; deleted 30 days on by a time to live on ttlAt.
+  - `data_signals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per connection, generation, rule and key, by a fixed `dsg_` id; written only through `src/lib/connectors/signals/store.ts`, read by id or by equality on the connection; blanked on dismiss, plan or stale; deleted 30 days on by a time to live on ttlAt. Goes with its brand.
 - Links: `data_connection` through connectionId, and the generation it was detected under; `agent_action` through agentActionId, the suggestion where its decision lives; `brand_question` through the question it is about or proposed; `metric_snapshot` through the collected days it was detected from (many)
 - Erase:
   - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect deletes every row of the connection and Change property its old generation's, declines their open suggestions as stale with values cleared, and removes the undecided brand map questions they proposed, whatever any switch says)
@@ -620,9 +636,9 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `product_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `connection_keys`, control plane Firestore, in `src/lib/tenant/connectionKeys.ts`. The lookup from key id to brand, no secret.
-  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving.
+  - `product_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `connection_keys`, control plane Firestore, in `src/lib/tenant/connectionKeys.ts`. The lookup from key id to brand, no secret. Goes with its brand.
+  - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys, recent rejections, how many of each month's accounts are deleted, and since when each step and event has been arriving. Goes with its brand.
 - Links: `product_user` through connectionId (many); `catalog` through the connection's catalog; `repo_map` through connectionId (many); `whats_new_draft` through connectionId, its What's new drafts (whatsNew holds the product's setting) (many); `idea` through campaigns.idea.productConnectionId, the ideas handed off to it (many)
 - Erase:
   - `deleteConnectionKey` in `src/lib/tenant/connectionKeys.ts`, on removing the record (when the connection's key is replaced or removed)
@@ -639,7 +655,7 @@ What a product says about its users: traits, facts, steps and event names. The l
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `catalog_revisions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Every version is kept; `savedBy` is the saver's user id, never an address, shown by name only while they are on the team.
+  - `catalog_revisions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Every version is kept; `savedBy` is the saver's user id, never an address, shown by name only while they are on the team. Goes with its brand.
 - Links: `product` through connectionId; `member` through savedBy
 - Erase: gap. No path removes a team member's user id in `savedBy` when they leave the team; it stays an id and shows as Former team member.
 - Export: gap. Team member ids in `savedBy` stay as ids, with no export by team member.
@@ -648,14 +664,14 @@ What a product says about its users: traits, facts, steps and event names. The l
 
 ### Product map (`repo_map`)
 
-What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For a Base44 app, Base44's AI can propose one too, used only on Learn from repo: what a person keeps goes into the catalog.
+What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For an app built with Base44 or Lovable, that builder's AI can propose one too, used only on Learn from repo: what a person keeps goes into the catalog.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `repo_analyses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `repo_analyses`, the brand's regional Firestore, in `workers/knowledge-scraper/src/productMap/run.ts`. Written by the knowledge scraper job.
+  - `repo_analyses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `repo_analyses`, the brand's regional Firestore, in `workers/knowledge-scraper/src/productMap/run.ts`. Written by the knowledge scraper job. Goes with its brand.
 - Links: `product` through connectionId
 - Erase: none. The brand's own product, described from its code.
 - Export: none. The brand's own work, with no one's personal data.
@@ -671,7 +687,7 @@ A product's What's new section drafted from the pull requests merged into its re
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `whats_new_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `createdBy`, `updatedBy`, `approvedBy` and `declinedBy` are user ids, or vizzy.
+  - `whats_new_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `createdBy`, `updatedBy`, `approvedBy` and `declinedBy` are user ids, or vizzy. Goes with its brand.
 - Links: `product` through connectionId; `member` through createdBy, approvedBy
 - Erase: gap. No path removes a team member's user id from a draft when they leave the team; a product keeps only its newest 26 drafts, so it goes with them.
 - Export: gap. Team member ids on a draft stay as ids, with no export by team member.
@@ -687,7 +703,7 @@ One user of a connected product, built from what the product sends: their addres
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `product_users`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `product_users`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `product` through connectionId; `person` through contacts.products[].productUserId
 - Events: `product.identified`, `product.erased`
 - States: `active`, `deleted`
@@ -709,7 +725,7 @@ One identify or track message a product sent about one of its users, kept 90 day
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `product_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `product_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `product_user` through productUserId; `product` through connectionId
 - Events: `product.identified`, `product.tracked`, `product.erased`
 - Person fields: `productUserId` (written with the row), `personId` (written with the row)
@@ -732,7 +748,7 @@ A signed message waiting to go to a product, such as a user's email preference c
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `lifecycle_webhooks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Carries the product's own user id, never an address.
+  - `lifecycle_webhooks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Carries the product's own user id, never an address. Goes with its brand.
 - Links: `product` through connectionId
 - Erase: gap. A product user's erase leaves webhooks still waiting to go; each expires after its retries.
 - Export: gap. Not in a person's export: a webhook only carries a change on its way to the product.
@@ -764,7 +780,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. With who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED, and the brand skills it followed, BRAND_SKILLS_WRITERS_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them. Goes with its brand.
 - Links: `signup` through campaigns[].signupId (many); `product_user` through products[].productUserId (many); `company` through companyId
 - Events: `record.merged`, `record.repointed`, `record.created`, `consent.recorded`, `record.field_changed`
 - Erase:
@@ -786,7 +802,7 @@ A business people work at, or a firm an admin added from a pasted list or picked
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `companies`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `companies`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `person` through contacts.companyId (many)
 - Events: `record.created`, `record.field_changed`
 - Erase:
@@ -806,7 +822,7 @@ An unsubscribe, spam complaint or hard bounce that stops every send to an addres
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `email_suppressions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `email_suppressions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `person` through the address, hashed in the id
 - Events: `email.unsubscribed`, `email.complained`, `email.bounced`
 - Erase:
@@ -826,7 +842,7 @@ A social profile that engaged with the brand's posts: handle, name, bio and how 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `social_engaged`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `social_engaged`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `social_event` through platform and userId (many)
 - Events: `social.engaged`
 - Erase: gap. A person's erase does not reach engaged social profiles (`social_engaged`).
@@ -842,10 +858,10 @@ An email journey on the lifecycle engine, for a product's users or a launch's wa
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `lifecycle_journeys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `lifecycle_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Published versions never change.
-  - `lifecycle_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its emails in other languages, each with a draft and the approved words.
+  - `lifecycle_journeys`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `lifecycle_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Published versions never change. Goes with its brand.
+  - `lifecycle_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its emails in other languages, each with a draft and the approved words. Goes with its brand.
 - Links: `enrolment` through journeyId (many); `product` through connectionId; `idea` through campaignId, for a waitlist journey
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's waitlist journey goes with it)
@@ -857,14 +873,14 @@ An email journey on the lifecycle engine, for a product's users or a launch's wa
 
 ### Journey enrolment (`enrolment`)
 
-One person's way through one journey: where they are, what they were sent and when they left.
+One person's way through one journey: where they are, what they were sent and when they left, with each email's hour and insight while RULE_RESULTS_KEPT_ENABLED is on.
 
 - Status: built
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `lifecycle_enrolments`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Product journeys, and the runner's queue.
-  - `waitlist_enrolments`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Waitlist journeys on the lifecycle engine.
+  - `lifecycle_enrolments`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Product journeys, and the runner's queue. Goes with its brand.
+  - `waitlist_enrolments`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Waitlist journeys on the lifecycle engine. Goes with its brand.
 - Links: `lifecycle_journey` through journeyId; `product_user` through productUserId; `signup` through signupId
 - Events: `journey.entered`, `journey.completed`, `journey.exited`
 - States: `active`, `completed`, `exited`
@@ -889,7 +905,7 @@ A line Vizzy wrote for one person's email from their facts, waiting for (or past
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `lifecycle_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Holds the person's facts and a preview of the email.
+  - `lifecycle_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Holds the person's facts and a preview of the email. Goes with its brand.
 - Links: `product_user` through productUserId
 - Erase:
   - `eraseProductUserHistory` in `src/lib/connect/erase.ts`, on a product user's erase or export
@@ -910,7 +926,7 @@ A plan for one product user, in the team's words, drafted by Vizzy and approved 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `person_plans`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `person_plans`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `product_user` through productUserId
 - Events: `person_plan.drafted`, `person_plan.approved`
 - Person fields: `productUserId` (written with the row), `personId` (written with the row)
@@ -933,7 +949,7 @@ A message the team sent one person themselves and recorded with I sent it on the
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `person_messages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these.
+  - `person_messages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), the brand skills that draft followed and their versions (BRAND_SKILLS_WRITERS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these. Goes with its brand.
 - Links: `person` through personId: the person the message went to; `raise_doc` through docId and n: the deck version that went with it
 - Person fields: `personId` (written with the row)
 - Erase:
@@ -956,7 +972,7 @@ A product user who moved to another person: merged when one known only by their 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `person_moves`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Pending until the job has moved their rows, then done, or dropped when the product user can no longer be a person (erased, or their product revoked); the event fields never change.
+  - `person_moves`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Pending until the job has moved their rows, then done, or dropped when the product user can no longer be a person (erased, or their product revoked); the event fields never change. Goes with its brand.
 - Links: `product_user` through productUserId; `person` through personId and fromPersonId; `product` through connectionId
 - Events: `record.merged`, `record.repointed`
 - States: `pending`, `done`, `dropped`
@@ -978,7 +994,7 @@ One row per thing that happened to a person, company, idea or agent action and h
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/ontologyEvents.ts` and `src/lib/tenant/agentActions.ts`; field changes hold personal values.
+  - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/ontologyEvents.ts` and `src/lib/tenant/agentActions.ts`; field changes hold personal values. Goes with its brand.
 - Links: `person` through personId, and the subject when it is a person; `company` through the subject, when it is a company; `idea` through the subject, when it is an idea; `agent_action` through agentActionId
 - Events: `record.created`, `record.field_changed`, `record.list_added`, `record.list_removed`, `consent.recorded`, `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
 - Person fields: `personId` (written with the row)
@@ -1009,8 +1025,8 @@ A field the brand adds to people or companies, of one of twelve types, managed i
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `record_field_lists`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand and object (subjects fields:person and fields:company) with its `rev`, written only with its settings version (`src/lib/tenant/settingsLog.ts`); `createdBy`, `archivedBy` and `erasedBy` hold user ids, never an address; under 200 KB.
-  - `field_erase_jobs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An owner's count and erase of an archived field's values (SETTINGS_ERASE_ENABLED), one per brand, object and field with a fixed id, written by `src/lib/settings/eraseArchived.ts`: ids, counts, a cursor and times, and who started it as a user id; never a value; no TTL.
+  - `record_field_lists`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand and object (subjects fields:person and fields:company) with its `rev`, written only with its settings version (`src/lib/tenant/settingsLog.ts`); `createdBy`, `archivedBy` and `erasedBy` hold user ids, never an address; under 200 KB. Goes with its brand.
+  - `field_erase_jobs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An owner's count and erase of an archived field's values (SETTINGS_ERASE_ENABLED), one per brand, object and field with a fixed id, written by `src/lib/settings/eraseArchived.ts`: ids, counts, a cursor and times, and who started it as a user id; never a value; no TTL. Goes with its brand.
 - Links: `settings_version` through its subject, one version per change of the list (many); `person` through contacts.fields.<fieldId> (many); `company` through companies.fields.<fieldId> (many); `ontology_event` through fieldId, one row per change of a value (many)
 - Erase:
   - `runFieldErase` in `src/lib/settings/eraseArchived.ts`, on an owner erasing an archived field's values (an owner with an admin row erases an archived field's values 30 days after its archive, with SETTINGS_ERASE_ENABLED: values and field tags off each person or company, blanked in the event history and agent actions; the definition stays, archived, with erasedAt)
@@ -1040,8 +1056,8 @@ One person's consent for one purpose in one place (all of the brand's marketing,
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `consents` on the person: one entry per `purpose|place` and the `stop|...` keys, each with its event id; written only by `src/lib/tenant/consent.ts`, newest change per key.
-  - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its consent.recorded rows, the proof, written in the same transaction as the record; a team member's user id when one recorded it, ids only in refs.
+  - `contacts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `consents` on the person: one entry per `purpose|place` and the `stop|...` keys, each with its event id; written only by `src/lib/tenant/consent.ts`, newest change per key. Goes with its brand.
+  - `ontology_events`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its consent.recorded rows, the proof, written in the same transaction as the record; a team member's user id when one recorded it, ids only in refs. Goes with its brand.
 - Links: `person` through contacts.consents, and personId on each event; `consent_purpose` through purpose; `ontology_event` through eventId, its consent.recorded events (many); `signup` through refs.signupId; `email_suppression` through the address's own block, read beside it; `settings_version` through textVersion and formVersion, a version of consent:wording (piece F3)
 - Events: `consent.recorded`
 - Erase:
@@ -1061,8 +1077,8 @@ A saved filter, sort and set of columns over People (CRM_VIEWS_ENABLED): up to 1
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `saved_views`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. The team's views, as the `views:person` setting: one document per brand, id from settingsDocId, one item per view (its id `viw_...`, name, filters, columns and sort, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one view under 2 KB.
-  - `member_views`, the brand's regional Firestore, in `src/lib/tenant/memberViews.ts`. One team member's Only me views: one document per brand and member, id `mv_` and a hash of both, with the member's user id and a rev checked in one transaction; not logged, a view is deleted for real; 50 a member.
+  - `saved_views`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. The team's views, as the `views:person` setting: one document per brand, id from settingsDocId, one item per view (its id `viw_...`, name, filters, columns and sort, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one view under 2 KB. Goes with its brand.
+  - `member_views`, the brand's regional Firestore, in `src/lib/tenant/memberViews.ts`. One team member's Only me views: one document per brand and member, id `mv_` and a hash of both, with the member's user id and a rev checked in one transaction; not logged, a view is deleted for real; 50 a member. Goes with its brand.
 - Links: `settings_version` through subject views:person, one version per team save (many); `custom_field` through the field ids its filters, columns and sort name (many); `member` through createdBy, changedBy and archivedBy on a team view, and member_views.userId (many)
 - Erase: gap. Neither store holds a person's values, so a person's erase has nothing here; a team member's user id stays an id after they leave and shows as Former team member, and their member_views document stays, seen by nobody, as the field lists' user ids do.
 - Export: gap. Neither store holds a person's values, so a person's export has nothing here; team member ids stay as ids, with no export by team member.
@@ -1077,8 +1093,8 @@ Records in a process with their own stages and fields (LISTS_ENABLED): beta test
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `list_definitions`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. Every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB.
-  - `list_entries`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased.
+  - `list_definitions`, the brand's regional Firestore, in `src/lib/tenant/settingsLog.ts`. Every list of the brand, as the `lists` setting: one document per brand, id from settingsDocId, one item per list (its id `lst_...`, name, what it is for, people or companies, stages with their roles, its own fields, the starting point it came from, version, and who made, changed or archived it by user id), archived and never removed, written only with its settings version; caps 50 in use, 200 in all, under 200 KB, one list under 12 KB. Goes with its brand.
+  - `list_entries`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record in one list, id `le_` and a hash of the brand, the list and the record: its person or company id, stage, stageAt, the list's own values by field id, addedAt, addedBy (ids only) and how; written only by src/lib/tenant/listEntries.ts with its events in one transaction, read through forTenant(ctx).listEntries; no time to live: kept until it is removed, or its person or company is erased. Goes with its brand.
 - Links: `person` through list_entries.personId (many); `company` through list_entries.companyId (many); `settings_version` through subject lists, one version per save of any list (many); `member` through createdBy, changedBy and archivedBy on a list, and addedBy on an entry (many); `ontology_event` through record.list_added, record.list_removed and record.field_changed on the record's own subject, with refs {listId, entryId} (many)
 - Events: `record.list_added`, `record.list_removed`, `record.field_changed`
 - Erase:
@@ -1144,14 +1160,14 @@ Sites, files and repos the brand chose to read, in chunks with embeddings, plus 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `ingestion_tickets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over.
-  - `knowledge_bases` at `campaigns/{campaignId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
-  - `knowledge_bases` at `workspaces/{workspaceId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
-  - `knowledge_pages` at `campaigns/{campaignId}/knowledge_pages`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
-  - `knowledge_pages` at `workspaces/{workspaceId}/knowledge_pages`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`
-  - `knowledge_bases`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The chunks, written by the knowledge scraper job.
-  - `knowledge_pages`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The page records, written by the knowledge scraper job.
-  - `ingestion_tickets`, the brand's regional Firestore, in `workers/knowledge-scraper/src/ticket.ts`. The job's progress.
+  - `ingestion_tickets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over. Goes with its brand.
+  - `knowledge_bases` at `campaigns/{campaignId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`. Goes with its brand.
+  - `knowledge_bases` at `workspaces/{workspaceId}/knowledge_bases`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`. Goes with its brand.
+  - `knowledge_pages` at `campaigns/{campaignId}/knowledge_pages`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`. Goes with its brand.
+  - `knowledge_pages` at `workspaces/{workspaceId}/knowledge_pages`, the brand's regional Firestore, in `src/lib/tenant/knowledge.ts`. Goes with its brand.
+  - `knowledge_bases`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The chunks, written by the knowledge scraper job. Goes with its brand.
+  - `knowledge_pages`, the brand's regional Firestore, in `workers/knowledge-scraper/src/pipeline.ts`. The page records, written by the knowledge scraper job. Goes with its brand.
+  - `ingestion_tickets`, the brand's regional Firestore, in `workers/knowledge-scraper/src/ticket.ts`. The job's progress. Goes with its brand.
 - Links: `idea` through campaigns/{campaignId}; `workspace` through workspaces/{workspaceId}; `data_connection` through driveFile.connectionId on a Google Drive source, which Refresh reads with (many)
 - Erase:
   - `deleteOwnerKnowledge` in `src/lib/tenant/knowledge.ts`, on removing the record
@@ -1187,7 +1203,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `workspaces`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `workspaces`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through workspaces/{workspaceId}/content_plans (many); `content_idea` through workspaces/{workspaceId}/idea_items (many); `template` through workspaces/{workspaceId}/templates (many); `broadcast` through broadcasts.newsletterId (many)
 - Erase:
   - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
@@ -1199,14 +1215,14 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. Public pages and names, never a person.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
-  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check.
+  - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
+  - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check. Goes with its brand.
 - Links: `workspace` through workspaceId; `publisher` through the press on an article's brief (PUBLISHER_SOURCES_ENABLED) (many)
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1224,8 +1240,8 @@ Something the team clipped to write about later: a link, a note or a screenshot,
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `idea_items` at `workspaces/{workspaceId}/idea_items`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
-  - `workspace/{tenantId}/{workspaceId}/{file}`, Cloud Storage, in `src/lib/workspace/assetStore.ts`. The screenshots, private; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+  - `idea_items` at `workspaces/{workspaceId}/idea_items`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
+  - `workspace/{tenantId}/{workspaceId}/{file}`, Cloud Storage, in `src/lib/workspace/assetStore.ts`. The screenshots, private; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
 - Links: `workspace` through workspaceId
 - Erase:
   - `deleteIdeaItem` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1241,7 +1257,7 @@ A reusable shape for content.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `templates` at `workspaces/{workspaceId}/templates`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
+  - `templates` at `workspaces/{workspaceId}/templates`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
 - Links: `workspace` through workspaceId
 - Erase:
   - `deleteTemplate` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1258,7 +1274,7 @@ A saved email layout a programme reuses.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `email_templates` at `workspaces/{workspaceId}/email_templates`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`
+  - `email_templates` at `workspaces/{workspaceId}/email_templates`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
 - Links: `workspace` through workspaceId
 - Erase:
   - `deleteEmailTemplate` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1274,14 +1290,14 @@ A one off email to a launch's waitlist, or an issue of the brand's newsletter, w
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `linkTag` is the code in its links' tags, only when at least one was tagged (LINK_TAGS_ENABLED); nothing about who got it. Goes with its brand.
 - Links: `idea` through campaignId; `workspace` through newsletterId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `broadcast`
 - Numbers: `sends`, `openRate`, `clickRate`, through `get_email_results`
-- Made by: `email_copy`, `edit_mode`, `email_hero` (see Learning)
+- Made by: `email_copy`, `edit_mode`, `email_hero`, `link_tag_pick` (see Learning)
 
 ### Scheduled post (`scheduled_post`)
 
@@ -1291,13 +1307,13 @@ A social post waiting to go out on one of the brand's accounts, and what happene
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `campaign_scheduled_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `campaign_scheduled_posts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `linkTag` is the code in its links' tags, only when it went out with at least one tagged (LINK_TAGS_ENABLED). Goes with its brand.
 - Links: `content_plan` through the plan it came from; `post_result` through its results
 - Erase: none. Kept as the record of what the brand published.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Its text is searched from its content plan as a post.
 - Numbers: none. Its numbers are post results.
-- Made by: `content_write`, `spintax_variant`, `auto_plug`, `carousel` (see Learning)
+- Made by: `content_write`, `spintax_variant`, `auto_plug`, `link_tag_pick`, `carousel` (see Learning)
 
 ### What posts and image votes taught (`post_learning`)
 
@@ -1307,10 +1323,10 @@ What the brand's best posts have in common, for the writer: the top posts, each 
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `performance_exemplars`, the brand's regional Firestore, in `src/lib/tenant/exemplars.ts`. The best posts, and the approved emails and hub pieces kept as examples.
-  - `post_perf_vectors`, the brand's regional Firestore, in `src/lib/tenant/postVectors.ts`
-  - `learned_pattern_versions`, the brand's regional Firestore, in `src/lib/tenant/patternVersions.ts`. Append only, the source of a revert; image style looks use one channel per style (`image_style.<id>`), and `by` holds the user id of the member who wrote a row by hand.
-  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `learnedPostPatterns`, the post patterns in use for each channel; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region.
+  - `performance_exemplars`, the brand's regional Firestore, in `src/lib/tenant/exemplars.ts`. The best posts, and the approved emails and hub pieces kept as examples. Goes with its brand.
+  - `post_perf_vectors`, the brand's regional Firestore, in `src/lib/tenant/postVectors.ts`. Goes with its brand.
+  - `learned_pattern_versions`, the brand's regional Firestore, in `src/lib/tenant/patternVersions.ts`. Append only, the source of a revert; image style looks use one channel per style (`image_style.<id>`), and `by` holds the user id of the member who wrote a row by hand. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `learnedPostPatterns`, the post patterns in use for each channel; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region. Goes with its brand.
 - Links: `post_result` through the posts it learned from (many); `content_plan` through the approved pieces it keeps as examples (many); `image_asset` through evidenceIds, the images a look was learned from (many); `member` through by, on version rows a member wrote
 - Erase:
   - `forgetPlanExamples` in `src/lib/content/create/approvedExamples.ts`, on removing the record (an approved example goes with its content plan; the post statistics are the brand's own and stay)
@@ -1330,8 +1346,8 @@ An image made for the brand's content, with its prompt and where it is used.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `image_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A vote may keep its reason and an optional note of up to 200 characters the team wrote, with no writer kept; both go when the image is deleted.
-  - `{tenantId}/{campaignId}/{file}`, Cloud Storage, in `src/lib/agents/imageStore.ts`. The image files, served through the email asset proxy; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+  - `image_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A vote may keep its reason and an optional note of up to 200 characters the team wrote, with no writer kept; both go when the image is deleted. Goes with its brand.
+  - `{tenantId}/{campaignId}/{file}`, Cloud Storage, in `src/lib/agents/imageStore.ts`. The image files, served through the email asset proxy; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
 - Links: `content_plan` through where it is used (many)
 - Erase:
   - `deleteImageAsset` in `src/lib/admin/brandKit.ts`, on removing the record
@@ -1348,14 +1364,14 @@ How the brand looks and sounds: voice, colours, email style, image style and its
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_logos`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_fonts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand/{tenantId}/logos/{file}`, Cloud Storage, in `src/lib/tenant/brandLogo.ts`. Logo files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
-  - `brand/{tenantId}/fonts/{file}`, Cloud Storage, in `src/lib/tenant/brandFontStore.ts`. Font files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
-  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons, graphics, screenshots, email header images and idea page pictures; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
-  - `brand/{tenantId}/{file}`, Cloud Storage, in `src/lib/tenant/brandAsset.ts`. Brand guideline files, read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
-  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. The looks learned from image votes, `brandKit.learnedImageStyle` and `imageStyle.learned`, used only while IMAGE_STYLE_VERSIONS_ENABLED is off; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region.
+  - `brand_logos`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_fonts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand/{tenantId}/logos/{file}`, Cloud Storage, in `src/lib/tenant/brandLogo.ts`. Logo files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `brand/{tenantId}/fonts/{file}`, Cloud Storage, in `src/lib/tenant/brandFontStore.ts`. Font files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons, graphics, screenshots, email header images and idea page pictures; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `brand/{tenantId}/{file}`, Cloud Storage, in `src/lib/tenant/brandAsset.ts`. Brand guideline files, read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. The looks learned from image votes, `brandKit.learnedImageStyle` and `imageStyle.learned`, used only while IMAGE_STYLE_VERSIONS_ENABLED is off; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region. Goes with its brand.
 - Links: `brand` through brandKit, brandVoice, imageStyle (with its learned looks), imageStyleSuggestion and look on the brand record
 - Erase:
   - `deleteLogo` in `src/lib/admin/brandLogos.ts`, on removing the record
@@ -1374,7 +1390,7 @@ A name the brand's articles are written under, with a role, a short bio and a pr
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `brand_authors`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_authors`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through the articles written under the name (many)
 - Erase: gap. No path removes an author when the person leaves the team.
 - Export: none. Shown publicly on the brand's articles by choice.
@@ -1389,15 +1405,15 @@ The brand's names and subjects, groups and buying situations that every article 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_maps`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_pages`, the brand's regional Firestore, in `src/lib/tenant/brandMapPages.ts`
-  - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_subjects`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_situations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/brandMapRecords.ts`. Paged reads of every record kind.
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040).
+  - `brand_maps`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_pages`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_pages`, the brand's regional Firestore, in `src/lib/tenant/brandMapPages.ts`. Goes with its brand.
+  - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_subjects`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_situations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_map_groups`, the brand's regional Firestore, in `src/lib/tenant/brandMapRecords.ts`. Paged reads of every record kind. Goes with its brand.
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Each subject's and buying situation's meaning, with its status, for every brand while SEARCH_FAMILY_INDEX_ENABLED is on; brand_map_vectors is gone (ADR-0025, ADR-0040). Goes with its brand.
 - Links: `brand_question` through subject and situation ids (many); `content_plan` through brand_map_pages (many)
 - Erase:
   - `removeSubject` in `src/lib/brandMap/records.ts`, on removing the record
@@ -1416,7 +1432,7 @@ A question the brand's buyers ask, on the brand map, decided or still open.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_map_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_map_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `brand_map` through subject and situation ids; `data_connection` through fromConnectionId, on a question a rising Google search proposed
 - Erase:
   - `removeQuestion` in `src/lib/brandMap/records.ts`, on removing the record
@@ -1435,7 +1451,7 @@ A research file the brand brought in, read into findings for the brand map.
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_map_imports`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_map_imports`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `brand_map` through what it found
 - Erase:
   - `removeImport` in `src/lib/brandMap/imports.ts`, on removing the record
@@ -1452,14 +1468,14 @@ The brand's strategy, one record per brand, approved by a person: who it's for (
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_strategy`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand; `by` and decisions hold the admin's email or user id.
+  - `brand_strategy`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand; `by` and decisions hold the admin's email or user id. Goes with its brand.
 - Links: `brand_map` through its audiences and identity, and the focus situations it stars on approval; `competitor` through the competitors a person ticked to monitor, or, joined to Competitors, every one the brand watches, live (many)
 - Erase:
   - `deleteBrandStrategy` in `src/lib/brandStrategy/store.ts`, on removing the record (an admin presses Start over on the Strategy tab)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. One short record per brand, read whole by the writer, research, Next up and Vizzy.
 - Numbers: `focusQuestions`, `focusLiveArticles`, `foundTimes`, `theirArticles`, `theirNewArticles`, `competitorArticles`, `namingArticles`, `focusArticlesLive`, `focusArticlesNew`, `focusTheirArticles`, `focusSearchClicks`, `focusSearchImpressions`, `focusVisits`, `focusKeyActions`, `focusAiCitations`, `siteVisits`, `roadmapDue`, `roadmapDone`, `starsKept`, `starsRemoved`, `claimsEdited`, `picksSkipped`, `checksActed`, `checksDismissed`, `roadmapBehind`, `monthsStalled`, `swapTheirArticles`, `swapResult`, `swapOpenQuestions`, `monthsWithoutProof`, `focusResultNow`, `focusResultBefore`, `restResultNow`, `restResultBefore`, through `get_brand_strategy`
-- Made by: `brand_strategy`, `competitor_find`, `competitor_claim_match`, `strategy_check`, `strategy_month`, `strategy_suggest` (see Learning)
+- Made by: `brand_strategy`, `competitor_find`, `strategy_check`, `strategy_month`, `strategy_suggest` (see Learning)
 
 ### Content strategy (`content_strategy`)
 
@@ -1469,7 +1485,7 @@ The brand's plan for the quarter, one record per brand, approved by a person: it
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `content_strategy`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand, question and page ids only; `by` and decisions hold the admin's email or user id.
+  - `content_strategy`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand, question and page ids only; `by` and decisions hold the admin's email or user id. Goes with its brand.
 - Links: `brand_strategy` through the approved strategy's focus situations, which its fit scores read; `brand_question` through the question ids each slot merges (many); `content_plan` through the live articles each slot is covered by, and what it refreshes or combines (many)
 - Erase:
   - `deleteContentStrategy` in `src/lib/contentStrategy/store.ts`, on removing the record (an admin presses Start over on the Content plan)
@@ -1486,7 +1502,7 @@ A total YouGrow counted from what the brand's own product sends, such as how man
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `brand_figures`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per figure and period, at most 20 approved at once; `approvedBy` and `withdrawnBy` are user ids, never an address, and no person of the product is in it.
+  - `brand_figures`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per figure and period, at most 20 approved at once; `approvedBy` and `withdrawnBy` are user ids, never an address, and no person of the product is in it. Goes with its brand.
 - Links: `product` through connectionId; `content_plan` through the articles that state it (many); `member` through approvedBy and withdrawnBy
 - Erase: gap. A withdrawn figure is kept, so an article that states it can be flagged, and no path removes a team member's user id in `approvedBy` or `withdrawnBy` when they leave the team; it stays an id and shows as Former team member.
 - Export: gap. Team member ids in `approvedBy` and `withdrawnBy` stay as ids, with no export by team member.
@@ -1502,8 +1518,8 @@ A first hand note from the brand's team about what they have seen, or an open qu
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `brand_notes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040).
+  - `brand_notes`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Kept notes and the questions asked of the team, with their statuses, never a note that may name a customer (ADR-0025, ADR-0040). Goes with its brand.
 - Links: `content_plan` through the articles it informed (many)
 - Erase:
   - `removeNote` in `src/lib/brandNotes/store.ts`, on removing the record
@@ -1522,16 +1538,16 @@ How the brand does one job, written by its team or brought from another assistan
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too.
-  - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+  - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer or writer's draft: the skill, its version, a draft's job, the whole answer's or draft's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too. Goes with its brand.
+  - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
 - Erase:
   - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill's files, then the skill with every version in one transaction)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A skill is picked by its name and when to use it, never found by search.
 - Numbers: none. No numbers an agent reads.
-- Made by: `skill_adapt` (see Learning)
+- Made by: `skill_adapt`, `skill_pick` (see Learning)
 
 ### What the autopilot learned (`learned`)
 
@@ -1541,7 +1557,7 @@ What the brand's team kept, skipped and moved while planning, so the autopilot p
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `autopilot_learned`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `autopilot_learned`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Erase:
   - `removeLearned` in `src/lib/autopilot/learned.ts`, on removing the record
 - Export: none. The brand's own work, with no one's personal data.
@@ -1556,7 +1572,7 @@ The brand's three best next articles, one record per brand, worked out again as 
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `next_up`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `next_up`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `brand_question` through the questions it picked (many); `content_plan` through Done lately: the article written for each pick that left (many)
 - Erase: none. Worked out again each time.
 - Export: none. The brand's own work, with no one's personal data.
@@ -1572,7 +1588,7 @@ One autopilot run: the question it found, how it sorted it and, in Draft mode, w
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `autopilot_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `autopilot_runs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through the draft it wrote
 - Erase: none. Kept as the record of what the autopilot did.
 - Export: none. The brand's own work, with no one's personal data.
@@ -1588,8 +1604,8 @@ Found live's working state: when to look at the brand's site next, which article
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `live_watch`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `live_watch_seen`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The brand's pages already opened, as hashes.
+  - `live_watch`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `live_watch_seen`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. The brand's pages already opened, as hashes. Goes with its brand.
 - Links: `content_plan` through the articles it checks (many)
 - Erase: none. Worked out again each time; what it finds is the article's live mark.
 - Export: none. The brand's own work, with no one's personal data.
@@ -1604,7 +1620,7 @@ Article freshness's daily record per brand: its live articles' counts by state a
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `freshness_watch`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `freshness_watch`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through the live articles it looks at (many)
 - Erase: none. Worked out again each day; each article's freshness is on the article.
 - Export: none. The brand's own work, with no one's personal data.
@@ -1620,7 +1636,7 @@ A blog article's last 10 versions: its copy and meta just before Apply, Regenera
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `article_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `article_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1637,7 +1653,7 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `ai_originals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `ai_originals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -1648,13 +1664,13 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 
 ### AI draft (`ai_draft`)
 
-What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. With PICKS_KEPT_ENABLED an angle also keeps its question and subject on the brand map and the angle it replaced, each by id, and once Create makes a plan from it, that plan's id. What the learning loops will learn from a team's edits with. One record per drafted thing.
+What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used and, for a journey, which of the brand's skills each email followed (BRAND_SKILLS_WRITERS_ENABLED); and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. With PICKS_KEPT_ENABLED an angle also keeps its question and subject on the brand map and the angle it replaced, each by id, and once Create makes a plan from it, that plan's id. What the learning loops will learn from a team's edits with. One record per drafted thing.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `ai_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `ai_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `lifecycle_journey` through journeyId; `idea` through campaignId, for a launch's emails; `content_plan` through planId, for a plan's drafts
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's drafts go with it, on either journey engine)
@@ -1674,10 +1690,11 @@ A live blog article's current or last refresh review: what it found (sources, re
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `article_reviews`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `article_reviews`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property blank the searches it found in Search Console and the reasons said in its numbers; what it proposed stays)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Working state; the article is searched as itself.
 - Numbers: `changesProposed`, `reviewsLeftThisMonth`, through `review_article`
@@ -1691,13 +1708,32 @@ One per refresh review of a live blog article: why it ran (its clock and reasons
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `refresh_records`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `refresh_records`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through planId
-- Erase: none. Counts, dates and the article's address only, no copy and no person; kept for the clock readout.
+- Erase:
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property take out Search Console's clicks before and after and the reasons said in its numbers; what a person decided stays, with no copy and no person, for the clock readout)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Numbers, read through the clock readout.
 - Numbers: `refreshes`, `nothingShare`, `proposedAvg`, `acceptedAvg`, `costCentsAvg`, `clickLift`, `resultsNeeded`, `withResults`, `clicksPerDollar`, through `list_articles_due`
 - Made by: `blog_refresh`, `freshness_clock` (see Learning)
+
+### Article result (`article_result`)
+
+What a live blog article got from Google in the 90 days after it began, in three parts (days 1 to 28, 29 to 56 and 57 to 90): one from the day it went live, and one from the day its page showed each refresh. Added up from Search Console's daily rows before they go, with where the article came from. Numbers and ids only; nothing learns from them yet.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `article_results`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+- Links: `content_plan` through planId
+- Erase:
+  - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
+  - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
+  - `eraseConnectionData` in `src/lib/connectors/erase.ts`, on removing the record (Disconnect and Change property delete every result added up from that Search Console connection, or from its old site)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Numbers; the article is searched as itself.
+- Numbers: `searchClicks`, `searchImpressions`, `searchPosition`, `daysCollected`, `daysPageCut`, through `list_articles_due`
 
 ## Company
 
@@ -1711,11 +1747,10 @@ Something Vizzy heard about the business and an admin kept: a timeline, channel,
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `business_facts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per fact, at most 40 per brand; the quote is the member's own words.
+  - `business_facts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per fact, at most 40 per brand; the quote is the member's own words. Goes with its brand.
 - Links: `onboarding_conversation` through conversationId; `agent_action` through the chat suggestion it was kept from (its result names the fact)
 - Erase:
   - `removeBusinessFact` in `src/lib/onboarding/store.ts`, on removing the record (an admin removes it on Here's what I learned or in Settings)
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: a person's erase does not find a fact that names them: it is free text
 - Export:
   - `listBusinessFacts` in `src/lib/onboarding/store.ts`, on the team member themselves (an admin reads them in Settings, About your business)
@@ -1731,18 +1766,17 @@ A deck for investors or a pack for lenders, one record per deck: its slides, spe
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_SLIDES_EXPORT_ENABLED the deck also keeps its last 20 copies saved as Google Slides (`exports`): the version, the Drive file's id and link, when, and the user id who saved it, never the file, which stays in their Drive when the deck is deleted. With RAISE_SCRIPTS_ENABLED the deck also keeps up to 2 pitch scripts (`scripts`), one of 1 minute and one of 3: the version each was written from, its parts (a closed list of keys, each part's words with the deck's number tokens and the ids of the slides it came from), the deck's number blocks it names frozen as they were then, its word count, the prompt and model that wrote it, how many sentences code took out, when, and `by`, "vizzy" or the user id who asked; writing one replaces that length's and never changes the deck's version, a copy for a fund carries none, and they go with the deck when it is deleted. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With CONNECTOR_GOOGLE_DRIVE_ENABLED an item can also keep a file picked from Google Drive, as Drive described it: the connection's id, Drive's file id, its name with email addresses and links taken out, its kind and edit date, and the last check (when, in the trash, gone, no access, or the connection paused, disconnected or signed out, then also what Drive last said and when, and who can open it by kind: anyone, anyone with the link, an organisation, only people added, or unknown; never who by name); a check never changes the item's `at` or `by`, and another link or another tool for where it lives drops the file (clearing where it lives keeps it). With RAISE_ROOM_VIEWS_ENABLED an item in Papermark also keeps the last check of who opened its link, read from a Papermark connection both members and Vizzy may read: when, the link it was about, whether it was found, its totals (views, viewers, seconds; none for a data room link, which it marks as one), and, only while CONNECTOR_PERSONAL_DATA_ENABLED is on, up to 20 of the brand's own people by person id with when they last opened it and for how long, never a name or email (names are read from People when shown), a count of anyone else, whether the check asked who opened it, whether some views named no one (a visitor who typed no email), whether Papermark had more views than one check reads, and whether some times couldn't be read; once personal data goes off, the next read of the Room tab clears all of that (the person ids, the count, and whether it asked, saw views that named no one, went on or missed times) from every item, hidden ones too, a stored check that doesn't read but keeps people included, and in a room that doesn't read too (written as it is, with only that taken off), without calling Papermark; a link to one document inside a data room keeps only that it is one, never totals or people, as Papermark counts views for the data room's own link; beside it, the last check that couldn't finish (when, the link, and whether a read failed, the link wasn't in a list Papermark cut short, or YouGrow couldn't check who is in the brand); a check never changes the item's `at` or `by`, another link, another tool, clearing where it lives or a file picked from Drive drops both, and a person's erase, or the erase of a product user whose person goes with them, takes their id off. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_ROOM_STORY_ENABLED the room also keeps one story for the top of every investor's room page (`story`): on or off, the list it was written for, its words in up to 4 parts with email addresses and links taken out, up to 3 of a deck's numbers as they stood in that version (the figure, its name, period and date, and the tool it came from or that a person typed it), the deck's id and version, its language when that isn't English, when, and the user id who saved it; saving one replaces the last, for either list. With RAISE_APPLICATIONS_ENABLED also one kind "application" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it ("vizzy" or a user id) and when; never anything about the people who read it.
-  - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token; the person id follows them when their email comes or changes.
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per deck, at most 20 per brand, version 1, the newest 11 and every version marked sent kept whole, each with its look; `createdBy`, `updatedBy` and each version's `by` hold user ids; under 700 KB. With RAISE_SLIDES_EXPORT_ENABLED the deck also keeps its last 20 copies saved as Google Slides (`exports`): the version, the Drive file's id and link, when, and the user id who saved it, never the file, which stays in their Drive when the deck is deleted. With RAISE_SCRIPTS_ENABLED the deck also keeps up to 2 pitch scripts (`scripts`), one of 1 minute and one of 3: the version each was written from, its parts (a closed list of keys, each part's words with the deck's number tokens and the ids of the slides it came from), the deck's number blocks it names frozen as they were then, its word count, the prompt and model that wrote it, how many sentences code took out, when, and `by`, "vizzy" or the user id who asked; writing one replaces that length's and never changes the deck's version, a copy for a fund carries none, and they go with the deck when it is deleted. With RAISE_REASONS_ENABLED also one kind "faq" per brand: the questions investors asked, with counts and answers, never who asked. With RAISE_ROOM_ENABLED also one kind "room" per brand: the data room checklist, each item's status, a link to the file in the brand's own tool, where it lives and a one line note with email addresses taken out, never the file; each item's `by` holds a user id. With CONNECTOR_GOOGLE_DRIVE_ENABLED an item can also keep a file picked from Google Drive, as Drive described it: the connection's id, Drive's file id, its name with email addresses and links taken out, its kind and edit date, and the last check (when, in the trash, gone, no access, or the connection paused, disconnected or signed out, then also what Drive last said and when, and who can open it by kind: anyone, anyone with the link, an organisation, only people added, or unknown; never who by name); a check never changes the item's `at` or `by`, and another link or another tool for where it lives drops the file (clearing where it lives keeps it). With RAISE_ROOM_VIEWS_ENABLED an item in Papermark also keeps the last check of who opened its link, read from a Papermark connection both members and Vizzy may read: when, the link it was about, whether it was found, its totals (views, viewers, seconds; none for a data room link, which it marks as one), and, only while CONNECTOR_PERSONAL_DATA_ENABLED is on, up to 20 of the brand's own people by person id with when they last opened it and for how long, never a name or email (names are read from People when shown), a count of anyone else, whether the check asked who opened it, whether some views named no one (a visitor who typed no email), whether Papermark had more views than one check reads, and whether some times couldn't be read; once personal data goes off, the next read of the Room tab clears all of that (the person ids, the count, and whether it asked, saw views that named no one, went on or missed times) from every item, hidden ones too, a stored check that doesn't read but keeps people included, and in a room that doesn't read too (written as it is, with only that taken off), without calling Papermark; a link to one document inside a data room keeps only that it is one, never totals or people, as Papermark counts views for the data room's own link; beside it, the last check that couldn't finish (when, the link, and whether a read failed, the link wasn't in a list Papermark cut short, or YouGrow couldn't check who is in the brand); a check never changes the item's `at` or `by`, another link, another tool, clearing where it lives or a file picked from Drive drops both, and a person's erase, or the erase of a product user whose person goes with them, takes their id off. With RAISE_ROOM_LINKS_ENABLED the room also keeps each investor's live room link by their person id, its token, when it was made and the user id who made it. With ROOM_CHAT_ENABLED the room also keeps Ask the room's settings (on or off, the brand map lines ticked for investors, a name for hand offs, the person ids it is off for, taken off on a person's erase, when and the user id who changed them). With RAISE_ROOM_STORY_ENABLED the room also keeps one story for the top of every investor's room page (`story`): on or off, the list it was written for, its words in up to 4 parts with email addresses and links taken out, up to 3 of a deck's numbers as they stood in that version (the figure, its name, period and date, and the tool it came from or that a person typed it), the deck's id and version, its language when that isn't English, when, and the user id who saved it; saving one replaces the last, for either list. With RAISE_APPLICATIONS_ENABLED also one kind "application" per accelerator or grant the team applies to, at most 20 per brand: its name, up to 30 questions pasted from the form with each one's length limit, and an answer to each that a person wrote or Vizzy drafted, with who wrote it ("vizzy" or a user id) and when; never anything about the people who read it. Goes with its brand.
+  - `room_links`, control plane Firestore, in `src/lib/tenant/roomLinks.ts`. The lookup from a room link's token hash to its brand, region and person id, never the token; the person id follows them when their email comes or changes. Goes with its brand.
 - Links: `brand_map` through the identity, audiences and situations a draft read; `brand_strategy` through the claims and competitor groups a draft read; `idea` through launchId on a People on a launch block (a launch is an idea's waitlist) (many); `product` through productId on a product's number block (many); `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many); `data_connection` through connectionId on a data room item's file picked from Google Drive, which its checks read with (many)
 - Erase:
   - `deleteRaiseDoc` in `src/lib/raise/docs/store.ts`, on removing the record (an admin deletes the deck on Content › Raise kit)
   - `deleteApplication` in `src/lib/raise/applications/store.ts`, on removing the record (an admin deletes an application on Content › Raise kit › Applications)
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (their data room link, their place on Ask the room's off list, and their id off each data room item's Papermark check)
   - `forgetGonePersonHistory` in `src/lib/ontology/erase.ts`, on a product user's erase or export (the same for their person, when that person goes with the product user)
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: a team member's erase does not find a team slide that names them: it is free text
-  - Gap: the data room (kind room) has no brand level delete or export: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`
-  - Gap: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
+  - Gap: the data room (kind room) has no delete or export of its own: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`
+  - Gap: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself goes only with its brand
 - Export:
   - `exportRaiseDoc` in `src/lib/raise/docs/store.ts`, on the team member themselves (an admin downloads the deck's data on its page)
   - `readApplication` in `src/lib/raise/applications/store.ts`, on the team member themselves (anyone on the team copies an application's answers on its page (Copy all))
@@ -1759,8 +1793,8 @@ A question an investor or lender asked on their private data room page (Ask the 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `room_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per question: the person id (moved to the new one when their email comes or changes) and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs.
-  - `room_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Ask the room's caps, off the room doc: one document per link per day (UTC) and per brand per month, with its period, the link's id and a count, never a person or words; each question takes a slot in a transaction; ttlAt removes a day's counter 3 days on and a month's 40 days on.
+  - `room_questions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per question: the person id (moved to the new one when their email comes or changes) and the link's id (from its token, never the token), the question and the reply as shown, at most 500 and 1,200 characters, the outcome, the kinds of source (an FAQ source with its question's id), the trick mark and `ttlAt` for the time to live, the cap it hit (link or brand), and, with ROOM_QUESTIONS_ENABLED, the team's answer (at most 1,200 characters, with who and when), Vizzy's draft (at most 1,200), the FAQ question's id, the Right or Wrong and Not now; read by (tenantId, roomLinkId, createdAt desc) for a room page, by (tenantId, createdAt desc) for Review and the month's counts, by (tenantId, personId, createdAt desc) for their page, and by equality on personId to erase or export, which leaves out the team's marks, Vizzy's draft and who on the team answered. The brand's settings sit on its room doc in raise_docs. Goes with its brand.
+  - `room_counters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Ask the room's caps, off the room doc: one document per link per day (UTC) and per brand per month, with its period, the link's id and a count, never a person or words; each question takes a slot in a transaction; ttlAt removes a day's counter 3 days on and a month's 40 days on. Goes with its brand.
 - Links: `person` through personId: the investor whose room link it was asked on; `raise_doc` through the deck version, the FAQ answers, the room items and the story it was answered from (kinds, slide numbers and FAQ question ids only), and the FAQ question it joined (faqId) (many)
 - Person fields: `personId` (written with the row)
 - Erase:
@@ -1786,12 +1820,11 @@ A monthly update for the people on the brand's private updates list, one record 
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Kind "update" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes.
+  - `raise_docs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Kind "update" beside the decks, at most 20 drafts per brand and every sent one kept; `createdBy`, `updatedBy` and `sent.by` hold user ids, `sent.to` the sign-up ids it went to, taken off on a person's erase; the kept email holds a placeholder where each person's unsubscribe link goes. Goes with its brand.
 - Links: `idea` through the updates list: one launch marked raiseUpdates, link only and Just a list, whose sign-ups are the readers; `data_connection` through connectionId on a tool's number block, which a refresh reads again and no other (many)
 - Erase:
   - `deleteUpdate` in `src/lib/raise/updates/store.ts`, on removing the record (an admin deletes a draft on its page)
   - `processContactEraseJob` in `src/lib/crm/eraseWorker.ts`, on a person's erase or export (a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays)
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: a sent update is kept, as what its readers were told
 - Export:
   - `readUpdate` in `src/lib/raise/updates/store.ts`, on the team member themselves (anyone on the team opens the update on its page)
@@ -1807,16 +1840,15 @@ One task on an organisation's Work list (ADR-0020): anything the business has to
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `work_tasks`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One record per task, read by id, by (organisationId, open, closedAt) for the list and by equality on organisationId with brandId, ref or hasCheck, in every provisioned region, and by the delivery lane alone across organisations by deliveryNextAt; titles and notes are the team's own words and pull request titles are GitHub's, which Vizzy reads as data and never as instructions; residency gap: a whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
-  - `work_refs`, control plane Firestore, in `src/lib/tenant/workRefs.ts`. One counter per organisation, the next task number and an import's hold while it writes, read by id; no person data.
-  - `delivery_copy`, control plane Firestore, in `src/lib/tenant/deliveryCopy.ts`. One document per backend (its K_SERVICE, or local) for Work's delivery line: the commit this copy was built from, its repo and branch, the switch readings tasks ask about, whether its GitHub App asks for the delivery reads, and the lane's seed cursor per region; no person, brand or organisation data.
+  - `work_tasks`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One record per task, read by id, by (organisationId, open, closedAt) for the list and by equality on organisationId with brandId, ref or hasCheck, in every provisioned region, and by the delivery lane alone across organisations by deliveryNextAt; titles and notes are the team's own words and pull request titles are GitHub's, which Vizzy reads as data and never as instructions; residency gap: a whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region. Goes with its brand, but for what other brands in its organisation still have.
+  - `work_refs`, control plane Firestore, in `src/lib/tenant/workRefs.ts`. One counter per organisation, the next task number and an import's hold while it writes, read by id; no person data. Goes with its brand, but for what other brands in its organisation still have.
+  - `delivery_copy`, control plane Firestore, in `src/lib/tenant/deliveryCopy.ts`. One document per backend (its K_SERVICE, or local) for Work's delivery line: the commit this copy was built from, its repo and branch, the switch readings tasks ask about, whether its GitHub App asks for the delivery reads, and the lane's seed cursor per region; no person, brand or organisation data. Not any brand's. It belongs to this copy of YouGrow, not to any brand.
 - Links: `organisation` through organisationId; `brand` through brandId (none for a whole business task), and addedFrom; `idea` through ideaId when it became an idea, and its idea typed links (many); `agent_action` through origin.agentActionId, on a task added from a Vizzy suggestion, a coding agent's or a weekly retro card; `work_log` through work_log.taskId: its change, check and decision rows (many); `member` through origin.by, a measure's and a check's setBy, and who on each recent change, as user ids (many); `work_task` through blockedBy, and an after_task check (many); `product` through a Used measure's product event, by its connectionId
 - Events: `work.task_added`, `work.task_changed`
 - States: `todo`, `in_progress`, `waiting`, `done`, `dropped`
 - Erase:
-  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its tasks and log rows go in every region, and its task counter)
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (its organisation goes with its last brand, or an empty organisation id is about to be used again: its tasks and log rows go in every region, and its task counter)
   - `deleteWorkTask` in `src/lib/tenant/work.ts`, on removing the record (an admin or owner deletes one task; its log rows stay with the organisation's history)
-  - Gap: no path deletes an organisation, so its tasks are kept for its life
   - Gap: member ids in origin, setBy and recent stay as ids after the member leaves, and show as Former team member, as settings history does
 - Export: gap. Team member ids in origin, setBy and recent stay as ids, with no export by team member; the team reads its tasks on Work.
 - Search: none. Found on Work and by Vizzy's get_work.
@@ -1831,12 +1863,11 @@ The organisation's daily log on Work (ADR-0020): what people write each day (a w
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `work_log`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. Append only, read by (organisationId, at) for a day and by equality on organisationId with taskId and kind for one task, in every provisioned region; no ttlAt, and not in the time to live setup; a weekly retro entry's `retro` body is exempt from indexing and read only by id; residency gap: rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+  - `work_log`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. Append only, read by (organisationId, at) for a day and by equality on organisationId with taskId and kind for one task, in every provisioned region; no ttlAt, and not in the time to live setup; a weekly retro entry's `retro` body is exempt from indexing and read only by id; residency gap: rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `organisation` through organisationId; `brand` through brandId, the brand the row is about (none for the whole business); `work_task` through taskId; `member` through source.who and a decision's chosen.by, as user ids (many); `agent_action` through the draft a person saved it from (draft_work_log, draft_work_decision): the draft's target is the row's id
 - Events: `work.task_added`, `work.task_changed`, `work.logged`, `work.checked`, `work.decided`, `work.delivered`, `work.retro`
 - Erase:
-  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log)
-  - Gap: no path deletes an organisation, so its log is kept for its life
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (its organisation goes with its last brand, or an empty organisation id is about to be used again: its rows, which have no time to live, go in every region)
   - Gap: member ids in source, in a decision's chosen.by and in a weekly retro entry's lines stay as ids after the member leaves, as settings history does
 - Export: gap. Team member ids in source, chosen.by and a retro entry's lines stay as ids, with no export by team member; the team reads its log on Work.
 - Search: none. Found on Work's Log and by Vizzy's get_work.
@@ -1851,13 +1882,12 @@ One version of a task's plan kept in Work (K's Work slice, WORK_KEYS_ENABLED): i
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `work_plans`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One document a version, read by id and by equality on organisationId with taskId and step, sorted in memory (at most 20 a step); `text` is exempt from indexing, and a coding agent's words are data, never instructions; residency gap: a whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
+  - `work_plans`, the brand's regional Firestore, in `src/lib/tenant/work.ts`. One document a version, read by id and by equality on organisationId with taskId and step, sorted in memory (at most 20 a step); `text` is exempt from indexing, and a coding agent's words are data, never instructions; residency gap: a whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `work_task` through taskId, and the task's plan link for its step (planId); `work_log` through a plan approval's decision row names its id (decision.plan.planId); its typedLinks and planText change rows (many); `work_key` through by.id when a coding agent wrote it; `member` through by.id when a person wrote it, and removed.by, as user ids (many)
 - Erase:
-  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its plan versions go in every region)
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (its organisation goes with its last brand, or an empty organisation id is about to be used again: its plan versions go in every region)
   - `deleteWorkTask` in `src/lib/tenant/work.ts`, on removing the record (deleting a task deletes its plan versions in the same transaction)
   - `removeWorkPlanText` in `src/lib/tenant/work.ts`, on the team member themselves (an admin or owner removes a version's text: the text is blanked and the rest kept)
-  - Gap: no path deletes an organisation, so its plan versions are kept for its life
   - Gap: member ids in by and removed.by stay as ids after the member leaves, as Work's log does
 - Export: gap. Team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task.
 - Search: none. Found on its task and by get_work.
@@ -1871,18 +1901,17 @@ One Claude Code chat or Antigravity conversation a person's coding agent ran, re
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: the brand's own team
 - Stores:
-  - `work_sessions`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a session, its id from its key and Claude Code's session id or Antigravity's conversation id; read by id, by equality on organisationId with taskIds array-contains (a task's sessions, merged single field indexes), on organisationId, linkedAny and lastDay (Today's newest with no task, a day at a time), on keyId with state (and lastDay for a key's active ones), and on organisationId and startDay (a count); `commits` is exempt from indexing; its title and commits' first lines are words an agent or Claude Code wrote, read as data; a workstream on a task kept in another region holds that task's ref and region only ("#88, in Europe"), never its title, so no task's words leave their region.
-  - `work_session_notes`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions.
-  - `transcript parts`, Cloud Storage, in `src/lib/tenant/workTranscripts.ts`. WORK_TRANSCRIPTS_ENABLED and the organisation's own choice: gzipped JSON lines of the chat after the hook's scan and the server's, named s/{sessionId}/{n}.jsonl.gz in the bucket of the session's region (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA), created once, deleted after 180 days by the bucket's own rule; a folder under .local/work-transcripts in npm run local.
+  - `work_sessions`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a session, its id from its key and Claude Code's session id or Antigravity's conversation id; read by id, by equality on organisationId with taskIds array-contains (a task's sessions, merged single field indexes), on organisationId, linkedAny and lastDay (Today's newest with no task, a day at a time), on keyId with state (and lastDay for a key's active ones), and on organisationId and startDay (a count); `commits` is exempt from indexing; its title and commits' first lines are words an agent or Claude Code wrote, read as data; a workstream on a task kept in another region holds that task's ref and region only ("#88, in Europe"), never its title, so no task's words leave their region. Goes with its brand, but for what other brands in its organisation still have.
+  - `work_session_notes`, the brand's regional Firestore, in `src/lib/tenant/workSessions.ts`. One document a compaction summary or note, numbered in its session (its id from the session and the number), read by equality on organisationId and sessionId and sorted in memory; `text` is exempt from indexing and is a coding agent's words, read as data, never instructions. Goes with its brand, but for what other brands in its organisation still have.
+  - `transcript parts`, Cloud Storage, in `src/lib/tenant/workTranscripts.ts`. WORK_TRANSCRIPTS_ENABLED and the organisation's own choice: gzipped JSON lines of the chat after the hook's scan and the server's, named s/{sessionId}/{n}.jsonl.gz in the bucket of the session's region (WORK_TRANSCRIPT_BUCKET_US, _EU, _ASIA), created once, deleted after 180 days by the bucket's own rule; a folder under .local/work-transcripts in npm run local. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `work_key` through keyId, the key that recorded it; `member` through userId, the key's person, and who linked, closed or marked it, as user ids (many); `brand` through brandId, the brand the key was made in, whose region keeps it; `work_task` through taskIds, the tasks it worked on (up to 10), and a sessions change row on each (many); `work_log` through its workstream's entry rows on each task (sessionId), and the tasks' sessions change rows (many)
 - States: `active`, `paused`, `closed`
 - Erase:
   - `removeSession` in `src/lib/work/sessions/service.ts`, on the team member themselves (its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only)
   - `deleteWorkTask` in `src/lib/tenant/work.ts`, on removing the record (deleting a task removes a session linked only to it, notes and all, and unlinks the others)
-  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its sessions and notes go in every region)
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (its organisation goes with its last brand, or an empty organisation id is about to be used again: its sessions and notes go in every region)
   - `removeWorkSessionNoteText` in `src/lib/tenant/workSessions.ts`, on the team member themselves (an admin or owner removes a note's text: the text is blanked and the rest kept)
   - `deleteSessionTranscript` in `src/lib/tenant/workTranscripts.ts`, on the team member themselves (Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records)
-  - Gap: no path deletes an organisation, so its sessions are kept for its life
   - Gap: the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key
   - Gap: a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out
   - Gap: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
@@ -1899,11 +1928,10 @@ The path one repo's work takes from a merge to the people who use it, as Work le
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
 - Personal: no
 - Stores:
-  - `work_ship_paths`, the brand's regional Firestore, in `src/lib/tenant/workShipPaths.ts`. One document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data; residency gap: a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo.
+  - `work_ship_paths`, the brand's regional Firestore, in `src/lib/tenant/workShipPaths.ts`. One document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data; residency gap: a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `organisation` through organisationId; `work_task` through tasks[].id, the tasks it was worked out from (many); `work_log` through a logged step's row id (many)
 - Erase:
-  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (an empty organisation id taken up again starts with no Work: its learned paths go in every region)
-  - Gap: no path deletes an organisation, so its paths are kept for its life
+  - `eraseOrganisationWork` in `src/lib/tenant/work.ts`, on removing the record (its organisation goes with its last brand, or an empty organisation id is about to be used again: its learned paths go in every region)
   - Gap: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Found on Work's Log, and by coding agents in get_task and whoami.
@@ -1918,10 +1946,10 @@ One short rule, a line of up to 200 characters, that a brand's team wants every 
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `work_rules`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document a rule, written by id in src/lib/tenant/workRules.ts and read by id or by equality on the brand and one state, sorted in memory; words a coding agent offered are data until a person keeps them.
+  - `work_rules`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document a rule, written by id in src/lib/tenant/workRules.ts and read by id or by equality on the brand and one state, sorted in memory; words a coding agent offered are data until a person keeps them. Goes with its brand.
 - Links: `work_key` through keyId, the key it was offered through; `work_session` through sessions, the recorded chats behind it, by id (many); `member` through kept.by, edited.by, dropped.by and repo.by, as user ids (many)
 - States: `suggested`, `kept`, `dropped`, `in_repo`
-- Erase: gap. No path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team.
+- Erase: gap. A rule is kept for as long as its brand: a dropped one keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team.
 - Export: gap. Team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log.
 - Search: none. Found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task.
 - Numbers: none. No numbers an agent reads.
@@ -1991,11 +2019,12 @@ What Vizzy learned about how each team member edits, kept per brand and member.
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `edit memories`, Memory Bank, in `src/lib/agents/memoryBank.ts`. Scope {tenant_id, user_id}; residency gap: one agent location (ROOT_AGENT_LOCATION) serves every region.
+  - `edit memories`, Memory Bank, in `src/lib/agents/memoryBank.ts`. Scope {tenant_id, user_id}; residency gap: one agent location (ROOT_AGENT_LOCATION) serves every region. Goes with its brand.
 - Links: `member` through the user id in its scope
 - Erase:
   - `forgetAllEditMemories` in `src/lib/agents/memoryBank.ts`, on the team member themselves
   - `forgetEditMemory` in `src/lib/agents/memoryBank.ts`, on the team member themselves
+  - `deleteBrandMemory` in `src/lib/agents/memoryBank.ts`, on removing the record (the brand is deleted: what Vizzy remembers of everyone who was ever in it goes)
 - Export:
   - `listEditMemories` in `src/lib/agents/memoryBank.ts`, on the team member themselves (the member sees them in Edit mode)
 - Search: none. Read by Vizzy for the member it belongs to.
@@ -2010,11 +2039,12 @@ A team member's chats with Vizzy, kept by Agent Engine as sessions.
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `sessions`, Agent Engine sessions, in `src/lib/agents/agentRuntime.ts`. One user id per brand and member; residency gap: one agent location (ROOT_AGENT_LOCATION) serves every region.
+  - `sessions`, Agent Engine sessions, in `src/lib/agents/agentRuntime.ts`. One user id per brand and member; residency gap: one agent location (ROOT_AGENT_LOCATION) serves every region. Goes with its brand.
 - Links: `member` through the composite user id
 - Erase:
   - `createAgentSession` in `src/lib/agents/agentRuntime.ts`, on retention (while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035))
-  - Gap: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
+  - `deleteAgentSession` in `src/lib/agents/agentRuntime.ts`, on removing the record (the brand is deleted: the chats of everyone who was ever in it go)
+  - Gap: while VIZZY_CHAT_EXPIRY_ENABLED is off, a member's chats with Vizzy stay until Google deletes each, 365 days after it starts
   - Gap: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
 - Export: gap. No path exports a member's chats with Vizzy.
 - Search: none. Members' own conversations.
@@ -2029,11 +2059,10 @@ A team member's conversation with Vizzy about the business, kept as words only (
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `onboarding_conversations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per conversation, at most 200 turns and 40,000 characters; `by` holds the member's user id only.
+  - `onboarding_conversations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per conversation, at most 200 turns and 40,000 characters; `by` holds the member's user id only. Goes with its brand.
 - Links: `member` through by; `business_fact` through the facts kept from it (many)
 - Erase:
   - `deleteConversation` in `src/lib/onboarding/store.ts`, on removing the record (an admin deletes it; the facts kept from it stay)
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: the member's user id in `by` stays after they leave the team; no path removes it
   - Gap: a person's erase does not find a conversation that names them: it is free text
 - Export:
@@ -2051,12 +2080,11 @@ The card Vizzy writes for Home's Your next action: 1 to 3 steps from the brand's
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `next_action_cards`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per brand: the card, the hash of what it was written from, the day's count, and the newest 30 outcomes with each step's newest dismissal of the last 30 days; a dismissal's reason is the member's own words.
+  - `next_action_cards`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per brand: the card, the hash of what it was written from, the day's count, and the newest 30 outcomes with each step's newest dismissal of the last 30 days; a dismissal's reason is the member's own words. Goes with its brand.
 - Links: `brand` through one record per brand; `agent_action` through each step's agentActionId (many); `business_fact` through the lines it was written from (many)
 - Erase:
   - `forgetNextActionCard` in `src/lib/tenant/nextActionCards.ts`, on removing the record (an admin removes a fact or deletes a conversation in About your business: the card and every title, reason and answer go; only the day's count and which steps were dismissed (ids and times) stay)
   - `trimOutcomes` in `src/lib/tenant/nextActionCards.ts`, on retention (outcomes past the newest 30 (besides each step's newest dismissal of the last 30 days), or older than 90 days, are never read again and leave when the record is next written)
-  - Gap: no path deletes a whole brand and everything it holds
   - Gap: a person's erase does not find a reason that names them: it is free text
 - Export:
   - `readNextActionCard` in `src/lib/tenant/nextActionCards.ts`, on the team member themselves (an admin reads the card on Home, and Vizzy reads it with its outcomes through get_next_action)
@@ -2124,7 +2152,7 @@ One record per suggestion an agent makes for the brand: what it proposes and on 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `agent_actions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per suggestion, written only through `src/lib/tenant/agentActions.ts`; its proposal, basis, result and undo may hold personal values.
+  - `agent_actions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per suggestion, written only through `src/lib/tenant/agentActions.ts`; its proposal, basis, result and undo may hold personal values. Goes with its brand.
 - Links: `person` through personId, and the target when it is a person; `company` through the target, when it is a company; `idea` through the target, when it is an idea; `data_signal` through the target, when it is a suggestion from collected numbers; `brand_question` through the target, when it is a question proposed from Search Console; `brand` through the target, when it is something Vizzy heard about the business in a chat, or a step on Your next action, or a pasted list; `work_task` through the target, when it is a Work task suggestion: the id the task takes once a person adds it; `work_log` through the target, when it is a note or decision Vizzy drafted for Work: the id the log row takes once a person saves it; `post_learning` through the target, when it offers to go back from a learned image look; `next_action_card` through the card's step records name it; `launch_journey` through draft, a launch's welcome emails on the original engine (agent record); `lifecycle_journey` through draft, a journey Vizzy drafted or styled (agent record); `invite_wave` through draft, an invite wave Vizzy drafted (agent record); `content_plan` through draft, a plan Vizzy or the autopilot drafted (agent record); `brand_map` through draft, one research run or chat call with hashes of the keys it filed (agent record); `brand_note` through draft, a note Vizzy suggested in a chat (agent record); `repo_map` through draft, learning a product's map from its repo, by product (agent record); `signup` through a voice_chat signal's ref, on a field suggestion from a sign-up voice chat; `ontology_event` through agentActionId, its agent kinds of event (many)
 - Events: `agent.proposed`, `agent.approved`, `agent.acted`, `agent.undone`, `agent.declined`
 - States: `proposed`, `approved`, `acted`, `undone`, `declined`
@@ -2161,7 +2189,7 @@ The name of a brand's own address for the pages it built in an editor (SITES_HOS
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `site_addresses`, control plane Firestore, in `src/lib/tenant/siteAddresses.ts`. One document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction; residency gap: a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
+  - `site_addresses`, control plane Firestore, in `src/lib/tenant/siteAddresses.ts`. One document per name ever used, with the name as its id and the brand it belongs to; read by id, or by its brand's id when that is stopped, started or deleted; never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction; residency gap: a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States. Kept when its brand is deleted. The names its own address had stay taken, so an old link never opens another brand's page. Each holds the brand's id and no one's details.
 - Links: `brand` through site_addresses.tenantId
 - Erase: none. Kept on purpose, so the name is never given to another brand; it holds the brand's id and no one's personal data.
 - Export: none. A setting with no one's personal data.
@@ -2177,7 +2205,7 @@ What a brand used of each paid resource this month, such as web searches for res
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `usage_meters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per brand per month, counts only.
+  - `usage_meters`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One record per brand per month, counts only. Goes with its brand.
 - Erase: none. Counts only, kept as the record of what the brand used.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Counts, read on Plan and usage.
@@ -2191,8 +2219,8 @@ What the learning loops keep for a brand, as counts and pointers with no words a
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per kind and key under the one map `d`, read and counted through forTenant.
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each week's counter shards go 70 days after the week ends and folded weeks 2 years after, by a time to live on ttlAt; pointers, the lane's state and the stamp key never expire; the stamp key is never shown or logged.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per kind and key under the one map `d`, read and counted through forTenant. Goes with its brand.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each week's counter shards go 70 days after the week ends and folded weeks 2 years after, by a time to live on ttlAt; pointers, the lane's state and the stamp key never expire; the stamp key is never shown or logged. Goes with its brand.
 - Links: `post_learning` through the version each scope uses, by number (many)
 - Erase: none. Counts and pointers with no one's data, kept with the brand; weekly counts go by a time to live.
 - Export: none. The brand's own work, with no one's personal data.
@@ -2207,8 +2235,8 @@ How each version of Vizzy did for a brand in one week: its chat turns and how ea
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `vw:` documents only, one per brand per ISO week under the one map `d`, counted through forTenant.
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after its week ends, by the time to live on ttlAt; written only while VIZZY_TRACE_ENABLED is on.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `vw:` documents only, one per brand per ISO week under the one map `d`, counted through forTenant. Goes with its brand.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after its week ends, by the time to live on ttlAt; written only while VIZZY_TRACE_ENABLED is on. Goes with its brand.
 - Erase: none. Counts with no one's data, gone 400 days after their week.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Counts, not text.
@@ -2222,8 +2250,8 @@ Which inputs one Vizzy answer or one article draft used, by id only: the keys th
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant.
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `in:` and `ip:` documents only, one per pack and one per part, named by their hash under the one map `d`, written through forTenant. Goes with its brand.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after it was last used, by the time to live on ttlAt, moved on at most once a week; written only while STAMP_INPUTS_ENABLED is on. Goes with its brand.
 - Erase: none. Ids only, gone 400 days after last use.
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Ids and hashes, never text.
@@ -2231,15 +2259,15 @@ Which inputs one Vizzy answer or one article draft used, by id only: the keys th
 
 ### What people pick over a suggestion (`kept_pick`)
 
-The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).
+The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; what was done about an article due a refresh, by why it was due; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days, with the newest 50 quiet ones in order as days and an answer only. Ids from fixed lists, numbers, days and a short hash of the task, image, article or journey email a choice was for, so its newest choice replaces its last, how many choices there have been, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `lp:` documents only, one per place and situation under the one map `d`, written through forTenant.
-  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after the day of its last choice, and the investor follow-up counts at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on.
-- Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts).
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `lp:` documents only, one per place and situation under the one map `d`, written through forTenant. Goes with its brand.
+  - `loop_days`, the brand's regional Firestore, in `src/lib/tenant/loops.ts`. Each goes 400 days after the day of its last choice, and the investor follow-ups at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on, and the articles due, the counts of choices and the follow-ups in order only with RULE_RESULTS_KEPT_ENABLED too. Goes with its brand.
+- Erase: none. Ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console, and what was done about articles losing clicks, also go when a site's collected data is erased (src/lib/connectors/erase.ts).
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Ids and counts, not text.
 - Numbers: none. Raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves.
@@ -2252,9 +2280,11 @@ The learning loops lane's own bookkeeping for this copy of YouGrow: where its pa
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), the weekly retro's `retro` document and the `ship_path` document's day for each region, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
+  - `loop_lane`, control plane Firestore, in `src/lib/tenant/loopLane.ts`. The `lane` document, whose cursor is the last brand id the lane visited, one mark per organisation (`o:<organisationId>`, or `o:t:<tenantId>` for a brand with no organisation), the weekly retro's `retro` document and the `ship_path` document's day for each region, each under the one map `d`; a mark is replaced by its organisation's next week and nothing on screen reads it, and Settings › Loops reads the `retro` document for operators only; residency gap: the control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `organisation` through a mark's id, and the retro document's home.organisationId (many); `brand` through the cursor, a brand's own mark, and the retro document's home.brandId (many); `member` through the retro document's home.setBy, the owner who picked where the retro writes, as a user id
-- Erase: gap. A mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home.
+- Erase:
+  - `eraseOrganisationTraces` in `src/lib/tenant/brandDeletion.ts`, on removing the record (a brand's own mark goes with the brand, and an organisation's with the organisation)
+  - Gap: the retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home
 - Export: gap. The retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops.
 - Search: none. The lane's own bookkeeping.
 - Numbers: none. The lane's own bookkeeping: a cursor, one mark per organisation, where the weekly retro writes and how far the ship paths have read, with no meaning to count.
@@ -2267,7 +2297,7 @@ What the learning loops count across this copy's brands for each closed week, fo
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `fleet_cells`, control plane Firestore, in `src/lib/tenant/fleetCells.ts`. One row per kind of choice and closed week (`fh:<kind>:<week>`), and the copy's own rows `fh:_orgs`, `fh:_types` and `fh:_calls`, every count under the one map `n`; read by id only; residency gap: the control plane is in the United States for every region; the rows hold counts of organisations and capped counts of outputs, with no brand, organisation or person in them.
+  - `fleet_cells`, control plane Firestore, in `src/lib/tenant/fleetCells.ts`. One row per kind of choice and closed week (`fh:<kind>:<week>`), and the copy's own rows `fh:_orgs`, `fh:_types` and `fh:_calls`, every count under the one map `n`; read by id only; residency gap: the control plane is in the United States for every region; the rows hold counts of organisations and capped counts of outputs, with no brand, organisation or person in them. Not any brand's. Counts across all brands, with nothing in them that says which.
 - Erase: none. Counts across organisations with no brand, organisation or person in them, so nothing in them is anyone's to erase.
 - Export: none. Counts across organisations, with no brand's or person's own data.
 - Search: none. Counts, read by the people who run the copy.
@@ -2281,13 +2311,17 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it.
-  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id.
-  - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
-  - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
-  - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member. Goes with its brand.
+  - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation, and of `workLeft`, the organisations it left whose Work for it is still to be looked through. Goes with its brand.
 - Links: `member` through tenant_users.tenantId (many); `brand_kit` through brandKit and brandVoice; `organisation` through organisationId, with a copy of its plan in orgPlan; `workspace` through newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone
-- Erase: gap. No path deletes a whole brand and everything it holds.
+- Erase:
+  - `deleteBrand` in `src/lib/brands/delete.ts`, on removing the record (the people who run the copy delete it with `scripts/delete-brand.ts`, a day or more after it was stopped, with everything `src/lib/brands/deletePlan.ts` says goes with it)
+  - Gap: nobody can delete their own brand themselves: they ask whoever runs their copy
 - Export: none. The brand's own settings, read on its settings screens.
 - Search: none. Its voice and kit are searched as brand_kit.
 - Numbers: none. No numbers an agent reads.
@@ -2301,10 +2335,10 @@ A team member's access to a brand, with their role.
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `tenant_users`, control plane Firestore, in `src/lib/tenant/repository.ts`
-  - `tenant_users`, control plane Firestore, in `src/lib/tenant/control.ts`
-  - `tenant_users`, control plane Firestore, in `src/lib/tenant/registry.ts`. The brands a user belongs to.
-  - `tenant_users`, control plane Firestore, in `src/lib/tenant/organisations.ts`. Counts an organisation's users once across its brands (organisationUserIds).
+  - `tenant_users`, control plane Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
+  - `tenant_users`, control plane Firestore, in `src/lib/tenant/control.ts`. Goes with its brand.
+  - `tenant_users`, control plane Firestore, in `src/lib/tenant/registry.ts`. The brands a user belongs to. Goes with its brand.
+  - `tenant_users`, control plane Firestore, in `src/lib/tenant/organisations.ts`. Counts an organisation's users once across its brands (organisationUserIds). Goes with its brand.
 - Links: `brand` through tenantId
 - Erase: gap. No path removes a member or their data when they leave the team.
 - Export: none. A member sees their own access on the Team screen.
@@ -2313,34 +2347,37 @@ A team member's access to a brand, with their role.
 
 ### Organisation (`organisation`)
 
-The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. Never deleted, even when a move leaves it empty. Never a brand's people.
+The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. While what an empty one still holds is cleared, so that its id can be taken up again, it says whose turn that is (`clearing`, a random id and a time, 10 minutes at most). Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. It goes when the brand it was made for is deleted and no other brand is in it; until then it is kept, even when a move leaves it empty. Never a brand's people.
 
 - Status: built
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `organisations`, control plane Firestore, in `src/lib/tenant/organisations.ts`. `ownerIds` and `createdBy` hold Firebase user ids; `createdBy` is instead backfill, selfhost, seed or `script:<label>` when no member made it.
+  - `organisations`, control plane Firestore, in `src/lib/tenant/organisations.ts`. `ownerIds` and `createdBy` hold Firebase user ids; `createdBy` is instead backfill, selfhost, seed or `script:<label>` when no member made it. Goes with its brand, but for what other brands in its organisation still have.
 - Links: `brand` through brandIds, each brand pointing back with organisationId and keeping a copy of the plan in orgPlan (many); `member` through ownerIds and createdBy, as user ids; its users are the members of its brands, counted once (many); `organisation_change` through organisation_changes.organisationId (many); `organisation_connection` through organisation_connections.organisationId, in the region each was connected from (many); `work_task` through work_tasks.organisationId, in the region of the brand each names or was added from (many); `work_log` through work_log.organisationId, beside the tasks and brands its rows are about (many)
 - Erase:
   - `setOrganisationOwners` in `src/lib/tenant/organisations.ts`, on the team member themselves (an operator takes their user id out of `ownerIds` with `scripts/set-plan.ts --remove-owner`, on their erase request)
+  - `removeBrandRecord` in `src/lib/tenant/brandDeletion.ts`, on removing the record (the brand it was made for is deleted, and no other brand is in it)
   - Gap: leaving a brand's team does not take a member's user id out of `ownerIds`; it stays until an operator removes it
   - Gap: `createdBy` keeps the user id of the member who made it (the brand's creator, or whoever took up an empty one again), with no path to clear it
-  - Gap: no path deletes an organisation, even one a move leaves empty, so the user ids it holds are kept for its life
+  - Gap: one a move leaves empty is kept, with the user ids it holds, until the brand it was made for is deleted
 - Export: gap. Team member ids in `ownerIds` and `createdBy` stay as ids, with no export by team member; owners see the plan, brands and totals on Plan and usage.
 - Search: none. A control plane record with no brand content or people, found on Plan and usage.
 - Numbers: none. Its allowances and use show on Plan and usage; no agent reads them.
 
 ### Organisation change (`organisation_change`)
 
-One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. Append only: a row is only ever added, never changed or deleted, and is kept with no time to live. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`. Piece O may fold it into the settings history, or the event envelope may carry it later.
+One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. A brand being stopped, started again or deleted is here too (brand.stopped, brand.started and brand.deleted, by id). Append only: a row is only ever added and never deleted, with no time to live, and nothing in it changes but the names on its organisation.renamed rows, which are taken off when the organisation goes. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`, but for brand.deleted, whose id is worked out from the brand's, so it is there once and that brand id is never used again. Piece O may fold it into the settings history, or the event envelope may carry it later.
 
 - Status: built
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `organisation_changes`, control plane Firestore, in `src/lib/tenant/organisations.ts`. Append only, written only through this file; `actor` is a Firebase user id or an operator label (`script:<label>`, `backfill:<label>`, seed or selfhost), and an owners.changed row lists owners' user ids in `from` and `to`.
-- Links: `organisation` through organisationId; `brand` through tenantId, on brand.joined and brand.left; `member` through actor when it is a user id, and the owners an owners.changed row lists (many)
-- Erase: gap. No path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to "erased" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes.
+  - `organisation_changes`, control plane Firestore, in `src/lib/tenant/organisations.ts`. Append only, written only through this file; `actor` is a Firebase user id or an operator label (`script:<label>`, `backfill:<label>`, seed or selfhost), and an owners.changed row lists owners' user ids in `from` and `to`. Kept when its brand is deleted. Who stopped it, started it and deleted it, by id. It is also why its id is never given to another brand.
+- Links: `organisation` through organisationId; `brand` through tenantId, on a row about one brand; `member` through actor when it is a user id, and the owners an owners.changed row lists (many)
+- Erase:
+  - `eraseOrganisationTraces` in `src/lib/tenant/brandDeletion.ts`, on removing the record (the organisation goes with its last brand: the names on its organisation.renamed rows go, and the rows stay)
+  - Gap: no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to "erased" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes
 - Export: gap. Team member ids in `actor`, `from` and `to` stay as ids, with no export by team member.
 - Search: none. A control plane change log with no brand content or people.
 - Numbers: none. No numbers an agent reads.
@@ -2353,18 +2390,19 @@ A person's key for their coding agent (Claude Code, Cursor, Antigravity or anoth
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `work_keys`, control plane Firestore, in `src/lib/tenant/workKeys.ts`. One document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP.
-  - `oauth_clients`, control plane Firestore, in `src/lib/tenant/oauthClients.ts`. An app that registered itself to sign in, or an app's own page as read (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): its id, name, return addresses and checked host, keyed by the SHA-256 of its id, read by id; no secret and no brand data; removed by a time to live on ttlAt a day after it was made, 30 days after it was read, or a year after its last use.
-  - `oauth_codes`, control plane Firestore, in `src/lib/tenant/oauthCodes.ts`. An Allow page waiting for its click, then the one time code it gives: the app, its return address, the PKCE challenge, the server, the app's state, the person's user id and the connection, keyed by the SHA-256 of the secret, never the secret; taken once, and removed by a time to live on ttlAt 10 minutes after it was made.
-  - `oauth_tokens`, control plane Firestore, in `src/lib/tenant/oauthTokens.ts`. A token a connection holds: its kind, the connection's id, the app, the server and when it expires, keyed by the SHA-256 of the token, never the token; read by id and by equality on grantId; deleted when its connection ends, and removed by a time to live on ttlAt at its expiry.
+  - `work_keys`, control plane Firestore, in `src/lib/tenant/workKeys.ts`. One document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP. Goes with its brand.
+  - `oauth_clients`, control plane Firestore, in `src/lib/tenant/oauthClients.ts`. An app that registered itself to sign in, or an app's own page as read (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): its id, name, return addresses and checked host, keyed by the SHA-256 of its id, read by id; no secret and no brand data; removed by a time to live on ttlAt a day after it was made, 30 days after it was read, or a year after its last use. Not any brand's. It belongs to this copy of YouGrow, not to any brand.
+  - `oauth_codes`, control plane Firestore, in `src/lib/tenant/oauthCodes.ts`. An Allow page waiting for its click, then the one time code it gives: the app, its return address, the PKCE challenge, the server, the app's state, the person's user id and the connection, keyed by the SHA-256 of the secret, never the secret; taken once, and removed by a time to live on ttlAt 10 minutes after it was made. Not any brand's. It is part of a person signing in, and is gone within a day.
+  - `oauth_tokens`, control plane Firestore, in `src/lib/tenant/oauthTokens.ts`. A token a connection holds: its kind, the connection's id, the app, the server and when it expires, keyed by the SHA-256 of the token, never the token; read by id and by equality on grantId; deleted when its connection ends, and removed by a time to live on ttlAt at its expiry. Goes with its brand.
 - Links: `brand` through brandId, the brand it was made in, whose view it uses; `member` through userId, its person, and revokedBy, as user ids (many)
 - Erase:
   - `revokeWorkKey` in `src/lib/tenant/workKeys.ts`, on the team member themselves (its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept)
   - `deleteOAuthTokensOfGrant` in `src/lib/tenant/oauthTokens.ts`, on the team member themselves (Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds; a code used again by its app, or the app handing back its refresh token, deletes that server's)
+  - `eraseBrandKeys` in `src/lib/tenant/brandDeletion.ts`, on removing the record (the brand it was made in is deleted: the key goes, with every token it holds)
   - `takeOAuthCode` in `src/lib/tenant/oauthCodes.ts`, on retention (a waiting Allow or a code is taken once, and removed by the TTL on ttlAt 10 minutes after it was made)
   - `saveOAuthTokens` in `src/lib/tenant/oauthTokens.ts`, on retention (a token is removed by the TTL on ttlAt at its expiry: an hour for a token to call with, 30 days for a refresh token)
   - `createRegisteredClient` in `src/lib/tenant/oauthClients.ts`, on retention (an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page 30 days after it was read)
-  - Gap: no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone
+  - Gap: a revoked key's record is kept for as long as its brand; a key works only while its brand is open
   - Gap: the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires
 - Export: none. A secret's fingerprint, never exported; its person and the people who may revoke it see it on Work keys.
 - Search: none. A key, never searched.
@@ -2378,7 +2416,7 @@ Which brand a connected social account's engagement goes to: one brand per accou
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `social_subscriptions`, control plane Firestore, in `src/lib/tenant/control.ts`. The account's id and handle, no tokens.
+  - `social_subscriptions`, control plane Firestore, in `src/lib/tenant/control.ts`. The account's id and handle, no tokens. Goes with its brand.
 - Links: `brand` through tenantId
 - Erase:
   - `deleteSocialSubscription` in `src/lib/tenant/control.ts`, on removing the record (when the account is disconnected)
@@ -2394,7 +2432,7 @@ The record of each domain a brand was allowed or refused, with how and by whom.
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `domain_grants`, control plane Firestore, in `src/lib/tenant/control.ts`. The acting member's user id, never an address.
+  - `domain_grants`, control plane Firestore, in `src/lib/tenant/control.ts`. The acting member's user id, never an address. Kept when its brand is deleted. Which brand had each domain and address, and who added it, by id. It is why the next one to ask for it has to prove it.
 - Links: `brand` through tenantId
 - Erase: none. Kept on purpose as the audit trail of who allowed a domain.
 - Export: none. An audit trail.
@@ -2409,11 +2447,11 @@ What was deleted, by whom and how much, written before and after a destructive a
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `audit_events`, control plane Firestore, in `src/lib/tenant/audit.ts`. Counts only, never the erased data.
-  - `audit objects`, write once audit bucket, in `src/lib/tenant/auditSink.ts`. AUDIT_LOG_BUCKET, with a locked retention policy.
+  - `audit_events`, control plane Firestore, in `src/lib/tenant/audit.ts`. Counts, never the erased data. An idea archived, restored or deleted also has its name there, with the email address and role of whoever did it and the reason they gave; a deleted brand's and an erased field's name nobody but by an id or an operator's label. Kept when its brand is deleted. The record of what was deleted, when, how much of it and by whom. For an idea somebody archived, restored or deleted before now it also holds the idea's name, that person's email address and role, and the reason they gave.
+  - `audit objects`, write once audit bucket, in `src/lib/tenant/auditSink.ts`. AUDIT_LOG_BUCKET, with a locked retention policy. Kept when its brand is deleted. The same record, in the bucket nobody can change until its lock runs out.
 - Links: `brand` through tenantId
 - Erase: none. Kept on purpose: the trail that proves what was deleted.
-- Export: none. An audit trail with counts only.
+- Export: none. An audit trail.
 - Search: none. An audit trail.
 - Numbers: none. No numbers an agent reads.
 
@@ -2425,7 +2463,7 @@ Short lived counters that keep each brand and caller within its limits, keyed by
 - Home: the control plane
 - Personal: no
 - Stores:
-  - `rate_limits`, control plane Firestore, in `src/lib/tenant/rateLimit.ts`. A time to live policy removes each counter after two hours.
+  - `rate_limits`, control plane Firestore, in `src/lib/tenant/rateLimit.ts`. A time to live policy removes each counter after two hours. Not any brand's. Counters that name nobody, gone within two hours.
 - Erase: none. Hashed keys, removed after two hours.
 - Export: none. Hashed keys with no person.
 - Search: none. Counters.
@@ -2439,9 +2477,9 @@ The 6-digit code emailed to confirm a password account's address: one per accoun
 - Home: the control plane
 - Personal: the brand's own team
 - Stores:
-  - `email_codes`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the account's Firebase user id; the code's SHA-256 and its tries, never the code or the address; deleted when used, on the fifth wrong try or when found expired, and removed by a time to live on ttl.
-  - `email_code_guards`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the SHA-256 of the address, never the address; the times of its sends in the last hour and its wrong tries in the last day, across codes and accounts; removed by a time to live on ttl a day after the last.
-  - `email_confirm_links`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the account's Firebase user id; the SHA-256 of the emailed link sent in place of a code once the address is locked, never the link or the address; deleted when used or found expired, and removed by a time to live on ttl after 30 minutes.
+  - `email_codes`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the account's Firebase user id; the code's SHA-256 and its tries, never the code or the address; deleted when used, on the fifth wrong try or when found expired, and removed by a time to live on ttl. Not any brand's. It is part of a person signing in, and is gone within a day.
+  - `email_code_guards`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the SHA-256 of the address, never the address; the times of its sends in the last hour and its wrong tries in the last day, across codes and accounts; removed by a time to live on ttl a day after the last. Not any brand's. It is part of a person signing in, and is gone within a day.
+  - `email_confirm_links`, control plane Firestore, in `src/lib/tenant/emailCodes.ts`. Keyed by the account's Firebase user id; the SHA-256 of the emailed link sent in place of a code once the address is locked, never the link or the address; deleted when used or found expired, and removed by a time to live on ttl after 30 minutes. Not any brand's. It is part of a person signing in, and is gone within a day.
 - Erase: none. Hashes with no address, removed by a time to live after 10 minutes (30 for a link), or a day for the per address counts.
 - Export: none. Hashes with no address.
 - Search: none. Codes.
@@ -2455,7 +2493,7 @@ The queue behind every email: a send, a step, a contact erase, a sync or a perso
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `email_jobs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A job's payload can name a person; a person_repoint job holds a product user id and goes when it is done.
+  - `email_jobs`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. A job's payload can name a person; a person_repoint job holds a product user id and goes when it is done. Goes with its brand.
 - Links: `idea` through campaignId
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
@@ -2472,8 +2510,8 @@ The brand's own index of what it wrote, by words and meaning, in its region's se
 - Home: the brand's region
 - Personal: no
 - Stores:
-  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`
-  - `search_sources` at `brands/{tenantId}/search_sources`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`
+  - `search_docs` at `brands/{tenantId}/search_docs`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Goes with its brand.
+  - `search_sources` at `brands/{tenantId}/search_sources`, the brand's regional search database, in `src/lib/tenant/searchIndex.ts`. Goes with its brand.
 - Erase:
   - `removeFromIndex` in `src/lib/search/indexer.ts`, on removing the record (when its record is removed; forced, whatever SEARCH_INDEX_ENABLED says, when a connection's collected searches are erased)
   - `sweepBrand` in `src/lib/search/sweep.ts`, on removing the record (the scheduled check drops records that are gone)
@@ -2491,7 +2529,7 @@ A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the br
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `audience members`, an outside provider, in `src/lib/mailchimp/sync.ts`. Held by Mailchimp; residency gap: Mailchimp keeps it where Mailchimp runs.
+  - `audience members`, an outside provider, in `src/lib/mailchimp/sync.ts`. Held by Mailchimp; residency gap: Mailchimp keeps it where Mailchimp runs. Kept when its brand is deleted. The people in its Mailchimp audience. What to take out there by hand is listed at the end.
 - Links: `signup` through the address
 - Erase:
   - `removeSignupFromAudience` in `src/lib/mailchimp/sync.ts`, on a person's erase or export (the contact erase job calls it)
@@ -2507,7 +2545,7 @@ Mandrill's own record of each email it sent for the brand, with the address and 
 - Home: the brand's region
 - Personal: yes, the brand's people
 - Stores:
-  - `messages`, an outside provider, in `src/lib/email/index.ts`. Held by Mandrill; residency gap: Mandrill keeps it where Mandrill runs.
+  - `messages`, an outside provider, in `src/lib/email/index.ts`. Held by Mandrill; residency gap: Mandrill keeps it where Mandrill runs. Kept when its brand is deleted. Your email provider's own log of the emails it sent, kept for as long as the provider keeps them.
 - Links: `email_send` through mandrillMessageId
 - Erase: gap. No erase reaches Mandrill's message log; it keeps it for its own retention period.
 - Export: gap. A person's export does not include Mandrill's message log.
@@ -2535,7 +2573,7 @@ Every change to how a brand works, with who, what and why: the items that change
 - Home: the brand's region
 - Personal: the brand's own team
 - Stores:
-  - `settings_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/settingsLog.ts`, in one transaction with its setting; ids are `ss_<hash of brand and subject>_r<rev>`; `by` holds ids only, never a name or an address.
+  - `settings_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Written only through `src/lib/tenant/settingsLog.ts`, in one transaction with its setting; ids are `ss_<hash of brand and subject>_r<rev>`; `by` holds ids only, never a name or an address. Goes with its brand.
 - Links: `member` through by.id, when a team member saved it; `consent_record` through a consent:wording version's rev, named by textVersion and formVersion (piece F3) (many)
 - Erase: gap. No path removes a team member's user id in `by` when they leave the team; it stays an id and shows as Former team member.
 - Export: gap. Team member ids in `by` stay as ids, with no export by team member.
@@ -2591,8 +2629,11 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
 - Page from an editor (`built_page`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it
+- Page report (`page_report`):
+  - Erase: the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too
+- Page take down (`page_takedown`):
+  - Erase: it stays when its idea is deleted, or the brand could bring the page back by making the idea again
 - Sign-up (`signup`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Email send (`email_send`):
@@ -2667,7 +2708,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a person's erase does not find notes that name them: notes are free text
   - Export: a person's export does not include notes that name them
 - Learning lane bookkeeping (`loop_lane`):
-  - Erase: a mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home
+  - Erase: the retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home
   - Export: the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops
 - Counts across brands (`fleet_cell`):
   - Numbers: read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work
@@ -2675,74 +2716,64 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: a product journey is archived, never deleted, so its draft stays as the journey does
   - Erase: a suggested angle is kept before any plan exists, so it goes only with the brand, except one Create made a plan from while PICKS_KEPT_ENABLED was on, which goes with that plan
 - Vizzy chat (`vizzy_chat`):
-  - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
+  - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, a member's chats with Vizzy stay until Google deletes each, 365 days after it starts
   - Erase: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
   - Export: no path exports a member's chats with Vizzy
 - Conversation with Vizzy (`onboarding_conversation`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: the member's user id in `by` stays after they leave the team; no path removes it
   - Erase: a person's erase does not find a conversation that names them: it is free text
   - Export: a person's export does not include a conversation that names them
 - Business fact (`business_fact`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: a person's erase does not find a fact that names them: it is free text
 - Raise document (`raise_doc`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: a team member's erase does not find a team slide that names them: it is free text
-  - Erase: the data room (kind room) has no brand level delete or export: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`
-  - Erase: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet
+  - Erase: the data room (kind room) has no delete or export of its own: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`
+  - Erase: an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself goes only with its brand
 - Room question (`room_question`):
   - Erase: the time to live on room_questions.ttlAt is in infra/lifecycle/setup.sh's ttl step, but each regional database needs that step run: until it is, questions stay until a person's erase
   - Erase: the team's answer, Right or Wrong and Not now keep the team member's user id (`by`), and a team member's erase leaves it there until the question goes
   - Erase: Answer it puts the question into the brand's FAQ (raise_doc) only in words the team member confirms, offered without the person's names, firm, email, link or phone number; those words stay after the person's erase as the brand's own. A question that tried to give orders never goes in, and Vizzy's draft stays on the question until a person sends it
   - Erase: Vizzy's get_room_questions results are kept in that Vizzy chat's history, which goes VIZZY_CHAT_DAYS days on (180 by default) like any chat, not with the person's erase
 - Investor update (`raise_update`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: a sent update is kept, as what its readers were told
 - Your next action (`next_action_card`):
-  - Erase: no path deletes a whole brand and everything it holds
   - Erase: a person's erase does not find a reason that names them: it is free text
 - Brand (`brand`):
-  - Erase: no path deletes a whole brand and everything it holds
+  - Erase: nobody can delete their own brand themselves: they ask whoever runs their copy
 - Member (`member`):
   - Erase: no path removes a member or their data when they leave the team
 - Organisation (`organisation`):
   - Erase: leaving a brand's team does not take a member's user id out of `ownerIds`; it stays until an operator removes it
   - Erase: `createdBy` keeps the user id of the member who made it (the brand's creator, or whoever took up an empty one again), with no path to clear it
-  - Erase: no path deletes an organisation, even one a move leaves empty, so the user ids it holds are kept for its life
+  - Erase: one a move leaves empty is kept, with the user ids it holds, until the brand it was made for is deleted
   - Export: team member ids in `ownerIds` and `createdBy` stay as ids, with no export by team member; owners see the plan, brands and totals on Plan and usage
 - Organisation change (`organisation_change`):
   - Erase: no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to "erased" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes
   - Export: team member ids in `actor`, `from` and `to` stay as ids, with no export by team member
 - Work task (`work_task`):
-  - Erase: no path deletes an organisation, so its tasks are kept for its life
   - Erase: member ids in origin, setBy and recent stay as ids after the member leaves, and show as Former team member, as settings history does
   - Export: team member ids in origin, setBy and recent stay as ids, with no export by team member; the team reads its tasks on Work
   - Numbers: the count a measure's check keeps has no meaning of its own yet, so an agent reads it only as the check's sentence
 - Work log (`work_log`):
-  - Erase: no path deletes an organisation, so its log is kept for its life
   - Erase: member ids in source, in a decision's chosen.by and in a weekly retro entry's lines stay as ids after the member leaves, as settings history does
   - Export: team member ids in source, chosen.by and a retro entry's lines stay as ids, with no export by team member; the team reads its log on Work
 - Work plan version (`work_plan`):
-  - Erase: no path deletes an organisation, so its plan versions are kept for its life
   - Erase: member ids in by and removed.by stay as ids after the member leaves, as Work's log does
   - Export: team member ids in by and removed.by stay as ids, with no export by team member; the team reads its plans on the task
 - Work key (`work_key`):
-  - Erase: no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone
+  - Erase: a revoked key's record is kept for as long as its brand; a key works only while its brand is open
   - Erase: the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires
 - Coding session (`work_session`):
-  - Erase: no path deletes an organisation, so its sessions are kept for its life
   - Erase: the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key
   - Erase: a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out
   - Erase: a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it
   - Erase: a brand move leaves transcript parts where they are; their names hold no organisation
   - Export: team member ids stay as ids, with no export by team member; the team reads a session on its task
 - How a repo ships (`work_ship_path`):
-  - Erase: no path deletes an organisation, so its paths are kept for its life
   - Erase: a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation
   - Numbers: the counts and waits on a path have no meanings of their own yet: people and agents read them as the path's own sentences
 - Rule for coding agents (`work_rule`):
-  - Erase: no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team
+  - Erase: a rule is kept for as long as its brand: a dropped one keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team
   - Export: team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log
 - Email job (`email_job`):
   - Erase: a person's erase leaves their queued jobs; a queued send for a deleted sign-up drops when it runs
@@ -2835,11 +2866,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-163 kinds: 16 learn, 0 fleet only, 27 own, 44 gap and 76 none.
+165 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 80 none.
 
-212 call sites: 19 learn, 0 fleet only, 37 own, 54 gap and 102 none.
+214 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 106 none.
 
-Not learning: 156 of 212 call sites, under gap and none lines.
+Not learning: 153 of 214 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2889,12 +2920,22 @@ Not learning: 156 of 212 call sites, under gap and none lines.
   - `src/lib/loops/remake.ts`
 - `canvas.image_style` (canvas), behind `IMAGE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. Before Vizzy suggests a style it reads the one your team keeps picking for each channel and the ones an admin dismissed, and it doesn't suggest a dismissed one again unless someone asks for it.
   - `src/lib/canvas/kinds/imageStyle.ts`
+- `rising_search` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many impressions a rising search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the search, and it changes only when an admin accepts.
+  - `src/lib/connectors/signals/detect.ts`
+- `losing_page` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many clicks a page must lose is offered as a higher number once your team dismissed 9 in 10 of the small losses and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the page, and it changes only when an admin accepts.
+  - `src/lib/connectors/signals/detect.ts`
+- `within_reach` (connector rule), behind `SIGNAL_CUTOFF_LEARNING_ENABLED`: learns by counting what people pick. How many impressions a question's search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; it changes only when an admin accepts, and nothing checks yet whether an article then moved up.
+  - `src/lib/connectors/signals/detect.ts`
 - `notes_rest` (rule, Notes rest), behind `NOTES_REMOVED_REST_ENABLED`: learns by counting what people pick. A note your team took out of 2 articles since it was last used rests, and goes into no other article by itself until someone uses it again.
   - `src/lib/brandNotes/rest.ts`
+- `refresh_due` (rule, Refresh due), behind `REFRESH_REASON_LEARNING_ENABLED`: learns by counting what people pick. When 8 of the last 10 articles due for falling clicks, an old figure, a competitor's new points or a newer source needed no change, admins are offered to move that reason to look soon, and can move it back; a dead link is always due now.
+  - `src/lib/content/blog/freshnessWatch.ts`
 - `image_style_pick` (rule, Image style used), behind `IMAGE_PICKS_LEARNING_ENABLED`: learns by counting what people pick. The style your team picked 4 of the last 5 times it chose one for a channel, and on at least 3 different days, is offered on Image style as that channel's own, and an admin decides.
   - `src/lib/content/imageStyle/resolve.ts`
 - `work_measure_kind` (rule, Suggested kind of win), behind `WORK_KIND_LEARNING_ENABLED`: learns by counting what people pick. The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.
   - `src/lib/work/measureKind.ts`
+- `investor_quiet` (rule, Investor follow-ups), behind `INVESTOR_QUIET_LEARNING_ENABLED`: learns by counting what people pick. When your team dismissed 8 of its last 10 follow-ups for someone quiet, the board offers admins the next Quiet after up, from 7 to 14, 21 or 30 days, and it changes only when one accepts or picks another; the answers are kept as days alone, never by investor.
+  - `src/lib/raise/pipeline/due.ts`
 - `whats_new_pulls` (rule, Pull requests What's new writes about), behind `WHATS_NEW_PICKS_LEARNING_ENABLED`: learns from edits in `whats_new.pulls`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/whatsNew/picks.ts`
 
@@ -2971,12 +3012,8 @@ No line says this yet.
 
 ### Gap
 
-- `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
-  - `src/lib/onboarding/homeOrder.ts`
 - `blog_outline` (AI purpose, Planning articles), look again by 2027-03-25. A person's changes to an article's outline are kept on its brief, and the finished article keeps its format, but the next outline learns from neither those changes nor how each format did yet.
   - `src/lib/content/blog/articleOutline.ts`
-- `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.
-  - `src/lib/distribute/spintax.ts`
 - `blog_research` (AI purpose, Blog research), look again by 2027-05-01. With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.
   - `src/lib/content/blog/research.ts`
 - `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.
@@ -2994,30 +3031,10 @@ No line says this yet.
   - `src/lib/canvas/kinds/journey.ts`
   - `src/lib/canvas/kinds/lifecycle.ts`
   - `src/lib/lifecycle/adminApi.ts`
-- `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
-  - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.
   - `src/lib/canvas/kinds/journey.ts`
 - `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is counted, and with drafts kept what they changed is kept beside it, but the next draft does not learn from it yet.
   - `src/lib/canvas/kinds/lifecycle.ts`
-- `send_time` (rule, Send time), look again by 2027-05-01. Product journeys send in a weekday morning window unless a person changes it, waitlist journeys send at any time, and opens by hour never move either.
-  - `src/lib/lifecycle/sendWindow.ts`
-- `journey_shape` (rule, Journey template shape), look again by 2027-05-01. The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.
-  - `src/lib/lifecycle/architect.ts`
-- `insight_pick` (rule, Insight an email features), look again by 2027-05-01. Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.
-  - `src/lib/lifecycle/recipientContext.ts`
-- `ai_answer_match` (rule, AI answers prompt matched), look again by 2027-05-01. A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and the picks your team skips never change which prompt is matched.
-  - `src/lib/connectors/signals/aiAnswers.ts`
-- `slot_merge` (rule, Questions merged into slots), look again by 2027-05-01. Questions close in meaning are merged into one article at a fixed closeness, and the closeness cut off never moves, though the slots your team splits or joins are kept on the plan.
-  - `src/lib/contentStrategy/slots.ts`
-- `refresh_share` (rule, Refresh share of Next up), look again by 2027-05-01. At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.
-  - `src/lib/nextUp/pick.ts`
-- `refresh_due` (rule, Refresh due), look again by 2027-05-01. Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't and a newer source the press led to among them, never changes with what your team marks checked.
-  - `src/lib/content/blog/freshnessWatch.ts`
-- `competitor_claim_match` (rule, Claims competitors now make), look again by 2027-05-01. A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.
-  - `src/lib/competitors/profile.ts`
-- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-05-01. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.
-  - `src/lib/competitors/points.ts`
 - `three_alike` (rule, Three funds passed for one reason), look again by 2027-05-01. A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.
   - `src/lib/raise/said/threeAlike.ts`
 - `find_order` (rule, Order found investors are shown in), look again by 2027-05-01. Firms a connected tool finds are shown in the tool's own order, ten or so a search, and which ones a founder ticks, or later moves along the board, never changes the order they come in.
@@ -3057,18 +3074,28 @@ No line says this yet.
   - `src/lib/canvas/kinds/listDraft.ts`
 - `retro_measure` (rule, Weekly retro measure), look again by 2027-06-23. No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.
   - `src/lib/loops/retro/measure.ts`
-- `rising_search` (connector rule), look again by 2027-06-24. With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.
-  - `src/lib/connectors/signals/detect.ts`
-- `losing_page` (connector rule), look again by 2027-06-24. With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.
-  - `src/lib/connectors/signals/detect.ts`
-- `within_reach` (connector rule), look again by 2027-06-24. With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but neither those nor whether an article moved it up changes the fixed cut offs yet.
-  - `src/lib/connectors/signals/detect.ts`
+- `skill_pick` (AI purpose, Choosing a skill for a draft), look again by 2027-06-24. Not for this keeps a skill off that piece for good, and each draft keeps which skill it was written with beside what your team changed, but the next pick does not learn from either yet.
+  - `src/lib/brandSkills/writers/pick.ts`
+- `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-06-24. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.
+  - `src/lib/publishers/match.ts`
+- `send_time` (rule, Send time), look again by 2027-06-24. Product journeys send in one weekday morning window unless a person changes it and a waitlist's emails go as each step comes due, so opens can't say whether another hour does better: each email's hour is kept with results kept, and nobody is sent at another one to compare yet.
+  - `src/lib/lifecycle/sendWindow.ts`
+- `journey_shape` (rule, Journey template shape), look again by 2027-06-24. The templates start from default email counts and days between emails that a person or Vizzy can change, and moving those defaults needs some people left out of a journey to compare with, which YouGrow doesn't do yet.
+  - `src/lib/lifecycle/architect.ts`
+- `insight_pick` (rule, Insight an email features), look again by 2027-06-24. Each email features the product's highest weighted insight not used yet, and though which one is kept with the email with results kept, nobody is sent a different one to compare, so clicks never change the pick yet.
+  - `src/lib/lifecycle/recipientContext.ts`
+- `ai_answer_match` (rule, AI answers prompt matched), look again by 2027-06-24. A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.
+  - `src/lib/connectors/signals/aiAnswers.ts`
+- `slot_merge` (rule, Questions merged into slots), look again by 2027-06-24. Questions close in meaning are merged into one article at a fixed closeness, and the slots your team splits or joins are kept on the plan without how close their questions were, so the cut off can't move from them yet.
+  - `src/lib/contentStrategy/slots.ts`
+- `refresh_share` (rule, Refresh share of Next up), look again by 2027-06-24. At most one of Next up's three picks is a refresh unless the brand sets another number, and though what each article got from Google after it went live or was refreshed is kept with results kept, nothing sets refreshes against new articles yet.
+  - `src/lib/nextUp/pick.ts`
+- `competitor_points` (rule, Their points grouped, and which an article covers), look again by 2027-06-24. Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and there is no way to say a point was matched wrongly yet, so neither cut off moves.
+  - `src/lib/competitors/points.ts`
 - `strategy_check` (rule, Weekly strategy check), look again by 2027-06-24. The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-06-24. With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.
   - `src/lib/work/service.ts`
-- `investor_quiet` (rule, Investor follow-ups), look again by 2027-06-24. With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.
-  - `src/lib/raise/pipeline/due.ts`
 
 ### None
 
@@ -3203,8 +3230,16 @@ No line says this yet.
   - `src/lib/distribute/feedback/patterns.ts`
 - `waitlist_rank` (rule, Waitlist order). The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own.
   - `src/lib/waitlist/scoring.ts`
+- `spintax_variant` (rule, Post wording used). A post goes out once, with one of the wordings a person wrote for it picked at random, so no two of them are ever tried on the same post and there is nothing to compare.
+  - `src/lib/distribute/spintax.ts`
 - `auto_plug` (rule, Auto plug comment). The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set.
   - `src/lib/distribute/autoPlug.ts`
+- `link_tag_pick` (rule, Links that get a tag). A link gets a tag when it goes to one of the brand's own pages and isn't made for one person, which its address says, so there is no taste in it.
+  - `src/lib/linkTags/tag.ts`
+- `result_too_few` (rule, When a week has too few to judge by). Under 5 is too few to judge one post or email against another in any business, because two people more or less would change which looks best, so the line never moves with a brand's results.
+  - `src/lib/results/say.ts`
+- `next_action_order` (rule, Your next action order). When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers, and a brand does each step once and some only after others, so there is no habit in their order to learn.
+  - `src/lib/onboarding/homeOrder.ts`
 - `built_with` (rule, App builder recognised). Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says.
   - `src/lib/connect/builtWith.ts`
 - `sidebar_fit` (rule, Sidebar sections that wait). A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept.

@@ -27,6 +27,11 @@ export const BRAND_SKILL_LIMITS = {
   ADAPTS_A_DAY: 20,
   /** A backstop, not an expected size. */
   MAX_VERSIONS: 400,
+  /** Skills one draft can follow, and the words of them it can read in all (BRAND_SKILLS_WRITERS_ENABLED). */
+  MAX_IN_A_DRAFT: 2,
+  MAX_WORDS_IN_A_DRAFT: 5_000,
+  /** An article's length when a skill asks for a long one: past this it may not fit where it is kept, in a language with long words. */
+  MAX_ARTICLE_WORDS: 2_400,
 } as const;
 
 export const BRAND_SKILL_JOBS = ["articles", "posts", "newsletters", "emails", "pages", "replies", "investors", "planning"] as const;
@@ -43,6 +48,9 @@ export const BRAND_SKILL_JOB_LABEL: Record<BrandSkillJob, string> = {
   investors: "Investors and funding",
   planning: "Planning",
 };
+
+/** The jobs whose writers follow a brand's skills (BRAND_SKILLS_WRITERS_ENABLED), and what each writer is called. */
+export const BRAND_SKILL_WRITERS: Partial<Record<BrandSkillJob, string>> = { articles: "article", posts: "post", newsletters: "newsletter", emails: "email", investors: "investor intro" };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const unixLines = (s: string) => s.replace(/\r\n?/g, "\n").trim();
@@ -145,15 +153,17 @@ export type BrandSkillVersion = z.infer<typeof BrandSkillVersionSchema>;
 /** A version as the page lists it. */
 export type BrandSkillVersionLine = Pick<BrandSkillVersion, "version" | "name" | "copyOf" | "createdAt">;
 
-/** One skill used in one answer (`brand_skill_uses`): no words and no person. */
+/** One skill used in one answer or one draft (`brand_skill_uses`): no words and no person. */
 export interface BrandSkillUse {
   id: string;
   tenantId: string;
   skillId: string;
   version: number;
-  /** What picked it. Only Vizzy does so far. */
-  by: "vizzy";
-  /** The whole answer's time and tokens, not the skill's share. */
+  /** Vizzy, in a chat, or one of the app's writers (BRAND_SKILLS_WRITERS_ENABLED). */
+  by: "vizzy" | "writer";
+  /** A writer's: the job it was picked for. */
+  job?: BrandSkillJob;
+  /** The whole answer's or draft's time and tokens, not the skill's share. */
   ms: number;
   tokens: number;
   /** Someone said it wasn't right for that ask. */
@@ -166,6 +176,52 @@ export interface BrandSkillUsed {
   skillId: string;
   name: string;
   useId: string | null;
+}
+
+const SkillId = z.string().max(64);
+
+/**
+ * What a piece in a content workflow keeps about its skills (BRAND_SKILLS_WRITERS_ENABLED): the
+ * server's own record, never a canvas save's. It describes the words as the writer last made them.
+ */
+export const PieceSkillsSchema = z.object({
+  /** The skills they were written with, the one that fits best first. */
+  used: z
+    .array(z.object({ skillId: SkillId, version: z.number().int().min(1), name: z.string().max(200), useId: z.string().max(64).nullable().default(null) }))
+    .max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT)
+    .default([]),
+  /** A second skill that fits too, left out because both together were too long. */
+  leftOut: z.object({ skillId: SkillId, name: z.string().max(200) }).nullable().default(null),
+  /** Files a used skill's instructions name that the writer did without. */
+  files: z.array(z.object({ skillId: SkillId, path: z.string().max(300), why: z.enum(["too_long", "unread"]) })).max(20).default([]),
+  /** The skills couldn't be checked, so the words were written without them. */
+  unread: z.boolean().default(false),
+  /** What the pick was made from: the brief and the skills that were on. The same again reuses it. */
+  from: z.string().max(64).default(""),
+  /** Skills someone said weren't for this piece. They stay off it, whatever its brief becomes. */
+  not: z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).default([]),
+  /** The skills of a draft that failed a check, when plain words that followed none stand in its place. */
+  stopped: z.array(z.object({ skillId: SkillId, name: z.string().max(200) })).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).optional(),
+});
+export type PieceSkills = z.infer<typeof PieceSkillsSchema>;
+
+/** Skills a screen was told aren't for what it drafts, sent with the next draft it asks for. */
+export const NotSkillsSchema = z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).optional();
+
+/** What a drafted journey's emails followed (BRAND_SKILLS_WRITERS_ENABLED), for the line in its editor and for Vizzy to say. */
+export interface JourneySkills extends Pick<PieceSkills, "leftOut" | "files" | "unread"> {
+  /** Each skill once, with the emails it was used in, by their ids in the journey. */
+  used: Array<PieceSkills["used"][number] & { emails: string[] }>;
+  /** How many emails the journey has. */
+  of: number;
+  /** Emails the skills couldn't be checked for, when they could for others. `unread` is every one. */
+  unreadIn: number;
+}
+
+/** A piece's skills with one more that isn't for it. The oldest goes when the list is full. */
+export function withNotForPiece(skills: PieceSkills | null | undefined, skillId: string): PieceSkills {
+  const now = skills ?? PieceSkillsSchema.parse({});
+  return { ...now, not: [...now.not.filter((id) => id !== skillId), skillId].slice(-BRAND_SKILL_LIMITS.MAX_SKILLS) };
 }
 
 /** Counts words by spaces, and each Chinese, Japanese or Thai character as one, so length is never read as zero. */

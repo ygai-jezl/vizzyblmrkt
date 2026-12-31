@@ -2,11 +2,13 @@ import { forTenant } from "@/lib/tenant";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ArticleVersion, ArticleVersionsDoc, VersionReason } from "@/lib/types/articleRefresh";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { BlogArticleMetaSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
 import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
 import { countStamped } from "@/lib/loops/decisions";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
 import { withStated } from "@/lib/brandFigures/stated";
+import { noteRestored } from "./refreshRecords";
 
 /**
  * A blog article's earlier versions (BLOG_REFRESH_ENABLED): the copy is kept just before Apply,
@@ -125,7 +127,9 @@ export async function restoreVersion(
     unsupportedFigures: [],
     removedLinks: [],
   });
-  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, nodeId, { body: version.body, status: "generated", blog, made: { unstamped: "person_restored" } }, deps.db, {
+  // Which skills that copy was written with isn't kept, so the line under it goes (BRAND_SKILLS_WRITERS_ENABLED).
+  const skills = node.skills ? { skills: PieceSkillsSchema.parse({}) } : {};
+  const updated = await updateContentPlanNode(ctx, plan.workspaceId, plan.id, nodeId, { body: version.body, status: "generated", blog, ...skills, made: { unstamped: "person_restored" } }, deps.db, {
     // Updated as it was with that copy; Published and the page's own dates stay.
     setDates: (stored) => {
       if (!stored) return stored;
@@ -136,6 +140,8 @@ export async function restoreVersion(
   });
   if (!updated) return { ok: false, error: "not_found" };
   await keepArticleFigures(ctx, { plan, before: node, after: updated }, { db: deps.db, now: deps.now });
+  // The same copy may have been kept more than once, after a Restore of its own: it is as old as the first.
+  await noteRestored(ctx, plan.id, doc!.versions.filter((v) => v.body === version.body).map((v) => v.at).sort()[0]!, deps);
   // The copy a person turned away from counts undone against its stamp (learning loops step 5).
   await countStamped(ctx, node.made, { undone: 1 }, { db: deps.db });
   return { ok: true, node: updated, kept };

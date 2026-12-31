@@ -14,8 +14,8 @@ import { askKey, figureKey, isInDate, lastDecision, listFigures, usableUntil, ty
 import { countedLine, defaultWords, exampleSentence, figureLine, figureNumber, ownDataNote, periodWords } from "./words";
 
 /**
- * What a product's What we can say tab lists: the figures the brand approved, then the ones waiting
- * for an admin, then what can't be offered yet and why. Totals only (productTotals.ts holds the
+ * What a product's What we can say tab lists: the figures the brand approved, then any it withdrew
+ * that an article still states, then the ones waiting for an admin, then what can't be offered yet and why. Totals only (productTotals.ts holds the
  * floor), and a figure waiting is only ever offered: nothing here approves one.
  *
  * The order is how often each thing happened, most frequent first, and never changes from what
@@ -80,12 +80,26 @@ export interface ApprovedRow {
   /** The last day a new article may use it, and whether that has passed. */
   until: string;
   tooOld: boolean;
-  /** The articles that state this figure, older months of it too. */
+  /** The articles that state this figure, older months of it too, but none it withdrew: those are rows of their own. */
   articles: FigureArticle[];
   /** A newer month of it, waiting for its own yes. */
   newer: FigureOffer | null;
   /** Why a newer month of it can't be offered yet, when one has ended. */
   noNewer: string | null;
+}
+
+/** A figure the brand took back that an article still states: listed until none does, so those articles are easy to find. */
+export interface WithdrawnRow {
+  id: string;
+  kind: TotalAsk["kind"];
+  event: string | null;
+  step: string | null;
+  /** As the articles state it: its own number and month, whatever is offered now. */
+  line: string;
+  counted: string;
+  withdrawnBy: string;
+  withdrawnAt: string;
+  articles: FigureArticle[];
 }
 
 export interface NotYetRow {
@@ -99,6 +113,7 @@ export interface NotYetRow {
 export interface FigureOffers {
   product: string;
   approved: ApprovedRow[];
+  withdrawn: WithdrawnRow[];
   waiting: FigureOffer[];
   notYet: NotYetRow[];
   /** What the product doesn't send, said once. */
@@ -210,6 +225,9 @@ export function whyNot(a: NoTotal): string | null {
       return `YouGrow can't see that it was arriving ${a.kind === "first_week" ? `from ${ARRIVED_FROM} people ` : ""}before ${a.period ? periodWords({ from: a.period.from, to: endOfMonth(a.period.from) }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
     case "stopped":
       return `YouGrow can't see that it was still arriving after ${a.period ? periodWords({ from: startOfMonth(a.period.to), to: a.period.to }) : "then"}, so the ${a.kind === "first_week" ? "months" : "month"} may not be whole.`;
+    case "brand_stopped":
+      if (a.kind === "active") return `This brand was stopped lately, and what ${a.productName} sent then wasn't kept. A count of the people using it now could be too low, so YouGrow offers none yet.`;
+      return `This brand was stopped for a time in or just after ${when}, and what ${a.productName} sent then wasn't kept. ${a.kind === "first_week" ? "A share of those months would be wrong" : "A count of that month would be too low"}, so YouGrow offers none.`;
     case "few_left":
       // How often is left out beside how many people did it, which says the rest.
       if (a.kind === "often") return null;
@@ -238,6 +256,7 @@ function notesOf({ answers, more }: Pick<Counted, "answers" | "more">, product: 
   const late = answers.find((a) => !a.ok && a.gap === "sign_ups_late");
   const since = answers.find((a) => !a.ok && a.gap === "heard_since");
   return [
+    ...new Set(answers.flatMap((a) => (!a.ok && a.gap === "brand_stopped" ? (whyNot(a) ?? []) : []))),
     ...(has((a) => a.gap === "no_sign_up_date") ? [`${product} sends no sign up date, so YouGrow can't count what people do in their first week.`] : []),
     ...(since?.period
       ? [`YouGrow heard of nobody in ${product} before ${periodWords({ from: since.period.from, to: endOfMonth(since.period.from) })}, so it can't tell how many people signed up before it was connected. It offers what people do in their first week once it has been connected for two whole months.`]
@@ -261,7 +280,8 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   const approved = mine.filter((f) => f.status === "approved");
   const counted = live ? await answersFor(ctx, product, approved.flatMap((f) => f.event ?? []), deps) : { answers: [], more: false };
   const { answers } = counted;
-  const nameOfUser = await o.nameOfMember(approved.map((f) => f.approvedBy));
+  const withdrawn = mine.filter((f) => f.status === "withdrawn" && f.articles.length > 0);
+  const nameOfUser = await o.nameOfMember([...approved.map((f) => f.approvedBy), ...withdrawn.map((f) => f.withdrawnBy ?? "")]);
   const totals = new Map(answers.flatMap((a) => (a.ok ? [[figureKey({ ...a, connectionId: product.id }), a] as const] : [])));
 
   const rows = approved.map((f): ApprovedRow => {
@@ -311,7 +331,8 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
       continue;
     }
     const why = asked.has(askKey({ ...a, connectionId: product.id })) ? null : whyNot(a);
-    if (!why) continue;
+    // A stop of the brand is why for all of them, so a note says it once.
+    if (!why || a.gap === "brand_stopped") continue;
     // One line an event: too few people is why each of its figures waits.
     if (a.event && a.kind !== "first_week") {
       if (shortEvents.has(a.event)) continue;
@@ -323,10 +344,21 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   return {
     product: productNameOf(product),
     approved: rows,
+    withdrawn: withdrawn.map((f) => ({
+      id: f.id,
+      kind: f.kind,
+      event: f.event,
+      step: f.step,
+      line: figureLine(f, f.words),
+      counted: countedLine(f),
+      withdrawnBy: nameOfUser(f.withdrawnBy ?? ""),
+      withdrawnAt: f.withdrawnAt ?? f.updatedAt,
+      articles: newestFirst(f.articles),
+    })),
     waiting,
     // What happened, then what people do in their first week, each most frequent first.
     notYet: [...notYet.filter((r) => !r.firstWeek), ...notYet.filter((r) => r.firstWeek)].map(({ firstWeek: _f, ...r }) => r),
-    notes: live ? notesOf(counted, productNameOf(product)) : [`${productNameOf(product)} isn't connected as your live product now, so new articles don't use its figures. You can still withdraw one.`],
+    notes: live ? notesOf(counted, productNameOf(product)) : [`${productNameOf(product)} isn't connected as your live product now, so new articles don't use its figures.${approved.length ? " You can still withdraw one." : ""}`],
     live,
     failed: answers.some((a) => !a.ok && a.gap === "unreadable"),
     approvedCount: all.filter((f) => isInDate(f, now)).length,
@@ -334,13 +366,15 @@ export async function figureOffers(ctx: TenantContext, product: ProductConnectio
   };
 }
 
-/** The articles that state any month of this figure, newest first, each once. */
+const newestFirst = (articles: readonly FigureArticle[]): FigureArticle[] => [...articles].sort((a, b) => b.at.localeCompare(a.at));
+
+/** The articles that state any month of this figure the brand still stands by, newest first, each once. */
 function articlesOf(all: readonly BrandFigure[], f: BrandFigure): FigureArticle[] {
   const key = figureKey(f);
   const byRef = new Map<string, FigureArticle>();
-  for (const a of all.filter((x) => figureKey(x) === key).flatMap((x) => x.articles)) {
+  for (const a of all.filter((x) => x.status !== "withdrawn" && figureKey(x) === key).flatMap((x) => x.articles)) {
     const kept = byRef.get(a.ref);
     if (!kept || a.at > kept.at) byRef.set(a.ref, a);
   }
-  return [...byRef.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(0, BRAND_FIGURE_LIMITS.MAX_ARTICLES);
+  return newestFirst([...byRef.values()]).slice(0, BRAND_FIGURE_LIMITS.MAX_ARTICLES);
 }

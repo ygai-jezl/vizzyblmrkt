@@ -5,7 +5,7 @@ import { agentGuideText } from "../agentGuide";
 import { addTask } from "../service";
 import type { WorkResult } from "../result";
 import { LUMEN_US, NINA, SAM } from "../testing/fixtures";
-import { storedKey } from "../testing/keys";
+import { storedConnection, storedKey } from "../testing/keys";
 import { makeWorld, PEOPLE, T0, type World } from "../testing/world";
 import type { WorkTask } from "../types";
 import { __resetWorkKeyCaches } from "./auth";
@@ -221,6 +221,23 @@ describe("what the key opens (slice 4)", () => {
     expect(await said()).not.toHaveProperty("opens");
     vi.stubEnv("SITES_MCP_ENABLED", "true");
     expect((await said()).opens).toBe("This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.");
+  });
+
+  it("has whoami name Products to Lovable's AI only while its tools are there (Work task 85)", async () => {
+    for (const s of ["SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "API_V2_ENABLED", "LIFECYCLE_ENABLED", "LOVABLE_CONNECT_ENABLED", "LOVABLE_MCP_ENABLED"]) vi.stubEnv(s, "true");
+    const client = "https://api.lovable.dev/.well-known/oauth-client";
+    const { header } = await storedConnection(w.control, NINA, LUMEN_US, "work", {
+      key: { permissions: ["work", "sites", "products"], signIn: { client, host: "api.lovable.dev", back: "api.lovable.dev", builder: "lovable" } },
+      token: { clientId: client, expiresAt: "2099-12-31T09:00:00.000Z" },
+    });
+    const opens = async () => (await json(await handleWorkMcp(mcp(header, call("whoami")), deps))).result.structuredContent.opens as string;
+    expect(await opens()).toMatch(/^This key opens Work, Sites and Products: /);
+    // The connection keeps its tick for when they're back. Until then there is nothing behind it to call.
+    for (const off of ["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED", "LIFECYCLE_ENABLED"]) {
+      vi.stubEnv(off, "");
+      expect(await opens(), off).toMatch(/^This key opens Work and Sites: /);
+      vi.stubEnv(off, "true");
+    }
   });
 });
 

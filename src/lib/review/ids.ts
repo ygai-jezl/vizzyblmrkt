@@ -60,9 +60,12 @@ export function journeyListed(j: { authoredBy?: string | null; publishedVersion?
 
 type LaunchJourneyShape = { status?: string | null; graph?: { nodes?: ReadonlyArray<{ data?: { agentMeta?: { source?: string | null } | null } | null }> | null } | null };
 
-/** Review lists a launch's welcome emails on the original engine (agentLaunchJourneyItem): still a draft, with emails Vizzy wrote. */
-export function launchJourneyListed(j: LaunchJourneyShape): boolean {
-  return j.status === "draft" && !!j.graph?.nodes?.some((n) => n.data?.agentMeta?.source === "agent3");
+/**
+ * Review lists a launch's welcome emails on the original engine (agentLaunchJourneyItem): still a draft, with
+ * emails Vizzy wrote, and its launch hasn't moved to the newer engine, where its journey has a row of its own.
+ */
+export function launchJourneyListed(j: LaunchJourneyShape, launch: { waitlistEngine?: string } | null | undefined): boolean {
+  return j.status === "draft" && launch?.waitlistEngine !== "lifecycle" && !!j.graph?.nodes?.some((n) => n.data?.agentMeta?.source === "agent3");
 }
 
 type PlanShape = { authoredBy?: string | null; status?: string | null; graph?: { nodes?: ReadonlyArray<{ type?: string | null; status?: string | null; body?: string | null }> | null } | null };

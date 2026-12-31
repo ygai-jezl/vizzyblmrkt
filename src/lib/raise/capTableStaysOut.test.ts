@@ -71,10 +71,14 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/metrics/measureReader.ts": ["src/lib/connectors/byUse", "src/lib/connectors/outcomes", "src/lib/connectors/sources"],
   // Search over the brand's knowledge: whether a shared part may be read, never a provider's rows.
   "src/lib/search/query.ts": ["src/lib/connectors/sources"],
-  // Review's suggestions from Search Console signals, and which shared parts are live.
-  "src/lib/review/summary.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/sources"],
+  // Review's suggestions from Search Console signals, the offers to change how big a number one needs
+  // (counts of the team's own answers, never a provider's rows), and which shared parts are live.
+  "src/lib/review/summary.ts": ["src/lib/connectors/signals/cutoffs", "src/lib/connectors/signals/review", "src/lib/connectors/sources"],
   // The brand pack's Search Console planning lines.
   "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
+  // Where a new article came from, for the plans Vizzy makes in a chat: whether a person planned it
+  // from a Search Console suggestion, told by the suggestion's id and never its numbers.
+  "src/lib/content/blog/cameFrom.ts": ["src/lib/connectors/signals/review", "src/lib/connectors/signals/store"],
   // The one raise reader of a cap table: it returns issues only, never figures.
   "src/lib/raise/capTableMatch.ts": ["src/lib/connectors/byUse"],
   // The team's cap table reader (RAISE_CAP_TABLE_ENABLED): figures for the Room tab's lines and

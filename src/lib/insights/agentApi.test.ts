@@ -3,6 +3,11 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { signCanvasContext } from "@/lib/canvas/auth";
+import { NUMBER_UNREAD_NOTE } from "@/lib/results/agentView";
+import { seedKiln } from "@/lib/results/testing/kiln";
+import { weekOf } from "@/lib/results/week";
+import { writeResultWeek } from "@/lib/tenant";
+import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import { agentInsightsSummary, insightsAgentGate } from "./agentApi";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "agent", userId: "u1", role: "admin" };
@@ -24,7 +29,10 @@ beforeEach(() => {
   for (const f of FLAGS) vi.stubEnv(f, "true");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "test-only-canvas-key");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("Vizzy's Insights summary", () => {
   it("needs the Insights flag and a valid canvas token, and takes the tenant from the token", () => {
@@ -69,6 +77,29 @@ describe("Vizzy's Insights summary", () => {
     const json = JSON.stringify(body);
     expect(json).not.toContain("@");
     expect(json).not.toContain("Ada");
+  });
+
+  it("has the brand's one number with the switch on, and is as it was with it off (BRAND_RESULT_ENABLED)", async () => {
+    const db = new FakeFirestore();
+    seedKiln(db, { resultPick: { number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", at: "2026-09-02T09:00:00.000Z" } }, "ten_A");
+    // Thursday 24 September: the week of 14 to 20 September is ready.
+    const { from, to, timeZone } = weekOf("2026-W38", "Europe/London");
+    await writeResultWeek(ctx, { week: "2026-W38", from, to, timeZone, number: { kind: "signups" }, name: "Waitlist sign-ups", source: "YouGrow", state: "kept", waits: 0, retryAt: null, value: 6, missing: null, items: [], traced: 0, more: null, capped: false }, NOW.toISOString(), db);
+    const off = (await agentInsightsSummary(ctx, OPTS, db)).body as Record<string, unknown>;
+    expect(Object.keys(off)).toEqual(["generatedAt", "headline", "signups", "sources", "email", "funnel"]);
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    const { oneNumber, ...rest } = (await agentInsightsSummary(ctx, OPTS, db)).body as Record<string, unknown>;
+    expect(oneNumber).toMatchObject({ picked: "Waitlist sign-ups", week: { dates: "14 to 20 September", waitlistSignups: 6 } });
+    expect(rest).toEqual(off);
+  });
+
+  it("still answers when the one number can't be read, and says that it couldn't", async () => {
+    vi.stubEnv("BRAND_RESULT_ENABLED", "true");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const db = new FakeFirestore();
+    seedKiln(db, {}, "ten_A");
+    const r = await agentInsightsSummary(ctx, OPTS, failingDocReads(db, "tenants", ["ten_A"]));
+    expect(r).toMatchObject({ status: 200, body: { signups: { thisWeek: 0 }, oneNumber: { note: NUMBER_UNREAD_NOTE } } });
   });
 
   it("is rate-limited per tenant", async () => {

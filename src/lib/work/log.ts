@@ -7,7 +7,7 @@ import type { CarryBody, LogEntryBody } from "./inputs";
 import { draftRefusal, invalidInput, ok, refuse, type DraftedSave, type WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { planKeyOf } from "./screenWords";
-import { brandIn, nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { brandIn, nowOf, seesBrand, seesTask, type WorkDeps, type WorkScope } from "./scope";
 import { CARRIED_NOTE, CARRY_TOOL } from "./words";
 import { dueChecks, entriesToday, loadTasks, writeOf, type RegionDown, type WorkTaskView } from "./service";
 import { isDay, isOperatorCounted, withoutLoopLines, WORK_LIMITS, type EntryShip, type WorkLogRow, type WorkLogRowOf, type WorkStatus } from "./types";
@@ -73,14 +73,13 @@ function logWindow(shown: string, tz: string): { readFrom: string; from: string;
 }
 
 /**
- * The rows of a read this person sees: all of them in the organisation view, their brand's in the
- * brand view. The delivery line's rows (ADR-0038) show only while WORK_DELIVERY_ENABLED is on; off,
+ * The rows of a read this person sees (seesBrand). The delivery line's rows (ADR-0038) show only while WORK_DELIVERY_ENABLED is on; off,
  * they stay stored and the Log is as it was before. The weekly retro's entry (learning loops step
  * 6) shows only to an operator, as a person, while LOOPS_RETRO_ENABLED is on (seesRetroRow): off,
  * it stays stored and nobody sees it, operators included, and a Work key's scope never does.
  */
 export const mineOf = (scope: WorkScope, delivery = isWorkDeliveryEnabled()) => (r: WorkLogRow) =>
-  (scope.view === "organisation" || r.brandId === scope.session.id) && (delivery || r.kind !== "delivery") && seesRetroRow(scope, r);
+  seesBrand(scope, r.brandId) && (delivery || r.kind !== "delivery") && seesRetroRow(scope, r);
 
 /**
  * What Carry over logs today for this person: carryOverOn's workstreams that they can log, each
@@ -93,11 +92,11 @@ function carryable(scope: WorkScope, rows: readonly WorkLogRow[], today: string,
   for (const f of carryOverOn(rows, today, scope.session.timeZone, readFrom)) {
     if (f.brandId === null) {
       const region = regionOf.get(f.id);
-      if (scope.view === "organisation" && region) out.push({ f, region });
+      if (seesBrand(scope, null) && region) out.push({ f, region });
       continue;
     }
     const b = brandIn(scope, f.brandId);
-    if (b && (scope.view === "organisation" || b.id === scope.session.id)) out.push({ f, region: b.region });
+    if (b && seesBrand(scope, b.id)) out.push({ f, region: b.region });
   }
   return out;
 }

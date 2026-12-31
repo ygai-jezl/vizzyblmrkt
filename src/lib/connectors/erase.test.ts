@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import type { SearchStore } from "@/lib/search/types";
 import { freshnessWatchId } from "@/lib/content/blog/freshnessPages";
-import { FRESH, seedFreshArticle } from "@/lib/content/blog/testing/freshness";
+import { FRESH, PAST_NUMBERS, seedFreshArticle, seedPastRefresh } from "@/lib/content/blog/testing/freshness";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { changeDataConnection, createDataConnection, forTenant, type NewDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, forTenant, writeResultWeek, type NewDataConnection, type TenantContext } from "@/lib/tenant";
 import { ACTIVITY_KINDS, freshCollect } from "@/lib/types/dataConnection";
 import type { ConnectorActor } from "./grants";
 import { healthyAt } from "./health";
@@ -285,6 +285,54 @@ describe("a half done erase", () => {
   });
 });
 
+describe("the weeks of the brand's one number", () => {
+  const weekOf = async (ctx: TenantContext, connectionId: string | null, value: number) =>
+    writeResultWeek(
+      ctx,
+      {
+        week: "2026-W46",
+        from: "2026-11-09",
+        to: "2026-11-15",
+        timeZone: "Europe/London",
+        number: connectionId ? { kind: "payments", connectionId } : { kind: "signups" },
+        name: "Payments taken",
+        source: "Stripe",
+        state: "kept",
+        waits: 0,
+        retryAt: null,
+        value,
+        missing: null,
+        items: [],
+        traced: null,
+        more: null,
+        capped: false,
+      },
+      NOW.toISOString(),
+      db,
+    );
+  const kept = () => db.dump("result_weeks").map((r) => r.value).sort();
+  beforeEach(async () => {
+    await seed();
+    await weekOf(A, ID, 1);
+    await weekOf(A, "dcn_another", 2);
+    await weekOf(A, null, 3);
+    await weekOf({ ...A, tenantId: "ten_b" }, ID, 4);
+  });
+
+  it("go on Disconnect when they were counted from it, with the switch off, and no others do", async () => {
+    vi.stubEnv("BRAND_RESULT_ENABLED", "");
+    expect((await disconnect(A, admin, ID, deps())).ok).toBe(true);
+    expect(kept()).toEqual([2, 3, 4]);
+  });
+
+  it("stay when only the property changes, and go with the purge", async () => {
+    expect((await pickAccount(A, admin, ID, { account: NEW_SITE }, deps())).ok).toBe(true);
+    expect(kept()).toEqual([1, 2, 3, 4]);
+    await purgeConnections({ ...A, source: "system" }, { apply: true, by: "ops", now: NOW, db, searchIndex });
+    expect(kept()).toEqual([2, 3, 4]);
+  });
+});
+
 describe("the purge", () => {
   it("counts collected numbers in a dry run and erases them with every switch off", async () => {
     await seed();
@@ -387,6 +435,54 @@ describe("Search Console's figures in article freshness", () => {
     expect(kindsOf((await card()).reasons)).toEqual(["dead_link"]);
     expect((await load()).collect?.erasePending).toBeNull();
     expect(kinds()).toEqual(["connected", "disconnected", "erased:all"]);
+  });
+
+  it("take what a person answered about them too, though they pressed Checked while the erase ran", async () => {
+    await seed();
+    const id = `lp:${A.tenantId}:refresh_due:losing_clicks`;
+    await eraseConnectionData(A, ID, "all", {
+      by: "system",
+      now: NOW,
+      db,
+      searchIndex: (ctx) => {
+        // Between the past refreshes and the articles, which still show the reason.
+        db.seed("loop_days", id, { tenantId: A.tenantId, d: { picks: [{ picked: "nothing", piece: "0123456789ab", on: "2026-11-23" }] } });
+        return searchIndex(ctx);
+      },
+    });
+    expect(db.raw("loop_days", id)).toBeUndefined();
+  });
+
+  it("leave a review started while the erase ran, from an article that still showed them", async () => {
+    await seed();
+    await eraseConnectionData(A, ID, "all", {
+      by: "system",
+      now: NOW,
+      db,
+      searchIndex: (ctx) => {
+        // Between the past refreshes and the articles.
+        seedPastRefresh(A, db, "rv_late", { from: null });
+        return searchIndex(ctx);
+      },
+    });
+    const kept = JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+    expect(kept).toContain("rv_late");
+    for (const n of PAST_NUMBERS) expect(kept, n).not.toContain(n);
+  });
+
+  it("leave past refreshes too, and stay pending while that fails", async () => {
+    await seed();
+    seedPastRefresh(A, db, "rv_one", { from: { connectionId: ID, gen: 0 } });
+    const kept = () => JSON.stringify([...db.dump("refresh_records"), ...db.dump("article_reviews")]);
+    await pendingAll();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = failingFirestore(db, { collections: ["refresh_records"] });
+    expect(await eraseConnectionData(A, ID, "all", { by: "system", now: NOW, db: down, searchIndex })).toMatchObject({ freshness: "unfinished" });
+    expect((await load()).collect?.erasePending).toBe("all");
+    warn.mockRestore();
+    expect(await lane()).toMatchObject({ erased: 1 });
+    for (const n of PAST_NUMBERS) expect(kept(), n).not.toContain(n);
+    expect((await load()).collect?.erasePending).toBeNull();
   });
 
   it("leave on Change property, as the old site's", async () => {

@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WAITLIST_HOLD_MAX_AGE_DAYS } from "@/lib/lifecycle/waitlist/enrol";
 import type { ContentPool } from "@/lib/types/lifecycle";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -107,6 +108,49 @@ describe("a journey opened at one email", () => {
     await press("Content");
     expect(opened()).toEqual(["Day one"]);
     expect(lineOf(document.activeElement)).toBeNull();
+  });
+});
+
+describe("a paused journey", () => {
+  const paused = async (over: Record<string, unknown>) => {
+    vi.stubGlobal("fetch", async () => Response.json({ ...DETAIL, journey: { ...JOURNEY, status: "paused" }, ...over }));
+    await draw(createElement(JourneyEditor, { key: JSON.stringify(over), journeyId: "lj_1", canEdit: true }));
+    return container.textContent;
+  };
+
+  it("says who joins when it is resumed, and who leaves", async () => {
+    expect(await paused({ resume: { start: "signup", hours: 72, perDay: 1500 } })).toContain(
+      "While this is paused, its emails wait and nobody new joins. When you resume it, whoever signed up in the last 72 hours can still join, up to 1,500 a day. " +
+        "People already in it carry on, or leave if they are past the last day it had when they joined.",
+    );
+    expect(await paused({ resume: { start: "signup", hours: 1, perDay: 500 } })).toContain("in the last hour can still join, up to 500 a day.");
+    expect(await paused({ resume: { start: "signup", hours: 288, perDay: 500 } })).toContain("in the last 12 days can still join");
+    expect(await paused({ resume: { start: "signup", hours: 100, perDay: 500 } })).toContain("in the last 100 hours can");
+    // Where this copy doesn't look for them (LIFECYCLE_GO_LIVE_SWEEP).
+    expect(await paused({ resume: { start: "signup", hours: null, perDay: 500 } })).toContain("nobody new joins. Whoever signs up meanwhile doesn't join by themselves when you resume it. People already in it");
+    expect(await paused({})).not.toContain("nobody new joins");
+  });
+
+  it("says who misses it for good when it starts with something else, and who can still join late", async () => {
+    const leaves = "People already in it carry on, or leave if they are past the last day it had when they joined.";
+    expect(await paused({ resume: { start: "journey", name: "First week" } })).toContain(
+      `While this is paused, its emails wait and nobody new joins. Whoever finishes First week meanwhile doesn't join by themselves when you resume it. ${leaves}`,
+    );
+    expect(await paused({ resume: { start: "journey", name: null } })).toContain("Whoever finishes the journey before it meanwhile doesn't join by themselves");
+    expect(await paused({ resume: { start: "event" } })).toContain(`Whoever does what starts it meanwhile doesn't join by themselves when you resume it. ${leaves}`);
+    expect(await paused({ resume: { start: "date", days: 7 } })).toContain(`When you resume it, anyone whose date passed meanwhile can still join, up to 7 days late. ${leaves}`);
+    expect(await paused({ resume: { start: "date", days: 1 } })).toContain("can still join, up to a day late.");
+  });
+
+  it("says what becomes of the people waiting in a launch's welcome emails", async () => {
+    const waitlist = { audience: "waitlist", connection: null, launch: { id: "c1", name: "Kiln", archived: false } };
+    expect(await paused({ ...waitlist, held: 3 })).toContain(
+      `3 people are waiting while this is paused. When you resume it they carry on, or leave if they have waited over ${WAITLIST_HOLD_MAX_AGE_DAYS} days.`,
+    );
+    expect(await paused({ ...waitlist, held: 1, mayEnd: true })).toContain(
+      "1 person is waiting while this is paused. When you resume it they carry on, or leave if they are past the last day it had when they joined, or have waited over 90 days.",
+    );
+    expect(await paused({ ...waitlist, held: 0 })).not.toContain("waiting while");
   });
 });
 

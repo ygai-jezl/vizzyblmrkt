@@ -87,6 +87,11 @@ const EXPORT_PU: PathRef = { fn: "exportPerson", file: "src/lib/audience/personE
 const EXPORT_PERSON: PathRef = { fn: "exportWholePerson", file: "src/lib/audience/personExport.ts", trigger: "person", when: ONE_VIEW };
 const brandPath = (fn: string, file: string, when?: string): PathRef => ({ fn, file, trigger: "brand", ...(when ? { when } : {}) });
 const retention = (fn: string, file: string, when: string): PathRef => ({ fn, file, trigger: "retention", when });
+/** What only Delete a brand may use (src/lib/brands/delete.ts). */
+const BRAND_DELETION = "src/lib/tenant/brandDeletion.ts";
+/** What an organisation keeps on Work goes with it, and from an empty id before that is used again. */
+const workErase = (what: string): PathRef =>
+  brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", `its organisation goes with its last brand, or an empty organisation id is about to be used again: ${what}`);
 /** The BigQuery mirror's sweep (ADR-0036): whatever path deleted the Firestore document. */
 const BQ_ANONYMISE: PathRef = retention(
   "runBqAnonymiseLane",
@@ -109,7 +114,6 @@ const ONBOARDING = "src/lib/onboarding/store.ts";
 /** Home's Your next action, the card Vizzy writes (NEXT_ACTION_CARD_ENABLED). */
 const NEXT_ACTION = "src/lib/tenant/nextActionCards.ts";
 const SPOKEN_GAPS = [
-  "no path deletes a whole brand and everything it holds",
   "the member's user id in `by` stays after they leave the team; no path removes it",
   "a person's erase does not find a conversation that names them: it is free text",
 ];
@@ -377,7 +381,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "draft.savedBy and versions[].publishedBy, as user ids", many: true },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE], gaps: ["no path deletes a whole brand and everything it holds", "the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it"] },
+    erase: { paths: [LAUNCH_DELETE], gaps: ["the user id of who saved a draft or published a version stays until a newer one takes its place or the idea is deleted; no screen shows it"] },
     export: { none: "the brand's own page, with no one's personal data but the user ids of who saved and published it" },
     // The live version's words only, never a draft's (src/lib/sites/built/search.ts).
     search: { kinds: ["page"] },
@@ -397,7 +401,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control(
         "site_addresses",
         "src/lib/tenant/siteAddresses.ts",
-        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
+        "one document per name ever used, with the name as its id and the brand it belongs to; read by id, or by its brand's id when that is stopped, started or deleted; never deleted. The name in use and the ones before it are on the brand's record (`siteAddress`), written in the same transaction",
         "a name is public and has to be unique across every brand, so the records sit in the control plane, in the United States",
       ),
     ],
@@ -429,7 +433,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [{ to: "idea", via: "page_reports.tenantId and campaignId", many: false }],
     events: [],
     states: ["open", "dismissed", "taken_down", "restored"],
-    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")] },
+    erase: {
+      paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")],
+      gaps: ["the one report a page was taken down for stays after its idea is deleted, as long as the take down does: the page is restored from it, and then it goes too"],
+    },
     export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
     search: { none: "read only by the people who run the copy, on Page reports" },
     numbers: { none: "Review counts the open ones for the people who run the copy; never a number for a brand" },
@@ -457,7 +464,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "page_report", via: "page_takedowns.reportId", many: false },
     ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE, brandPath("liftPageTakedown", "src/lib/tenant/pageTakedowns.ts")] },
+    erase: {
+      paths: [brandPath("decidePageReport", "src/lib/tenant/pageReports.ts", "the people who run this copy restore the page")],
+      gaps: ["it stays when its idea is deleted, or the brand could bring the page back by making the idea again"],
+    },
     export: { none: "a decision by the people who run the copy, with no one's personal data" },
     search: { none: "a decision, never searched" },
     numbers: { none: NO_NUMBERS },
@@ -486,6 +496,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "person", via: "contacts.campaigns[].signupId", many: false },
+      { to: "scheduled_post", via: "utm.content, when it is the post's linkTag (LINK_TAGS_ENABLED, read by src/lib/linkTags/names.ts)", many: false },
+      { to: "broadcast", via: "utm.content, when it is the broadcast's linkTag", many: false },
+      { to: "launch_journey", via: "utm.content, a code made from the journey and its email step, kept nowhere else", many: false },
+      { to: "lifecycle_journey", via: "utm.content, a code made from the journey and its email step, kept nowhere else", many: false },
     ],
     events: ["signup.joined", "signup.confirmed", "signup.referred", "signup.left"],
     states: ["unverified", "verified_active", "offboarded", "deleted"],
@@ -595,10 +609,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "email_send",
     name: "Email send",
-    description: "One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes.",
+    description: "One email sent to one person, and everything that happened to it: delivery, opens, clicks, bounces, complaints and unsubscribes. A journey email also keeps the hour it went and the product's insight it carried, by id, with RULE_RESULTS_KEPT_ENABLED on.",
     place: "signals",
     status: "built",
-    madeBy: ["send_time", "ab_split", "lifecycle_lines"],
+    madeBy: ["send_time", "ab_split", "lifecycle_lines", "insight_pick"],
     home: "brand",
     personal: "people",
     stores: [regional("email_sends")],
@@ -741,6 +755,35 @@ export const ONTOLOGY: readonly OntologyType[] = [
     export: { none: "the brand's own post statistics" },
     search: { none: "numbers; the post's text is searched as a post" },
     numbers: { meanings: [...POST_MEANINGS], tool: "get_post_results" },
+  },
+  {
+    id: "result_week",
+    name: "Weeks of the one number",
+    description:
+      "The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.",
+    place: "signals",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("result_weeks", "each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes")],
+    links: [
+      { to: "scheduled_post", via: "the posts that went out that week, by id", many: true },
+      { to: "broadcast", via: "the newsletters sent that week, by id", many: true },
+      { to: "content_plan", via: "the articles that went live that week or brought some of the number, by id", many: true },
+      { to: "lifecycle_journey", via: "the journeys whose emails went out that week, by id", many: true },
+      { to: "data_connection", via: "number.connectionId, when the number is payments", many: false },
+      { to: "product", via: "number.connectionId, when the number is something an app does", many: false },
+    ],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("eraseResultWeeks", "src/lib/tenant/resultWeeks.ts", "Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand"),
+      ],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "numbers; the posts, newsletters and articles are searched as themselves" },
+    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
   },
   {
     id: "trending_topic",
@@ -890,7 +933,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "repo_map",
     name: "Product map",
-    description: "What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For a Base44 app, Base44's AI can propose one too, used only on Learn from repo: what a person keeps goes into the catalog.",
+    description: "What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For an app built with Base44 or Lovable, that builder's AI can propose one too, used only on Learn from repo: what a person keeps goes into the catalog.",
     place: "product",
     status: "built",
     madeBy: ["product_map"],
@@ -1006,7 +1049,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "contacts",
-        "with who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, and Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
+        "with who added them by hand or from a pasted list and when, and where they were found (`addedBy.source`: the list's own name, or for someone added at a firm a connected tool found, that tool and the day, RAISE_FOUND_FIRMS_ENABLED), the deck and version an investor was first sent (raiseFirstSent, Which looks land), and the intro an admin is drafting to them (with whoever Route in named when it was drafted, the deck's numbers it was written from, RAISE_STALE_INTROS_ENABLED, Vizzy's draft's loop stamp, RAISE_MESSAGE_HISTORY_ENABLED, and the brand skills it followed, BRAND_SKILLS_WRITERS_ENABLED) and the newest 10 intros sent, each beside the words YouGrow offered (raiseIntro, RAISE_INTRO_KEEP_ENABLED; read beside person_messages once RAISE_MESSAGE_HISTORY_ENABLED is on), and when the person's messages started being kept and whether nothing went to them before (raiseMessages), in their export and erased with them",
       ),
     ],
     links: [
@@ -1122,7 +1165,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "enrolment",
     name: "Journey enrolment",
-    description: "One person's way through one journey: where they are, what they were sent and when they left.",
+    description: "One person's way through one journey: where they are, what they were sent and when they left, with each email's hour and insight while RULE_RESULTS_KEPT_ENABLED is on.",
     place: "customers",
     status: "built",
     madeBy: ["journey_next_step", "send_time", "ab_split", "insight_pick"],
@@ -1197,7 +1240,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional(
         "person_messages",
-        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these",
+        "one document per message: the person id, the channel, the words sent and the words offered (a subject of at most 200 characters, a body of at most 4,000 and a privacy line of at most 400), whether Vizzy wrote the words offered and whether they were changed, whether its draft was a follow-up (RAISE_FOLLOWUP_DRAFTS_ENABLED), whether it asked whoever Route in named for the intro (never who), the deck's id and version, the offered draft's loop stamp (LOOPS_ENABLED), the brand skills that draft followed and their versions (BRAND_SKILLS_WRITERS_ENABLED), when, and the team member's user id; read by equality on personId, newest first in memory (at most 500), for their page, their timeline, Vizzy, their export and their erase; written only by recordPersonMessage (src/lib/tenant/personMessages.ts) in one transaction with the contact, which clears the draft it came from; moved inside joinIntoContact's transaction when a paste joins a LinkedIn only record into the one with their email (movePersonMessages after it moves any written as it ran, and erases them if both records went), and by movePersonMessages when the person_repoint job moves a record left behind, each with the new record's raiseMessages and the intros kept on the old contact (joinHistory, whole only when both sides were or showed no contact); a record holding messages is kept by a sync, out of Everyone, as one in a list is; the intros kept on the contact before stay there and are read beside these",
       ),
     ],
     links: [
@@ -1346,7 +1389,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "content_plan",
     name: "Content",
     description:
-      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). Public pages and names, never a person.",
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. Public pages and names, never a person.",
     place: "content",
     status: "built",
     madeBy: ["blog_research", "autopilot_research", "blog_outline", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources", "newsletter_clippings"],
@@ -1428,10 +1471,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A one off email to a launch's waitlist, or an issue of the brand's newsletter, which has no launch (`campaignId` empty) and goes once to everyone on the lists ticked in its Settings.",
     place: "content",
     status: "built",
-    madeBy: ["email_copy", "edit_mode", "email_hero"],
+    madeBy: ["email_copy", "edit_mode", "email_hero", "link_tag_pick"],
     home: "brand",
     personal: "none",
-    stores: [regional("broadcasts")],
+    stores: [regional("broadcasts", "`linkTag` is the code in its links' tags, only when at least one was tagged (LINK_TAGS_ENABLED); nothing about who got it")],
     links: [
       { to: "idea", via: "campaignId", many: false },
       { to: "workspace", via: "newsletterId", many: false },
@@ -1450,10 +1493,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "A social post waiting to go out on one of the brand's accounts, and what happened when it did.",
     place: "content",
     status: "built",
-    madeBy: ["content_write", "spintax_variant", "auto_plug", "carousel"],
+    madeBy: ["content_write", "spintax_variant", "auto_plug", "link_tag_pick", "carousel"],
     home: "brand",
     personal: "none",
-    stores: [regional("campaign_scheduled_posts")],
+    stores: [regional("campaign_scheduled_posts", "`linkTag` is the code in its links' tags, only when it went out with at least one tagged (LINK_TAGS_ENABLED)")],
     links: [
       { to: "content_plan", via: "the plan it came from", many: false },
       { to: "post_result", via: "its results", many: false },
@@ -1674,7 +1717,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "The brand's strategy, one record per brand, approved by a person: who it's for (audiences and 3 to 5 focus buying situations), who it competes with (in groups, found by the competitor finder or watched), where it wins and where they do (claims, each with its proof or shown as a gap), what it is not, and the quarter's goal. Keeps the draft a person edits, the approved one everything reads, the last 5 approved, the names marked Not a competitor, the stars, ticks, groups and edits people made, the weekly check that sets the approved strategy against what the watched competitors publish, How it went: the last 12 months added up for each focus situation and the rest of the map, each with where its numbers came from, and the month's one suggestion with the ones put off with Not now and why.",
     place: "content",
     status: "built",
-    madeBy: ["brand_strategy", "competitor_find", "competitor_claim_match", "strategy_check", "strategy_month", "strategy_suggest"],
+    madeBy: ["brand_strategy", "competitor_find", "strategy_check", "strategy_month", "strategy_suggest"],
     home: "brand",
     personal: "none",
     stores: [regional("brand_strategy", "one document per brand; `by` and decisions hold the admin's email or user id")],
@@ -1838,13 +1881,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "How the brand does one job, written by its team or brought from another assistant with its files: a name, when to use it, the jobs it is for and instructions. An admin turns one version on. Every version is kept unchanged, and going back copies an old one as the newest.",
     place: "content",
     status: "built",
-    madeBy: ["skill_adapt"],
+    madeBy: ["skill_adapt", "skill_pick"],
     home: "brand",
     personal: "none",
     stores: [
       regional("brand_skills"),
       regional("brand_skill_versions"),
-      regional("brand_skill_uses", "one row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too"),
+      regional("brand_skill_uses", "one row per skill per Vizzy answer or writer's draft: the skill, its version, a draft's job, the whole answer's or draft's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too"),
       gcs("brand/{tenantId}/skills/{skillId}/{file}", "src/lib/tenant/brandSkillStore.ts", "files that came with a skill, scripts included, kept as they came, never run and read only on the server"),
     ],
     links: [],
@@ -2009,7 +2052,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "kept_pick",
     name: "What people pick over a suggestion",
     description:
-      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers, days and a short hash of the task, image or journey email a choice was for, so its newest choice replaces its last, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).",
+      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style a person picked for an image, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from Search Console's numbers, each beside what was suggested; what was done about an article due a refresh, by why it was due; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days, with the newest 50 quiet ones in order as days and an answer only. Ids from fixed lists, numbers, days and a short hash of the task, image, article or journey email a choice was for, so its newest choice replaces its last, how many choices there have been, and the day a team said no to what its choices suggest: never a word, a search, a person, an investor or who chose. Where its own switch is on, a suggestion follows what the team keeps picking, by counting (ADR-0054).",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2018,12 +2061,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional("loop_days", "`lp:` documents only, one per place and situation under the one map `d`, written through forTenant"),
       side("loop_days", "src/lib/tenant/loops.ts", {
-        note: "each goes 400 days after the day of its last choice, and the investor follow-up counts at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on",
+        note: "each goes 400 days after the day of its last choice, and the investor follow-ups at the start of that month, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on, and the articles due, the counts of choices and the follow-ups in order only with RULE_RESULTS_KEPT_ENABLED too",
       }),
     ],
     links: [],
     events: [],
-    erase: { none: "ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
+    erase: { none: "ids from fixed lists, hashes, numbers and days that name no one, gone within 400 days of the last; the numbers of suggestions from Search Console, and what was done about articles losing clicks, also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
     export: { none: NOT_PERSONAL },
     search: { none: "ids and counts, not text" },
     numbers: { none: "raw choices for the counting learner (src/lib/loops/picks/rule.ts); its count shows in words beside the suggestion it moves" },
@@ -2053,7 +2096,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      gap: "a mark is meant to go with its organisation, and a brand's own mark with its brand, but no path deletes either: organisations are never deleted and no path deletes a whole brand. Each mark holds one week, replaced by the next. The retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home",
+      paths: [brandPath("eraseOrganisationTraces", BRAND_DELETION, "a brand's own mark goes with the brand, and an organisation's with the organisation")],
+      gaps: ["the retro document's setBy stays as an id after the member leaves, until an operator picks the home again; a run that finds the setter no longer an owner or an operator clears the home"],
     },
     export: { gap: "the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops" },
     search: { none: "the lane's own bookkeeping" },
@@ -2161,7 +2205,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "ai_draft",
     name: "AI draft",
-    description: "What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. With PICKS_KEPT_ENABLED an angle also keeps its question and subject on the brand map and the angle it replaced, each by id, and once Create makes a plan from it, that plan's id. What the learning loops will learn from a team's edits with. One record per drafted thing.",
+    description: "What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used and, for a journey, which of the brand's skills each email followed (BRAND_SKILLS_WRITERS_ENABLED); and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. With PICKS_KEPT_ENABLED an angle also keeps its question and subject on the brand map and the angle it replaced, each by id, and once Create makes a plan from it, that plan's id. What the learning loops will learn from a team's edits with. One record per drafted thing.",
     place: "content",
     status: "built",
     madeBy: ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect", "blog_research", "autopilot_research", "content_angle"],
@@ -2200,7 +2244,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("article_reviews")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT)] },
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property blank the searches it found in Search Console and the reasons said in its numbers; what it proposed stays"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "working state; the article is searched as itself" },
     numbers: { meanings: ["changesProposed", "reviewsLeftThisMonth"], tool: "review_article" },
@@ -2217,13 +2266,40 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [regional("refresh_records")],
     links: [{ to: "content_plan", via: "planId", many: false }],
     events: [],
-    erase: { none: "counts, dates and the article's address only, no copy and no person; kept for the clock readout" },
+    erase: {
+      paths: [
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property take out Search Console's clicks before and after and the reasons said in its numbers; what a person decided stays, with no copy and no person, for the clock readout"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers, read through the clock readout" },
     numbers: {
       meanings: ["refreshes", "nothingShare", "proposedAvg", "acceptedAvg", "costCentsAvg", "clickLift", "resultsNeeded", "withResults", "clicksPerDollar"],
       tool: "list_articles_due",
     },
+  },
+  {
+    id: "article_result",
+    name: "Article result",
+    description: "What a live blog article got from Google in the 90 days after it began, in three parts (days 1 to 28, 29 to 56 and 57 to 90): one from the day it went live, and one from the day its page showed each refresh. Added up from Search Console's daily rows before they go, with where the article came from. Numbers and ids only; nothing learns from them yet.",
+    place: "content",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("article_results")],
+    links: [{ to: "content_plan", via: "planId", many: false }],
+    events: [],
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("deleteWorkspace", "src/lib/admin/workspaces.ts"),
+        brandPath("eraseConnectionData", "src/lib/connectors/erase.ts", "Disconnect and Change property delete every result added up from that Search Console connection, or from its old site"),
+      ],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "numbers; the article is searched as itself" },
+    numbers: { meanings: ["searchClicks", "searchImpressions", "searchPosition", "daysCollected", "daysPageCut"], tool: "list_articles_due" },
   },
 
   // ===== Partner and agent: who acts for the brand ===========================================
@@ -2243,6 +2319,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "forgetAllEditMemories", file: "src/lib/agents/memoryBank.ts", trigger: "member" },
         { fn: "forgetEditMemory", file: "src/lib/agents/memoryBank.ts", trigger: "member" },
+        brandPath("deleteBrandMemory", "src/lib/agents/memoryBank.ts", "the brand is deleted: what Vizzy remembers of everyone who was ever in it goes"),
       ],
     },
     export: { paths: [{ fn: "listEditMemories", file: "src/lib/agents/memoryBank.ts", trigger: "member", when: "the member sees them in Edit mode" }] },
@@ -2268,9 +2345,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
           "src/lib/agents/agentRuntime.ts",
           "while VIZZY_CHAT_EXPIRY_ENABLED is on, Agent Engine deletes each chat 180 days after it starts (VIZZY_CHAT_DAYS changes the days), by the expiry the chat is made with; scripts/vizzy-chat-expiry.ts gives chats made before the same (ADR-0035)",
         ),
+        brandPath("deleteAgentSession", "src/lib/agents/agentRuntime.ts", "the brand is deleted: the chats of everyone who was ever in it go"),
       ],
       gaps: [
-        "while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts",
+        "while VIZZY_CHAT_EXPIRY_ENABLED is off, a member's chats with Vizzy stay until Google deletes each, 365 days after it starts",
         "no path deletes a member's chats with Vizzy sooner, when they leave the team or ask",
       ],
     },
@@ -2319,7 +2397,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [brandPath("removeBusinessFact", ONBOARDING, "an admin removes it on Here's what I learned or in Settings")],
-      gaps: ["no path deletes a whole brand and everything it holds", "a person's erase does not find a fact that names them: it is free text"],
+      gaps: ["a person's erase does not find a fact that names them: it is free text"],
     },
     export: { paths: [{ fn: "listBusinessFacts", file: ONBOARDING, trigger: "member", when: "an admin reads them in Settings, About your business" }] },
     search: { none: "a short profile Vizzy reads whole, not searched" },
@@ -2364,10 +2442,9 @@ export const ONTOLOGY: readonly OntologyType[] = [
         },
       ],
       gaps: [
-        "no path deletes a whole brand and everything it holds",
         "a team member's erase does not find a team slide that names them: it is free text",
-        "the data room (kind room) has no brand level delete or export: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`",
-        "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself has no delete path yet",
+        "the data room (kind room) has no delete or export of its own: an admin clears each item and the story's words, and a team member's erase leaves their user id in an item's or the story's `by`",
+        "an investor's room link goes with their erase (processContactEraseJob), and an admin switches one off on their page; the room itself goes only with its brand",
       ],
     },
     export: {
@@ -2446,7 +2523,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("deleteUpdate", "src/lib/raise/updates/store.ts", "an admin deletes a draft on its page"),
         { ...CONTACT_ERASE, when: "a person's erase takes their sign-up ids off every sent update's recipients (removeFromSentUpdates); how many it went to stays" },
       ],
-      gaps: ["no path deletes a whole brand and everything it holds", "a sent update is kept, as what its readers were told"],
+      gaps: ["a sent update is kept, as what its readers were told"],
     },
     export: { paths: [{ fn: "readUpdate", file: "src/lib/raise/updates/store.ts", trigger: "member", when: "anyone on the team opens the update on its page" }] },
     search: { none: "a short monthly email read whole on its page and by Vizzy, not searched" },
@@ -2487,7 +2564,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
           "outcomes past the newest 30 (besides each step's newest dismissal of the last 30 days), or older than 90 days, are never read again and leave when the record is next written",
         ),
       ],
-      gaps: ["no path deletes a whole brand and everything it holds", "a person's erase does not find a reason that names them: it is free text"],
+      gaps: ["a person's erase does not find a reason that names them: it is free text"],
     },
     export: {
       paths: [{ fn: "readNextActionCard", file: NEXT_ACTION, trigger: "member", when: "an admin reads the card on Home, and Vizzy reads it with its outcomes through get_next_action" }],
@@ -2510,9 +2587,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       control("tenants", CONTROL, "`billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it"),
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
+      control("tenants", CONTROL, "`ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased"),
+      control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
       control("tenants", TENANT_LOOKUP, "the lookups by id, host and member"),
       control("tenants", "workers/knowledge-scraper/src/gitToken.ts", "the scraper reads the brand's repo connection"),
-      control("tenants", ORGS, "the only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation"),
+      control("tenants", ORGS, "the only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation, and of `workLeft`, the organisations it left whose Work for it is still to be looked through"),
     ],
     links: [
       { to: "member", via: "tenant_users.tenantId", many: true },
@@ -2521,7 +2600,16 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "workspace", via: "newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone", many: false },
     ],
     events: [],
-    erase: { gap: "no path deletes a whole brand and everything it holds" },
+    erase: {
+      paths: [
+        brandPath(
+          "deleteBrand",
+          "src/lib/brands/delete.ts",
+          "the people who run the copy delete it with `scripts/delete-brand.ts`, a day or more after it was stopped, with everything `src/lib/brands/deletePlan.ts` says goes with it",
+        ),
+      ],
+      gaps: ["nobody can delete their own brand themselves: they ask whoever runs their copy"],
+    },
     export: { none: "the brand's own settings, read on its settings screens" },
     search: { none: "its voice and kit are searched as brand_kit" },
     numbers: { none: NO_NUMBERS },
@@ -2552,7 +2640,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "organisation",
     name: "Organisation",
     description:
-      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. Never deleted, even when a move leaves it empty. Never a brand's people.",
+      "The account above brands: its plan (self_hosted, free, pro, ultra or enterprise, from `src/lib/plans/catalog.ts`), the brands it lists, its users counted once across them, and the owners who see its totals on Plan and usage, with any AI credits a month set for it by agreement (`aiCreditsOverride`) and the brands that left it this month (`formerBrands`: brand id, region, month and the name it had when it left, no counts). Its id is `org_<tenantId>` for the brand it started with, or `org_<tenantId>_<6 characters>` when a brand split back out finds that id taken. While what an empty one still holds is cleared, so that its id can be taken up again, it says whose turn that is (`clearing`, a random id and a time, 10 minutes at most). Written only through `src/lib/tenant/organisations.ts`, in one transaction with its brands and its change log. It goes when the brand it was made for is deleted and no other brand is in it; until then it is kept, even when a move leaves it empty. Never a brand's people.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2573,11 +2661,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         { fn: "setOrganisationOwners", file: ORGS, trigger: "member", when: "an operator takes their user id out of `ownerIds` with `scripts/set-plan.ts --remove-owner`, on their erase request" },
+        brandPath("removeBrandRecord", BRAND_DELETION, "the brand it was made for is deleted, and no other brand is in it"),
       ],
       gaps: [
         "leaving a brand's team does not take a member's user id out of `ownerIds`; it stays until an operator removes it",
         "`createdBy` keeps the user id of the member who made it (the brand's creator, or whoever took up an empty one again), with no path to clear it",
-        "no path deletes an organisation, even one a move leaves empty, so the user ids it holds are kept for its life",
+        "one a move leaves empty is kept, with the user ids it holds, until the brand it was made for is deleted",
       ],
     },
     export: { gap: "team member ids in `ownerIds` and `createdBy` stay as ids, with no export by team member; owners see the plan, brands and totals on Plan and usage" },
@@ -2588,7 +2677,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "organisation_change",
     name: "Organisation change",
     description:
-      "One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. Append only: a row is only ever added, never changed or deleted, and is kept with no time to live. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`. Piece O may fold it into the settings history, or the event envelope may carry it later.",
+      "One row per change to an organisation, written in the same transaction as the change: organisation.created, plan.changed, brand.joined, brand.left, organisation.renamed and owners.changed, with the values before and after and who made it. A brand being stopped, started again or deleted is here too (brand.stopped, brand.started and brand.deleted, by id). Append only: a row is only ever added and never deleted, with no time to live, and nothing in it changes but the names on its organisation.renamed rows, which are taken off when the organisation goes. Its id is `<organisationId>_<tenantId, or org>_<time>_<kind>_<8 random characters>`, but for brand.deleted, whose id is worked out from the brand's, so it is there once and that brand id is never used again. Piece O may fold it into the settings history, or the event envelope may carry it later.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2599,12 +2688,15 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     links: [
       { to: "organisation", via: "organisationId", many: false },
-      { to: "brand", via: "tenantId, on brand.joined and brand.left", many: false },
+      { to: "brand", via: "tenantId, on a row about one brand", many: false },
       { to: "member", via: "actor when it is a user id, and the owners an owners.changed row lists", many: true },
     ],
     events: [],
     erase: {
-      gap: "no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to \"erased\" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes",
+      paths: [brandPath("eraseOrganisationTraces", BRAND_DELETION, "the organisation goes with its last brand: the names on its organisation.renamed rows go, and the rows stay")],
+      gaps: [
+        "no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to \"erased\" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes",
+      ],
     },
     export: { gap: "team member ids in `actor`, `from` and `to` stay as ids, with no export by team member" },
     search: { none: "a control plane change log with no brand content or people" },
@@ -2647,11 +2739,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     states: [...WORK_STATUSES],
     erase: {
       paths: [
-        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its tasks and log rows go in every region, and its task counter"),
+        workErase("its tasks and log rows go in every region, and its task counter"),
         brandPath("deleteWorkTask", WORK, "an admin or owner deletes one task; its log rows stay with the organisation's history"),
       ],
       gaps: [
-        "no path deletes an organisation, so its tasks are kept for its life",
         "member ids in origin, setBy and recent stay as ids after the member leaves, and show as Former team member, as settings history does",
       ],
     },
@@ -2684,9 +2775,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: ["work.task_added", "work.task_changed", "work.logged", "work.checked", "work.decided", "work.delivered", "work.retro"],
     erase: {
-      paths: [brandPath("eraseOrganisationWork", WORK, "rows are kept until the organisation's Work is erased, with no time to live: an empty organisation id taken up again starts with no log")],
+      paths: [workErase("its rows, which have no time to live, go in every region")],
       gaps: [
-        "no path deletes an organisation, so its log is kept for its life",
         "member ids in source, in a decision's chosen.by and in a weekly retro entry's lines stay as ids after the member leaves, as settings history does",
       ],
     },
@@ -2719,12 +2809,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     erase: {
       paths: [
-        brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its plan versions go in every region"),
+        workErase("its plan versions go in every region"),
         brandPath("deleteWorkTask", WORK, "deleting a task deletes its plan versions in the same transaction"),
         { fn: "removeWorkPlanText", file: WORK, trigger: "member", when: "an admin or owner removes a version's text: the text is blanked and the rest kept" },
       ],
       gaps: [
-        "no path deletes an organisation, so its plan versions are kept for its life",
         "member ids in by and removed.by stay as ids after the member leaves, as Work's log does",
       ],
     },
@@ -2769,12 +2858,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" },
         { fn: "deleteOAuthTokensOfGrant", file: "src/lib/tenant/oauthTokens.ts", trigger: "member", when: "Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds; a code used again by its app, or the app handing back its refresh token, deletes that server's" },
+        brandPath("eraseBrandKeys", BRAND_DELETION, "the brand it was made in is deleted: the key goes, with every token it holds"),
         retention("takeOAuthCode", "src/lib/tenant/oauthCodes.ts", "a waiting Allow or a code is taken once, and removed by the TTL on ttlAt 10 minutes after it was made"),
         retention("saveOAuthTokens", "src/lib/tenant/oauthTokens.ts", "a token is removed by the TTL on ttlAt at its expiry: an hour for a token to call with, 30 days for a refresh token"),
         retention("createRegisteredClient", "src/lib/tenant/oauthClients.ts", "an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page 30 days after it was read"),
       ],
       gaps: [
-        "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",
+        "a revoked key's record is kept for as long as its brand; a key works only while its brand is open",
         "the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires",
       ],
     },
@@ -2819,12 +2909,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
       paths: [
         { fn: "removeSession", file: "src/lib/work/sessions/service.ts", trigger: "member", when: "its person, its key brand's admins or the organisation's owners remove it: the record and every note go at once, and each task keeps a change row with its id only" },
         brandPath("deleteWorkTask", "src/lib/tenant/work.ts", "deleting a task removes a session linked only to it, notes and all, and unlinks the others"),
-        brandPath("eraseOrganisationWork", "src/lib/tenant/work.ts", "an empty organisation id taken up again starts with no Work: its sessions and notes go in every region"),
+        workErase("its sessions and notes go in every region"),
         { fn: "removeWorkSessionNoteText", file: WORK_SESSIONS, trigger: "member", when: "an admin or owner removes a note's text: the text is blanked and the rest kept" },
         { fn: "deleteSessionTranscript", file: WORK_TRANSCRIPTS, trigger: "member", when: "Remove, and a task's delete that removes a session, delete its transcript parts; an organisation's erase deletes them before its records" },
       ],
       gaps: [
-        "no path deletes an organisation, so its sessions are kept for its life",
         "the person's user id stays as an id after they leave the team; their sessions show as with a former team member's key",
         "a summary or note can hold a name or other personal detail an agent read; only removing its text, or the session, takes it out",
         "a transcript holds what the agent saw: the scans remove the secrets and contact details they recognise, but names, postal addresses and secrets of new shapes can stay until Remove or the 180 day rule takes it",
@@ -2858,9 +2947,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      paths: [brandPath("eraseOrganisationWork", WORK, "an empty organisation id taken up again starts with no Work: its learned paths go in every region")],
+      paths: [workErase("its learned paths go in every region")],
       gaps: [
-        "no path deletes an organisation, so its paths are kept for its life",
         "a deleted task's id and steps stay until 20 newer tasks take its place, as do a brand's that moved to another organisation",
       ],
     },
@@ -2889,7 +2977,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     events: [],
     states: ["suggested", "kept", "dropped", "in_repo"],
     erase: {
-      gap: "no path deletes a brand, so its rules are kept for its life: a dropped rule keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team",
+      gap: "a rule is kept for as long as its brand: a dropped one keeps its words so it is never suggested again, and the member ids on a rule stay as ids after they leave the team",
     },
     export: { gap: "team member ids stay as ids, with no export by team member; the team reads its rules on Work's Log" },
     search: { none: "found on Work's Log, and by coding agents in a chat's first lines, whoami and get_task" },
@@ -2939,13 +3027,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
     home: "control",
     personal: "team",
     stores: [
-      control("audit_events", "src/lib/tenant/audit.ts", "counts only, never the erased data"),
+      control("audit_events", "src/lib/tenant/audit.ts", "counts, never the erased data. An idea archived, restored or deleted also has its name there, with the email address and role of whoever did it and the reason they gave; a deleted brand's and an erased field's name nobody but by an id or an operator's label"),
       { collection: "audit objects", db: "worm", definedIn: "src/lib/tenant/auditSink.ts", note: "AUDIT_LOG_BUCKET, with a locked retention policy" },
     ],
     links: [{ to: "brand", via: "tenantId", many: false }],
     events: [],
     erase: { none: "kept on purpose: the trail that proves what was deleted" },
-    export: { none: "an audit trail with counts only" },
+    export: { none: "an audit trail" },
     search: { none: "an audit trail" },
     numbers: { none: NO_NUMBERS },
   },

@@ -4,6 +4,7 @@ import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { RAISE_INTRO_KEEP, type Contact, type RaiseIntroDraft, type RaiseIntroSent } from "@/lib/types/contact";
+import type { PieceSkills } from "@/lib/types/brandSkill";
 import type { Made } from "@/lib/types/loopStamp";
 import { isRaiseIntroKeepEnabled } from "./flags";
 
@@ -76,6 +77,10 @@ export function wasEdited(offered: RaiseIntroDraft["offered"], sent: { subject: 
   return !offered || !same(offered.subject, sent.subject) || !same(offered.body, sent.body);
 }
 
+/** The skills a draft followed, as the message sent from it keeps them: which and in what version, or nothing. Pure. */
+export const followedOf = (draft: Pick<RaiseIntroDraft, "skills"> | null): Pick<RaiseIntroSent, "skills"> =>
+  draft?.skills?.used.length ? { skills: draft.skills.used.map(({ skillId, version }) => ({ skillId, version })) } : {};
+
 /** The draft and the intros kept on a contact, as stored (none when nothing is kept). Pure. */
 export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined): { draft: RaiseIntroDraft | null; sent: RaiseIntroSent[] } {
   return { draft: contact?.raiseIntro?.draft ?? null, sent: contact?.raiseIntro?.sent ?? [] };
@@ -89,7 +94,7 @@ export function keptOf(contact: Pick<Contact, "raiseIntro"> | null | undefined):
 export async function keepOffered(
   ctx: TenantContext,
   personId: string,
-  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; numbersFrom?: RaiseIntroDraft["numbersFrom"]; followUp?: boolean; id?: string },
+  d: { channel: "email" | "linkedin"; subject: string; body: string; privacyLine: string | null; drafted: boolean; warm: string | null; made?: Made; numbersFrom?: RaiseIntroDraft["numbersFrom"]; followUp?: boolean; skills?: PieceSkills | null; id?: string },
   deps: KeepDeps = {},
 ): Promise<string | null> {
   if (!isRaiseIntroKeepEnabled()) return null;
@@ -111,6 +116,8 @@ export async function keepOffered(
     ...(d.followUp ? { followUp: true as const } : {}),
     // Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED), for I sent it to count against.
     ...(d.made ? { made: d.made } : {}),
+    // The brand's skills it followed (BRAND_SKILLS_WRITERS_ENABLED).
+    ...(d.skills ? { skills: d.skills } : {}),
   };
   try {
     const r = await forTenant(ctx, deps.db).contacts.claim(personId, (c) => ({ raiseIntro: { ...keptOf(c), draft } }));
@@ -190,6 +197,7 @@ export async function keepSent(
         n: w.n,
         at: deps.nowIso,
         by: ctx.userId ?? null,
+        ...followedOf(draft),
       };
       out.entry = entry;
       return { raiseIntro: { draft: null, sent: [...kept.sent, entry].slice(-RAISE_INTRO_KEEP.sent) } };

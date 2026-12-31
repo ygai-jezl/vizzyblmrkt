@@ -28,7 +28,7 @@ export default async function MarketIntelligencePage() {
     );
   }
 
-  let leaderboard: HashtagLeaderboardEntry[] = [];
+  let leaderboard: HashtagLeaderboardEntry[] | null = null;
   let trends: TrendingTopic[] = [];
   try {
     leaderboard = await getHashtagLeaderboard(ctx);

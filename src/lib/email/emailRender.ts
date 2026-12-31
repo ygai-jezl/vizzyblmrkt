@@ -1,5 +1,7 @@
 import type { EmailLayout, EmailBlock, EmailBlockKind } from "@/lib/types/emailLayout";
 import { EMAIL_HEADER_IMAGE_LIMITS, EMAIL_STYLE_LIMITS } from "@/lib/types/tenant";
+import { stripTags } from "@/lib/content/create/siteText";
+import { isShownAddressTagged } from "@/lib/linkTags/code";
 import { socialIconDataUri } from "./socialIcons";
 import { FONT, WEB_FONT_CLASSES, fontFor, hasWebFonts, webFontHead } from "./emailFonts";
 import { layoutButtonRadius, themeTokens, type EmailThemeTokens } from "./emailThemes";
@@ -278,29 +280,68 @@ function renderImageBand(style: ResolvedEmailStyle, image: NonNullable<ResolvedE
   return bandFrame(bg, `<td bgcolor="${bg}" align="center" style="padding:0;background-color:${bg}${corners}">${img}</td>`, corners);
 }
 
+/**
+ * Each link replaced by what `as` makes of its address and its words. A link runs from an "<a" with
+ * an href="…" before its tag ends (the last one, if it has two) to the first "</a>" after that tag.
+ * One pass from mark to mark: a pattern for the whole link starts over at every "<a" that never
+ * closes, and a post full of them held the server for more than a minute.
+ */
+function replaceLinks(html: string, as: (href: string, words: string) => string): string {
+  const marks = /<a\b|\bhref="|<\/a>|>/gi;
+  let out = "";
+  let kept = 0;
+  let tag = -1; // where an open "<a" is
+  let address = -1; // where its address starts
+  let link: { href: string; words: number } | null = null;
+  for (let m = marks.exec(html); m; m = marks.exec(html)) {
+    const mark = m[0].toLowerCase();
+    if (link) {
+      if (mark !== "</a>") continue;
+      out += html.slice(kept, tag) + as(link.href, html.slice(link.words, m.index));
+      kept = marks.lastIndex;
+      tag = address = -1;
+      link = null;
+    } else if (mark === "<a") {
+      if (tag < 0) tag = m.index;
+    } else if (tag < 0) {
+      continue;
+    } else if (mark === 'href="') {
+      address = marks.lastIndex;
+    } else {
+      // A ">" ends the tag, unless it is part of the address: then the first one after it does.
+      const quote = address < 0 ? -1 : html.indexOf('"', address);
+      const end = quote < 0 ? -1 : html.indexOf(">", quote);
+      if (end >= 0) link = { href: html.slice(address, quote), words: (marks.lastIndex = end + 1) };
+      else tag = address = -1;
+    }
+  }
+  return out + html.slice(kept);
+}
+
 export function htmlToText(html: string): string {
-  return html
-    // Keep an anchor's URL alongside its label so text/plain readers can act on
-    // links (notably the footer's Unsubscribe) — "label (https://…)". Skip empty
-    // and in-page (#) hrefs, and don't duplicate when label already IS the URL.
-    .replace(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => {
-      const label = inner.replace(/<[^>]+>/g, "").trim();
-      return href && !href.startsWith("#") && href !== label ? `${label} (${href})` : label;
-    })
-    .replace(/<\/(p|div|h\d|li)>/gi, "\n")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    // Decode the handful of entities our own markup emits, so text/plain never
-    // shows literal "&nbsp;"/"&amp;" codes (the footer uses &nbsp; separators).
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/[ \t]{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  // Keep an anchor's URL alongside its label so text/plain readers can act on
+  // links (notably the footer's Unsubscribe) — "label (https://…)". Skip empty
+  // and in-page (#) hrefs, and don't duplicate when label already IS the URL.
+  const linked = replaceLinks(html, (href, inner) => {
+    const label = stripTags(inner, "").trim();
+    // An address shown as itself but for the tag we put on it is printed once, with the tag.
+    if (isShownAddressTagged(label, href)) return href;
+    return href && !href.startsWith("#") && href !== label ? `${label} (${href})` : label;
+  });
+  return (
+    stripTags(linked.replace(/<\/(p|div|h\d|li)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n"), "")
+      // Decode the handful of entities our own markup emits, so text/plain never
+      // shows literal "&nbsp;"/"&amp;" codes (the footer uses &nbsp; separators).
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+  );
 }
 
 export function escapeHtml(s: string): string {

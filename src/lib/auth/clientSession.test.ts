@@ -121,7 +121,7 @@ describe("mintSession", () => {
     expect(tokens).toEqual([false]);
     expect(mustSignOut("address_updated")).toBe(true);
     expect(mustSignOut("sign_in_again")).toBe(true);
-    for (const r of ["ok", "forbidden", "not_set_up", "email_not_verified", "google_only", "error"] as const) {
+    for (const r of ["ok", "forbidden", "not_set_up", "email_not_verified", "google_only", "brand_stopped", "brand_unreadable", "error"] as const) {
       expect(mustSignOut(r), r).toBe(false);
     }
   });

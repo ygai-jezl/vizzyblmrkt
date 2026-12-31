@@ -2,7 +2,7 @@ import { forTenant } from "@/lib/tenant";
 import { ActionTally, countAction } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import { clearTranslationsQueued, takeTranslationCall } from "@/lib/tenant/translations";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { versionDocId } from "@/lib/lifecycle/enrol";
@@ -258,8 +258,8 @@ export async function runTranslations(opts: { deadlineMs: number }, deps: Transl
   const result: TranslationsResult = { brands: 0, planned: 0, queued: 0, made: 0, failed: 0, capped: 0 };
   if (!isAssetTranslationsEnabled()) return result;
   const clock = deps.now ?? Date.now;
-  const tenants = (await (deps.listTenants ?? (() => listAllTenants(deps.db)))())
-    .filter((t) => t.translationsQueuedAt && t.status !== "suspended" && tenantMayUse(t, "translations"))
+  const tenants = (await listOpenTenants(deps.listTenants, deps.db))
+    .filter((t) => t.translationsQueuedAt && tenantMayUse(t, "translations"))
     .sort((a, b) => (a.translationsQueuedAt! < b.translationsQueuedAt! ? -1 : 1));
   let calls = 0;
   for (const t of tenants) {

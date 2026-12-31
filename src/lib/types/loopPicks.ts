@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { KIND_RULES, MEASURE_KINDS } from "@/lib/work/types";
+import { REFRESH_DUE_REASONS } from "./articleRefresh";
 import { DATA_SIGNAL_RULES } from "./dataSignal";
 import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
 
@@ -36,6 +37,10 @@ export type LinePick = (typeof LINE_PICKS)[number];
 
 const StyleSet = z.object({ default: ImageStyleIdSchema.nullable(), channels: z.partialRecord(z.enum(IMAGE_STYLE_CHANNELS), ImageStyleIdSchema) }).strict();
 
+/** What came of an article that was due: a person changed something, or found nothing to change. */
+export const REFRESH_DUE_PICKS = ["changed", "nothing"] as const;
+export type RefreshDuePick = (typeof REFRESH_DUE_PICKS)[number];
+
 /** Each place: the situations it is kept by, and the one shape a choice there takes. */
 export const PICK_PLACES = {
   /** The kind of win a person set, beside the one Work's rule suggested, by the rule that suggested it. */
@@ -66,11 +71,25 @@ export const PICK_PLACES = {
     situation: z.enum(DATA_SIGNAL_RULES),
     entry: z.object({ picked: z.enum(["planned", "kept", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: PickDay }).strict(),
   },
+  /** What a person did about a live article that was due a refresh, by each reason it was due for: one answer an article. */
+  refresh_due: {
+    situation: z.enum(REFRESH_DUE_REASONS),
+    entry: z.object({ picked: z.enum(REFRESH_DUE_PICKS), piece: Piece, on: PickDay }).strict(),
+  },
 } as const;
 
-/** The follow-ups an investor board raised: counted by stage and by how many days it had been, never listed one by one. */
+/** The follow-ups an investor board raised: counted by stage and by how many days it had been. */
 export const FOLLOWUP_PICKS = ["followed_up", "dismissed"] as const;
 export type FollowUpPick = (typeof FOLLOWUP_PICKS)[number];
+/** The most days a follow-up is kept at: anything longer counts there, so one odd date never makes a count of its own. */
+export const FOLLOWUP_DAYS_MAX = 90;
+/**
+ * What a person did with a follow-up raised because it went quiet, and for how many days it had been
+ * (RULE_RESULTS_KEPT_ENABLED). The newest are listed in order, so a team that changes its mind shows;
+ * so each is only those two things, with no stage, no day it was decided and no id.
+ */
+export const QuietAnswerSchema = z.object({ days: z.number().int().min(0).max(FOLLOWUP_DAYS_MAX), picked: z.enum(FOLLOWUP_PICKS) }).strict();
+export type QuietAnswer = z.infer<typeof QuietAnswerSchema>;
 
 export type PickPlace = keyof typeof PICK_PLACES;
 export type PickSituation<P extends PickPlace> = z.infer<(typeof PICK_PLACES)[P]["situation"]>;

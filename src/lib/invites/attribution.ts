@@ -1,3 +1,4 @@
+import { STOPPED_AS_IT_WENT } from "@/lib/brands/notSent";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Invite } from "@/lib/types/invite";
@@ -12,6 +13,8 @@ import { INVITE_CODE_RE, inviteEmailHash } from "./ids";
  *   the invite code the product passed back (`yg_invite`, as a trait or on
  *   `user.signed_up`), or else by email (a tenant-salted hash; invites keep no
  *   address). Someone who already used the product doesn't count.
+ *   An invite that was on its way as its brand stopped may have gone out: its
+ *   code coming back says that it did, so it counts as sent from then on.
  * - ACTIVATED: that same product user activates (see ProductUser.activated).
  *
  * Flags only move forward, so replayed events are harmless. Best-effort: the
@@ -106,15 +109,18 @@ export async function recordInviteProgress(
 
   const now = new Date(nowMs).toISOString();
   for (const { invite, user, by } of matches.values()) {
-    if (!invite.invited || invite.signedUp || !invite.invitedAt) continue;
+    const unsure = !invite.invited && by === "code" && invite.skipReason === STOPPED_AS_IT_WENT;
+    const wentAt = unsure ? invite.createdAt : invite.invited ? invite.invitedAt : null;
+    if (!wentAt || invite.signedUp) continue;
     // When the account was made: the product's own signedUpAt (API v2), else when we first saw them.
     const joinedAt = user.signedUpAt ?? user.firstSeenAt;
-    const isNew = Date.parse(joinedAt) >= Date.parse(invite.invitedAt) - NEW_USER_GRACE_MS;
+    const isNew = Date.parse(joinedAt) >= Date.parse(wentAt) - NEW_USER_GRACE_MS;
     if (!isNew) continue;
     const done = await repos.invites.claim(invite.id, (cur) =>
-      cur.signedUp
+      cur.signedUp || (unsure && cur.skipReason !== STOPPED_AS_IT_WENT)
         ? null
         : {
+            ...(unsure ? { status: "invited" as const, skipReason: null, invited: true, invitedAt: wentAt } : {}),
             signedUp: true,
             signedUpAt: joinedAt,
             productUserId: user.id,

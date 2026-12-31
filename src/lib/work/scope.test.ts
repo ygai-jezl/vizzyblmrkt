@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setStopped } from "@/lib/tenant/testing/brand";
+import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { brandForTask, brandOf, seenByWholeBrand, seesTask, workScopeFor, zoneForTask } from "./scope";
+import { logDay } from "./log";
+import { brandForTask, brandOf, seenByWholeBrand, seesBrand, seesTask, workScopeFor, zoneForTask } from "./scope";
+import { listTasks } from "./service";
 import { FERNHILL, HEARTH, makeWorld, PEOPLE } from "./testing/world";
 import { aStoredTask, LUMEN_EU, LUMEN_US, ORG, OTHER_ORG, PERSON, T0, taskId } from "./testing/fixtures";
 import type { WorkLogRowOf } from "./types";
@@ -67,6 +71,64 @@ describe("who sees what in Work", () => {
     expect(await workScopeFor({ ...PEOPLE.sam, userId: undefined }, w.deps)).toEqual({ ok: false, why: "signed_out" });
     w.control.seed("tenants", FERNHILL, { ...w.control.raw("tenants", FERNHILL)!, status: "suspended" });
     expect(await workScopeFor(PEOPLE.rosa, w.deps)).toEqual({ ok: false, why: "no_brand" });
+  });
+
+  it("leaves out a brand somebody stopped, with what is for it, until it is started again", async () => {
+    const w = makeWorld();
+    const seen = async () => {
+      const s = await w.scope(PEOPLE.nina);
+      return { brands: s.brands.map((b) => b.id), stopped: s.stoppedBrandIds, sees: [LUMEN_US, LUMEN_EU, null].map((brandId) => seesTask(s, { organisationId: ORG, brandId })) };
+    };
+    const running = { brands: [LUMEN_US, LUMEN_EU], stopped: [], sees: [true, true, true] };
+    expect(await seen()).toEqual(running);
+    setStopped(w.control, LUMEN_EU, true);
+    expect(await seen()).toEqual({ brands: [LUMEN_US], stopped: [LUMEN_EU], sees: [true, false, true] });
+    // Whoever was in it has no Work to read.
+    expect(await workScopeFor(PEOPLE.ninaEu, w.deps)).toEqual({ ok: false, why: "no_brand" });
+    expect(await workScopeFor(PEOPLE.leo, w.deps)).toEqual({ ok: false, why: "no_brand" });
+    setStopped(w.control, LUMEN_EU, false);
+    expect(await seen()).toEqual(running);
+  });
+
+  it("asks one rule of everything it shows: for an owner the whole organisation but its stopped brands, for anybody else their own brand", async () => {
+    const all = [LUMEN_US, LUMEN_EU, "ten_that_left", null];
+    const sees = (scope: Partial<Parameters<typeof seesBrand>[0]>) => all.map((b) => seesBrand({ view: "organisation", oneBrand: false, owner: false, stoppedBrandIds: [], session: { id: LUMEN_US }, ...scope }, b));
+    expect(sees({ owner: true })).toEqual([true, true, true, true]);
+    expect(sees({ owner: true, stoppedBrandIds: [LUMEN_EU] })).toEqual([true, false, true, true]);
+    expect(sees({ view: "brand" })).toEqual([true, false, false, false]);
+    // In the organisation's only brand, its owner sees what one that left still has there, and nobody else does.
+    expect(sees({ owner: true, oneBrand: true })).toEqual([true, true, true, true]);
+    expect(sees({ oneBrand: true })).toEqual([true, false, false, true]);
+  });
+
+  it("never shows the members of the one brand left what a brand that has left still has there, by the task, the list or the Log", async () => {
+    const w = makeWorld();
+    let n = 0;
+    const kept = (title: string, brandId: string | null, region: "us" | "eu") => {
+      const id = taskId();
+      w.dbOf(region).seed("work_tasks", id, aStoredTask({ id, title, organisationId: ORG, brandId, region }) as unknown as Record<string, unknown>);
+      const row: WorkLogRowOf<"entry"> = { id: `wl_${String((n += 1)).padStart(24, "0")}`, organisationId: ORG, brandId, region, day: "2026-11-20", at: T0, source: PERSON, kind: "entry", taskId: id, workstream: title, state: "doing", note: "", links: [] };
+      w.dbOf(region).seed("work_log", row.id, row);
+    };
+    kept("Ours", LUMEN_US, "us");
+    kept("Everybody's", null, "us");
+    kept("Theirs", LUMEN_EU, "eu");
+    const shown = async (who: TenantContext) => {
+      const scope = await w.scope(who);
+      const listed = await listTasks(scope, { status: "all", stage: null, brand: null, mustHave: false, due: false, kind: null }, w.deps);
+      const day = await logDay(scope, "2026-11-20", w.deps);
+      if (!listed.ok || !day.ok) throw new Error("no list");
+      return { tasks: listed.value.tasks.map((t) => t.task.title).sort(), log: day.value.entries.map((e) => e.workstream).sort(), named: Object.values(day.value.tasks).map((t) => t.title).sort() };
+    };
+    const as = (...titles: string[]) => ({ tasks: titles, log: titles, named: titles });
+    expect(await shown(PEOPLE.sam)).toEqual(as("Ours"));
+    expect(await shown(PEOPLE.nina)).toEqual(as("Everybody's", "Ours", "Theirs"));
+
+    // Lumen Europe leaves. Until its Work has gone too, nobody but the owner, who saw it before, sees any of it.
+    w.control.seed("organisations", ORG, { ...w.control.raw("organisations", ORG)!, brandIds: [LUMEN_US] });
+    w.control.seed("tenants", LUMEN_EU, { ...w.control.raw("tenants", LUMEN_EU)!, organisationId: "org_ten_lumen-eu" });
+    expect(await shown(PEOPLE.sam)).toEqual(as("Everybody's", "Ours"));
+    expect(await shown(PEOPLE.nina)).toEqual(as("Everybody's", "Ours", "Theirs"));
   });
 
   it("leaves out a listed brand whose own record names another organisation", async () => {

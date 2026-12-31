@@ -18,7 +18,8 @@ import { SHIP_LIMITS, ShipPathDocSchema, shipRepoKey, type ShipPathDoc, type Shi
  * once a day by the run in the scheduled tick (src/lib/work/shipPath/run.ts), and erased with the
  * organisation's Work (eraseOrganisationWork, ./work.ts). When a brand moves to another
  * organisation its paths stay with the one it left, whose people no longer see them once no brand
- * of theirs has the repo.
+ * of theirs has the repo. When a brand is deleted they go from the ones it was in too
+ * (forgetWorkShipPaths).
  */
 export const WORK_SHIP_PATHS = "work_ship_paths" as const;
 
@@ -47,6 +48,18 @@ function parsed(organisationId: string, data: Record<string, unknown> | undefine
 export async function getWorkShipPath(region: Region, organisationId: string, repo: ShipRepo, stores: OrganisationStores = {}): Promise<ShipPathDoc | null> {
   const snap = await pathRef(regionStore(region, stores), organisationId, repo).get();
   return snap.exists ? parsed(organisationId, snap.data()) : null;
+}
+
+/** Forget how these repos ship, as an organisation learned it, in one region. Says how many it had. */
+export async function forgetWorkShipPaths(region: Region, organisationId: string, repos: readonly ShipRepo[], stores: OrganisationStores = {}): Promise<number> {
+  let gone = 0;
+  for (const repo of repos) {
+    const ref = pathRef(regionStore(region, stores), organisationId, repo);
+    if (!(await ref.get()).exists) continue;
+    await ref.delete();
+    gone += 1;
+  }
+  return gone;
 }
 
 /** The most paths read in a region for one organisation: a path needs delivered tasks, so far fewer repos have one than are connected. */

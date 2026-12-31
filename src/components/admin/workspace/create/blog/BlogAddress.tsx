@@ -35,7 +35,7 @@ function checkSaid(c: LiveCheck): string {
   if (c.matched) return "Live: the page's title is the article's.";
   if (c.refused) return "Your site turned the check away. If the article is up, say so.";
   if (c.reachable) return `The page answers, but its title isn't the article's${c.title ? ` (“${c.title}”)` : ""}. If it's the right page, say so.`;
-  return "Couldn't open the page. Check the address, or try again once it's published.";
+  return "Couldn't read the page. Check the address, or try again once it's published.";
 }
 
 /** "Live · found on your site 21 Nov 2026 · 96% of the text matches · approved", and with true dates

@@ -5,8 +5,9 @@ hash of which skills are on, "" with none, or "x" when it couldn't read them. It
 turn's own envelope, not from session state, where a key the app stops sending keeps its old value.
 
 - No rev, or "": nothing is added, so the instruction is as it was.
-- A rev: how to use skills (SKILLS_INSTRUCTION) and the list of names and "use when", cached in
-  process by brand and rev (context/brand_skills.py) and fetched once when it isn't there.
+- A rev: how to use skills and the list of names and "use when", cached in process by brand and
+  rev (context/brand_skills.py) and fetched once when it isn't there. The app says with it which
+  jobs have a writer that reads skills itself, and the words follow that.
 - "x", or a fetch that fails: one line saying the skills couldn't be read, so Vizzy can say so. A
   failed fetch isn't tried again in the same turn.
 - It never raises and never blocks the chat. No skill's words are logged or kept in session state.
@@ -23,12 +24,11 @@ from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from ..agent_logging.logger import logger
 from ..context.brand_skills import (
-    SKILLS_INSTRUCTION,
     SKILLS_UNREAD_INSTRUCTION,
     UNREAD_REV,
+    brand_skills_lines,
     cache_get,
     cache_put,
-    format_brand_skills_block,
     valid_rev,
 )
 from ..tools import brand_skills_client as client
@@ -61,8 +61,8 @@ async def _instructions(callback_context: Any) -> List[str]:
     tenant_id = str(envelope.get("tenantId") or "")
     if not tenant_id:
         return []
-    block = cache_get(tenant_id, rev)
-    if block is None:
+    lines = cache_get(tenant_id, rev)
+    if lines is None:
         turn = (tenant_id, rev, str(getattr(callback_context, "invocation_id", "")))
         if turn in _tried:
             return [SKILLS_UNREAD_INSTRUCTION]
@@ -80,12 +80,12 @@ async def _instructions(callback_context: Any) -> List[str]:
             while len(_tried) > _TRIED_MAX:
                 _tried.popitem(last=False)
             return [SKILLS_UNREAD_INSTRUCTION]
-        skills, list_rev = got
-        block = format_brand_skills_block(skills)
+        skills, list_rev, writers = got
+        lines = brand_skills_lines(skills, writers)
         # A skill turned on or off since the app sent the rev makes a list of another rev: used now, not kept.
         if list_rev == rev:
-            cache_put(tenant_id, rev, block)
-    return [SKILLS_INSTRUCTION, block] if block else []
+            cache_put(tenant_id, rev, lines)
+    return lines
 
 
 async def apply_brand_skills(

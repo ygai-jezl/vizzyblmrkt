@@ -186,7 +186,8 @@ export const MEANINGS = {
     grain: "one post",
     unit: "ratio",
     source: "the post's settled numbers, 7 days after publishing",
-    caveat: "Comments and shares count more than likes. Only posts 7 days old or more have it.",
+    caveat:
+      "Comments and shares count more than likes. Only posts 7 days old or more have it. A post marked readLate was read long after its 7 days, so its numbers had longer to grow: don't compare it with the others. A channel's rate leaves it out.",
     better: "higher",
     family: "result",
   },
@@ -704,6 +705,22 @@ export const MEANINGS = {
     unit: "count",
     source: "the brand's refresh clock setting; in the clock test each new live article gets one of the three at random",
   },
+  daysCollected: {
+    name: "Days with numbers",
+    definition: "How many of the days in this part of an article's result had numbers collected from Search Console.",
+    grain: "one part of one article's result: days 1 to 28, 29 to 56 or 57 to 90 since it went live or was refreshed",
+    unit: "count",
+    source: "Search Console's daily page numbers, kept 90 days",
+    caveat: "A day that wasn't collected is missing from the clicks and impressions, not zero.",
+  },
+  daysPageCut: {
+    name: "Days its page was cut",
+    definition: "Of those days, how many kept only the site's busiest pages and left this article's page out.",
+    grain: "one part of one article's result: days 1 to 28, 29 to 56 or 57 to 90 since it went live or was refreshed",
+    unit: "count",
+    source: "Search Console's daily page numbers, kept 90 days",
+    caveat: "On those days the page may have had a few clicks or impressions that aren't counted.",
+  },
   liveArticles: {
     name: "Live articles on this clock",
     definition: "Live blog articles that have this refresh clock.",
@@ -751,7 +768,7 @@ export const MEANINGS = {
   },
   clickLift: {
     name: "Click change after a refresh",
-    definition: "Google clicks on the article's page in the 28 days after a refresh against the 28 days before, beside the same change for the brand's articles left alone: 0.12 means 12% better than those. The mean over the clock's refreshes; clickLiftRange gives its 95% range.",
+    definition: "Google clicks on the article's page in the 28 days after its live page showed a refresh against the 28 days before, beside the same change for the brand's articles that were live and left alone all through those days: 0.12 means 12% better than those. The mean over the clock's refreshes; clickLiftRange gives its 95% range.",
     grain: "one clock, from its refreshes with results",
     unit: "ratio",
     source: "Search Console's daily page numbers, kept 90 days",
@@ -1085,11 +1102,11 @@ export const MEANINGS = {
   // ----- The Raise kit's number blocks (src/lib/raise/docs/metrics.ts) -----
   waitlistSignups: {
     name: "Waitlist sign-ups",
-    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts or in whole calendar months (UTC), with removed sign-ups left out.",
+    definition: "Sign-ups to the brand's launches in the period, in the weeks Insights counts, in whole weeks (Monday to Sunday in the brand's time zone) or in whole calendar months (UTC), with removed sign-ups left out.",
     grain: "one sign up",
     unit: "count",
     source: "the app's own sign-up records",
-    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. At most the last 12 weeks, or the last 12 whole months before this one.",
+    caveat: "Someone who joins two launches counts twice. Removed sign-ups are left out, so this can be lower than Insights. In whole weeks, investors who joined for the brand's updates are left out too. At most the last 12 weeks, or the last 12 whole months before this one.",
   },
   launchSignups: {
     name: "People on a launch",
@@ -1580,16 +1597,43 @@ export const MEANINGS = {
     caveat:
       "A view reads at most 5,000 people, the most recently active of the group it starts from (Everyone when it has none): when `capped` is true there are at least this many.",
   },
-  // A brand's win, in its own word, for a Work measure (ADR-0020). Nothing counts it yet.
+  // A brand's win, in its own word: its one number a week (BRAND_RESULT_ENABLED) counts it, a Work
+  // measure (ADR-0020) doesn't yet.
   conversions: {
     name: "Conversions",
     definition: "Times a person did what the brand counts as its win, such as a sign up, an order or a booking.",
     grain: "one time a person did the brand's win",
     unit: "count",
-    source: "the brand's own product or site, once something counts it",
-    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. Nothing counts it yet.",
+    source: "the brand's own product or site",
+    caveat: "Shown in the brand's own word, such as sign ups, orders or bookings. By the week, it is what the brand's app told YouGrow in that week. A Work task's measure isn't counted yet.",
     better: "higher",
     family: "result",
+  },
+  // The brand's one number when it is payments, and what came from the things it put out
+  // (BRAND_RESULT_ENABLED), for Vizzy's get_insights_summary.
+  paymentsTaken: {
+    name: "Payments taken",
+    definition: "Money the brand's payments tool took in one whole week, from sales and subscriptions alike, in one currency.",
+    grain: "one brand in one week (Monday to Sunday)",
+    unit: "money",
+    source: "from your payments tool",
+    caveat: "Before refunds and before any costs. The days are the tool's own, so a week can start at another hour than the brand's: the answer says so when it does. Four of these aren't a month's revenue.",
+  },
+  cameFromIt: {
+    name: "Came from it",
+    definition: "Of the brand's one number in a week, how many can be traced to something it sent or published: to one thing, or to all of them together.",
+    grain: "one sign-up, or one person who did something in the brand's app",
+    unit: "count",
+    source: "the articles people signed up from, the clicks in its journeys' emails and, where its links are tagged, their tags",
+    caveat: "A low count on purpose: someone who came back later, or another way, isn't in it. A sign-up counts when it was made on the article or straight from it, or on the page a tagged link opened or the next one after it. In an app, each person counts once, when they did it within a day of a click in one of those emails. 0 means none was traced, never that it brought nobody, and with no figure it can't be seen. Payments can't be traced.",
+  },
+  notTraced: {
+    name: "Can't be traced",
+    definition: "The rest of the brand's one number in a week: what can't be traced to anything it sent or published.",
+    grain: "one sign-up, or one time a person did something in the brand's app",
+    unit: "count",
+    source: "the week's number less what came from it",
+    caveat: "It doesn't mean nothing worked: these people came another way or later, or nothing shows how they got here. In an app it also holds each time somebody did it again, since a person counts once.",
   },
   // The investor and funding board on People (RAISE_PIPELINE_ENABLED), for Vizzy's get_raise_pipeline.
   pipelinePeople: {
@@ -1631,7 +1675,7 @@ export const MEANINGS = {
   },
   quietPeople: {
     name: "Quiet people",
-    definition: "People in a stage in play whose Last touch is 14 or more days ago, in the brand's time zone.",
+    definition: "People in a stage in play whose Last touch is quietAfterDays or more days ago, in the brand's time zone.",
     grain: "one person",
     unit: "count",
     source: "the brand's People fields, checked when asked (get_raise_pipeline)",
@@ -1647,7 +1691,7 @@ export const MEANINGS = {
   },
   overduePeople: {
     name: "Overdue people",
-    definition: "People quiet for 14 days or past their next step date, each counted once.",
+    definition: "People quiet for quietAfterDays or past their next step date, each counted once.",
     grain: "one person",
     unit: "count",
     source: "the brand's People fields, checked when asked (get_raise_pipeline)",
@@ -1670,10 +1714,10 @@ export const MEANINGS = {
   },
   quietAfterDays: {
     name: "Days before a follow-up",
-    definition: "The days without a touch before a follow-up comes up: YouGrow's rule.",
+    definition: "The days without a touch before a follow-up comes up: 14, unless the brand's admins picked their own on the board.",
     grain: "a day",
     unit: "count",
-    source: "YouGrow's follow-up rule, the same for every brand for now",
+    source: "YouGrow's follow-up rule, or the brand's own Quiet after",
   },
   // What people did with what YouGrow made, for the learning loops (ADR-0017). get_learning returns
   // the first four by kind for a brand (step 5); get_image_style the liked and remade shares per look.

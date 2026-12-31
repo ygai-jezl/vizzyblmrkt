@@ -49,6 +49,23 @@ export function pageOrigins(allowedOrigins: readonly string[], exclude: readonly
 }
 
 /**
+ * What a visit and a sign-up keep of an address: its path only on one of the brand's verified domains
+ * (`origins`), and its site alone anywhere else, since a path can hold a person's details. Never its query
+ * or fragment. Null when it isn't an address.
+ */
+export function keptAddress(value: string, origins: readonly string[]): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  // An app's own name has no origin, only a host: android-app://com.google.android.gm/.
+  if (!url.host) return null;
+  return origins.includes(url.origin) ? `${url.origin}${url.pathname}` : `${url.protocol}//${url.host}/`;
+}
+
+/**
  * The page's own address for links back to it: scheme, host, port and path, without its query or
  * fragment, and only when it sits on `origin`. Null when it doesn't.
  */

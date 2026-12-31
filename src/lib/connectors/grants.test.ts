@@ -9,6 +9,7 @@ const vizzyForAdmin: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: 
 const vizzyForMember: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "member" };
 const reviewJob: ConnectorActor = { kind: "job", job: "article_review" };
 const suggestJob: ConnectorActor = { kind: "job", job: "publisher_suggest" };
+const resultJob: ConnectorActor = { kind: "job", job: "brand_result" };
 
 const NONE: ConnectionGrant[] = [];
 const MEMBERS: ConnectionGrant[] = [{ to: "members", can: "read" }];
@@ -41,6 +42,11 @@ const TABLE: Array<[string, ConnectorActor, string, ConnectionGrant[], Connector
   ["the suggested publishers job", suggestJob, "members", MEMBERS, []],
   ["the suggested publishers job", suggestJob, "vizzy", VIZZY, []],
   ["the suggested publishers job", suggestJob, "both", BOTH, ["see", "read_live"]],
+  // A week's payments are kept for the whole team and Vizzy: the same rule.
+  ["the one number job", resultJob, "none", NONE, []],
+  ["the one number job", resultJob, "members", MEMBERS, []],
+  ["the one number job", resultJob, "vizzy", VIZZY, []],
+  ["the one number job", resultJob, "both", BOTH, ["see", "read_live"]],
 ];
 
 describe("the grants table", () => {

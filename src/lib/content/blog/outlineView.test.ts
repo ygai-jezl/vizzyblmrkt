@@ -84,4 +84,12 @@ describe("a person's change", () => {
       sections: [{ heading: "Two", evidence: [{ kind: "proof", ref: "p1" }] }, { heading: "One", evidence: [old] }],
     });
   });
+
+  it("a person's change keeps which skills it was planned with", () => {
+    const skills = { from: "0123456789ab", skillIds: ["bs_0123456789abcdefghij"], used: [{ skillId: "bs_0123456789abcdefghij", version: 2 }] };
+    const stored = outline({ skills });
+    expect(stored.skills).toEqual(skills);
+    expect(changedOutline({ ...editOf(stored), answer: "Only for some." }, stored, items, "2026-12-25T10:00:00.000Z").skills).toEqual(skills);
+    expect(changedOutline(editOf(outline()), outline(), items, "2026-12-25T10:00:00.000Z")).not.toHaveProperty("skills");
+  });
 });

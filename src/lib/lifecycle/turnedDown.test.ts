@@ -153,7 +153,7 @@ describe("a line an admin turns on again", () => {
     expect(await asked()).toBe(0);
     expect((await kept()).picks).toHaveLength(10);
     await publish("ai_line");
-    expect(await kept()).toEqual({ picks: [], saidNo: null });
+    expect(await kept()).toEqual({ picks: [], saidNo: null, answers: 0, sinceNo: 0, sinceChange: 0 });
     expect(await asked()).toBe(0);
     await answer(db, "ssssssssss", email, admin);
     expect(await asked()).toBe(1);

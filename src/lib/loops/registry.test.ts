@@ -221,6 +221,12 @@ describe("the learning registry", () => {
       "canvas.image_style": { switch: "IMAGE_PICKS_LEARNING_ENABLED", learner: "picks" },
       notes_rest: { switch: "NOTES_REMOVED_REST_ENABLED", learner: "picks" },
       lifecycle_lines: { switch: "LIFECYCLE_PICKS_LEARNING_ENABLED", learner: "picks" },
+      // The fixed rules a brand's admins may move, from the team's own answers (Work task 53, ADR-0060).
+      rising_search: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      losing_page: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      within_reach: { switch: "SIGNAL_CUTOFF_LEARNING_ENABLED", learner: "picks" },
+      refresh_due: { switch: "REFRESH_REASON_LEARNING_ENABLED", learner: "picks" },
+      investor_quiet: { switch: "INVESTOR_QUIET_LEARNING_ENABLED", learner: "picks" },
     });
     const learning = LINES.filter(([, d]) => "loop" in d).map(([k]) => k);
     expect(LINES.filter(([, d]) => decisionKind(d) === "learns")).toHaveLength(learning.length + byCounting.length);
@@ -300,7 +306,7 @@ describe("the learning registry", () => {
   it("has the image style, intro, article, What's new, What's new picks, angle, Work draft, Work decision, kind of win, image style, taken out note and turned down line learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED", "NOTES_REMOVED_REST_ENABLED", "LIFECYCLE_PICKS_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED", "ANGLE_LEARNING_ENABLED", "WORK_DRAFT_LEARNING_ENABLED", "WORK_DECISION_LEARNING_ENABLED", "WORK_KIND_LEARNING_ENABLED", "IMAGE_PICKS_LEARNING_ENABLED", "NOTES_REMOVED_REST_ENABLED", "LIFECYCLE_PICKS_LEARNING_ENABLED", "SIGNAL_CUTOFF_LEARNING_ENABLED", "REFRESH_REASON_LEARNING_ENABLED", "INVESTOR_QUIET_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

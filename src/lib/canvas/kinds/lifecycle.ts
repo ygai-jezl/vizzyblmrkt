@@ -14,7 +14,7 @@ import {
 } from "@/lib/types/lifecycle";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { isLifecycleChatAuthoringEnabled, isLifecycleDateStartEnabled, isLifecycleEnabled, isLifecycleJourneyLinksEnabled } from "@/lib/lifecycle/flags";
-import { architectAfter, architectLifecycleDraft, LIFECYCLE_ARCHITECT_TEMPLATES } from "@/lib/lifecycle/architect";
+import { architectAfter, architectLifecycleDraft, emailCount, LIFECYCLE_ARCHITECT_TEMPLATES } from "@/lib/lifecycle/architect";
 import { resolveUpstream } from "@/lib/lifecycle/chain";
 import { startingAfter } from "@/lib/lifecycle/templates/followOn";
 import { journeyTimeline, timelineText } from "@/lib/lifecycle/timeline";
@@ -22,7 +22,10 @@ import { createLifecycleJourney, getLifecycleJourney, saveLifecycleDraft, withJo
 import type { GraphIssue } from "@/lib/lifecycle/graph";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { recordJourneyDraft, savedFrom } from "@/lib/agentRecord/drafts";
-import { keepDraft } from "@/lib/aiDrafts/keep";
+import { keptForJourney, skillsForPieces } from "@/lib/brandSkills/writers/forPieces";
+import { journeySkillsSaid } from "@/lib/brandSkills/writers/said";
+import type { JourneySkills } from "@/lib/types/brandSkill";
+import { followedByEmail, keepDraft } from "@/lib/aiDrafts/keep";
 import { lifecycleDraftParts } from "@/lib/aiDrafts/places/journey";
 import { lifecycleDraftId } from "@/lib/types/aiDraft";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
@@ -96,7 +99,7 @@ function card(journey: LifecycleJourney, connectionName: string, draft: Lifecycl
       subtitle: connectionName,
       url,
       stats: [
-        { label: "emails", value: draft.pools.reduce((n, p) => n + p.items.length, 0) },
+        { label: "emails", value: emailCount(draft) },
         { label: "splits", value: draft.graph.nodes.filter((n) => n.type === "condition").length },
         { label: "waits", value: draft.graph.nodes.filter((n) => n.type === "wait").length },
       ],
@@ -180,6 +183,8 @@ export async function authorLifecycleDraft(
   // Build the draft.
   let draft: LifecycleDraft;
   const notes: string[] = [];
+  const started = Date.now();
+  let followed: () => Promise<JourneySkills | null> = async () => null;
   if (req.data.mode === "template") {
     const tenant = await getTenantById(ctx.tenantId, deps.db).catch(() => null);
     const built = await architectLifecycleDraft({
@@ -190,11 +195,14 @@ export async function authorLifecycleDraft(
       brief,
       brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),
       generate: deps.generate,
+      askSkills: (asks) => skillsForPieces(ctx, asks, { db: deps.db }),
       usage: aiUsage(ctx, "journeys", { db: deps.db, tenant }),
     });
     if ("error" in built) return { ok: false, status: 422, error: "invalid_options", issues: [built.detail] };
     draft = built.draft;
     notes.push(...built.notes);
+    const ms = Date.now() - started;
+    followed = () => keptForJourney(ctx, built.skills, emailCount(built.draft), ms, { db: deps.db });
   } else {
     const parsed = LifecycleDraftSchema.safeParse({
       graph: req.data.graph,
@@ -232,8 +240,10 @@ export async function authorLifecycleDraft(
   const { journey, issues } = saved.value;
   // The agent record: the draft as Vizzy left it (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "lifecycle_journey.draft", journey, { db: deps.db, made });
+  // The brand's skills its emails followed, once the draft is saved (BRAND_SKILLS_WRITERS_ENABLED).
+  const skills = await followed();
   // Vizzy's draft kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
-  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.lifecycle", parts: () => lifecycleDraftParts(journey.draft), made, journeyId: journey.id }, { db: deps.db });
+  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.lifecycle", parts: () => lifecycleDraftParts(journey.draft), made, journeyId: journey.id, skills: followedByEmail(skills) }, { db: deps.db });
   const { url, card: c } = card(journey, connection.name, draft, issues);
   const emails = c.stats[0]!.value;
   const splits = c.stats[1]!.value;
@@ -259,7 +269,7 @@ export async function authorLifecycleDraft(
     id: journey.id,
     status: journey.status,
     url,
-    summary: issues.length ? `${summary} It has ${issues.length} thing(s) to fix before it can be published.` : summary,
+    summary: `${summary}${issues.length ? ` It has ${issues.length} thing(s) to fix before it can be published.` : ""}${journeySkillsSaid(skills)}`,
     warnings,
     card: c,
   };

@@ -10,7 +10,7 @@ import {
   setLifecycleJourneyStatus,
   updateLifecycleDelivery,
 } from "./service";
-import { CONNECTION_ID, ctx, seedWorld, system } from "./testing/fixtures";
+import { CONNECTION_ID, T0, ctx, seedWorld, system } from "./testing/fixtures";
 
 async function created(db: FakeFirestore, template: "product_onboarding" | "blank" = "product_onboarding") {
   const r = await createLifecycleJourney(ctx, { name: "Onboarding", connectionId: CONNECTION_ID, template }, { db });
@@ -54,6 +54,43 @@ describe("lifecycle journey service", () => {
 
     const v2 = await publishLifecycleJourney(ctx, journey.id, { db });
     expect(v2.ok && v2.value.version).toMatchObject({ version: 2, id: `${journey.id}_v2` });
+  });
+
+  it("a publish that fails can be pressed again, one an earlier version left half way too", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const { journey } = await created(db);
+    const now = async () => (await forTenant(system, db).lifecycleJourneys.getById(journey.id))!;
+    db.writeFails = () => true;
+    await expect(publishLifecycleJourney(ctx, journey.id, { db })).rejects.toThrow("UNAVAILABLE");
+    db.writeFails = undefined;
+    expect([(await now()).status, db.dump("lifecycle_versions")]).toEqual(["draft", []]);
+    expect((await publishLifecycleJourney(ctx, journey.id, { db })).ok).toBe(true);
+
+    // An earlier version wrote the next version first, and then failed to say so on the journey.
+    const v1 = db.raw("lifecycle_versions", `${journey.id}_v1`)!;
+    db.seed("lifecycle_versions", `${journey.id}_v2`, { ...v1, version: 2, publishedAt: "2026-01-01T00:00:00.000Z" });
+    const draft = structuredClone(journey.draft);
+    draft.pools[0]!.items[0]!.subject = "Written since";
+    expect((await saveLifecycleDraft(ctx, journey.id, draft, { db })).ok).toBe(true);
+    const v2 = await publishLifecycleJourney(ctx, journey.id, { db });
+    expect(v2).toMatchObject({ ok: true, value: { journey: { status: "active", publishedVersion: 2 }, version: { version: 2 } } });
+    expect((await forTenant(system, db).lifecycleVersions.getById(`${journey.id}_v2`))!.pools[0]!.items[0]!.subject).toBe("Written since");
+  });
+
+  it("two people publish at the same moment: one is told, and nothing of theirs goes live", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const { journey } = await created(db);
+    db.onBeforeCommit = async () => {
+      const draft = structuredClone(journey.draft);
+      draft.pools[0]!.items[0]!.subject = "Written by the other";
+      await saveLifecycleDraft(ctx, journey.id, draft, { db });
+      expect((await publishLifecycleJourney(ctx, journey.id, { db, nowMs: T0 })).ok).toBe(true);
+    };
+    expect(await publishLifecycleJourney(ctx, journey.id, { db, nowMs: T0 + 1 })).toMatchObject({ ok: false, status: 409, error: "publish_conflict" });
+    const versions = await forTenant(system, db).lifecycleVersions.find({});
+    expect(versions.map((v) => [v.version, v.pools[0]!.items[0]!.subject])).toEqual([[1, "Written by the other"]]);
   });
 
   it("won't publish a broken journey, and says why", async () => {

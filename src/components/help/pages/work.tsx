@@ -330,14 +330,15 @@ export default function WorkHelp({
           import brought in with no Stage column.
         </li>
         <li>
-          <strong>Status</strong>: Open, which is where the list starts, one status, Done or dropped, or Any status.
+          <strong>Status</strong>: Open, which is where the list starts, one status, Done or dropped, or Any status. Open is
+          every task that isn&apos;t Done or Dropped.
         </li>
         <li>
           <strong>Kind of win</strong>: Used, Moves a number, Runs better, Done is the win, or No measure yet.
         </li>
         <li>
-          <strong>Must have</strong> and <strong>Checks due</strong>, each with how many there are. <strong>Clear filters</strong>{" "}
-          takes them all off.
+          <strong>Must have</strong> and <strong>Checks due</strong>, each with how many there are. Checks due shows done tasks
+          too, when they ask if they worked. <strong>Clear filters</strong> takes them all off.
         </li>
       </UL>
       <P>
@@ -515,8 +516,9 @@ export default function WorkHelp({
       </UL>
       <P>
         A check that is due shows amber on the list, under Checks due on Today, and in Review under Checks due today. The
-        task&apos;s page shows a <strong>Check due</strong> banner with its note. A done task stays on the Open list while its
-        check is due.
+        task&apos;s page shows a <strong>Check due</strong> banner with its note. A done task isn&apos;t on the Open list or in
+        its count: when its check is due, press <strong>Checks due</strong> above the list to see it, where its row asks{" "}
+        <strong>{WORK_REVIEW_COPY.didItWork}</strong>
       </P>
       <Steps>
         <li>

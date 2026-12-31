@@ -11,6 +11,9 @@ const sdk = vi.hoisted(() => ({
   // What each document update() does: records its path and fields, or throws.
   updates: [] as Array<{ path: string; data: Record<string, unknown> }>,
   updateFails: null as null | { code: number },
+  // How many documents each collection has, and what a recursive delete does.
+  kept: new Map<string, number>(),
+  recursiveDelete: (_path: string) => {},
 }));
 vi.mock("@google-cloud/firestore", () => {
   sdk.loads++;
@@ -18,8 +21,15 @@ vi.mock("@google-cloud/firestore", () => {
     constructor(opts: Record<string, unknown>) {
       sdk.made.push(opts);
     }
+    doc(path: string) {
+      return { path };
+    }
+    async recursiveDelete(ref: { path: string }) {
+      sdk.recursiveDelete(ref.path);
+    }
     collection(path: string) {
       return {
+        count: () => ({ get: async () => ({ data: () => ({ count: sdk.kept.get(path) ?? 0 }) }) }),
         doc: (id: string) => ({
           get: async () => ({ data: () => undefined }),
           update: async (data: Record<string, unknown>) => {
@@ -169,6 +179,42 @@ describe("loading the search client", () => {
     expect(sdk.loads).toBe(1);
     // Pipelines load with the first search, not with the client.
     expect(sdk.pipelineLoads).toBe(0);
+  });
+});
+
+describe("clearing a brand's index", () => {
+  const [docs, sources] = ["brands/ten_fernleaf/search_docs", "brands/ten_fernleaf/search_sources"];
+  const store = searchStoreFor({ tenantId: "ten_fernleaf", region: "eu" });
+
+  it("goes on until nothing is left, as one go can pass some over, and says how many chunks there were", async () => {
+    const asked: string[] = [];
+    sdk.kept = new Map([[docs, 12_000], [sources, 40], ["brands/ten_fern/search_docs", 7]]);
+    // Each go leaves a few, of either kind.
+    const after = [[docs, 700], [sources, 0], [docs, 0], [sources, 3], [sources, 0]] as const;
+    let i = 0;
+    sdk.recursiveDelete = (path) => {
+      asked.push(path);
+      for (const [col, n] of i === 0 ? after.slice(0, 2) : i === 1 ? after.slice(2, 4) : after.slice(4)) sdk.kept.set(col, n);
+      i += 1;
+    };
+    await expect(store.clear()).resolves.toBe(12_000);
+    expect(asked).toEqual(Array(3).fill("brands/ten_fernleaf"));
+    expect(sdk.kept.get("brands/ten_fern/search_docs")).toBe(7);
+    // With nothing there it looks once.
+    asked.length = 0;
+    await expect(store.clear()).resolves.toBe(0);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("counts the brand's own chunks, not the records they were made from or anyone else's", async () => {
+    sdk.kept = new Map([[docs, 12], [sources, 4], ["brands/ten_fern/search_docs", 7]]);
+    await expect(store.size()).resolves.toBe(12);
+  });
+
+  it("stops when a go takes nothing, and never says it is clear", async () => {
+    sdk.kept = new Map([[docs, 5]]);
+    sdk.recursiveDelete = () => {};
+    await expect(store.clear()).rejects.toThrow("search_index_left");
   });
 });
 

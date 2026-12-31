@@ -473,12 +473,12 @@ export async function readOnePublisherArticle(
   }
   const robots = await robotsFor(origin, deps);
   if (!mayFetch(robots, a.url)) return stop({ status: "skipped", problem: "blocked" }, "skipped");
-  const got = await fetchHtml(a.url, deps);
+  const got = await fetchHtml(a.url, (f) => readArticlePage(f.text, f.url, p.site, now), deps);
   if (!got.ok) {
     if (got.reason === "not_found") return stop({ status: "skipped", problem: "removed" }, "skipped");
     return notRead(got.reason === "turned_away" ? "turned_away" : "unreachable", false);
   }
-  const page = readArticlePage(got.text, got.url, p.site, now);
+  const page = got.value;
   if (page.words < MIN_ARTICLE_WORDS) return stop({ status: "skipped", problem: "not_an_article", words: page.words }, "skipped");
   const cand = await publisherCandidates(ctx, p, brandName, [page.title, page.description, ...page.headings].join("\n"), await names(), deps);
   // The publishers' own prompt, and always its main points, whatever COMPETITOR_COVERAGE_ENABLED says.

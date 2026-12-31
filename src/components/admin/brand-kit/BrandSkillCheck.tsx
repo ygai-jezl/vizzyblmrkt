@@ -16,13 +16,13 @@ function where(f: BrandSkillFinding): string {
   return all.charAt(0).toUpperCase() + all.slice(1);
 }
 
-function says(f: BrandSkillFinding): string {
+function says(f: BrandSkillFinding, writersOn = false): string {
   const at = where(f);
   switch (f.kind) {
     case "script":
       return `Won't run here: ${f.text}${f.line === null ? "" : `. The skill mentions it on line ${f.line}`}`;
     case "tool":
-      return `${at} may ask for a tool or command Vizzy doesn't have: “${f.text}”`;
+      return `${at} may ask for a tool or command Vizzy doesn't have: “${f.text}”${writersOn ? ". Writers skip this line." : ""}`;
     case "hidden":
       return `${at || "Its name or “Use when”"} has characters you can't see. Vizzy is never given them: “${f.text}”`;
     case "missing":
@@ -34,7 +34,8 @@ function says(f: BrandSkillFinding): string {
   }
 }
 
-export function BrandSkillCheck({ look, whole, findings }: { look: BrandSkillLook; whole: boolean; findings: BrandSkillFinding[] }) {
+/** `writersOn`: writers follow skills too, and have no tools at all (BRAND_SKILLS_WRITERS_ENABLED). */
+export function BrandSkillCheck({ look, whole, findings, writersOn = false }: { look: BrandSkillLook; whole: boolean; findings: BrandSkillFinding[]; writersOn?: boolean }) {
   const lines = findings.filter((f) => f.kind !== "link");
   const links = findings.filter((f) => f.kind === "link");
   return (
@@ -46,7 +47,7 @@ export function BrandSkillCheck({ look, whole, findings }: { look: BrandSkillLoo
       {lines.length ? (
         <ul className="list-disc space-y-1 pl-5 break-words">
           {lines.map((f, i) => (
-            <li key={i}>{says(f)}</li>
+            <li key={i}>{says(f, writersOn)}</li>
           ))}
         </ul>
       ) : null}

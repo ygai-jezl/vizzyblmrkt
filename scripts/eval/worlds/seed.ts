@@ -28,6 +28,9 @@ import { createListRequest } from "@/lib/lists/adminApi";
 import { faqAgentChange } from "@/lib/raise/said/faqApi";
 import { composeNextAction } from "@/lib/nextAction/service";
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
+import { optionFor, resultOptions } from "@/lib/results/options";
+import { runResultWeeks } from "@/lib/results/tick";
+import { setTenantResultPick } from "@/lib/tenant/control";
 
 /**
  * Each made-up brand written into the fake databases through each feature's own store functions,
@@ -187,6 +190,20 @@ async function launch(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<s
     }
   }
   return id;
+}
+
+/** The brand's one number (BRAND_RESULT_ENABLED), picked by its owner, then counted by the job that keeps it, on the two Wednesdays before the world's now. */
+async function oneNumber(b: BrandSeed, ctx: TenantContext, clock: Clock): Promise<void> {
+  if (!b.number) return;
+  clock.at(daysAgo(20));
+  const option = optionFor(await resultOptions(ctx), b.number);
+  if (!option || !(await setTenantResultPick(b.tenantId, { ...option, by: b.owner.uid }))) throw new Error(`${b.key}: no number picked`);
+  // 00:24 is one of the job's own ticks (every half hour, src/lib/results/tick.ts).
+  for (const day of ["2026-11-25", "2026-12-02"]) {
+    clock.at(`${day}T00:24:00.000Z`);
+    const run = await runResultWeeks({ deadlineMs: Date.now() + 60_000 });
+    if (run.kept !== 1) throw new Error(`${b.key}: no week kept on ${day} (${JSON.stringify(run)})`);
+  }
 }
 
 /** The organisation's Work: tasks through Work's own service, then the Log. */
@@ -359,6 +376,7 @@ export async function seedBrand(b: BrandSeed, clock: Clock): Promise<Seeded> {
   const conversationId = await profile(b, ctx, clock);
   await posts(b, ctx, clock);
   const launchId = await launch(b, ctx, clock);
+  await oneNumber(b, ctx, clock);
   await work(b, ctx, clock);
   await competitors(b, ctx, clock);
   await knowledge(b, ctx, launchId, clock);

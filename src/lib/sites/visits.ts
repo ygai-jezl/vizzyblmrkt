@@ -12,6 +12,7 @@ import {
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { listedPageKeys, recordSeen } from "./launchPages";
+import { keptAddress } from "./origins";
 import { pageSource, type PageSource } from "./sources";
 
 /**
@@ -88,8 +89,8 @@ export interface IngestedVisit extends VisitFacts {
 /**
  * Count one visit: its BigQuery row when `bq` is on, and its day count with page and source when
  * it comes from a browser. A counted visit from a page on one of `pageOrigins` (the brand's verified
- * domains) also puts the page on the launch's list, Your pages. Best effort: a failed write never
- * throws to the beacon.
+ * domains) also puts the page on the launch's list, Your pages, before it is counted, so a page's
+ * first visit counts for it too. Best effort: a failed write never throws to the beacon.
  */
 export async function ingestVisit(
   ctx: TenantContext,
@@ -106,10 +107,9 @@ export async function ingestVisit(
   let pageUrl = described.pageUrl;
   let verified = false;
   if (pageUrl) {
-    const origin = new URL(pageUrl).origin;
     const origins = deps.pageOrigins ? await deps.pageOrigins().catch((): readonly string[] => []) : [];
-    verified = origins.includes(origin);
-    if (!verified) pageUrl = `${origin}/`;
+    verified = origins.includes(new URL(pageUrl).origin);
+    pageUrl = keptAddress(pageUrl, origins);
   }
   if (deps.bq) {
     const row = buildWidgetViewRow(visit.input, visit.headers, ctx.tenantId, campaignId, { page_url: pageUrl, page_kind: visit.kind, source: described.source });
@@ -119,12 +119,12 @@ export async function ingestVisit(
   if (uaClass !== "browser") return { ...facts, counted: false };
   // By page only for a page on the launch's list; any other counts under other.
   if (visit.kind !== "hosted") {
+    if (verified && described.pageUrl) await recordSeen(ctx, campaignId, described.pageUrl, { db: deps.db, nowMs });
     const keys = verified && described.pageUrl ? await listedPageKeys(ctx, campaignId, { db: deps.db, nowMs }).catch((): ReadonlySet<string> => new Set()) : new Set<string>();
     facts.page = verified && described.pageUrl && keys.has(pageKeyOf(described.pageUrl)) ? pageKeyOf(described.pageUrl) : "other";
   }
   const counted = await countWidgetView(ctx, campaignId, { db: deps.db, nowMs, page: facts.page, source: facts.source })
     .then(() => true)
     .catch(() => false);
-  if (counted && verified && described.pageUrl) await recordSeen(ctx, campaignId, described.pageUrl, { db: deps.db, nowMs });
   return { ...facts, counted };
 }

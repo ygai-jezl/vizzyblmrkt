@@ -190,6 +190,19 @@ describe("post results", () => {
     everyNumberHasAMeaning(r.body);
   });
 
+  it("says which post's numbers were read late, and leaves those out of the channel's rate", async () => {
+    const [post] = (await src.listPostPerformance(ctx, { channel: "x" })) as Array<{ measurement: Record<string, unknown> }>;
+    const late = { ...post, sourcePostId: "p2", rewardStatus: "late", measurement: { ...post!.measurement, ER: 0.4 } };
+    src.listPostPerformance.mockResolvedValueOnce([post, late]).mockResolvedValueOnce([late]);
+    const read = async () => (await postResults(ctx, { channel: "x", days: 90 })).body as { posts: Array<Record<string, unknown>>; totals: Array<Record<string, unknown>>; meanings: Record<string, { caveat?: string }> };
+    const both = await read();
+    expect(both.posts.map((p) => [p.post, p.settled, p.readLate, p.engagementRate])).toEqual([["p1", true, undefined, 0.08], ["p2", true, true, 0.4]]);
+    expect(both.totals).toEqual([expect.objectContaining({ posts: 2, impressions: 2000, engagementRate: 0.08 })]);
+    expect(both.meanings.engagementRate!.caveat).toContain("marked readLate");
+    // With only that one there is no rate to give.
+    expect((await read()).totals[0]).not.toHaveProperty("engagementRate");
+  });
+
   it("keeps to one channel or one post when asked", async () => {
     await postResults(ctx, { channel: "x", days: 7 });
     expect(src.listPostPerformance).toHaveBeenCalledTimes(1);
@@ -247,8 +260,9 @@ describe("the meanings", () => {
     expect(money.filter((k) => all[k]!.unit !== "money")).toEqual([]);
     // The cap table's money (equity.cap_table) is Carta's, read live for the connection only: never a Raise kit number.
     const capTable = ["capFmvPerShare", "capCashRaised", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding"];
-    for (const k of capTable) expect([all[k]!.unit, all[k]!.family, all[k]!.better], k).toEqual(["money", undefined, undefined]);
-    expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money, ...capTable].sort());
+    // Nor is a week's payments, a brand's one number (BRAND_RESULT_ENABLED): a month's revenue is another figure.
+    for (const k of [...capTable, "paymentsTaken"]) expect([all[k]!.unit, all[k]!.family, all[k]!.better], k).toEqual(["money", undefined, undefined]);
+    expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money, ...capTable, "paymentsTaken"].sort());
     // Shares are 0 to 100, as a deck shows them.
     for (const k of ["activationRate", "inviteSignupRate", "retainedShare", "grossMargin", "customerChurn"]) expect([all[k]!.unit, all[k]!.definition.includes("from 0 to 100")], k).toEqual(["percent", true]);
     // Net retention is the one that can pass 100, and says so.

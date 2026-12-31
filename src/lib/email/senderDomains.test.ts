@@ -261,6 +261,14 @@ describe("addSendingDomain / checkSendingDomain", () => {
     });
   });
 
+  it("reads an answer it can't make out as no answer, never as not verified", async () => {
+    for (const body of ["", '{"domain":"acme.com","valid_sig', "<html>Just a moment</html>", "null", "{}", "[]", '"ok"']) {
+      vi.stubGlobal("fetch", async () => new Response(body, { status: 200 }));
+      expect(await checkSendingDomain("acme.com"), body).toMatchObject({ ok: false, status: "pending", detail: "unreadable_answer" });
+      expect((await addSendingDomain("acme.com")).ok, body).toBe(false);
+    }
+  });
+
   it("surfaces a provider HTTP error reason", async () => {
     vi.stubGlobal(
       "fetch",

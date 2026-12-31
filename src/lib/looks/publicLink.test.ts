@@ -40,13 +40,15 @@ async function notFoundBody(res: Response) {
 describe("the public look links", () => {
   it("answer the same 404 with the switch off, before a look is picked, for an unknown or suspended brand, a bad id and any other file", async () => {
     const answers: string[] = [];
+    // First, so what it answers isn't one that was kept for another case.
+    answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "look.css", deps(brand({ status: "suspended" })))));
+    forgetLookMemo();
     vi.stubEnv("SITES_LOOKS_ENABLED", "");
     answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "look.css", deps(brand()))));
     vi.stubEnv("SITES_LOOKS_ENABLED", "true");
     answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "look.css", deps(brand({ look: undefined })))));
     answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "look.css", deps(brand({ look: { key: "neon" } } as never)))));
     answers.push(await notFoundBody(await serveLook(req(), "ten_nobody", "look.css", deps(brand()))));
-    answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "look.css", deps(brand({ status: "suspended" })))));
     answers.push(await notFoundBody(await serveLook(req(), "../ten_fernhill", "look.css", deps(brand()))));
     answers.push(await notFoundBody(await serveLook(req(), "ten_fernhill", "logo.png", deps(brand()))));
     expect(new Set(answers).size).toBe(1);

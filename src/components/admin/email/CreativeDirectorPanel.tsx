@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
 import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
+import { ScreenDraftSkills } from "@/components/admin/workspace/create/DraftSkills";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
+import type { PieceSkills } from "@/lib/types/brandSkill";
 
 /**
  * Agent 3 — Creative Director side-panel docked beside the email preview. Lets
@@ -31,6 +33,7 @@ export function CreativeDirectorPanel({
   onApplyVariant,
   onApplyImage,
   heroStyleId = null,
+  inJourney = false,
 }: {
   campaignId: string;
   /** Which of the launch's emails this is: the style menu follows it, and a style kept for one never takes another's place. */
@@ -41,11 +44,20 @@ export function CreativeDirectorPanel({
   onApplyImage: (url: string, styleId?: string | null) => void;
   /** The hero's own style, saved with the email; null = the brand's. */
   heroStyleId?: string | null;
+  /** An email of the launch's welcome journey, not one sent on its own: the brand's skills can differ. */
+  inJourney?: boolean;
 }) {
   const { styleId, stylePicked, pickStyle } = useStylePick(heroStyleId, emailId);
   const [brief, setBrief] = useState("");
   const [variants, setVariants] = useState<CopyVariant[]>([]);
   const [source, setSource] = useState<"agent3" | "fallback" | null>(null);
+  // The panel stays open as a person moves between a journey's emails, so what it knows of the brand's
+  // skills goes by email: which the options on screen followed and which email they are for, and the
+  // ones someone said aren't for each.
+  const [followed, setFollowed] = useState<{ emailId?: string; skills: PieceSkills | null }>({ emailId, skills: null });
+  const skills = followed.emailId === emailId ? followed.skills : null;
+  const [notFor, setNotFor] = useState<Record<string, string[]>>({});
+  const notSkills = notFor[emailId ?? ""] ?? [];
   const [loadingCopy, setLoadingCopy] = useState(false);
   const [loadingImage, setLoadingImage] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -61,7 +73,7 @@ export function CreativeDirectorPanel({
       const res = await fetch("/api/admin/email/assist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, brief }),
+        body: JSON.stringify({ campaignId, brief, ...(inJourney ? { inJourney } : {}), ...(notSkills.length ? { notSkills } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -70,6 +82,7 @@ export function CreativeDirectorPanel({
       }
       setVariants(Array.isArray(data.variants) ? data.variants : []);
       setSource(data.source ?? null);
+      setFollowed({ emailId, skills: data.skills ?? null });
       if (data.source === "fallback") {
         setNote("Model unavailable — showing a templated draft you can edit.");
       }
@@ -178,6 +191,7 @@ export function CreativeDirectorPanel({
               </span>
             </button>
           ))}
+          <ScreenDraftSkills skills={skills} not={notSkills} press="Draft copy options" onNot={(id) => setNotFor((now) => ({ ...now, [emailId ?? ""]: [...(now[emailId ?? ""] ?? []), id] }))} />
         </div>
       ) : null}
 

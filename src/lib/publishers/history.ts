@@ -1,6 +1,6 @@
 import type { FeedItem } from "@/lib/competitors/feed";
 import { fetchFeed, mayFetch, type FetchDeps, type Robots } from "@/lib/competitors/fetch";
-import { onSite } from "@/lib/competitors/sitemap";
+import { ADDRESS_MAX, onSite } from "@/lib/competitors/sitemap";
 import { decodeEntities } from "@/lib/competitors/titles";
 import { PUBLISHER_LIMITS as LIMITS } from "@/lib/types/publisher";
 import { daysBefore } from "./posts";
@@ -53,7 +53,7 @@ export function parseWordpressPosts(text: string): FeedItem[] | null {
     const titleRaw = r.title && typeof r.title === "object" ? (r.title as Record<string, unknown>).rendered : r.title;
     const title = typeof titleRaw === "string" ? plain(titleRaw).slice(0, LIMITS.TITLE) : "";
     const t = typeof r.date === "string" ? Date.parse(r.date) : NaN;
-    if (!/^https?:\/\//i.test(link) || !title) continue;
+    if (link.length > ADDRESS_MAX || !/^https?:\/\//i.test(link) || !title) continue;
     out.push({ url: link, title, publishedAt: Number.isNaN(t) ? null : new Date(t).toISOString().slice(0, 10) });
   }
   return out;
@@ -86,12 +86,12 @@ export async function wordpressHistory(
     const at = wordpressPostsUrl(url.origin, afterIso, page);
     if (!mayFetch(robots, at)) return null;
     if (deps.stopBy !== undefined && clock() > deps.stopBy) break;
-    const got = await fetchFeed(at, deps);
+    const got = await fetchFeed(at, (f) => parseWordpressPosts(f.text), deps);
     if (!got.ok) {
       if (page === 1) return null;
       break;
     }
-    const posts = parseWordpressPosts(got.text);
+    const posts = got.value;
     if (!posts) {
       if (page === 1) return null;
       break;

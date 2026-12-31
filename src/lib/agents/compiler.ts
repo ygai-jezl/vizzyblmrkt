@@ -46,11 +46,17 @@ export function compileBroadcast(
   campaign: BroadcastSource,
   footer?: FooterMergeValues,
   style?: ResolvedEmailStyle | null,
+  /** Tags the links to the brand's own pages in HTML (LINK_TAGS_ENABLED). Absent: links as they are. */
+  tagLinks?: (html: string) => string,
 ): CompiledEmail {
   const subject = toMailchimpMergeTags(content.subject, campaign, footer);
   const bodyHasFooter = hasFooter(content.body); // check the RAW body (pre-translation)
-  const body = toMailchimpMergeTags(content.body, campaign, footer);
+  // Links in HTML are tagged as the author wrote them, before the merge tags go in. Plain text is
+  // made into HTML first, as it always is: whole, with the names filled in escaped along with it.
+  const tagFirst = tagLinks && looksHtml(content.body);
+  const body = toMailchimpMergeTags(tagFirst ? tagLinks(content.body) : content.body, campaign, footer);
   let inner = bodyToHtml(body);
+  if (tagLinks && !tagFirst) inner = tagLinks(inner);
   // Guarantee exactly one mandatory footer: the editor's locked Footer block
   // already renders one; otherwise append it here so even a raw-body broadcast
   // carries the consistent footer + unsubscribe.

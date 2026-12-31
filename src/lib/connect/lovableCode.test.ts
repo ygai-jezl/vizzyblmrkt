@@ -2,6 +2,7 @@ import ts from "typescript";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { forTenant } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { seedBrand } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { findTag, TAG_NAME } from "@/lib/sites/tagVerify";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -71,6 +72,7 @@ const createServerFn = () => {
 /** One brand's product in YouGrow, and `fetch` answered by its API. `edit` changes the shared file as Lovable's AI would. */
 async function yougrow(edit: (code: string) => string = (code) => code, host: Record<string, unknown> = {}) {
   const db = new FakeFirestore();
+  seedBrand(db, ctx.tenantId, { region: ctx.region });
   const { connection, secret } = await createConnection(ctx, { name: "Fernhill Plant Care", kind: "custom" }, db);
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
@@ -108,16 +110,32 @@ function newerApp(shared: Exports, signedIn: Person | null, listUsers = listUser
   return (code: string) => run(code, modules);
 }
 
-/** An older app's edge function: `people` are the tokens its sign in knows. */
-function edgeFunction(code: string, shared: Exports, secret: string | null, people: Record<string, Person>, listUsers = listUsersOf([])) {
+/** The keys Supabase gives an edge function: the older kind, which it retires in 2027, and the newer, each a JSON dictionary. */
+const OLDER_KEYS = { SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" };
+const NEWER_KEYS = { SUPABASE_PUBLISHABLE_KEYS: '{"default":"sb_publishable_1"}', SUPABASE_SECRET_KEYS: '{"default":"sb_secret_1"}' };
+
+/** An older app's edge function: `people` are the tokens its sign in knows, and `used` hears each key it opens the app with. */
+function edgeFunction(
+  code: string,
+  shared: Exports,
+  secret: string | null,
+  people: Record<string, Person>,
+  listUsers = listUsersOf([]),
+  keys: Record<string, string> = OLDER_KEYS,
+  used: string[] = [],
+) {
   let handler: (req: Request) => Promise<Response> = async () => new Response(null, { status: 500 });
-  const env: Record<string, string | undefined> = { SUPABASE_URL: "https://db.example.com", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", [LOVABLE_SECRET]: secret ?? undefined };
-  const createClient = (_url: string, key: string) => ({
-    auth: {
-      getUser: async (token: string) => ({ data: { user: Object.hasOwn(people, token) ? people[token] : null } }),
-      admin: { listUsers: key === "service" ? listUsers : async () => ({ data: { users: [] }, error: new Error("not allowed") }) },
-    },
-  });
+  const env: Record<string, string | undefined> = { SUPABASE_URL: "https://db.example.com", ...keys, [LOVABLE_SECRET]: secret ?? undefined };
+  const createClient = (_url: string, key: string) => {
+    if (!key) throw new Error("supabaseKey is required.");
+    used.push(key);
+    return {
+      auth: {
+        getUser: async (token: string) => ({ data: { user: Object.hasOwn(people, token) ? people[token] : null } }),
+        admin: { listUsers: ["service", "sb_secret_1"].includes(key) ? listUsers : async () => ({ data: { users: [] }, error: new Error("not allowed") }) },
+      },
+    };
+  };
   run(
     code,
     { "npm:@supabase/supabase-js@2": { createClient }, "../_shared/yougrow.ts": shared },
@@ -278,6 +296,32 @@ describe("an older app's functions, called from the browser", () => {
   });
 });
 
+describe("an older app's functions, as Supabase changes its keys", () => {
+  const OWNER: Person = { ...SAM, id: "owner-1", email: "owner@fernhill.test", email_confirmed_at: SAM.created_at };
+
+  it.each([
+    ["only the older ones", OLDER_KEYS, ["anon", "service"]],
+    ["both", { ...OLDER_KEYS, ...NEWER_KEYS }, ["sb_publishable_1", "sb_secret_1"]],
+    ["only the newer ones, once the older are gone", NEWER_KEYS, ["sb_publishable_1", "sb_secret_1"]],
+    ["the newer names with no key in them", { ...OLDER_KEYS, SUPABASE_PUBLISHABLE_KEYS: "{}", SUPABASE_SECRET_KEYS: "" }, ["anon", "service"]],
+    // Supabase's own compose file, on a copy that hasn't made the newer keys yet.
+    ["the newer names with an empty key", { ...OLDER_KEYS, SUPABASE_PUBLISHABLE_KEYS: '{"default":""}', SUPABASE_SECRET_KEYS: '{"default":""}' }, ["anon", "service"]],
+    // Changed for one with a name of its own, the first one deleted and the older kind turned off.
+    ["a newer key by another name", { SUPABASE_PUBLISHABLE_KEYS: '{"web":"sb_publishable_1"}', SUPABASE_SECRET_KEYS: '{"server":"sb_secret_1"}' }, ["sb_publishable_1", "sb_secret_1"]],
+  ])("open the app with the right key when it has %s", async (_name, keys, expected) => {
+    const w = await yougrow();
+    const used: string[] = [];
+    const send = edgeFunction(lovableOlderCode(), w.shared, w.secret, { "their-token": SAM }, undefined, keys, used);
+    expect(await (await send("their-token")).json()).toEqual({ ok: true });
+    expect((await send("anon")).status).toBe(401);
+    const code = lovableEveryoneCode("older").replace("YOUR_USER_ID", OWNER.id);
+    const everyone = edgeFunction(code, w.shared, w.secret, { "their-token": OWNER }, listUsersOf([OWNER, SAM]), keys, used);
+    expect(await (await everyone("their-token")).json()).toMatchObject({ sent: 1, failed: 0, leftOut: 1 });
+    expect([...new Set(used)]).toEqual(expected);
+    expect(logged).toEqual([]);
+  });
+});
+
 describe("the people a Lovable app already has", () => {
   const joined = "2026-11-02T08:30:00Z";
   const OWNER: Person = { id: "owner-1", email: "owner@fernhill.test", email_confirmed_at: joined, created_at: joined };
@@ -430,6 +474,17 @@ describe("erasing a person", () => {
     expect(lovableDeleteCode()).toMatch(/^\/\/ Just before this app deletes the account.*\nawait removePerson\(/);
   });
 
+  it("waits longer for an erase than for a send: one took 8 seconds on 31 December 2026", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const w = await yougrow();
+    await STACKS["a newer app"](w, SAM)();
+    expect(timeout.mock.calls.at(-1)).toEqual([10_000]);
+    await (w.shared.removePerson as unknown as (secret: string, id: string) => Promise<void>)(w.secret, SAM.id);
+    expect(timeout.mock.calls.at(-1)).toEqual([30_000]);
+    await (w.shared.sendEveryone as unknown as (secret: string, list: (page: number) => Promise<Person[]>) => Promise<unknown>)(w.secret, async (page) => (page === 1 ? [{ ...SAM, email_confirmed_at: SAM.created_at }] : []));
+    expect(timeout.mock.calls.at(-1)).toEqual([60_000]);
+  });
+
   it("lets them come back with their first sign up date when the app then keeps them", async () => {
     const w = await yougrow();
     const send = STACKS["a newer app"](w, SAM);
@@ -513,6 +568,14 @@ describe("the head of every page", () => {
     const head = new Function(`return ({ ${lovableHeadCode("newer", o)} }).head();`)() as unknown;
     expect(head).toEqual({ meta: [{ name: TAG_NAME, content: TOKEN }], scripts: [{ src: `${ORIGIN}/sites.js`, defer: true }] });
     expect(new Function(`return ({ ${lovableHeadCode("newer", { script: o.script })} }).head();`)()).toEqual({ scripts: [{ src: `${ORIGIN}/sites.js`, defer: true }] });
+  });
+
+  it("links the brand's look, once one is picked, in either app's head", () => {
+    const css = `${ORIGIN}/looks/ten_fernhill/look.css`;
+    const newer = new Function(`return ({ ${lovableHeadCode("newer", { script: o.script, css })} }).head();`)() as unknown;
+    expect(newer).toEqual({ links: [{ rel: "stylesheet", href: css }], scripts: [{ src: o.script, defer: true }] });
+    expect(lovableHeadCode("older", { script: o.script, css })).toBe(`<link rel="stylesheet" href="${css}">\n<script src="${o.script}" defer></script>`);
+    for (const stack of ["newer", "older"] as const) expect(lovableHeadCode(stack, { script: o.script, css: null })).not.toContain("stylesheet");
   });
 
   it("puts the tag where our check looks: in the head of the page as each stack sends it", () => {

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import { BlogArticleMetaSchema, BlogBriefSchema, BlogPressSchema, type ContentPlan, type PressSource } from "@/lib/types/contentPlan";
 import type { ArticleReviewDoc, RefreshRecord } from "@/lib/types/articleRefresh";
 import { advanceReview, readReview, REVIEW_NOTES, runRefreshReviews, startReview, stopReview, type ReviewDeps } from "./refreshReview";
+import { clearSearchConsoleDue, clearSearchConsoleRefreshes } from "./freshnessErase";
 import { reviewHolds } from "./refreshHold";
 import { applyReview, checkProposal, dismissReview, fingerprintOf, insertSection, PRESS_SOURCES_ASK } from "./refreshPropose";
 import { evidenceLine } from "./refreshWords";
@@ -227,6 +229,79 @@ describe("the review's steps", () => {
     expect(opts.timeoutMs).toBeLessThanOrEqual(70_000);
   });
 
+  it("keeps no search when Disconnect erases Search Console's numbers while a step runs", async () => {
+    const erase = async (db: FakeFirestore) => {
+      await clearSearchConsoleDue(ctx, { db, now: NOW });
+      await clearSearchConsoleRefreshes(ctx, "dcn_1", "all", { db });
+    };
+    const SEARCH = "can i see which prompts cite my competitors";
+    const review = (db: FakeFirestore) => db.raw("article_reviews", "ar_plan_1") as unknown as ArticleReviewDoc;
+    const watched = () => {
+      const db = new FakeFirestore();
+      db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [], due: [], nextAt: NOW.toISOString() });
+      return db;
+    };
+    // While it reads the brand, which is when it finds the searches.
+    const db = watched();
+    let seen = "";
+    const d = deps(db, {
+      pageSearches: async () => {
+        await erase(db);
+        return { rows: [{ query: SEARCH, impressions: 410, clicks: 3, position: 8.2 }], note: null };
+      },
+      generate: async (prompt: string) => ((seen = prompt), changes()),
+    });
+    await startReview(ctx, { plan: seed(db), by: "person" }, d);
+    await runAll(d);
+    expect(review(db).evidence.find((e) => e.kind === "page_search")).toMatchObject({ text: "", detail: "" });
+    expect(JSON.stringify(review(db))).not.toContain("410 impressions");
+    // Nor is the blank line shown to the model.
+    expect(seen).not.toContain("[page_search]");
+    // While it writes the changes, one of which stands on a search.
+    const late = watched();
+    const e = deps(late, { generate: async () => (await erase(late), changes()) });
+    await startReview(ctx, { plan: seed(late), by: "person" }, e);
+    await runAll(e);
+    const onSearch = review(late).evidence.find((x) => x.kind === "page_search")!;
+    expect(onSearch).toMatchObject({ text: "", detail: "" });
+    expect(review(late).proposals.filter((p) => p.evidenceIds.includes(onSearch.id)).map((p) => p.why)).toEqual([""]);
+    expect(review(late).proposals.find((p) => p.kind === "newer_figure")!.why).toBe("Newer survey");
+    // An erase whose count moved on before the step began, and that reached the review while it ran.
+    const early = watched();
+    const f = deps(early, { generate: async () => (await clearSearchConsoleRefreshes(ctx, "dcn_1", "all", { db: early }), changes()) });
+    await startReview(ctx, { plan: seed(early), by: "person" }, f);
+    for (let i = 0; i < 4; i += 1) await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, f);
+    expect(review(early).step).toBe("propose");
+    await clearSearchConsoleDue(ctx, { db: early, now: NOW });
+    expect(await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, f)).toMatchObject({ state: "ready" });
+    expect(review(early).proposals.filter((p) => p.evidenceIds.includes(onSearch.id)).map((p) => p.why)).toEqual([""]);
+  });
+
+  it("keeps what it proposed on its record though taking a search back out fails", async () => {
+    const db = new FakeFirestore();
+    db.seed("freshness_watch", "fw_ten_A", { tenantId: "ten_A", pages: [], due: [], nextAt: NOW.toISOString() });
+    const d = deps(db);
+    await startReview(ctx, { plan: seed(db), by: "person" }, d);
+    for (let i = 0; i < 4; i += 1) await advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, d);
+    // The step's own claim, its save and the record go through; the next write doesn't.
+    let writes = 0;
+    const flaky = new Proxy(db, {
+      get(target, key) {
+        if (key === "runTransaction") return async (fn: unknown) => {
+          if ((writes += 1) > 3) throw new Error("UNAVAILABLE");
+          return (target.runTransaction as (f: unknown) => Promise<unknown>).call(target, fn);
+        };
+        const v = Reflect.get(target, key, target) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const erasing = deps(flaky, { generate: async () => (await clearSearchConsoleDue(ctx, { db, now: NOW }), changes()) });
+    await expect(advanceReview(ctx, "plan_1", { deadlineMs: Date.now() + 60_000 }, erasing)).rejects.toThrow("UNAVAILABLE");
+    const review = db.raw("article_reviews", "ar_plan_1") as unknown as ArticleReviewDoc;
+    expect(review.state).toBe("ready");
+    expect(db.raw("refresh_records", `rr_${review.reviewId}`)).toMatchObject({ proposal: { count: review.proposals.length }, observation: { liveUrl: live.url } });
+  });
+
   it("says what it couldn't read, and tries a failed step again before giving up", async () => {
     const db = new FakeFirestore();
     const plan = seed(db);
@@ -401,6 +476,48 @@ describe("Apply", () => {
     expect((await keepAppliedCopy(ctx, after, sent, soon)).kept).toEqual([]);
   });
 
+  it("settles what the article was due for, so the next day's look doesn't raise the link Apply replaced or the drop in clicks again", async () => {
+    const db = new FakeFirestore();
+    await ready(db);
+    const plan = db.raw(PLANS, "plan_1") as ContentPlan;
+    const hub = plan.graph.nodes[0]!;
+    // What the last look found: a dead link, and fewer clicks.
+    hub.blog!.freshness = {
+      ...hub.blog!.freshness!,
+      deadLinks: ["https://gone.example.com/guide"],
+      linksCheckedAt: NOW.toISOString(),
+      reasons: [
+        { kind: "losing_clicks", detail: "Search Console: 120 clicks, down from 260.", hard: true },
+        { kind: "dead_link", detail: "1 link no longer opens", hard: true },
+      ],
+    };
+    db.seed(PLANS, "plan_1", plan);
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW })).toMatchObject({ ok: true, real: true });
+    const { sweepBrand } = await import("./freshnessWatch");
+    const next = new Date(NOW.getTime() + 86_400_000);
+    await sweepBrand(ctx, {} as never, {
+      db,
+      now: () => next,
+      losingPages: async () => new Map([["acme.example/blog/visibility", "Search Console: 120 clicks, down from 260."]]),
+      reachPages: async () => new Map(),
+      openQuestions: async () => new Map(),
+      checkLink: async () => "ok",
+      pageDates: async () => null,
+    });
+    expect(stored(db).blog?.freshness).toMatchObject({ state: "fresh", reasons: [] });
+  });
+
+  it("keeps the copy it replaces at the moment it was applied, so the daily look can tell the two apart", async () => {
+    const db = new FakeFirestore();
+    await ready(db);
+    let tick = NOW.getTime();
+    const now = () => new Date((tick += 40));
+    expect((await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p2"] }, { db, now })).ok).toBe(true);
+    const [version] = (db.raw("article_versions", "av_plan_1") as { versions: Array<{ at: string; body: string }> }).versions;
+    expect(version!.body).toBe(BODY);
+    expect(version!.at).toBe(stored(db).blog!.dates!.updated!.at);
+  });
+
   it("Dismiss the rest: none comes back, and it counts as a check", async () => {
     const db = new FakeFirestore();
     const r = await ready(db);
@@ -412,6 +529,92 @@ describe("Apply", () => {
     const next = await runAll(deps(db));
     expect(next!.reviewId).not.toBe(r!.reviewId);
     expect(next).toMatchObject({ state: "nothing", proposals: [] });
+  });
+});
+
+describe("what a person did about why an article was due (RULE_RESULTS_KEPT_ENABLED)", () => {
+  const FIGURE = "Its figure is from 2024, and a newer one is out";
+  const reasons = [
+    { kind: "losing_clicks" as const, detail: "41 clicks in the 28 days to 20 Nov, down from 96 in the 28 days before.", hard: true },
+    { kind: "old_figure" as const, detail: FIGURE, hard: true },
+    { kind: "dead_link" as const, detail: "1 link no longer opens", hard: true },
+  ];
+  beforeEach(() => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+  });
+  async function due(db: FakeFirestore, over: Partial<ReviewDeps> = {}) {
+    seed(db);
+    const plan = db.raw(PLANS, "plan_1") as ContentPlan;
+    const hub = plan.graph.nodes[0]!;
+    hub.blog = { ...hub.blog!, freshness: { ...freshness, reasons } };
+    db.seed(PLANS, "plan_1", plan as unknown as Record<string, unknown>);
+    await startReview(ctx, { plan, by: "person" }, { ...deps(db), ...over });
+    return runAll({ ...deps(db), ...over });
+  }
+  const answered = async (db: FakeFirestore) => (await forTenant(ctx, db).loopDays.find()).filter((d) => d.id.includes(":refresh_due:"));
+  const answers = async (db: FakeFirestore) => (await answered(db)).map((d) => [d.id.split(":").at(-1), (d.d as { picks: Array<{ picked: string }> }).picks.map((p) => p.picked)]).sort();
+
+  it("keeps changed under each reason it was due for, once a person applies something", async () => {
+    const db = new FakeFirestore();
+    const r = await due(db);
+    expect(r!.why.due).toEqual(["losing_clicks", "old_figure"]);
+    expect((db.raw("refresh_records", `rr_${r!.reviewId}`) as unknown as RefreshRecord).observation.due).toEqual(["losing_clicks", "old_figure"]);
+    expect(await answers(db)).toEqual([]);
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW })).toMatchObject({ ok: true, real: true });
+    expect(await answers(db)).toEqual([["losing_clicks", ["changed"]], ["old_figure", ["changed"]]]);
+    // Names from a fixed list, a hash and a day: no address, no words, and nobody.
+    const kept = JSON.stringify(await answered(db));
+    for (const w of ["plan_1", "acme.example", "41", "2024", "u1", r!.reviewId]) expect(kept).not.toContain(w);
+  });
+
+  it("keeps nothing needed when a person takes only a link's fix and leaves every real change", async () => {
+    const db = new FakeFirestore();
+    await due(db);
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW })).toMatchObject({ ok: true, real: false });
+    expect(await answers(db)).toEqual([["losing_clicks", ["nothing"]], ["old_figure", ["nothing"]]]);
+
+    // With only links to fix, nobody was asked about anything else.
+    const links = new FakeFirestore();
+    const r = await due(links, { generate: async () => JSON.stringify({ changes: [] }) });
+    expect(r!.proposals.map((p) => p.real)).toEqual([false]);
+    await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db: links, now: () => NOW });
+    expect(await answers(links)).toEqual([]);
+  });
+
+  it("keeps no answer when a person presses Done on figures to change by hand: they may well have changed them", async () => {
+    const db = new FakeFirestore();
+    const r = await due(db);
+    db.seed("article_reviews", r!.id, { ...(db.raw("article_reviews", r!.id) as object), proposals: [], byHand: ["fig_1"] });
+    expect(await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW })).toMatchObject({ ok: true });
+    expect(await answers(db)).toEqual([]);
+    // Nor when they take only a link's fix beside one.
+    const links = new FakeFirestore();
+    const with_ = await due(links);
+    links.seed("article_reviews", with_!.id, { ...(links.raw("article_reviews", with_!.id) as object), byHand: ["fig_1"] });
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db: links, now: () => NOW })).toMatchObject({ ok: true, real: false });
+    expect(await answers(links)).toEqual([]);
+  });
+
+  it("keeps nothing needed when a person dismisses every change, and no answer when YouGrow found nothing", async () => {
+    const db = new FakeFirestore();
+    await due(db);
+    await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW });
+    expect(await answers(db)).toEqual([["losing_clicks", ["nothing"]], ["old_figure", ["nothing"]]]);
+
+    const quiet = new FakeFirestore();
+    const none = await due(quiet, { steps: { propose: async () => ({ proposals: [], finish: "nothing" as const }) } });
+    expect(none!.active).toBe(false);
+    expect(await answers(quiet)).toEqual([]);
+  });
+
+  it("keeps none of it with the switch off", async () => {
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "");
+    const db = new FakeFirestore();
+    const r = await due(db);
+    expect(r!.why).not.toHaveProperty("due");
+    await dismissReview(ctx, { workspaceId: "ws1", planId: "plan_1" }, { db, now: () => NOW });
+    expect(await answers(db)).toEqual([]);
   });
 });
 

@@ -400,13 +400,13 @@ async function addDetails(session: McpSession, rows: LiveRow[], stream: Produced
 /**
  * The account's own currency, read with the verify tool in the same session, for a stream whose
  * rows name none (a payments total in the account's default currency). Null when the manifest
- * says nowhere to find it or the tool doesn't give one.
+ * says nowhere to find it or the tool doesn't give one, and `failed` when it couldn't be asked.
  */
-async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifest): Promise<string | null> {
+async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifest): Promise<{ currency: string | null; failed?: ConnectorErrorCode }> {
   const method = mcpMethod(manifest);
-  if (!method?.verify.currency) return null;
+  if (!method?.verify.currency) return { currency: null };
   const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
-  return r.ok ? currencyCode(valueAt(resultData(r.result), method.verify.currency)) : null;
+  return r.ok ? { currency: currencyCode(valueAt(resultData(r.result), method.verify.currency)) } : { currency: null, failed: r.code };
 }
 
 /** Days oldest first, a row with no day after every dated one (sort is stable, so those keep the tool's order). */
@@ -465,7 +465,7 @@ function planLive(input: LiveInput): LivePlan {
   return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
 }
 
-type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; unread: boolean; unreadMeasures: string[] } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
+type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; currencyFailed?: ConnectorErrorCode; unread: boolean; unreadMeasures: string[] } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
 
 /**
  * One planned read in an open session: the stream's call (page by page for a list with a cursor),
@@ -476,15 +476,15 @@ async function readInSession(session: McpSession, input: LiveInput, plan: Exclud
   const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency, input.keepUnpriced === true), ...(stream.at ? { atKey: stream.at } : {}) });
   const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data), input.whole === true);
   if (!called.ok) return called;
-  const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
-  const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
+  const account = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : { currency: null };
+  const read = called.pages.map((data) => streamRows(data, block, rules(account.currency)));
   // Rows that aren't where the manifest says, on any page, give none.
   if (read.some((page) => page === null)) return { ok: true, mapped: null, details: [], stoppedEarly: false };
   // Unread when some page has rows none of which holds a number at its path, and no page has one that does.
   const unread = read.some((page) => page!.unread) && read.every((page) => page!.unread || !page!.rows.length);
   // Each measure judged on its own across every page: one no row reads is flagged, though the others are read.
   const unreadMeasures = unread ? [] : unreadMeasuresOf(read.reduce((all, page) => addTallies(all, page!.tally), {}));
-  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), unread, unreadMeasures };
+  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), currencyFailed: account.failed, unread, unreadMeasures };
   // Newest first for events, before the details pick each person's latest.
   if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
   const details = await addDetails(session, mapped.rows.slice(0, limit), stream, input.manifest.name, input.people);
@@ -524,7 +524,7 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
     notes,
     period,
     more: mapped.more,
-    ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}),
+    ...(block.currency && mapped.unpriced ? { unpriced: true as const, ...(mapped.currencyFailed ? { currencyFailed: mapped.currencyFailed } : {}) } : {}),
     ...(mapped.unread ? { unreadShape: true as const } : {}),
     ...(mapped.unreadMeasures.length ? { unreadMeasures: mapped.unreadMeasures } : {}),
   };

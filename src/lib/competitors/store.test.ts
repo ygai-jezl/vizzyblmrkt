@@ -73,6 +73,16 @@ describe("Monitor", () => {
     expect(await monitor("one-too-many.example")).toMatchObject({ ok: false, status: 409, error: "too_many" });
   });
 
+  it("tells two competitors on one platform apart, and knows one kept before it could", async () => {
+    const first = await monitor("acme-dental.squarespace.com");
+    expect(first.ok && first.value.competitor.site).toBe("acme-dental.squarespace.com");
+    // Kept as it was before Squarespace was on the list: the whole platform as its site.
+    await forTenant(ctx, db).competitors.update(first.ok ? first.value.competitor.id : "", { site: "squarespace.com" });
+    expect(await monitor("https://www.acme-dental.squarespace.com/about")).toMatchObject({ ok: false, status: 409, error: "already_watching", id: first.ok && first.value.competitor.id });
+    expect((await monitor("brightsmile.squarespace.com", "Brightsmile")).ok).toBe(true);
+    expect((await monitor("squarespace.com", "Squarespace")).ok).toBe(true);
+  });
+
   it("adds the name to a saved brand map's alternatives, and moves its revision", async () => {
     await saveMap({ identity: { name: "Brightsmile" } });
     const r = await monitor("acme-dental.example");

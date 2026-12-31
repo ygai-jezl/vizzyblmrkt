@@ -1,4 +1,6 @@
+import { SUBDOMAIN_SITES } from "@/lib/domains/subdomainSites";
 import { siteOf } from "@/lib/knowledge/site";
+import { trimEndOf } from "@/lib/text/trimEndOf";
 import { COMPETITOR_LIMITS } from "@/lib/types/competitor";
 
 /**
@@ -20,6 +22,8 @@ export interface ParsedSitemap {
 
 /** Entries read from one file at most: a backstop past the protocol's own 50,000. */
 const MAX_ENTRIES = 60_000;
+/** The longest address read from another site's file or page: the sitemaps protocol's own limit. A longer one is passed over. */
+export const ADDRESS_MAX = 2_048;
 
 function decodeXml(s: string): string {
   return s
@@ -70,7 +74,7 @@ export function parseSitemap(text: string): ParsedSitemap {
     for (const m of body.matchAll(block)) {
       const inner = m[1] ?? "";
       const loc = decodeXml(firstTag(inner, "loc"));
-      if (!loc) continue;
+      if (!loc || loc.length > ADDRESS_MAX) continue;
       entries.push({ loc, lastmod: dayOf(decodeXml(firstTag(inner, "lastmod"))) });
       if (entries.length >= MAX_ENTRIES) break;
     }
@@ -80,7 +84,7 @@ export function parseSitemap(text: string): ParsedSitemap {
   if (!/^\s*</.test(head)) {
     const lines = body.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (lines.length && lines.slice(0, 20).every((l) => /^https?:\/\/\S+$/i.test(l))) {
-      return { kind: "text", entries: lines.filter((l) => /^https?:\/\/\S+$/i.test(l)).slice(0, MAX_ENTRIES).map((loc) => ({ loc, lastmod: null })) };
+      return { kind: "text", entries: lines.filter((l) => l.length <= ADDRESS_MAX && /^https?:\/\/\S+$/i.test(l)).slice(0, MAX_ENTRIES).map((loc) => ({ loc, lastmod: null })) };
     }
   }
   return { kind: "unknown", entries: [] };
@@ -89,6 +93,16 @@ export function parseSitemap(text: string): ParsedSitemap {
 /** "www.acme.example" and "acme.example" are the same front door. */
 function bareHost(host: string): string {
   return host.toLowerCase().replace(/^www\./, "");
+}
+
+/**
+ * Whether a host is on a site. One that is a platform's whole address (squarespace.com) has every
+ * sub-domain there: it is that platform's own, or was kept before the platform was in SUBDOMAIN_SITES,
+ * when siteOf gave its customers that address, and goes on being read as it was.
+ */
+function isOn(host: string, site: string): boolean {
+  const on = siteOf(host);
+  return on === site || (SUBDOMAIN_SITES.has(site) && on.endsWith(`.${site}`));
 }
 
 /**
@@ -104,11 +118,11 @@ export function pageKey(raw: string, website: string, site: string): string | nu
     return null;
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
-  if (siteOf(u.hostname) !== site) return null;
+  if (!isOn(u.hostname, site)) return null;
   for (const key of [...u.searchParams.keys()]) {
     if (/^(utm_[a-z]+|gclid|fbclid|mc_[a-z]+|ref|ref_src)$/i.test(key)) u.searchParams.delete(key);
   }
-  const path = (u.pathname.replace(/\/+$/, "") || "/") + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : "");
+  const path = (trimEndOf(u.pathname, "/") || "/") + (u.searchParams.toString() ? `?${u.searchParams.toString()}` : "");
   let own = false;
   try {
     own = bareHost(new URL(website).hostname) === bareHost(u.hostname);
@@ -122,14 +136,14 @@ export function pageKey(raw: string, website: string, site: string): string | nu
 /** The address a key stands for, to link to it. */
 export function keyUrl(key: string, website: string): string {
   if (key.startsWith("//")) return `https:${key}`;
-  return `${website.replace(/\/+$/, "")}${key}`;
+  return `${trimEndOf(website, "/")}${key}`;
 }
 
 /** A sitemap address worth following: on the competitor's own site, http(s). */
 export function onSite(raw: string, site: string): boolean {
   try {
     const u = new URL(raw);
-    return (u.protocol === "https:" || u.protocol === "http:") && siteOf(u.hostname) === site;
+    return (u.protocol === "https:" || u.protocol === "http:") && isOn(u.hostname, site);
   } catch {
     return false;
   }

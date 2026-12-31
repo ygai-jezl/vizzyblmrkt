@@ -176,6 +176,37 @@ describe("Stop, PreCompact, PostCompact and SessionEnd", () => {
     expect(readState(h.paths, SESSION_ID)!.pending).toEqual([]);
   });
 
+  it("leaves out a subagent's own summary, which comes under the chat's session id", async () => {
+    const { h, deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup" } }).d);
+    // As Claude Code hands it over from 2.1.323: the chat's own events carry no agent_id. Before that
+    // version a subagent's compaction gave no sign of whose it was.
+    const own = { agent_id: "a48032ec9b45ed981", agent_type: "general-purpose", trigger: "auto" };
+    const before = deps({ input: own });
+    await runHookEvent("precompact", "installed", before.d);
+    expect(before.printed).toEqual([]);
+    const after = deps({ input: { ...own, compact_summary: "Read the six files." } });
+    await runHookEvent("compact", "installed", after.d);
+    expect(after.sent).toEqual([]);
+    // Nor would a start with its id, should one ever come: the chat's facts are for the chat.
+    const again = deps({ input: { agent_id: own.agent_id, agent_type: own.agent_type, source: "compact" } });
+    await runHookEvent("start", "installed", again.d);
+    expect(again.sent).toEqual([]);
+    expect(again.printed).toEqual([]);
+    expect(readState(h.paths, SESSION_ID)!.pending).toEqual([]);
+    const chat = deps({ input: { trigger: "auto", compact_summary: "The chat's own summary." } });
+    await runHookEvent("compact", "installed", chat.d);
+    expect(chat.sent.map((r) => r.json?.summary)).toEqual(["The chat's own summary."]);
+  });
+
+  it("keeps the summary of a chat started as an agent, whose events name its type and no id", async () => {
+    const { deps } = installed();
+    await runHookEvent("start", "installed", deps({ input: { source: "startup", agent_type: "reviewer" } }).d);
+    const chat = deps({ input: { agent_type: "reviewer", trigger: "manual", compact_summary: "Read the change." } });
+    await runHookEvent("compact", "installed", chat.d);
+    expect(chat.sent.map((r) => r.json?.summary)).toEqual(["Read the change."]);
+  });
+
   it("sends the end and its reason, and nothing for a chat Work never started", async () => {
     const { deps } = installed();
     const none = deps({ input: { reason: "prompt_input_exit" } });
@@ -536,6 +567,23 @@ describe("what the chat is doing now", () => {
     expect(statuses(await send(1_030_500)).map(event)).toEqual([{ status: "failed", why: undefined }]);
   });
 
+  it("says a subagent needs you, and nothing else a subagent does", async () => {
+    const { deps, send } = await chat();
+    const own = { agent_id: "a48032ec9b45ed981", agent_type: "general-purpose" };
+    for (const [at, input] of [
+      ["prompt", {}],
+      ["failure", { error: "rate_limit" }],
+      ["notify", { notification_type: "idle_prompt" }],
+    ] as const) {
+      const r = deps({ input: { ...own, ...input }, now: 1_010_000 });
+      await runHookEvent(at, "installed", r.d);
+      expect(r.statusSenders, at).toEqual([]);
+    }
+    expect(await send(1_010_500)).toEqual([]);
+    await runHookEvent("notify", "installed", deps({ input: { ...own, notification_type: "permission_prompt" }, now: 1_020_000 }).d);
+    expect(statuses(await send(1_020_500)).map(event)).toEqual([{ status: "needs_you", why: "permission" }]);
+  });
+
   it("carries waiting on the stop, and sends it on its own when the once a minute stop isn't due", async () => {
     const { deps, send } = await chat();
     await runHookEvent("prompt", "installed", deps({ now: 1_005_000 }).d);
@@ -722,6 +770,13 @@ describe("PreToolUse, for Work's tools", () => {
     expect(printed).toHaveLength(1);
     expect(JSON.parse(printed[0]!)).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...call().tool_input, session: WORK_SESSION } } });
     expect(printed[0]).not.toContain("permissionDecision");
+  });
+
+  it("adds the chat's session to a subagent's call too: what it writes is the chat's work", async () => {
+    const { deps } = await chat();
+    const { d, printed } = deps({ input: call({ agent_id: "a48032ec9b45ed981", agent_type: "general-purpose" }) });
+    await runHookEvent("tool", "installed", d);
+    expect(JSON.parse(printed[0]!).hookSpecificOutput.updatedInput.session).toBe(WORK_SESSION);
   });
 
   it("fills an empty session, and leaves one the agent gave", async () => {

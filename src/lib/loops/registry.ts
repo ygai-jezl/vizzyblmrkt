@@ -50,7 +50,6 @@ export const RULE_DECISIONS = {
   competitor_coverage: { label: "Competitor coverage flags", file: "src/lib/competitors/coverage.ts" },
   competitor_topics: { label: "Competitor topics to add", file: "src/lib/competitors/coverage.ts" },
   competitor_profile: { label: "What competitors write", file: "src/lib/competitors/profile.ts" },
-  competitor_claim_match: { label: "Claims competitors now make", file: "src/lib/competitors/profile.ts" },
   competitor_points: { label: "Their points grouped, and which an article covers", file: "src/lib/competitors/points.ts" },
   strategy_check: { label: "Weekly strategy check", file: "src/lib/brandStrategy/checkRules.ts" },
   strategy_month: { label: "How the strategy went each month", file: "src/lib/brandStrategy/monthRules.ts" },
@@ -58,8 +57,10 @@ export const RULE_DECISIONS = {
   image_style_pick: { label: "Image style used", file: "src/lib/content/imageStyle/resolve.ts" },
   pattern_holdout: { label: "Post patterns holdout", file: "src/lib/distribute/feedback/patterns.ts" },
   waitlist_rank: { label: "Waitlist order", file: "src/lib/waitlist/scoring.ts" },
-  spintax_variant: { label: "Recurring post variant", file: "src/lib/distribute/spintax.ts" },
+  spintax_variant: { label: "Post wording used", file: "src/lib/distribute/spintax.ts" },
   auto_plug: { label: "Auto plug comment", file: "src/lib/distribute/autoPlug.ts" },
+  link_tag_pick: { label: "Links that get a tag", file: "src/lib/linkTags/tag.ts" },
+  result_too_few: { label: "When a week has too few to judge by", file: "src/lib/results/say.ts" },
   next_action_order: { label: "Your next action order", file: "src/lib/onboarding/homeOrder.ts" },
   built_with: { label: "App builder recognised", file: "src/lib/connect/builtWith.ts" },
   sidebar_fit: { label: "Sidebar sections that wait", file: "src/lib/onboarding/sidebarFit.ts" },
@@ -315,7 +316,6 @@ export const LEARNING_SCOPES: readonly string[] = [
   ...WORK_DECISION_SCOPES,
 ];
 
-const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
 /**
@@ -371,6 +371,7 @@ export const LOOPS = {
   brand_kit: none("The kit is read from a guidelines PDF, the logo or the site, and colour themes are only offered for a person to pick, so the brand sets it rather than YouGrow choosing again and again."),
   brand_notes: none("It splits text a person pasted into separate notes, and that person keeps or drops each one straight away."),
   skill_adapt: none("It rewrites one skill a person brought so it fits what Vizzy can do, and that person uses, changes or leaves the draft straight away."),
+  skill_pick: gap("Not for this keeps a skill off that piece for good, and each draft keeps which skill it was written with beside what your team changed, but the next pick does not learn from either yet.", PICKS_LATER),
   email_layout: gap("With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
@@ -422,8 +423,8 @@ export const LOOPS = {
   search_lookup: none("It turns a question into numbers to find the records nearest it, and whatever uses that answer makes its own choice under its own line."),
   knowledge: none("It turns the pages and files a person chose to add into numbers for search, the same text in and nothing chosen."),
   publisher_titles: gap(
-    "Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.",
-    LATER,
+    "Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.",
+    PICKS_LATER,
   ),
   waitlist_voice: none("The voice chat answers one person on a waitlist in the moment, and learning from what they said would carry it into chats with other people."),
   room_chat: none(
@@ -464,26 +465,35 @@ export const LOOPS = {
   ),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
-  rising_search: gap(
-    "With picks kept, a rising search your team planned, kept on the brand map or dismissed keeps its numbers and never its words, but the cut offs that make a search count as rising are the same for every brand and don't move from them yet.",
-    PICKS_LATER,
+  rising_search: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a rising search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the search, and it changes only when an admin accepts.",
   ),
-  losing_page: gap(
-    "With picks kept, a page losing clicks that your team planned or dismissed keeps its numbers and never its address, but neither those nor whether a refresh won clicks back moves the fixed cut offs that flag one yet.",
-    PICKS_LATER,
+  losing_page: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many clicks a page must lose is offered as a higher number once your team dismissed 9 in 10 of the small losses and used half or more of the rest, and as a lower one when it uses the small ones still shown; your answers keep the numbers and never the page, and it changes only when an admin accepts.",
   ),
-  within_reach: gap(
-    "With picks kept, a question offered because its search averages position 5 to 20 on Google keeps its numbers and what your team did with it, but neither those nor whether an article moved it up changes the fixed cut offs yet.",
-    PICKS_LATER,
+  within_reach: counted(
+    "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    "How many impressions a question's search needs is offered as a higher number once your team dismissed 9 in 10 of the small ones and used half or more of the rest, and as a lower one when it uses the small ones still shown; it changes only when an admin accepts, and nothing checks yet whether an article then moved up.",
   ),
 
   // ----- Rule decisions (RULE_DECISIONS above) -----
-  send_time: gap("Product journeys send in a weekday morning window unless a person changes it, waitlist journeys send at any time, and opens by hour never move either.", LATER),
+  send_time: gap(
+    "Product journeys send in one weekday morning window unless a person changes it and a waitlist's emails go as each step comes due, so opens can't say whether another hour does better: each email's hour is kept with results kept, and nobody is sent at another one to compare yet.",
+    PICKS_LATER,
+  ),
   ab_split: none("The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better."),
   ab_winner: own("lifecycle_journey", "Where turned on, the winner a person picks for an email test after 50 sends reaches the journey the launch sends from on either engine, so everyone who gets that email from then on gets the winner."),
   journey_next_step: none("The next step is the path a person drew on the journey, and the walk follows it rather than picking a branch of its own."),
-  journey_shape: gap("The templates start from default email counts and days between emails that a person or Vizzy can change, and how earlier journeys did never moves those defaults.", LATER),
-  insight_pick: gap("Each email features the product's highest weighted insight not used yet, and whether emails with that insight got clicks never changes the pick.", LATER),
+  journey_shape: gap(
+    "The templates start from default email counts and days between emails that a person or Vizzy can change, and moving those defaults needs some people left out of a journey to compare with, which YouGrow doesn't do yet.",
+    PICKS_LATER,
+  ),
+  insight_pick: gap(
+    "Each email features the product's highest weighted insight not used yet, and though which one is kept with the email with results kept, nobody is sent a different one to compare, so clicks never change the pick yet.",
+    PICKS_LATER,
+  ),
   autopilot_cadence: none("The brand chooses the weekday and how many articles a week, and the autopilot keeps to that pace rather than setting its own."),
   notes_rest: counted(
     "NOTES_REMOVED_REST_ENABLED",
@@ -491,18 +501,32 @@ export const LOOPS = {
   ),
   next_up_order: own("learned", "Questions the team skipped in the last 30 days are left out of the shortlist, read from the Learned list, and where turned on a subject counts by its size as well as its share answered."),
   repeat_match: own("learned", "A question your team wrote anyway, added to an article or unlinked is kept on the Learned list and not matched that way again, though the closeness cut offs never move."),
-  ai_answer_match: gap("A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and the picks your team skips never change which prompt is matched.", LATER),
-  slot_merge: gap("Questions close in meaning are merged into one article at a fixed closeness, and the closeness cut off never moves, though the slots your team splits or joins are kept on the plan.", LATER),
+  ai_answer_match: gap(
+    "A question is shown the AI answers numbers of the monitored prompt with the same or most of the same words, by a fixed cut off, and there is no way to say a match is wrong yet, so nothing corrects one or moves the cut off.",
+    PICKS_LATER,
+  ),
+  slot_merge: gap(
+    "Questions close in meaning are merged into one article at a fixed closeness, and the slots your team splits or joins are kept on the plan without how close their questions were, so the cut off can't move from them yet.",
+    PICKS_LATER,
+  ),
   roadmap_order: own("learned", "A pick your team skipped, on the roadmap or in Next up, is kept on the Learned list and left out of the next plan's roadmap for 30 days, though the funnel mix and the focus pillars never move by themselves."),
-  refresh_share: gap("At most one of Next up's three picks is a refresh unless the brand sets another number, and whether refreshes or new articles won more clicks never moves it.", LATER),
+  refresh_share: gap(
+    "At most one of Next up's three picks is a refresh unless the brand sets another number, and though what each article got from Google after it went live or was refreshed is kept with results kept, nothing sets refreshes against new articles yet.",
+    PICKS_LATER,
+  ),
   freshness_clock: own("refresh_record", "Each article gets a 20, 30 or 45 day clock in turn, and where article refresh is turned on, the refresh records show which clock gains clicks and a person accepts the clock it suggests."),
-  refresh_due: gap("Marking an article checked restarts its clock, but which reasons make articles due early, a competitor's new article that covers 2 or more points yours doesn't and a newer source the press led to among them, never changes with what your team marks checked.", LATER),
+  refresh_due: counted(
+    "REFRESH_REASON_LEARNING_ENABLED",
+    "When 8 of the last 10 articles due for falling clicks, an old figure, a competitor's new points or a newer source needed no change, admins are offered to move that reason to look soon, and can move it back; a dead link is always due now.",
+  ),
   found_live: none("An article a person put up on their own site counts as approved by them, which is a fact to record, not a taste to learn."),
   competitor_coverage: none("The flags compare competitor articles from the last 90 days with the questions the brand has answered, drafted or planned on each subject, plain counts anyone can check, so there is no taste in them."),
   competitor_topics: own("brand_map", "A topic a person dismissed from the brand map is marked dismissed and left out of what Next up suggests from competitor articles."),
   competitor_profile: none("Each profile counts a watched competitor's articles of the last 90 days by kind, stage, ask and buying situation, which anyone can check against the articles themselves."),
-  competitor_claim_match: gap("A claim of yours that a competitor's articles start to make too is never spotted, because checking it honestly needs a meaning check per claim and a cut off that would raise false alarms.", LATER),
-  competitor_points: gap("Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and nothing a person does on the brief moves either cut off yet.", LATER),
+  competitor_points: gap(
+    "Competitors' points are grouped, and an article's points marked covered or missing, at fixed closeness cut offs measured once, and there is no way to say a point was matched wrongly yet, so neither cut off moves.",
+    PICKS_LATER,
+  ),
   strategy_check: gap(
     "The weekly strategy check keeps each row your team acted on with Propose or dismissed, but with one row a week at most and 30 quiet days after a no there are too few to move how many new articles or names make a row.",
     PICKS_LATER,
@@ -515,9 +539,11 @@ export const LOOPS = {
   ),
   pattern_holdout: none("A fixed share of posts is written without the learned patterns so their effect can be measured, and that share must not drift with results."),
   waitlist_rank: none("The waitlist order is the rule promised to people who signed up: referrals, any bonus for finishing the voice chat and a teammate's Move up, then sign up time, so it must never shift on its own."),
-  spintax_variant: gap("A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.", POSTS_BY),
+  spintax_variant: none("A post goes out once, with one of the wordings a person wrote for it picked at random, so no two of them are ever tried on the same post and there is nothing to compare."),
   auto_plug: none("The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set."),
-  next_action_order: gap("When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.", "2027-02-26"),
+  link_tag_pick: none("A link gets a tag when it goes to one of the brand's own pages and isn't made for one person, which its address says, so there is no taste in it."),
+  result_too_few: none("Under 5 is too few to judge one post or email against another in any business, because two people more or less would change which looks best, so the line never moves with a brand's results."),
+  next_action_order: none("When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers, and a brand does each step once and some only after others, so there is no habit in their order to learn."),
   built_with: none("Which app builder made an app is a fact a person chooses on Connect a product or in the product's settings, or that its address or the builder itself says."),
   sidebar_fit: none("A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept."),
   work_check_due: none(
@@ -536,9 +562,9 @@ export const LOOPS = {
     "WORK_KIND_LEARNING_ENABLED",
     "The kind of win your team set for 4 of the last 5 tasks a rule matched, and on at least 3 different days, is suggested in place of the rule's own, with that count beside it.",
   ),
-  investor_quiet: gap(
-    "With picks kept, the follow-ups your team followed up or dismissed are counted by stage and quiet days and never by investor, but a follow-up still comes up after 14 quiet days or a past next step date for every brand.",
-    PICKS_LATER,
+  investor_quiet: counted(
+    "INVESTOR_QUIET_LEARNING_ENABLED",
+    "When your team dismissed 8 of its last 10 follow-ups for someone quiet, the board offers admins the next Quiet after up, from 7 to 14, 21 or 30 days, and it changes only when one accepts or picks another; the answers are kept as days alone, never by investor.",
   ),
   three_alike: gap(
     "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.",
@@ -677,8 +703,10 @@ export const LOOP_RULES = {
   unusedAfterDays: 14,
   /** A situation keeps its newest 20 choices, enough for four sittings of 5, so a team that picks in batches still shows it on 3 days; only the newest 5 say what it picks, so a change of mind shows as fast. */
   picksKept: 20,
-  /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
-  signalPicksKept: 50,
+  /** A rule over collected numbers keeps its newest 60 answers, because moving a cut off needs answers on both sides of it: 50 to read, and 10 more so those 50 are still there when a person answers what they suggested. */
+  signalPicksKept: 60,
+  /** The investor board keeps its newest 50 answers to quiet follow-ups, enough to see a team wait longer over time and too few to be a log of its fundraising. */
+  quietAnswersKept: 50,
   /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
   picksDays: 400,
   /** A suggestion moves to what a team picks once 4 of its last 5 choices agree and it was picked on 3 different days, so one odd pick never moves it, and one busy afternoon alone never starts it. */
@@ -687,6 +715,22 @@ export const LOOP_RULES = {
   noteTakenOut: 2,
   /** A journey email's AI lines are questioned once 8 of the last 10 a person decided were swapped or skipped, so an email whose lines work now and then keeps them. */
   linesTurnedDown: { of: 10, down: 8 },
+  /** A search rule's number is looked at after 20 answers, then after every 10 more, over the newest 50, because looking after each one would find a pattern in chance. */
+  cutoffLooks: { first: 20, every: 10, newest: 50 },
+  /** A higher number needs 10 answers or more below it, 9 in 10 of them dismissed, so almost nothing a team would use is held back. */
+  cutoffBelow: { answers: 10, dismissed: 0.9 },
+  /** And 5 answers or more from it up, half of them used, so a team that dismisses everything is never told that a number is why. */
+  cutoffFrom: { answers: 5, used: 0.5 },
+  /** Three numbers are tried, 2, 4 and 8 times YouGrow's own, and the lowest that fits is offered, because each extra try adds a chance of a false pattern. */
+  cutoffTimes: [2, 4, 8],
+  /** 1 in 5 suggestions below a number a team accepted still show, so its answers can bring the number back down. */
+  cutoffStillShown: 5,
+  /** Keeping a number as it is hides the offer until 10 more answers, so the next one rests on something new. */
+  offerRest: 10,
+  /** A reason to refresh is questioned once 8 of the last 10 articles due for it needed no change, which a reason that is right 7 times in 10 almost never reaches. */
+  reasonNothing: { of: 10, nothing: 8 },
+  /** Waiting longer before a quiet follow-up is offered once 8 of the last 10 were dismissed, the same count as a reason to refresh. */
+  quietDismissed: { of: 10, dismissed: 8 },
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

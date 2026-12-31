@@ -1,4 +1,4 @@
-import { brandWorkHome, findWorkLogRow, findWorkTask, getOrganisation, getTenantById, organisationIdFor, organisationMembership, REGION_CONFIGS, type TenantContext, type WorkStores } from "@/lib/tenant";
+import { brandWorkHome, findWorkLogRow, findWorkTask, getOrganisation, getTenantById, isStoppedBrand, organisationIdFor, organisationMembership, REGION_CONFIGS, type TenantContext, type WorkStores } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import type { UserLookup } from "@/lib/team/names";
@@ -18,6 +18,8 @@ import { zoneOf } from "./schedule";
  * - The view is Plan and usage's rule: owners, and everyone in a one brand organisation, see the
  *   whole organisation; in a multi brand organisation everyone else sees the session brand's
  *   tasks only, and no whole business tasks.
+ * - A brand somebody stopped (src/lib/brands/stop.ts) leaves Work, with everything that is for it,
+ *   and comes back as it was when it is started again.
  * - Members add, edit, log, decide and accept; admins and owners also delete and import.
  * - A brand's region and time zone come from its registry record, never from a request.
  * - Who acts (`actor`): the person, or their coding agent through their Work key (K's Work
@@ -100,8 +102,10 @@ export interface WorkScope {
   oneBrand: boolean;
   /** The brand the person is in. */
   session: WorkBrand;
-  /** The brands this person sees, the session brand first: every brand of the organisation in its view, else the session brand. */
+  /** The brands this person sees, the session brand first: every open brand of the organisation in its view, else the session brand. */
   brands: WorkBrand[];
+  /** In the organisation view, its brands that are stopped: nothing for them shows (seesBrand). */
+  stoppedBrandIds: readonly string[];
   canDelete: boolean;
   canImport: boolean;
   /** Named by LOOPS_OPERATOR_EMAILS (src/lib/loops/operators.ts). */
@@ -164,7 +168,7 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}, opts
   const actor: WorkActor = agent ?? { kind: "person" };
   const db = control(deps);
   const tenant = db ? await getTenantById(ctx.tenantId, db) : await getTenantById(ctx.tenantId);
-  if (!tenant || tenant.status === "suspended") return { ok: false, why: "no_brand" };
+  if (!tenant || isStoppedBrand(tenant)) return { ok: false, why: "no_brand" };
   const session = brandOf(tenant);
   // A coding agent never deletes or imports, and is never an operator (a key's context carries no address).
   const role = { canDelete: !agent && ctx.role === "admin", operator: !agent && isLoopsOperator(ctx) };
@@ -189,6 +193,7 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}, opts
         oneBrand: true,
         session,
         brands: [session],
+        stoppedBrandIds: [],
         canDelete: role.canDelete,
         canImport: role.canDelete,
         operator: role.operator,
@@ -202,27 +207,40 @@ export async function workScopeFor(ctx: TenantContext, deps: WorkDeps = {}, opts
   const oneBrand = org.brandIds.length === 1;
   const view = owner || oneBrand ? "organisation" : "brand";
   let brands = [session];
+  let stoppedBrandIds: string[] = [];
   if (view === "organisation") {
-    const others = await mapLimit(
+    const read = await mapLimit(
       org.brandIds.filter((id) => id !== tenant.id),
       5,
-      async (id): Promise<WorkBrand | null> => {
+      async (id): Promise<Tenant | null> => {
         try {
           const t = db ? await getTenantById(id, db) : await getTenantById(id);
           // A listed brand whose own record names another organisation is drift: it is not shown.
-          return t && t.organisationId === org.id ? brandOf(t) : null;
+          return t && t.organisationId === org.id ? t : null;
         } catch {
           return null;
         }
       },
     );
-    brands = [session, ...others.filter((b): b is WorkBrand => b !== null)];
+    const others = read.filter((t): t is Tenant => t !== null);
+    brands = [session, ...others.filter((t) => !isStoppedBrand(t)).map(brandOf)];
+    stoppedBrandIds = others.filter(isStoppedBrand).map((t) => t.id);
   }
   const canDelete = !agent && (role.canDelete || owner);
   return {
     ok: true,
-    scope: { ctx, actor, userId: ctx.userId, organisationId: org.id, organisationName: org.name, standalone: false, owner, view, oneBrand, session, brands, canDelete, canImport: canDelete, operator: role.operator },
+    scope: { ctx, actor, userId: ctx.userId, organisationId: org.id, organisationName: org.name, standalone: false, owner, view, oneBrand, session, brands, stoppedBrandIds, canDelete, canImport: canDelete, operator: role.operator },
   };
+}
+
+/**
+ * Whether the person sees the Work of an organisation with more than one brand. Then a task or a
+ * line of the Log says which brand it is for, or the whole business, and a form asks. A stopped
+ * brand still counts, as it does for who sees what (oneBrand): a task with no brand is the whole
+ * business's, which the open brand's members don't see, so a form never leaves it out unasked.
+ */
+export function multiBrandOf(scope: Pick<WorkScope, "view" | "oneBrand">): boolean {
+  return scope.view === "organisation" && !scope.oneBrand;
 }
 
 /** The brand with this id among those the person sees. */
@@ -230,10 +248,21 @@ export function brandIn(scope: WorkScope, id: string | null | undefined): WorkBr
   return id ? scope.brands.find((b) => b.id === id) : undefined;
 }
 
-/** Whether the person sees this task: every task in the organisation view, the session brand's in the brand view. */
+/**
+ * Whether the person sees what is for this brand, or for the whole business (null). An owner sees all of it but
+ * a stopped brand's. Everybody else sees their own brand's, and the whole business's where theirs is the only
+ * brand: never what a brand that has left still has here, which is on its way to where that brand is
+ * (src/lib/tenant/workMoves.ts). Everything Work shows asks here: a task, a line of the Log, a draft, a
+ * suggestion.
+ */
+export function seesBrand(scope: Pick<WorkScope, "view" | "oneBrand" | "owner" | "stoppedBrandIds"> & { session: Pick<WorkBrand, "id"> }, brandId: string | null): boolean {
+  if (scope.view === "brand" || (scope.oneBrand && !scope.owner)) return brandId === scope.session.id || (brandId === null && scope.oneBrand);
+  return brandId === null || !scope.stoppedBrandIds.includes(brandId);
+}
+
+/** Whether the person sees this task: one of their organisation's, for a brand they see. */
 export function seesTask(scope: WorkScope, task: Pick<WorkTask, "organisationId" | "brandId">): boolean {
-  if (task.organisationId !== scope.organisationId) return false;
-  return scope.view === "organisation" || task.brandId === scope.session.id;
+  return task.organisationId === scope.organisationId && seesBrand(scope, task.brandId);
 }
 
 /** What everyone in a brand sees of Work, as it is now. */

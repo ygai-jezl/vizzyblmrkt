@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { postResultView, resultDay, resultNumbers, RESULT_COPY } from "./postResults";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
-import type { PostPerformance } from "@/lib/types/postPerformance";
+import type { PostPerformance, PostReward } from "@/lib/types/postPerformance";
 
 const T0 = "2026-11-12T07:30:00.000Z";
 
@@ -75,14 +75,16 @@ const measurement = (r: ReturnType<typeof raw>) => ({
   composite: 0.02,
 });
 
-const reward = (tier: "cold" | "quarantined" | "below" | "scored" | "promoted", R_final = 0, z = 0) => ({
-  R_baseline: 0,
-  R_final,
-  z,
+const reward = (tier: PostReward["tier"], R_baseline = 0, over: Partial<PostReward> = {}): PostReward => ({
+  usual: 0.01,
+  R_baseline,
+  R_final: 0,
+  z: 0,
   z_cluster: 0,
   novelty: 0,
   tier,
   computedAt: T0,
+  ...over,
 });
 
 describe("postResultView", () => {
@@ -133,26 +135,57 @@ describe("postResultView", () => {
     expect(v).toMatchObject({ kind: "settled", tag: "small", verdict: RESULT_COPY.smallNote });
   });
 
-  it("names an example for new drafts, and compares the rest with the usual", () => {
-    const m = raw(1284, { likes: 31, comments: 6, shares: 4 });
-    const settled = (r: ReturnType<typeof reward>) =>
-      postResultView({
-        post: post({ channel: "x", publishedRef: { platform: "x", publishedAt: T0 } }),
-        job: job({ status: "done", channel: "x" }),
-        record: record({ channel: "x", measurement: measurement(m), rewardStatus: "scored", reward: r }),
-      });
-    expect(settled(reward("promoted", 0.4, 1.5))).toMatchObject({ tag: "example", verdict: expect.stringContaining("Above your usual for X") });
-    expect(settled(reward("scored", 0.1, 1.2))).toMatchObject({ tag: null, verdict: "Above your usual for X." });
-    expect(settled(reward("scored", 0.1, 0.2))).toMatchObject({ tag: null, verdict: "About your usual for X." });
-    expect(settled(reward("below", -0.3, -1))).toMatchObject({ tag: null, verdict: "Below your usual for X." });
-    expect(settled(reward("cold"))).toMatchObject({ tag: null, verdict: RESULT_COPY.comparingCold });
-    expect(settled(reward("quarantined", 0, 7))).toMatchObject({ tag: null, verdict: RESULT_COPY.checking });
+  const m = raw(1284, { likes: 31, comments: 6, shares: 4 });
+  const settled = (over: Partial<PostPerformance>, numbers = m) =>
+    postResultView({
+      post: post({ channel: "x", publishedRef: { platform: "x", publishedAt: T0 } }),
+      job: job({ status: "done", channel: "x" }),
+      record: record({ channel: "x", measurement: measurement(numbers), rewardStatus: "scored", ...over }),
+    });
+
+  it("compares a post's engagement rate with the usual one, a fifth or so either way being about the same", () => {
+    const says = (R: number, tier: PostReward["tier"] = "scored") => settled({ reward: reward(tier, R) });
+    expect(says(0.3)).toMatchObject({ tag: null, verdict: "Above your usual engagement rate for X." });
+    expect(says(0.29)).toMatchObject({ tag: null, verdict: "About your usual engagement rate for X." });
+    expect(says(-0.29, "below")).toMatchObject({ tag: null, verdict: "About your usual engagement rate for X." });
+    expect(says(-0.3, "below")).toMatchObject({ tag: null, verdict: "Below your usual engagement rate for X." });
+    // A repeat that did less well than its first can still be above the usual.
+    expect(says(0.6, "below")).toMatchObject({ tag: null, verdict: "Above your usual engagement rate for X." });
+  });
+
+  it("names an example for new drafts only when it was kept as one", () => {
+    const words = `Above your usual engagement rate for X. ${RESULT_COPY.exampleNote}`;
+    expect(settled({ reward: reward("scored", 0.8, { R_final: 0.8, example: true }) })).toMatchObject({ tag: "example", verdict: words });
+    expect(settled({ reward: reward("scored", 0.8, { R_final: 0.8, example: false }) })).toMatchObject({ tag: null, verdict: "Above your usual engagement rate for X." });
+  });
+
+  it("says when it wasn't compared, and why when it knows", () => {
+    expect(settled({ reward: reward("cold", 0.9) })).toMatchObject({ tag: null, verdict: RESULT_COPY.comparingCold });
+    expect(RESULT_COPY.comparingCold).toBe("Not compared with your usual engagement rate: fewer than 3 of your other posts from around that time were seen 200 times or more.");
+    expect(settled({ reward: reward("quarantined", 0.99) })).toMatchObject({ tag: null, verdict: RESULT_COPY.checking });
+    // One scored when the brand's own posts couldn't be read, whatever it was told then, and an old post read late.
+    for (const tier of ["cold", "quarantined", "scored"] as const) {
+      expect(settled({ reward: reward(tier, 0.9, { usual: undefined, R_final: 0.9 }) })).toMatchObject({ tag: null, verdict: "Not compared with your usual engagement rate." });
+    }
+    expect(settled({ rewardStatus: "late" })).toMatchObject({ tag: null, verdict: "Not compared with your usual engagement rate, as YouGrow read its numbers late." });
+  });
+
+  it("never says too few saw a post that thousands did", () => {
+    const seen = raw(25_000, { likes: 4 });
+    expect(settled({ reward: reward("below", -0.9) }, seen)).toMatchObject({ tag: null, verdict: "Below your usual engagement rate for X." });
+    expect(settled({ reward: reward("quarantined", 0) }, raw(199, { likes: 40 }))).toMatchObject({ tag: "small", verdict: "Vizzy learns from a post once it has been seen 200 times." });
   });
 
   it("before scoring, a settled post says it will be compared", () => {
     const m = raw(900, { likes: 20 });
     const v = postResultView({ post: post(), job: job({ status: "done" }), record: record({ measurement: measurement(m), rewardStatus: "settled" }) });
     expect(v).toMatchObject({ kind: "settled", verdict: RESULT_COPY.comparingSoon });
+  });
+
+  it("says a post read late won't be compared, unless it is too small anyway", () => {
+    const late = (m: ReturnType<typeof raw>) => postResultView({ post: post(), job: job({ status: "done" }), record: record({ measurement: measurement(m), rewardStatus: "late" }) });
+    expect(late(raw(900, { likes: 20 }))).toMatchObject({ kind: "settled", tag: null, verdict: RESULT_COPY.late });
+    expect(late(raw(13))).toMatchObject({ kind: "settled", tag: "small", verdict: RESULT_COPY.smallNote });
   });
 
   it("says why results stopped, keeping any numbers already read", () => {

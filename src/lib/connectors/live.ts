@@ -5,6 +5,7 @@ import { LIVE_HOOKS, LIVE_MANY_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
 import { needsId, needsPage } from "./mcp/result";
 import type { HookFailure, HookInput, LiveHookResult, LiveQuery, LiveRow } from "./handlers/types";
+import type { ConnectorErrorCode } from "./messages";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { cleanPagePath } from "./paths";
 import { lagWords } from "./lag";
@@ -143,6 +144,8 @@ export interface LiveAnswer {
    * left out (its note says so in words): the answer isn't whole. Absent otherwise.
    */
   unpriced?: true;
+  /** Beside unpriced: what went wrong when the account's own currency was asked for, so nobody knows that the provider names none (see LiveHookResult). */
+  currencyFailed?: ConnectorErrorCode;
   /**
    * True when the provider answered in a shape this connector doesn't read, so no number in it was
    * read (see LiveHookResult): the answer isn't whole. Absent otherwise.
@@ -247,6 +250,7 @@ function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: Li
       notes: [...new Set(r.notes)],
       asOf: now.toISOString(),
       ...(r.unpriced ? { unpriced: true as const } : {}),
+      ...(r.currencyFailed ? { currencyFailed: r.currencyFailed } : {}),
       ...(r.unreadShape ? { unreadShape: true as const } : {}),
       ...(r.unreadMeasures?.length ? { unreadMeasures: [...r.unreadMeasures] } : {}),
     },

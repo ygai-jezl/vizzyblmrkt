@@ -141,17 +141,12 @@ class FakeQuery implements QueryLike {
     protected fields?: string[],
   ) {}
 
-  /** A field's value for ordering and cursors; "__name__" is the document id, as in Firestore. */
+  /** A field's value for filters, ordering and cursors: the document id for "__name__", else the field at its path, as in Firestore. */
   private static valueOf(r: Row, field: string): unknown {
-    return field === "__name__" ? r.id : r.data[field];
-  }
-
-  /** A filter's value: the document id for "__name__", else the field at its path. */
-  private static filterValue(r: Row, field: string): unknown {
     return field === "__name__" ? r.id : FakeQuery.atPath(r.data, field);
   }
 
-  /** A filter's field: a dotted name is a path into nested maps, as Firestore reads it. */
+  /** A field by name: a dotted one is a path into nested maps, as Firestore reads it. */
   private static atPath(data: Doc, field: string): unknown {
     if (field in data || !field.includes(".")) return data[field];
     let v: unknown = data;
@@ -224,7 +219,7 @@ class FakeQuery implements QueryLike {
       data,
     }));
     for (const [field, op, value] of this.filters) {
-      rows = rows.filter((r) => matchOp(FakeQuery.filterValue(r, field), op, value));
+      rows = rows.filter((r) => matchOp(FakeQuery.valueOf(r, field), op, value));
     }
     // Real Firestore excludes any document missing an ordered field.
     for (const [field] of this.orders) {
@@ -315,6 +310,12 @@ class FakeCollection extends FakeQuery implements CollectionLike {
     super(store);
   }
 
+  /** firebase-admin's listDocuments: the documents here, and the deleted ones that still have something under them. */
+  async listDocuments(): Promise<DocRefLike[]> {
+    const under = [...this.owner.cols].filter(([name, docs]) => name.startsWith(`${this.colName}/`) && docs.size > 0).map(([name]) => name.slice(this.colName.length + 1).split("/")[0]!);
+    return [...new Set([...this.store.keys(), ...under])].map((id) => this.doc(id));
+  }
+
   doc(id?: string): DocRefLike {
     const store = this.store;
     const owner = this.owner;
@@ -322,15 +323,19 @@ class FakeCollection extends FakeQuery implements CollectionLike {
     const colName = this.colName;
     const vkey = `${colName}::${docId}`;
     const bump = () => owner._bumpVersion(vkey);
+    /** A plain write may be turned down here. One of a transaction's own was asked about when it went in. */
+    const ask = () => owner._ask(`${colName}/${docId}`);
     const ref: VersionedDocRef = {
       id: docId,
       _vkey: vkey,
       async get(): Promise<DocSnapLike> {
         if (owner.getFails?.(colName, docId)) throw Object.assign(new Error(`UNAVAILABLE: get() of ${docId} turned down`), { code: 14 });
         const data = store.get(docId);
-        return { id: docId, exists: store.has(docId), data: () => data };
+        const at = owner.readsAt?.();
+        return { id: docId, exists: store.has(docId), data: () => data, ...(at === undefined ? {} : { readTime: { toMillis: () => at } }) };
       },
       async create(data: Doc) {
+        ask();
         const wait = owner.createWaits?.(colName, docId);
         if (wait) await wait;
         if (owner.createFails?.(colName, docId)) throw Object.assign(new Error(`UNAVAILABLE: create() of ${docId} turned down`), { code: 14 });
@@ -341,10 +346,12 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         bump();
       },
       async set(data: Doc, opts?: { merge?: boolean }) {
+        ask();
         store.set(docId, opts?.merge ? mergeInto(store.get(docId), data) : stripUndefined(data));
         bump();
       },
       async update(data: Doc) {
+        ask();
         const cur = store.get(docId);
         // As Firestore does: NOT_FOUND (gRPC code 5), never a create.
         if (!cur) throw Object.assign(new Error(`NOT_FOUND: update() on missing doc ${docId}`), { code: 5 });
@@ -354,6 +361,7 @@ class FakeCollection extends FakeQuery implements CollectionLike {
         bump();
       },
       async delete() {
+        ask();
         store.delete(docId);
         bump();
       },
@@ -385,6 +393,8 @@ export class FakeFirestore implements FirestoreLike {
    * database turned down (UNAVAILABLE), whenever this says so for its collection and id.
    */
   createFails?: (collection: string, id: string) => boolean;
+  /** TEST HOOK: the time a plain doc get() says the server read it at. Without it, it doesn't say. */
+  readsAt?: () => number;
   /** TEST HOOK: a plain doc get() throws (UNAVAILABLE) whenever this says so for its collection and id. */
   getFails?: (collection: string, id: string) => boolean;
   /**
@@ -392,6 +402,12 @@ export class FakeFirestore implements FirestoreLike {
    * gives for its collection and id before it writes, as a slow regional write.
    */
   createWaits?: (collection: string, id: string) => Promise<void> | null | undefined;
+  /**
+   * TEST HOOK: a write is turned down (UNAVAILABLE) before any of it goes in, whenever this says so.
+   * It is asked once for each plain create, set, update or delete, and once for a whole transaction.
+   */
+  writeFails?: () => boolean;
+  private committing = false;
   /** Commits are serialised, so a commit's conflict check and its writes are atomic (as in Firestore). */
   private commitChain: Promise<void> = Promise.resolve();
 
@@ -422,6 +438,11 @@ export class FakeFirestore implements FirestoreLike {
     this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
   }
 
+  /** @internal: throws when `writeFails` turns this write down. */
+  _ask(what: string): void {
+    if (!this.committing && this.writeFails?.()) throw Object.assign(new Error(`UNAVAILABLE: write of ${what} turned down`), { code: 14 });
+  }
+
   private versionOf(key: string): number {
     return this.versions.get(key) ?? 0;
   }
@@ -449,7 +470,8 @@ export class FakeFirestore implements FirestoreLike {
               "FakeFirestore.runTransaction: txn.get() needs a ref from this fake's collection().doc() (missing _vkey — a wrapper must preserve it)",
             );
           }
-          reads.set(key, this.versionOf(key));
+          // One read twice is held to what it was the first time: a write between the two is a conflict.
+          if (!reads.has(key)) reads.set(key, this.versionOf(key));
           return ref.get();
         },
         create: (ref, data) => void writes.push(() => ref.create(data).then(() => {})),
@@ -474,7 +496,14 @@ export class FakeFirestore implements FirestoreLike {
           lastConflict = Object.assign(new Error("ABORTED: transaction contention"), { code: 10 });
           continue; // re-run the function against fresh state
         }
-        for (const apply of writes) await apply();
+        if (writes.length) this._ask("a transaction");
+        for (const apply of writes) {
+          // Each begins its write before it gives way, so a plain write meanwhile is still asked about.
+          this.committing = true;
+          const going = apply();
+          this.committing = false;
+          await going;
+        }
         if (!this.answerLost || !writes.length) return result;
       } finally {
         release();

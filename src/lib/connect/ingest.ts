@@ -54,8 +54,10 @@ export async function recordDiagnostics(
   const merge = (cur: Omit<ConnectionDiagnostics, "id" | "tenantId">) => {
     const events = { ...cur.observedEvents };
     for (const [name, n] of seen.observedEvents) {
-      if (!events[name] && Object.keys(events).length >= MAX_OBSERVED) continue;
-      events[name] = { count: (events[name]?.count ?? 0) + n, lastAt: seen.now };
+      const was = events[name];
+      if (!was && Object.keys(events).length >= MAX_OBSERVED) continue;
+      // Kept for good, whoever is erased since: results/count.ts counts a brand's number from it.
+      events[name] = { count: (was?.count ?? 0) + n, firstAt: was?.firstAt ?? was?.lastAt ?? seen.now, lastAt: seen.now };
     }
     const traits = { ...cur.observedTraits };
     for (const [key, type] of seen.observedTraits) {

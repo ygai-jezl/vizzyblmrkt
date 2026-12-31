@@ -1,4 +1,5 @@
 import { isBlogFreshnessEnabled, isBlogRefreshEnabled, isBrandMapScaleEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import type { embedForSearch } from "@/lib/agents/embeddings";
 import { tenantMayUse } from "@/lib/plans/brandAccess";
 import { listBrandMapPages } from "@/lib/brandMap/pages";
@@ -15,23 +16,29 @@ import { signalLines } from "@/lib/connectors/signals/words";
 import { readSnapshot } from "@/lib/connectors/snapshots";
 import { safeFetch } from "@/lib/security/ssrf";
 import { forTenant } from "@/lib/tenant";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { updateContentPlanNode } from "@/lib/tenant/workspaceContent";
-import { DERIVED_FRESHNESS_REASONS, type BlogArticleFreshness, type FreshnessClock, type FreshnessReason } from "@/lib/types/contentPlan";
+import type { BlogArticleFreshness, FreshnessClock, FreshnessReason, FreshnessSettled } from "@/lib/types/contentPlan";
 import type { FreshnessDueItem, FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { Tenant } from "@/lib/types/tenant";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import { computeCoverage } from "./coverage";
-import { articleFreshness, assignClock, inNewArticleGrace, nextEvents, OLD_SOURCE_YEARS, oldFigureYears } from "./freshness";
-import { nextDates } from "./dates";
+import { articleFreshness, assignClock, inNewArticleGrace, nextEvents } from "./freshness";
+import { nextDates, utcDay } from "./dates";
 import { fetchSourcePage } from "./research";
 import { inlineLinks } from "./markdown";
+import { changeShows } from "./live";
 import { outlineArticle } from "./outline";
+import { clearRefreshesLeftBehind } from "./freshnessErase";
+import { lookSoonOf } from "./refreshReasons";
+import { notePageSeen } from "./refreshRecords";
+import { readVersions } from "./versions";
 import { lookAtTheirs, type KeepUpDeps } from "./keepUp";
 import { lookAtPress, type NewerSourcesDeps } from "./newerSources";
 import { newerSourceNow, newerSourceReason, settledNewerSource, withNewer } from "./newerSourceReason";
 import { isPublisherRefreshEnabled } from "@/lib/publishers/flags";
+import { copyReasons, foundNow, resting, unsettled } from "./settled";
 import { freshnessReasons, settledTheirPoints, storedReasons, theirNewPointsReason, theirPointsNow, withLook } from "./theirNewPoints";
 
 /**
@@ -64,12 +71,20 @@ export const FRESHNESS_WATCH = {
   PAGE_BEHIND_PER_DAY: 10,
 } as const;
 
-/** Said when a refreshed article's live page doesn't show its new Updated date yet. */
-export const PAGE_BEHIND_SAID = "Your page doesn't show the update yet. Republish it with the new copy and date.";
+/** Said when a refreshed article's live page doesn't show the update yet: its results wait for it (refreshOutcome.ts). */
+export const PAGE_BEHIND_SAID = "Your page doesn't show the update yet. Republish it with the new copy and date. Its results count from then.";
+/** Said when the page shows the new copy, still under its old date. */
+export const PAGE_DATE_BEHIND_SAID = "Your page shows the new copy with its old date. Republish it with the new date.";
 
 export { articlePageKey, bareHost, freshnessWatchId } from "./freshnessPages";
 
 export type LinkState = "ok" | "dead" | "unknown";
+
+interface PageSeen {
+  published: string | null;
+  modified: string | null;
+  text?: string;
+}
 
 export interface FreshnessDeps {
   db?: FirestoreLike;
@@ -83,8 +98,8 @@ export interface FreshnessDeps {
   /** Open questions on each of the given subjects. */
   openQuestions?: (ctx: TenantContext, subjectIds: string[]) => Promise<Map<string, number>>;
   checkLink?: (url: string) => Promise<LinkState>;
-  /** The dates a live page gives itself (null when it can't be read). */
-  pageDates?: (url: string) => Promise<{ published: string | null; modified: string | null } | null>;
+  /** The dates a live page gives itself, and its text (null when it can't be read). */
+  pageDates?: (url: string) => Promise<PageSeen | null>;
   /**
    * Keep up with them for this brand (REFRESH_THEIR_POINTS_ENABLED and its article_refresh and
    * competitor_articles grants; runFreshness works it out). Off or missing: the look is as before.
@@ -105,10 +120,20 @@ export interface FreshnessDeps {
   press?: NewerSourcesDeps["press"];
 }
 
-async function defaultPageDates(url: string): Promise<{ published: string | null; modified: string | null } | null> {
+async function defaultPageDates(url: string): Promise<PageSeen | null> {
   const page = await fetchSourcePage(url);
   if (!page || page.refused) return null;
-  return page.dates ?? { published: null, modified: null };
+  return { ...(page.dates ?? { published: null, modified: null }), text: page.text };
+}
+
+/**
+ * Whether a refreshed article's page shows its change by its words, for a page whose dates don't
+ * say so: against the copy kept just before the refresh. Null when that can't be told.
+ */
+async function wordsShow(ctx: TenantContext, a: LiveArticle, changedAt: string, text: string | undefined, db?: FirestoreLike): Promise<boolean | null> {
+  if (!text) return null;
+  const before = (await readVersions(ctx, a.plan.id, { db }))?.versions.find((v) => v.at <= changedAt);
+  return before ? changeShows(before.body, a.hub.body, text) : null;
 }
 
 async function defaultLosing(ctx: TenantContext, db?: FirestoreLike): Promise<Map<string, string>> {
@@ -203,14 +228,13 @@ function dueRow(a: LiveArticle, f: Pick<FreshnessDueItem, "state" | "reasons" | 
 }
 
 /** Look at one brand's live articles now: their clocks, their states, and the brand's due list. */
-export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refreshClock" | "refreshKeepTesting">, deps: FreshnessDeps & { deadlineMs?: number } = {}): Promise<FreshnessWatchDoc> {
+export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refreshClock" | "refreshKeepTesting" | "ruleNumbers">, deps: FreshnessDeps & { deadlineMs?: number } = {}): Promise<FreshnessWatchDoc> {
   const now = (deps.now ?? (() => new Date()))();
   const db = deps.db;
   const repo = forTenant(ctx, db).freshnessWatch;
   const prior = await repo.getById(freshnessWatchId(ctx.tenantId));
   const today = now.toISOString().slice(0, 10);
   let linksToday = prior?.linksDay === today ? prior.linksToday : 0;
-  let pageBehindReads = 0;
   // An erase that takes Search Console's figures out while this look runs moves the record's count
   // on (freshnessErase.ts). This look read those figures before it, so from then on it writes none.
   // A read that fails can't tell, so that article gets none either.
@@ -228,6 +252,11 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   };
 
   const articles = await liveArticles(ctx, db);
+  // Refreshed articles whose page doesn't show it yet, the next few each day, so every one gets its
+  // turn, however many can't be read.
+  const behind = isBlogRefreshEnabled() ? articles.filter((a) => a.url && a.hub.blog?.dates?.updated?.source === "change").map((a) => a.plan.id).sort() : [];
+  const turn = behind.length ? (Math.floor(now.getTime() / DAY_MS) * FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY) % behind.length : 0;
+  const toReadAgain = new Set([...behind.slice(turn), ...behind.slice(0, turn)].slice(0, FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY));
   const subjects = [...new Set(articles.map((a) => a.plan.blog?.subjectId).filter((s): s is string => Boolean(s)))];
 
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): once at the start of a look, what competitors
@@ -282,6 +311,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     (deps.openQuestions ?? ((c, ids) => defaultOpenQuestions(c, ids, db)))(ctx, subjects).catch(() => new Map<string, number>()),
   ]);
   const checkLink = deps.checkLink ?? checkLinkState;
+  // The reasons this brand moved to look soon: they make no article due by themselves.
+  const lookSoon = lookSoonOf(tenant);
 
   // The clocks each subject already has, so a new article's clock keeps each subject mixed.
   const clocksBySubject = new Map<string, Partial<Record<FreshnessClock, number>>>();
@@ -299,9 +330,12 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
   const due: FreshnessDueItem[] = [];
   // Every live article's page, whether this tick reaches it or not.
   const pages: FreshnessWatchDoc["pages"] = articles
-    .flatMap((a) => (a.key ? [{ key: a.key, planId: a.plan.id, workspaceId: a.plan.workspaceId }] : []))
+    .flatMap((a) => {
+      const dates = a.hub.blog?.dates;
+      const since = dates?.published ? { since: utcDay(dates.published.at) } : {};
+      return a.key ? [{ key: a.key, planId: a.plan.id, workspaceId: a.plan.workspaceId, ...since, updatedOn: dates?.updated?.source === "page" ? utcDay(dates.updated.at) : null }] : [];
+    })
     .slice(0, FRESHNESS_WATCH.MAX_PAGES);
-  const year = now.getUTCFullYear();
 
   // A look its tick's time cut short goes on where it stopped, unless it began over a day ago.
   const started = prior?.lookStartedAt ?? null;
@@ -361,23 +395,31 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     // Search Console's figures only while no erase took them out since this look began, checked
     // just before they are written.
     const searchConsole = Boolean(a.key && (losing.has(a.key) || reach.has(a.key))) && !(await erasedSinceStart());
-    const signals: FreshnessReason[] = [];
-    if (searchConsole && losing.has(a.key!)) signals.push({ kind: "losing_clicks", detail: losing.get(a.key!)!.slice(0, 200), hard: true });
-    if (deadLinks.length) signals.push({ kind: "dead_link", detail: `${deadLinks.length} link${deadLinks.length === 1 ? "" : "s"} no longer open${deadLinks.length === 1 ? "s" : ""}`, hard: true });
     // A new or just updated article: its figures and sources were chosen days ago (NEW_ARTICLE_GRACE_DAYS).
     const settling = inNewArticleGrace({ publishedAt: a.hub.blog?.dates?.published?.at ?? null, updatedAt: a.hub.blog?.dates?.updated?.at ?? null }, now);
-    const oldYears = settling ? [] : oldFigureYears(a.hub.body, now);
-    if (oldYears.length) signals.push({ kind: "old_figure", detail: `A figure from ${oldYears.join(", ")}`, hard: true });
-    if (searchConsole && reach.has(a.key!)) signals.push({ kind: "within_reach", detail: reach.get(a.key!)!.slice(0, 200), hard: false });
-    const oldSources = settling ? [] : (a.plan.blog?.sources ?? []).filter((s) => s.year !== null && s.year <= year - OLD_SOURCE_YEARS);
-    if (oldSources.length) signals.push({ kind: "old_source", detail: `Cites ${oldSources.length} source${oldSources.length === 1 ? "" : "s"} from ${Math.min(...oldSources.map((s) => s.year!))} or earlier`, hard: false });
+    const found = foundNow({ body: settling ? "" : a.hub.body, sources: settling ? [] : (a.plan.blog?.sources ?? []), dates: a.hub.blog?.dates, deadLinks }, now);
     // New questions: open ones on its subject past the count when its clock started (set at the first look after).
     const openNow = subject && open.has(subject) ? open.get(subject)! : null;
     const openAtStart = stored?.openAtStart ?? openNow;
-    const newOnes = openNow !== null && openAtStart !== null ? openNow - openAtStart : 0;
-    if (newOnes >= FRESHNESS_WATCH.OPEN_QUESTIONS) signals.push({ kind: "new_questions", detail: `${newOnes} new questions on its subject that no live page answers`, hard: false });
-    const pageDates = a.hub.blog?.dates?.page;
-    if (pageDates && !pageDates.published && !pageDates.modified) signals.push({ kind: "no_page_date", detail: "Your page shows no date", hard: false });
+    /** Its reasons from numbers, its own copy and its subject, leaving out what a check settled (./settled.ts). */
+    const counted = (settled: FreshnessSettled | undefined, startedWith: number | null): FreshnessReason[] => {
+      const copy = copyReasons(unsettled(found, settled));
+      const losingNow = searchConsole && losing.has(a.key!) && !resting(settled?.losingAt, now);
+      const reachNow = searchConsole && reach.has(a.key!) && !resting(settled?.reachAt, now);
+      const newOnes = openNow !== null && startedWith !== null ? openNow - startedWith : 0;
+      return [
+        ...(losingNow ? [{ kind: "losing_clicks" as const, detail: losing.get(a.key!)!.slice(0, 200), hard: true }] : []),
+        ...copy.deadLink,
+        ...copy.oldFigure,
+        ...(reachNow ? [{ kind: "within_reach" as const, detail: reach.get(a.key!)!.slice(0, 200), hard: false }] : []),
+        ...copy.oldSource,
+        ...(newOnes >= FRESHNESS_WATCH.OPEN_QUESTIONS ? [{ kind: "new_questions" as const, detail: `${newOnes} new questions on its subject that no live page answers`, hard: false }] : []),
+        ...copy.noPageDate,
+      ];
+    };
+    const signals = counted(stored?.settled, openAtStart);
+    /** Reasons to put right on the page itself: a check never settles them. */
+    const onPage: FreshnessReason[] = [];
     // A competitor article covers points this one doesn't (REFRESH_THEIR_POINTS_ENABLED): worked out from
     // its record, let go once the article is updated after it was raised, and never stored in its reasons.
     // Off (or without both grants), a record keeps its field, with nothing raised: nothing depends on a sweep wiping it.
@@ -391,19 +433,30 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
     if (newer) signals.push(newer);
 
     let dates = a.hub.blog!.dates!;
-    // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day.
-    if (isBlogRefreshEnabled() && dates.updated?.source === "change" && a.url && pageBehindReads < FRESHNESS_WATCH.PAGE_BEHIND_PER_DAY) {
-      pageBehindReads += 1;
-      const read = await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null);
-      if (read) {
+    // A refresh moved Updated (BLOG_REFRESH_ENABLED): read the page again until it shows that day. What
+    // it shows today is kept for the refresh's result, by its date or, when that doesn't say, its words.
+    if (behind.includes(a.plan.id) && dates.updated && a.url) {
+      const read = toReadAgain.has(a.plan.id) ? await (deps.pageDates ?? defaultPageDates)(a.url).catch(() => null) : null;
+      // Not read today: what its page showed the last time still stands.
+      if (!read) onPage.push(...(stored?.reasons ?? []).filter((r) => r.kind === "page_behind"));
+      else {
         const next = nextDates(dates, { page: read, now });
-        if (next.updated?.source === "change") signals.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
-        await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, { setDates: (current) => (current ? nextDates(current, { page: read, now }) : current) }).catch(() => null);
-        dates = next;
+        const dated = next.updated?.source !== "change";
+        const shows = dated || (await wordsShow(ctx, a, dates.updated.at, read.text, db));
+        // A page with no date of its own whose words can't be told says nothing either way.
+        const seen = shows ? ("new" as const) : shows === false || read.modified ? ("old" as const) : null;
+        // Kept before its dates, which stop it being read again: one that couldn't be is tried tomorrow.
+        const kept = !seen || (await notePageSeen(ctx, a.plan.id, { at: now, shows: seen }, { db }));
+        if (!shows) onPage.push({ kind: "page_behind", detail: PAGE_BEHIND_SAID, hard: false });
+        else if (!dated && read.modified) onPage.push({ kind: "page_behind", detail: PAGE_DATE_BEHIND_SAID, hard: false });
+        if (kept) {
+          await updateContentPlanNode(ctx, a.plan.workspaceId, a.plan.id, a.hub.id, { made: { unstamped: "dates_only" } }, db, { setDates: (current) => (current ? nextDates(current, { page: read, now }) : current) }).catch(() => null);
+          dates = next;
+        }
       }
     }
     const state = articleFreshness(
-      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals },
+      { publishedAt: dates.published?.at ?? null, updatedAt: dates.updated?.at ?? null, checkedAt: stored?.checkedAt ?? null, clockDays: clock.clockDays, signals: [...signals, ...onPage], lookSoon },
       now,
     );
     if (!state) continue;
@@ -439,13 +492,15 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
           // A check restarts the clock, so the next look counts open questions afresh.
           openAtStart: checkedMeanwhile ? (current?.openAtStart ?? null) : next.openAtStart,
           events: current && current.events.length > (stored?.events.length ?? 0) ? current.events : next.events,
+          // Never this pass's copy: an erase of Search Console's numbers takes settled days out and leaves no other trace here.
+          ...(current?.settled ? { settled: current.settled } : {}),
         };
-        // Keeping up with them and newer sources: a check, a review or an applied refresh meanwhile (a new event,
-        // or a check) let go of what was raised, and its record wins, so a raise this pass read is never written back.
-        // The state is worked out again from it, so neither is the due it made.
+        // A check, a review or an applied refresh meanwhile (a new event, or a check) settled what this pass read,
+        // and let go of what keeping up with them and newer sources raised. Its record wins: the state is worked
+        // out again from it, so nothing it answered is written back, and neither is the due that made.
         const lastEvent = (f: BlogArticleFreshness | undefined) => f?.events.at(-1)?.at ?? null;
         const changedMeanwhile = Boolean(current && (checkedMeanwhile || lastEvent(current) !== lastEvent(stored)));
-        if (!current || !changedMeanwhile || !(current.theirPoints || theirPoints || current.newerSource || newerSource)) {
+        if (!current || !changedMeanwhile) {
           written = state;
           return out;
         }
@@ -459,7 +514,8 @@ export async function sweepBrand(ctx: TenantContext, tenant: Pick<Tenant, "refre
             updatedAt: node.blog?.dates?.updated?.at ?? null,
             checkedAt: current.checkedAt,
             clockDays: clock.clockDays,
-            signals: [...signals.filter((r) => !DERIVED_FRESHNESS_REASONS.has(r.kind)), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : [])],
+            signals: [...counted(current.settled, current.openAtStart ?? openNow), ...(raisedNow ? [raisedNow] : []), ...(newerRaisedNow ? [newerRaisedNow] : []), ...onPage],
+            lookSoon,
           },
           now,
         );
@@ -537,11 +593,10 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
   const result: FreshnessResult = { brands: 0, articles: 0, due: 0 };
   if (!isBlogFreshnessEnabled()) return result;
   const now = (deps.now ?? (() => new Date()))();
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   const queue: Array<{ t: Tenant; ctx: TenantContext; at: number }> = [];
   for (const t of tenants) {
     if (opts.deadlineMs - Date.now() < FRESHNESS_WATCH.MIN_LEFT_MS) break;
-    if (t.status === "suspended") continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       const prior = await forTenant(ctx, deps.db).freshnessWatch.getById(freshnessWatchId(t.id));
@@ -567,6 +622,14 @@ export async function runFreshness(opts: { deadlineMs: number }, deps: Freshness
       if (isBlogRefreshEnabled() && !doc.lookStartedAt) {
         const { measureOutcomes } = await import("./refreshOutcome");
         await measureOutcomes(ctx, { db: deps.db, now: deps.now }).catch(() => 0);
+        await clearRefreshesLeftBehind(ctx, { db: deps.db, deadlineMs: opts.deadlineMs }).catch(() => 0);
+      }
+      // What each article got from Google, added up before its daily rows go (RULE_RESULTS_KEPT_ENABLED).
+      if (isRuleResultsKeptEnabled() && !doc.lookStartedAt) {
+        const { addArticleResults } = await import("./articleResults");
+        await addArticleResults(ctx, { db: deps.db, now: deps.now, deadlineMs: opts.deadlineMs - FRESHNESS_WATCH.MIN_LEFT_MS }).catch((err) =>
+          console.warn(`[article results] ${t.id} waits for tomorrow:`, err instanceof Error ? err.message.slice(0, 160) : "error"),
+        );
       }
       result.articles += doc.counts.fresh + doc.counts.soon + doc.counts.due;
       result.due += doc.counts.due;

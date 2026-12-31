@@ -27,7 +27,7 @@ import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITL
 import { dayMonth } from "@/lib/nextUp/chipText";
 import { BAR_BEAT, BAR_BEAT_NOBODY, BAR_TITLE, barFrom, barLines } from "@/lib/competitors/barView";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
-import { evidenceItems, isFreshOutline } from "@/lib/content/blog/outlineEvidence";
+import { evidenceItems, outlineIsOld } from "@/lib/content/blog/outlineEvidence";
 import {
   editOf,
   MAX_OUTLINE_SECTIONS,
@@ -41,6 +41,8 @@ import {
   OUTLINE_MAKING,
   OUTLINE_NEEDS,
   OUTLINE_REPLACES,
+  OUTLINE_SKILL_CHANGED,
+  OUTLINE_SKILL_REFUSED,
   OUTLINE_STALE,
   OUTLINE_TITLE,
   OUTLINE_WRITE,
@@ -1384,7 +1386,7 @@ export function OutlineBox({ brief, controls, press, busy, note }: { brief: Blog
   const [editing, setEditing] = useState(false);
   const { outline } = brief;
   const items = evidenceItems(brief, controls.proofAssets, { press, figures: controls.figures });
-  const fresh = isFreshOutline(brief);
+  const old = outlineIsOld(brief, controls.skills);
   const question = outlineQuestion(brief);
   const missing = outline ? outlineMissing(outline) : "";
   const act = !controls.held && !(editing && outline);
@@ -1434,14 +1436,14 @@ export function OutlineBox({ brief, controls, press, busy, note }: { brief: Blog
               <b className="font-medium">Would make it stronger:</b> {missing}
             </p>
           ) : null}
-          {fresh ? null : <p className={HINT}>{OUTLINE_STALE}</p>}
+          {old ? <p className={HINT}>{old === "refused" ? OUTLINE_SKILL_REFUSED : old === "changed" ? OUTLINE_SKILL_CHANGED : OUTLINE_STALE}</p> : null}
           {outline.by === "person" && !controls.held ? <p className={HINT}>{OUTLINE_REPLACES}</p> : null}
         </>
       )}
       {controls.held ? <p className={HINT}>{OUTLINE_HELD}</p> : null}
       {act ? (
         <div className="flex flex-wrap items-center gap-2">
-          {outline && fresh ? (
+          {outline && !old ? (
             <button type="button" onClick={controls.onWrite} className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900">
               {OUTLINE_WRITE}
             </button>

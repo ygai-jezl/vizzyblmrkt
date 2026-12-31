@@ -97,6 +97,22 @@ describe("what Vizzy is told is on", () => {
     expect(await skillsRevFor(A, deps)).toBeUndefined();
   });
 
+  it("names the jobs whose writers read skills themselves only while they do, and Vizzy reads the list again when that changes", async () => {
+    await make("One");
+    const before = await skillsRevFor(A, deps);
+    expect((await agentListSkills(A, deps)).body).not.toHaveProperty("writers");
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "true");
+    const { body } = await agentListSkills(A, deps);
+    expect(body.writers).toEqual(["articles", "posts", "newsletters", "emails", "investors"]);
+    expect(body.rev).toBe(await skillsRevFor(A, deps));
+    expect(body.rev).not.toBe(before);
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "false");
+    expect(await skillsRevFor(A, deps)).toBe(before);
+    // A brand with no skill on hears nothing of writers.
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "true");
+    expect(await skillsRevFor(B, deps)).toBe("");
+  });
+
   it("says when it couldn't read them, and nothing for a brand without skills", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     // As brandCanUse does for a feature kept for granted brands: a failed read answers no.

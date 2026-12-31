@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import { api, errorText } from "../connect/api";
 import { Banner, Button, Field, Section, inputClass } from "../connect/ui";
+import type { JourneySkills } from "@/lib/types/brandSkill";
 
 /**
  * Rebuild the draft from a template with fresh, on-brand copy — the same
@@ -18,13 +19,17 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function GeneratePanel({
   journeyId,
   after = null,
+  notSkills = [],
   onDone,
   onCancel,
 }: {
   journeyId: string;
   /** The journey this one continues from (journey links), as saved. */
   after?: { name: string; timeline: { text: string } | null } | null;
-  onDone: (notes: string[]) => void;
+  /** Skills someone said aren't for this journey (BRAND_SKILLS_WRITERS_ENABLED). */
+  notSkills?: readonly string[];
+  /** What was kept as it was, and the brand's skills the emails followed. */
+  onDone: (notes: string[], skills: JourneySkills | null) => void;
   onCancel: () => void;
 }) {
   const [brief, setBrief] = useState("");
@@ -42,14 +47,14 @@ export function GeneratePanel({
     if (!window.confirm("Replace the current draft with a freshly generated one? The published version isn't affected.")) return;
     setBusy(true);
     setErr(null);
-    const r = await api<{ notes: string[] }>(`/api/admin/lifecycle/journeys/${journeyId}/generate`, {
+    const r = await api<{ notes: string[]; skills?: JourneySkills }>(`/api/admin/lifecycle/journeys/${journeyId}/generate`, {
       method: "POST",
       // A follow-on keeps the send window of the journey before it.
-      body: JSON.stringify({ brief, options: after ? { emails, gapDays } : { days, reminders, education, sendDays, sendTime } }),
+      body: JSON.stringify({ brief, ...(notSkills.length ? { notSkills } : {}), options: after ? { emails, gapDays } : { days, reminders, education, sendDays, sendTime } }),
     });
     setBusy(false);
     if (!r.ok) return setErr(errorText(r.data));
-    onDone(r.data.notes ?? []);
+    onDone(r.data.notes ?? [], r.data.skills ?? null);
   };
 
   if (after) {

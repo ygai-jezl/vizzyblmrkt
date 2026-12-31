@@ -161,7 +161,8 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
             </li>
             <li>
               Press <strong>{PAGE_ADDRESS_WORDS.copyTag}</strong> and put the tag in the head of the home page at that address. In a
-              builder, ask its AI chat to add the tag to the head of the page, for example in index.html.
+              builder, ask its AI chat to add the tag to the head of the page, for example in index.html. If that address sends visitors
+              on to another page, such as a sign in page, put the tag in the head of every page.
             </li>
             <li>Publish, so the live page carries the tag.</li>
             <li>
@@ -170,7 +171,9 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
             </li>
           </Steps>
           <UL>
-            <li>YouGrow reads only the home page at that address, and only to find the tag. It keeps none of the page&apos;s words.</li>
+            <li>
+              YouGrow reads only the page that address sends, and only to find the tag. It keeps none of the page&apos;s words.
+            </li>
             <li>The tag only counts in the page&apos;s head, as it is sent before any script runs.</li>
             <li>
               We look for the tag once a week. Leave it in place: if it is missing two weeks running, pages there stop taking sign-ups
@@ -186,9 +189,21 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
             rows={[
               [PAGE_ADDRESS_WORDS.results.not_in_head, <>Move the tag into the head of the page, publish, then check again.</>],
               [PAGE_ADDRESS_WORDS.results.missing, <>The live page doesn&apos;t carry the tag yet. Publish after adding it.</>],
-              [PAGE_ADDRESS_WORDS.results.unreachable, <>Open the address in a browser. It must be published and open to anyone.</>],
+              [
+                PAGE_ADDRESS_WORDS.results.unreachable,
+                <>
+                  Open the address in a browser. It must be published and open to anyone. If it takes you to your own domain,{" "}
+                  <Open href="#domain">verify that domain</Open> instead.
+                </>,
+              ],
               [PAGE_ADDRESS_WORDS.results.taken, <>Someone else proved this address first. Ask whoever runs your YouGrow if it should be yours.</>],
-              [PAGE_ADDRESS_WORDS.dropped.tag_gone, <>Put the tag back in the head of the home page, publish, then press Check.</>],
+              [
+                PAGE_ADDRESS_WORDS.dropped.tag_gone,
+                <>
+                  Put the tag back in the head of the home page, or of every page if the home page sends visitors on, publish, then press
+                  Check.
+                </>,
+              ],
             ]}
           />
         </>

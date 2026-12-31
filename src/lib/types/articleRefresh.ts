@@ -1,4 +1,4 @@
-import type { BlogArticleDates, BlogArticleMeta } from "./contentPlan";
+import type { BlogArticleDates, BlogArticleMeta, FreshnessReasonKind } from "./contentPlan";
 
 /**
  * Article refresh (BLOG_REFRESH_ENABLED): an article's earlier versions, its review, and the record
@@ -154,6 +154,13 @@ export interface ReviewProposal {
   source: { url: string; title: string; publisher: string; year: number | null; fact: string } | null;
 }
 
+/**
+ * The reasons that make an article due by themselves and that a team may find it can leave a while:
+ * what a person did about each is kept (RULE_RESULTS_KEPT_ENABLED). A dead link is never one of them.
+ */
+export const REFRESH_DUE_REASONS = ["losing_clicks", "old_figure", "their_new_points", "newer_source"] as const satisfies readonly FreshnessReasonKind[];
+export type RefreshDueReason = (typeof REFRESH_DUE_REASONS)[number];
+
 export interface ArticleReviewDoc {
   id: string;
   tenantId: string;
@@ -185,6 +192,8 @@ export interface ArticleReviewDoc {
     reasons: string[];
     dueAt: string | null;
     waitedDays: number | null;
+    /** Which of REFRESH_DUE_REASONS it was due for, by name (RULE_RESULTS_KEPT_ENABLED). */
+    due?: RefreshDueReason[];
     /** The brand map question it was started for (Next up's "Add to that article"), when it was. */
     question?: { id: string; text: string } | null;
   };
@@ -233,6 +242,7 @@ export interface RefreshRecord {
     arm: "test" | "fixed" | null;
     state: "fresh" | "soon" | "due" | null;
     reasons: string[];
+    due?: RefreshDueReason[];
     dueAt: string | null;
     waitedDays: number | null;
     liveUrl: string | null;
@@ -240,8 +250,16 @@ export interface RefreshRecord {
   proposal: { count: number; kinds: Partial<Record<ProposalKind, number>>; at: string } | null;
   decision: { outcome: "applied" | "nothing" | "dismissed" | "stopped" | "failed"; accepted: number; real: boolean; at: string; byUid: string | null } | null;
   cost: { searches: number; tokens: number; cents: number } | null;
-  /** Search Console 28 days before and after the decision, beside the brand's articles left alone. */
+  /**
+   * When the live page changed, as the daily look saw it: the last day it still showed the old copy
+   * and the first day it showed the new. Missing until a look has read the page since the change.
+   */
+  page?: { oldOn: string | null; newOn: string | null };
+  /** Restore took the change out before the live page showed it, so it has no result. */
+  undone?: boolean;
+  /** Search Console's 28 days before and after the live page changed, beside the brand's articles left alone. */
   outcome: {
+    /** False: nothing read its page, or the days it needs were gone by the time they could be. */
     searchConsole: boolean;
     before: PageWindow | null;
     after: PageWindow | null;
@@ -250,5 +268,13 @@ export interface RefreshRecord {
     /** Clicks after against before, beside the control's change: 0.12 = 12% better. Null: can't say. */
     lift: number | null;
     measuredAt: string;
+    /**
+     * How it was measured. 2 counts from the day the live page changed, beside only articles live
+     * and left alone the whole time. Missing: before that, so it is measured again, and counts
+     * for nothing until it is.
+     */
+    way?: 2;
+    /** The Search Console connection its clicks came from, and the site it read then, so Disconnect takes them away. */
+    from?: { connectionId: string; gen: number };
   } | null;
 }

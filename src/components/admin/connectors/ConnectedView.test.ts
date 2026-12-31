@@ -319,6 +319,18 @@ describe("Connected's panel stays on the connection acted on", () => {
     expect(textOf(render({ connections: [{ ...CF, label: "acme.example" }] }))).toContain("Cloudflare · acme.example Needs attention");
   });
 
+  it("says what the brand's one number needs of who can read it, on the tool it is counted from alone (BRAND_RESULT_ENABLED)", () => {
+    const note = CONNECTED_COPY.oneNumber;
+    const [on, off, other] = [render({ selected: SC.id, numberFrom: SC.id }), render({ selected: SC.id }), render({ selected: CF.id, numberFrom: SC.id })].map(textOf);
+    // Under the two boxes it is about.
+    expect(on).toContain(`${CONNECTED_COPY.members} ${CONNECTED_COPY.vizzy} ${note}`);
+    expect(off).not.toContain(note);
+    expect(other).not.toContain(note);
+    // A member can't change who reads it, so isn't told.
+    expect(textOf(render({ isAdmin: false, selected: SC.id, numberFrom: SC.id }))).not.toContain(note);
+    expect([...dashesIn(note), ...aiTellsIn(note)]).toEqual([]);
+  });
+
   it("never offers members a tool that finds investors: only Vizzy, for an admin, and only where Vizzy reads connected data", () => {
     const fm = connectionView({ connectorId: "fund-momentum", connectorName: "Fund Momentum", label: "Fund Momentum", gives: "firms", details: { account: "fund-momentum" } });
     const on = textOf(render({ connections: [fm], chat: true }));

@@ -468,8 +468,9 @@ export const LifecycleJourneySchema = z.object({
    * Product sign-up journeys (LIFECYCLE_GO_LIVE_SWEEP): enrolling the people who
    * signed up inside the window once the journey can first email everyone (its
    * mode or the environment's ceiling rose to live). Resumable: the cursor is the
-   * `lastSeenAt` reached. Cleared when it drops below live, so the next go-live
-   * sweeps again.
+   * `lastSeenAt` reached, and `from` how far back it looks, set as it begins. Cleared
+   * when it drops below live, so the next go-live sweeps again, and when it is turned
+   * on after a pause, its own or its product's. A sign-up that meets a full day begins it again.
    */
   goLiveSweep: z
     .object({
@@ -477,9 +478,16 @@ export const LifecycleJourneySchema = z.object({
       cursor: z.string().nullable(),
       enrolled: z.number().int().nonnegative(),
       updatedAt: z.string(),
+      from: z.string().optional(),
     })
     .nullable()
     .optional(),
+  /**
+   * A launch's waitlist journey that was paused with its launch, or with its brand (stopped and
+   * started again): turning the launch's welcome emails on turns it on too (src/lib/journey/service.ts).
+   * Any other change of status clears it, so one somebody paused on its own page stays paused.
+   */
+  pausedWithLaunch: z.boolean().nullable().optional(),
   /**
    * Journeys that start when a date passes (LIFECYCLE_DATE_START): today's check of the
    * product's people. `day` is the UTC day it's for; resumable across ticks (the cursor is the
@@ -502,7 +510,8 @@ export const LifecycleJourneySchema = z.object({
   /**
    * Waitlist journeys: enrolling the launch's existing signups on the first
    * publish (a launch that never ran on the original engine). Resumable: the
-   * cursor is the last signup id enrolled.
+   * cursor is the last signup id enrolled. With `since`, only whoever joined after
+   * that: a launch moved here again, whose people got no emails in between.
    */
   backfill: z
     .object({
@@ -510,6 +519,7 @@ export const LifecycleJourneySchema = z.object({
       cursor: z.string().nullable(),
       enrolled: z.number().int().nonnegative(),
       updatedAt: z.string(),
+      since: z.string().nullable().optional(),
     })
     .nullable()
     .optional(),
@@ -578,6 +588,13 @@ export const SentItemSchema = z.object({
   line: z.string().max(400).optional(),
   /** Whether this email asked for opens and clicks, so "not opened" is never said of one that couldn't tell. */
   tracked: z.object({ opens: z.boolean(), clicks: z.boolean() }).optional(),
+  /**
+   * What YouGrow chose for it (RULE_RESULTS_KEPT_ENABLED): the hour it went, 0 to 23 in the zone its
+   * send window is kept in, and the product's insight it carried, by id. Read leniently: neither
+   * is ever a reason to refuse a person's place in a journey.
+   */
+  hour: z.number().int().min(0).max(23).optional().catch(undefined),
+  insightId: z.string().optional().catch(undefined),
 });
 export type SentItem = z.infer<typeof SentItemSchema>;
 

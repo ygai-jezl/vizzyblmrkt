@@ -82,5 +82,9 @@ export async function deleteWorkspace(
 
   // 6. The workspace doc.
   await forTenant(ctx).workspaces.delete(workspaceId);
+
+  // 7. What Google showed for its articles (none unless RULE_RESULTS_KEPT_ENABLED kept any), last:
+  // the daily look adds none once the workspace is gone (articleResults.ts).
+  await forTenant(ctx).articleResults.deleteWhere([["workspaceId", "==", workspaceId]]).catch(() => 0);
   return true;
 }

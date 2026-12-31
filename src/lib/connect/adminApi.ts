@@ -40,6 +40,7 @@ import {
 } from "./sandbox";
 import { zodReason } from "./protocol";
 import { ENTITY_ID_RE } from "./v2/contract";
+import { lookAgain } from "@/lib/lifecycle/goLive";
 import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
@@ -163,7 +164,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
   // The brand's one newsletter holds the section's heading now (Work task 57; null with its switch off).
   const newsletter = whatsNew && conn.kind === "custom" ? await productNewsletterOf(ctx, conn.id, db).catch(() => null) : null;
   // What we can say: a live product, never a sandbox or a staging copy, whose people aren't real use.
-  // One that was live keeps the tab while the brand has a figure from it to take back.
+  // One that was live keeps the tab while the brand has a figure from it to take back, or an article still states one.
   const figures = isBrandFiguresEnabled() && conn.kind === "custom" && (liveProductConnections([conn]).length > 0 || (await holdsFigures(ctx, conn.id, { db }).catch(() => true)));
   return ok({
     connection: publicConnection(conn),
@@ -320,6 +321,8 @@ export async function patchConnection(
       : {}),
     updatedAt: new Date().toISOString(),
   };
+  // First, so that a Resume that fails half way can be pressed again.
+  if (conn.status === "paused" && p.status === "active") await lookAgain(ctx, id, db);
   if (!p.catalog) {
     await forTenant(ctx, db).productConnections.update(id, patch);
     invalidateConnectionCaches(conn.keyId, ctx.tenantId, id);

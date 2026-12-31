@@ -1,8 +1,9 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
-import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskUiEnabled } from "@/lib/brandMap/flags";
+import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskUiEnabled, isRefreshReasonLearningEnabled } from "@/lib/brandMap/flags";
 import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
+import { REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isAutopilotEnabled, isNextUpEnabled, isNextUpKeepUpEnabled, isNextUpRepeatsEnabled } from "@/lib/autopilot/flags";
@@ -13,6 +14,8 @@ import { HOW_IT_WENT_WORDS, STRATEGY_ERRORS } from "@/components/admin/brand-kit
 import { REST_TEXT } from "@/lib/brandStrategy/monthRules";
 import { OUTCOME_WORDS } from "@/lib/metrics/outcomes";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { RESULT_WORDS } from "@/lib/results/words";
 import { NOT_NOW_LABEL, NOT_NOW_REASONS } from "@/lib/types/brandStrategy";
 import { isContentPlanActionsEnabled, isContentStrategyUiEnabled } from "@/lib/contentStrategy/flags";
 import {
@@ -47,7 +50,7 @@ const SHARE_LINE = OUTCOME_WORDS.missing({ kind: "search", state: "not_shared", 
 /** Not now's reasons, as the picker says them: "Not a priority, Already doing it, The numbers are wrong or Other". */
 const NOT_NOW_WORDS = `${NOT_NOW_REASONS.slice(0, -1).map((r) => NOT_NOW_LABEL[r]).join(", ")} or ${NOT_NOW_LABEL[NOT_NOW_REASONS.at(-1)!]}`;
 
-export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled() }: HelpBodyProps = {}) {
+export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled() }: HelpBodyProps = {}) {
   // Linked from Review and Connected data whenever signals are on; at any size the questions wait here.
   // The How to drawer passes the server's switches: it can't read them itself.
   const fromSearches = connectorSignals;
@@ -251,8 +254,15 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               or <strong>No</strong> so it isn&apos;t proposed again.
             </li>
             <li>
-              Under <strong>The quarter&apos;s goal</strong>, press <strong>Edit</strong> to say the goal and how you&apos;ll
-              know. It starts from what you told Vizzy you want first.
+              Under <strong>The quarter&apos;s goal</strong>, press <strong>Edit</strong> to say the goal
+              {brandResult ? "" : " and how you'll know"}. It starts from what you told Vizzy you want first.
+              {brandResult ? (
+                <>
+                  {" "}
+                  <strong>{RESULT_WORDS.goalKnow}</strong> is the one number you pick on Insights (
+                  <Open href="/help/see-what-moved">See what moved</Open>).
+                </>
+              ) : null}
             </li>
             <li>
               Press <strong>Approve strategy</strong>. Your focus situations get their star on Buying situations, and Next up
@@ -587,10 +597,18 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
           {isBlogRefreshUiEnabled() ? (
             <P>
               Under <strong>Refresh clock</strong>, <strong>Which clock works</strong> shows each clock&apos;s refreshes: how
-              many changed nothing, how many changes were accepted, what a review cost, and the change in Google clicks 28 days
-              after, against your articles left alone. It says too early until a clock has 8 refreshes with results, and then
+              many changed nothing, how many changes were accepted, what a review cost, and the change in Google clicks over
+              the 28 days after your live page showed the refresh, against your articles that were live and left alone all that
+              time. It says too early until a clock has 8 refreshes with results, and then
               gives a range, never one number. Once all three have 8, it suggests the clock that gains the most clicks for what
               reviews cost; an admin can use it, and a tenth of new articles keep testing.
+            </P>
+          ) : null}
+          {refreshReasons ? (
+            <P>
+              <strong>Refresh clock</strong> also says, under <strong>{REASON_WORDS.heading}</strong>, when articles due for one reason
+              mostly needed no change, and which reasons an admin moved to look soon (
+              <Open href="/help/write-and-schedule#freshness">Article freshness</Open>).
             </P>
           ) : null}
           {isNextUpRepeatsEnabled() ? (

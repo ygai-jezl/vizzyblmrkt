@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { CountBuffer } from "@/lib/loops/count";
 import { rootOf, withRoot } from "@/lib/loops/made";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import type { Made } from "@/lib/types/loopStamp";
-import { claimLifecycleSend, forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
+import { claimLifecycleSend, forTenant, getTenantById, isStoppedBrand, listAllTenants, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import type { ConsentBasis, ProductConnection } from "@/lib/types/productConnection";
@@ -28,9 +29,10 @@ import type { ConsentInputs } from "@/lib/email/consentCheck";
 import { countSendUnrecorded, sendMetadata } from "@/lib/email/sends";
 import { lifecycleUnsubscribeLinks, resolvePrivacyUrl } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
-import { enrolmentSendMetadata } from "@/lib/email/mandrillWebhook";
+import { METADATA_LIMIT_BYTES, enrolmentSendMetadata, metadataBytes } from "@/lib/email/mandrillWebhook";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import type { AiDraft } from "@/lib/types/lifecycle";
 import type { Translation } from "@/lib/types/translation";
 import { emailVersionFor, versionLanguage, type EmailVersion } from "@/lib/i18n/emailVersion";
@@ -39,7 +41,7 @@ import { normalizeLocale, DEFAULT_LOCALE } from "@/lib/i18n/locale";
 import { translationIdOf } from "@/lib/types/translation";
 import { decideNext, type Decision, type WalkResult, type WalkState } from "./planner";
 import { nextNodeId } from "./graph";
-import { nextWindowAt } from "./sendWindow";
+import { localHour, nextWindowAt } from "./sendWindow";
 import { renderLifecycleEmail, usesWhatsNewBlock, type RenderedEmail } from "./render";
 import { approvedSectionFor, type ApprovedSection } from "@/lib/whatsNew/newsletter";
 import { buildRecipientContext, buildRenderValues, nextStepOf, pickInsight, safeChecklist } from "./recipientContext";
@@ -66,7 +68,7 @@ import { decideSendVersion, type SendVersion } from "./decide";
 import { prepareDraft, prepareDueDrafts, type PrepareDeps, type PrepareResult } from "./prepare";
 import { runWaitlistTick } from "./waitlist/tick";
 import { isPersonLinksEnabled } from "@/lib/audience/flags";
-import { sweepPeople } from "@/lib/audience/personSweep";
+import { sweepPeople, syncOwedPeople } from "@/lib/audience/personSweep";
 import { repairPendingMoves } from "@/lib/ontology/moves";
 import { expireDueAgentActions } from "@/lib/ontology/agentActions";
 import { isWaitlistEngineEnabled } from "./waitlist/flags";
@@ -142,6 +144,7 @@ export class RunCache {
   private readonly followers = new Map<string, Promise<Follower[]>>();
   private readonly translations = new Map<string, Promise<Translation | null>>();
   private readonly whatsNewSections = new Map<string, Promise<ApprovedSection | null>>();
+  private linkTagsP?: Promise<LinkTagging | null>;
   readonly healthNoted = new Set<string>();
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
@@ -193,6 +196,11 @@ export class RunCache {
    */
   whatsNew(connectionId: string, nowMs: number) {
     return this.memo(this.whatsNewSections, connectionId, () => approvedSectionFor(this.ctx, connectionId, { db: this.db, now: () => new Date(nowMs) }));
+  }
+  /** Tagging the brand's own links (LINK_TAGS_ENABLED), what it reads about the brand read once per tick. Null: the switch or its tick is off. */
+  linkTags(): Promise<LinkTagging | null> {
+    this.linkTagsP ??= this.tenant().then((t) => linkTagging(this.ctx, t, this.db));
+    return this.linkTagsP;
   }
 }
 
@@ -639,6 +647,20 @@ async function deliver(
   const section =
     isWhatsNewBlockEnabled() && (usesWhatsNewBlock(item) || usesWhatsNewBlock(readerVersion.item)) ? await s.cache.whatsNew(connection.id, s.nowMs) : null;
   const whatsNew = section ? { markdown: section.markdown } : null;
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED). Only an email that
+  // really goes to the person: a test or a practice run would count as something that went out.
+  const nextStep = nextStepOf(context, steps, connection.linkDomains);
+  const tagging = mode === "live" ? await s.cache.linkTags() : null;
+  const tagger = await tagging?.tagger({ kind: "journey", id: journey.id, step: d.nodeId, title: journey.name }, [
+    ...[item, readerVersion.item].flatMap((v) => [v.body, v.layout ? JSON.stringify(v.layout) : null]),
+    ...steps.map((step) => step.url),
+    nextStep?.url,
+    whatsNew?.markdown,
+  ]);
+  // A step's address in the product's catalog is the same for everyone. One only its app sent could
+  // be made for this person (a link that signs them in), so it goes out exactly as it came.
+  const everyones = new Set(connection.catalog.onboardingSteps.map((step) => step.url));
+  const linkTags = tagger ? { html: tagger.html, step: (url: string) => (everyones.has(url) ? tagger.address(url) : url) } : null;
   const renderWith = (
     insight: ProductContext["insights"][number] | null,
     aiLine: string | null,
@@ -651,9 +673,10 @@ async function deliver(
       shadowFor: mode === "shadow" ? user.email : null,
       style,
       language: v.language,
+      links: linkTags,
     });
 
-  const standardInsight = pickInsight(context, usedInsightIds, nextStepOf(context, steps, connection.linkDomains)?.id ?? null);
+  const standardInsight = pickInsight(context, usedInsightIds, nextStep?.id ?? null);
   let standard = renderWith(standardInsight, null);
   // A translation that leaves a token without a value, or the subject empty, where the base doesn't:
   // the base goes out instead, so nobody misses the email for it.
@@ -756,6 +779,8 @@ async function deliver(
   // What made the email (LOOPS_ENABLED, learning loops step 5): YouGrow picked when it went, in
   // the journey's window, and its AI line, when one went out, is its root. Read once per run.
   const made = withRoot(await s.cache.stamps.stamp(ctx, "send_time"), useAi ? rootOf(lineMade) : undefined);
+  // The hour it goes, kept with its insight on the enrolment and on its send record (RULE_RESULTS_KEPT_ENABLED).
+  const hour = isRuleResultsKeptEnabled() ? localHour(atMs, s.tz) : undefined;
   // The send record and its short {t, s}, for an email that doesn't name its enrolment.
   const sent =
     mode === "shadow" || recorded
@@ -773,8 +798,12 @@ async function deliver(
             connectionId: connection.id,
           },
           "lifecycle",
-          { db: deps.db, personId, made },
+          { db: deps.db, personId, made, ...(hour === undefined ? {} : { chose: { hour, insightId } }) },
         );
+  // Named by its enrolment: its opens and clicks belong to this entry, not to an earlier
+  // one's same email, and the whole of it fits what the provider keeps (250 bytes; the
+  // older form is 240 for a seven-letter brand id, and is dropped whole once it's over).
+  const metadata = sent ? sent.metadata : enrolmentSendMetadata({ tenantId: ctx.tenantId, enrolmentId: s.enrolment.id, nodeId: d.nodeId, variantId: item.id });
 
   const result = await (deps.send ?? sendEmail)({
     to,
@@ -788,13 +817,7 @@ async function deliver(
     // Shadow mail isn't attributed: opens in the operator's inbox aren't the user's.
     ...(mode === "shadow"
       ? { tags: ["lifecycle-shadow"] }
-      : {
-          tags: ["lifecycle"],
-          // Named by its enrolment: its opens and clicks belong to this entry, not to an earlier
-          // one's same email, and the whole of it fits what the provider keeps (250 bytes; the
-          // older form is 240 for a seven-letter brand id, and is dropped whole once it's over).
-          metadata: sent ? sent.metadata : enrolmentSendMetadata({ tenantId: ctx.tenantId, enrolmentId: s.enrolment.id, nodeId: d.nodeId, variantId: item.id }),
-        }),
+      : { tags: ["lifecycle"], metadata }),
     ...(links.apiUrl ? { listUnsubscribe: { url: links.apiUrl, oneClick: true } } : {}),
   }).catch(
     // sendEmail doesn't throw; if it ever does, the message may have gone out.
@@ -834,6 +857,9 @@ async function deliver(
           signupId: user.id,
           variantId: item.id,
           type: "send",
+          test: mode === "test",
+          // Only Mandrill tells of a click, and never whose it was once the metadata is over its limit.
+          clicksTracked: tracking.clicks && result.provider === "mandrill" && metadataBytes(metadata) <= METADATA_LIMIT_BYTES,
           ts: iso(atMs),
           mandrillMessageId: result.id ?? null,
           personId,
@@ -848,11 +874,12 @@ async function deliver(
       insightId,
       atMs,
       version,
+      hour,
       ...wentOut,
     };
   }
   if (result.ambiguous) {
-    return { kind: "sent", status: "unknown", reason: note(fallbackNote, result.reason ?? "ambiguous"), insightId, atMs, version, ...wentOut };
+    return { kind: "sent", status: "unknown", reason: note(fallbackNote, result.reason ?? "ambiguous"), insightId, atMs, version, hour, ...wentOut };
   }
 
   // A definite failure: nothing went out, so give the day's slot back and put
@@ -950,6 +977,43 @@ export async function drainLifecycleTenant(
   return { due: due.length, outcomes, deferred, webhooks, drafts };
 }
 
+/**
+ * What a stopped brand still owes people (src/lib/brands/stop.ts), in place of its turn: its app is
+ * told who unsubscribed, a person's record that couldn't follow an erase or a change does now, and
+ * details typed into a suggestion go when its time is up. No journey moves, nobody is enrolled and
+ * nothing is written for anyone. Each part runs even when one before it fails.
+ */
+async function settleStoppedBrand(ctx: TenantContext, deps: RunnerDeps, total: LifecycleTickResult, opts: { product: boolean; deadline: number }): Promise<void> {
+  const clock = deps.now ?? Date.now;
+  const part = async (what: string, work: () => Promise<void>) => {
+    if (clock() >= opts.deadline) return;
+    await work().catch((err: unknown) =>
+      console.warn(`[lifecycle] stopped brand ${ctx.tenantId} (${ctx.region}) ${what} failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`),
+    );
+  };
+  if (opts.product) {
+    await part("webhooks", async () => {
+      const w = await drainConnectionWebhooks(ctx, { db: deps.db, now: clock, deadlineAt: opts.deadline, send: deps.sendWebhook });
+      total.webhooks.delivered += w.delivered;
+      total.webhooks.failed += w.failed;
+      total.webhooks.expired += w.expired;
+    });
+  }
+  const { people } = total;
+  if (people) {
+    await part("person sync", async () => {
+      const p = await syncOwedPeople(ctx, { db: deps.db, now: clock, deadlineMs: opts.deadline });
+      people.synced += p.synced;
+      people.failed += p.failed;
+    });
+  }
+  if (total.expiredActions !== undefined) {
+    await part("agent action expiry", async () => {
+      total.expiredActions = (total.expiredActions ?? 0) + (await expireDueAgentActions(ctx, { db: deps.db, now: clock, deadlineMs: opts.deadline }));
+    });
+  }
+}
+
 export interface LifecycleTickResult {
   tenants: number;
   deferredTenants: number;
@@ -974,7 +1038,8 @@ export interface LifecycleTickResult {
 /**
  * The scheduler's tick: every tenant, within the run budget — product journeys
  * (`product`, default on) and waitlist journeys (`waitlist`, default: the
- * WAITLIST_ENGINE_ENABLED switch), each in its own queue.
+ * WAITLIST_ENGINE_ENABLED switch), each in its own queue. A stopped brand's turn does
+ * only what it still owes people (settleStoppedBrand).
  */
 export async function runLifecycleTick(
   deps: RunnerDeps = {},
@@ -1009,6 +1074,10 @@ export async function runLifecycleTick(
       clock() + Math.max(MIN_TENANT_SLICE_MS, Math.floor((deadline - clock()) / (tenants.length - index))),
     );
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
+    if (isStoppedBrand(t)) {
+      await settleStoppedBrand(ctx, deps, total, { product, deadline: tenantDeadline });
+      continue;
+    }
     // Going live first, so the people it enrols can go out this tick. It gets at
     // most half the tenant's share; a big window resumes next tick.
     if (total.goLive) {

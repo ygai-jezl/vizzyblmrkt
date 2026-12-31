@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { forTenant, getTenantById, listAllTenants, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, listOpenTenants, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { pageAgentActions } from "@/lib/ontology/agentActions";
@@ -101,8 +101,10 @@ async function verdictOf(ctx: TenantContext, a: AgentAction, reader: CatchUpRead
         const j = await repos.journeys.getById(ref);
         if (!j || j.retiredAt) return { to: "stale" };
         // Only sending counts as turned on: Vizzy saves into a paused journey too, and pausing a
-        // draft makes it paused, so a draft or paused journey still waits.
-        return j.status === "active" ? { to: "acted" } : null;
+        // draft makes it paused, so a draft or paused journey still waits. Not once its launch has
+        // moved to the lifecycle engine: it went there as a draft, and is published there.
+        if (j.status === "active") return { to: "acted" };
+        return (await repos.campaigns.getById(j.campaignId))?.waitlistEngine === "lifecycle" ? { to: "stale" } : null;
       }
       const j = await repos.lifecycleJourneys.getById(ref);
       if (!j || j.status === "archived") return { to: "stale" };
@@ -225,10 +227,10 @@ export async function runAgentRecordCatchUp(opts: { deadlineMs: number }, deps: 
   const result: CatchUpResult = { brands: 0, read: 0, closed: 0 };
   if (!isAgentRecordEnabled()) return result;
   const now = deps.now ?? Date.now;
-  const tenants = await (deps.listTenants ?? listAllTenants)();
+  const tenants = await listOpenTenants(deps.listTenants);
   for (const t of tenants) {
     if (opts.deadlineMs - now() < CATCH_UP.MIN_LEFT_MS) break;
-    if (t.status === "suspended" || !inSlot(t.id, now())) continue;
+    if (!inSlot(t.id, now())) continue;
     const ctx: TenantContext = { tenantId: t.id, region: t.region, source: "system" };
     try {
       result.brands += 1;

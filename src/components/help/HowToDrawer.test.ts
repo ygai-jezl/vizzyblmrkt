@@ -36,9 +36,9 @@ describe("the How to drawer's help bodies", () => {
     const page = async (slug: string, builders: BuildersHelp) => {
       const { drawerBodyProps } = await import("./HowToDrawer");
       const Body = (await HELP_LOADERS[slug]!()).default;
-      return renderToStaticMarkup(createElement(Body, drawerBodyProps({ builders, sitesKeys: true } as never)));
+      return renderToStaticMarkup(createElement(Body, drawerBodyProps({ builders, sitesKeys: true, mcpSignIn: true } as never)));
     };
-    const ALL = { on: { base44: true, lovable: true, n8n: true }, anyPage: true, tagAddresses: true, base44Ai: true };
+    const ALL = { on: { base44: true, lovable: true, n8n: true }, anyPage: true, tagAddresses: true, base44Ai: true, lovableAi: true };
 
     it("names each one that is on, as /help does", async () => {
       const { drawerBodyProps } = await import("./HowToDrawer");
@@ -59,21 +59,31 @@ describe("the How to drawer's help bodies", () => {
     });
 
     it("shows the section each of their pages' links goes to", async () => {
-      const slugs = ["connect-your-product", "waitlist-on-any-page", "grow-your-base44-app", "grow-your-lovable-app", "connect-your-n8n-product", "work-keys"];
+      const slugs = ["connect-your-product", "waitlist-on-any-page", "grow-your-base44-app", "grow-your-lovable-app", "connect-your-n8n-product", "work-keys", "connect-an-ai-app"];
       const shown = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await page(slug, ALL)] as const)));
       const links = slugs.flatMap((from) => [...shown[from]!.matchAll(/href="\/help\/([a-z0-9-]+)#([a-z0-9-]+)"/g)].map(([, to, id]) => ({ from, to: to!, id: id! })));
       const among = links.filter((l) => l.to in shown);
-      for (const id of ["waitlist", "address", "domain", "base44-ai", "make-a-key"]) expect(among.map((l) => l.id), id).toContain(id);
+      for (const id of ["waitlist", "address", "domain", "base44-ai", "make-a-key", "lovable-ai", "connected-apps", "can"]) expect(among.map((l) => l.id), id).toContain(id);
       for (const { from, to, id } of among) expect(shown[to], `${from} links to ${to}#${id}`).toContain(`id="${id}"`);
+    });
+
+    it("says Lovable's AI signs in only while the shell says so", async () => {
+      for (const slug of ["grow-your-lovable-app", "work-keys", "connect-an-ai-app"]) {
+        expect(await page(slug, ALL), slug).toMatch(/lovable-ai/);
+        expect(await page(slug, { ...ALL, lovableAi: false }), slug).not.toMatch(/lovable-ai|Lovable&#x27;s Connectors/);
+      }
     });
 
     it("is told by the one object the layout gives the shell, each part by its own switches", async () => {
       const { buildersHelp } = await import("@/lib/help/builders");
-      expect(buildersHelp()).toEqual({ on: { base44: false, lovable: false, n8n: false }, anyPage: false, tagAddresses: false, base44Ai: false });
+      expect(buildersHelp()).toEqual({ on: { base44: false, lovable: false, n8n: false }, anyPage: false, tagAddresses: false, base44Ai: false, lovableAi: false });
       for (const name of SWITCH_NAMES) vi.stubEnv(name, "true");
       expect(buildersHelp()).toEqual(ALL);
       vi.stubEnv("LOVABLE_CONNECT_ENABLED", "");
-      expect(buildersHelp()).toEqual({ ...ALL, on: { base44: true, lovable: false, n8n: true } });
+      expect(buildersHelp()).toEqual({ ...ALL, on: { base44: true, lovable: false, n8n: true }, lovableAi: false });
+      vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+      vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+      expect(buildersHelp()).toEqual({ ...ALL, lovableAi: false });
       expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("builders={buildersHelp()}");
     });
   });
@@ -173,8 +183,11 @@ describe("the How to drawer's help bodies", () => {
     imagePicks: "IMAGE_PICKS_LEARNING_ENABLED",
     notesRemovedRest: "NOTES_REMOVED_REST_ENABLED",
     linesTurnedDown: "LIFECYCLE_PICKS_LEARNING_ENABLED",
+    signalCutoffs: "SIGNAL_CUTOFF_LEARNING_ENABLED",
+    refreshReasons: "REFRESH_REASON_LEARNING_ENABLED",
+    quietAfter: "INVESTOR_QUIET_LEARNING_ENABLED",
   };
-  const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept"].map((k) => [k, on]));
+  const all = (on: boolean) => Object.fromEntries([...Object.keys(LEARNING), "draftsKept", "picksKept", "resultsKept"].map((k) => [k, on]));
 
   it("is told what this copy learns and keeps by the one object the layout gives the shell, each by its own switch", async () => {
     const { learningHelpProps } = await import("@/lib/help/learning");
@@ -197,6 +210,9 @@ describe("the How to drawer's help bodies", () => {
       imagePicks: ["what-yougrow-learned", "your-brand"],
       notesRemovedRest: ["what-yougrow-learned", "your-brand", "write-and-schedule"],
       linesTurnedDown: ["what-yougrow-learned", "review-and-approvals", "onboarding-journeys"],
+      signalCutoffs: ["what-yougrow-learned", "review-and-approvals", "connected-data"],
+      refreshReasons: ["what-yougrow-learned", "write-and-schedule", "brand-map"],
+      quietAfter: ["what-yougrow-learned", "review-and-approvals", "investors-and-funding"],
       decisionLearning: ["what-yougrow-learned", "work"],
     };
     // As /help draws them: told nothing, each reads its switches.

@@ -1,4 +1,6 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, type Browser } from "playwright";
+import { openGate, type Gate } from "./gate";
 import { isHostPublic } from "./ssrf";
 import { scraperUserAgent } from "./config";
 
@@ -8,12 +10,14 @@ import { scraperUserAgent } from "./config";
  * Used as a FALLBACK when static extraction is thin. One Chromium instance is reused
  * across a crawl (launched lazily, closed in web.ts's finally).
  *
- * SECURITY (SSRF): a browser would otherwise load every subresource a page references
- * — including an attacker-planted request to an internal IP / cloud metadata. Every
- * request is intercepted: non-content asset types are dropped (also a big speed-up),
- * and any host that resolves to a private/internal address is aborted (reusing the
- * same screen as safeFetch). Runs --no-sandbox (Cloud Run has no user namespaces),
- * which the request screen compensates for.
+ * SECURITY (SSRF): a browser would otherwise load whatever a page asks for, including a
+ * planted request to an internal address or the cloud's metadata server. Two screens, https
+ * only and public hosts only, both by the rules in ssrf.ts:
+ * - the route handler below, which also drops the asset types that never hold text (a big
+ *   speed-up). It is a first look only: Playwright never asks it about the next hop of a
+ *   redirect or a socket;
+ * - the gate (gate.ts), the browser's proxy and its only way out, which does see them.
+ * Runs --no-sandbox (Cloud Run has no user namespaces), which these compensate for.
  */
 
 // Asset types that never contribute text — block them (SSRF surface + load speed).
@@ -21,36 +25,66 @@ const BLOCKED_TYPES = new Set(["image", "media", "font", "stylesheet"]);
 const NAV_TIMEOUT_MS = 20_000;
 const IDLE_TIMEOUT_MS = 8_000;
 const HYDRATE_SETTLE_MS = 600;
+/** Reading the page back waits for its scripts, and one that never stops would hold it for good. */
+const READ_TIMEOUT_MS = 10_000;
 
-let browserPromise: Promise<Browser> | null = null;
-
-async function getBrowser(): Promise<Browser> {
-  if (!browserPromise) {
-    browserPromise = chromium.launch({
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-    });
-  }
-  return browserPromise;
+interface Launched {
+  browser: Browser;
+  gate: Gate;
 }
 
-/** Close the shared browser (call in the crawl's finally). Safe to call when unused. */
+let launched: Promise<Launched> | null = null;
+
+async function launch(): Promise<Launched> {
+  const gate = await openGate();
+  try {
+    const browser = await chromium.launch({
+      args: [
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-gpu",
+        // Calls between browsers (WebRTC) go out over UDP, past any proxy, unless they are told not to.
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+      ],
+      // Chromium goes straight to this machine and to 169.254.0.0/16, proxy or not, without that bypass rule.
+      proxy: { server: gate.url, bypass: "<-loopback>" },
+    });
+    return { browser, gate };
+  } catch (err) {
+    await gate.close();
+    throw err;
+  }
+}
+
+function getBrowser(): Promise<Launched> {
+  launched ??= launch().catch((err: unknown) => {
+    // Once a crawl, not once a page: every page its scripts write is missing from here on.
+    console.warn("[knowledge-scraper] no headless browser, so pages written by scripts are skipped:", err instanceof Error ? err.message.slice(0, 300) : err);
+    throw err;
+  });
+  return launched;
+}
+
+/** Close the shared browser and its gate (call in the crawl's finally). Safe to call when unused. */
 export async function closeBrowser(): Promise<void> {
-  if (!browserPromise) return;
-  const p = browserPromise;
-  browserPromise = null;
-  const b = await p.catch(() => null);
-  if (b) await b.close().catch(() => {});
+  if (!launched) return;
+  const p = launched;
+  launched = null;
+  const up = await p.catch(() => null);
+  if (!up) return;
+  await up.browser.close().catch(() => {});
+  await up.gate.close();
 }
 
 /**
  * Render `url` with a headless browser (executes JS) and return the fully-rendered
  * HTML, or null on timeout/failure. The caller has already SSRF-screened `url`; this
- * additionally screens every subresource the page requests.
+ * additionally screens everything the page goes on to ask for.
  */
 export async function renderPage(url: string): Promise<string | null> {
   let context;
   try {
-    const browser = await getBrowser();
+    const { browser } = await getBrowser();
     context = await browser.newContext({ userAgent: scraperUserAgent(), javaScriptEnabled: true });
   } catch {
     return null; // browser failed to launch (e.g. missing chromium) — degrade to static
@@ -60,7 +94,7 @@ export async function renderPage(url: string): Promise<string | null> {
     if (BLOCKED_TYPES.has(req.resourceType())) return route.abort();
     try {
       const u = new URL(req.url());
-      if (u.protocol !== "https:" && u.protocol !== "http:") return route.abort();
+      if (u.protocol !== "https:") return route.abort();
       if (!(await isHostPublic(u.hostname))) return route.abort();
       return route.continue();
     } catch {
@@ -73,7 +107,9 @@ export async function renderPage(url: string): Promise<string | null> {
     // Best-effort wait for the SPA to fetch + render, then a short hydration settle.
     await page.waitForLoadState("networkidle", { timeout: IDLE_TIMEOUT_MS }).catch(() => {});
     await page.waitForTimeout(HYDRATE_SETTLE_MS);
-    return await page.content();
+    // Its scripts may have led it somewhere the gate refused: that is no page, not an empty one.
+    if (!page.url().startsWith("https:")) return null;
+    return await Promise.race([page.content(), sleep(READ_TIMEOUT_MS, null, { ref: false })]);
   } catch {
     return null;
   } finally {

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { ADMIN_THEME_ROOT_ID, themeCookie, type ThemePreference } from "@/lib/theme";
+import { PhoneShell } from "./PhoneShell";
 
 interface AdminTheme {
   preference: ThemePreference;
@@ -16,8 +17,10 @@ const ThemeContext = createContext<AdminTheme | null>(null);
  * `data-theme`, which the Tailwind `darkMode` variant honours for everything
  * inside; with System it carries nothing, so `dark:` follows the OS as before.
  * `initial` comes from the cookie on the server, so the first paint is already right.
+ * `phone` (PHONE_LAYOUT_ENABLED, from the server) lays the shell out for a phone too: PhoneShell
+ * holds what its parts share, and `data-phone` is for globals.css.
  */
-export function AdminThemeRoot({ initial, children }: { initial: ThemePreference; children: ReactNode }) {
+export function AdminThemeRoot({ initial, phone = false, children }: { initial: ThemePreference; phone?: boolean; children: ReactNode }) {
   const [preference, setState] = useState<ThemePreference>(initial);
   const setPreference = useCallback((pref: ThemePreference) => {
     setState(pref);
@@ -30,10 +33,11 @@ export function AdminThemeRoot({ initial, children }: { initial: ThemePreference
         id={ADMIN_THEME_ROOT_ID}
         data-theme={explicit}
         data-palette={isNavV2Phase2Enabled() ? "v2" : undefined}
+        data-phone={phone ? "" : undefined}
         style={explicit ? { colorScheme: explicit } : undefined}
         className="yg-shell flex min-h-screen bg-shell-page"
       >
-        {children}
+        <PhoneShell enabled={phone}>{children}</PhoneShell>
       </div>
     </ThemeContext.Provider>
   );

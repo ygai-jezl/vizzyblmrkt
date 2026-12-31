@@ -47,9 +47,10 @@ const hasPassword = (user: User) => user.providerData.some((p) => p.providerId =
  * Sign in with Google or an email and password, create an account, confirm it with the emailed
  * code, and ask for a password reset. The password goes from this page to Identity Platform only;
  * our server sees Google's ID token. Every way in ends at mintSession (the door), and each of its
- * answers has its own screen or message.
+ * answers has its own screen or message. `onBrandStopped`: the account's own brand is stopped, and
+ * LoginClient says so in this page's place.
  */
-export function PasswordLogin({ selfServeSignup, legal }: { selfServeSignup: boolean; legal: LegalHrefs }) {
+export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { selfServeSignup: boolean; legal: LegalHrefs; onBrandStopped: () => void }) {
   const router = useRouter();
   const [view, setView] = useState<PasswordLoginView>("sign_in");
   const [name, setName] = useState("");
@@ -142,6 +143,10 @@ export function PasswordLogin({ selfServeSignup, legal }: { selfServeSignup: boo
         setPassword("");
         show("sign_in");
         return fail(AUTH_MESSAGES.googleAddressChanged);
+      case "brand_stopped":
+        return onBrandStopped();
+      case "brand_unreadable":
+        return fail(AUTH_MESSAGES.brandUnreadable);
       default:
         return fail(AUTH_MESSAGES.somethingWentWrong);
     }

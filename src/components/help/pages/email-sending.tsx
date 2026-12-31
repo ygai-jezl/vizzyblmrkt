@@ -5,6 +5,8 @@ import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled 
 import { WORDING_WORDS } from "@/lib/consent/words";
 import { DEFAULT_WORDING, WORDING_LABELS } from "@/lib/consent/wording";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -12,13 +14,15 @@ import { ideaWord } from "@/lib/nav/terms";
  * consent in one place on (`consentRecord`, CONSENT_RECORD_ENABLED) it says each unsubscribe is
  * kept as proof, and with every send asking the record (`consentCheck`, CONSENT_CHECK_ENABLED, F2)
  * what each email checks before it goes. With what people agree to on (`consentWording`,
- * CONSENT_WORDING_ENABLED, F3) it explains Settings › Sending › What people agree to.
+ * CONSENT_WORDING_ENABLED, F3) it explains Settings › Sending › What people agree to. With link tags
+ * (`linkTags`, LINK_TAGS_ENABLED) it says what a tag changes in an email.
  */
 export default function EmailSendingHelp({
   ideaWords = isIdeaWordsEnabled(),
   consentRecord = isConsentRecordEnabled(),
   consentCheck = isConsentCheckEnabled(),
   consentWording = isConsentWordingEnabled(),
+  linkTags = isLinkTagsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const live = consentRecord && consentCheck;
@@ -66,6 +70,17 @@ export default function EmailSendingHelp({
           again.
         </li>
       </Steps>
+      <P>
+        Sometimes the list has one more record at the end, and the page says so. That&apos;s when the domain, or one above it,
+        was already in use here: by another brand, by whoever runs your YouGrow, or by you, if you took it off and added it
+        again. The record shows the domain is yours, so nobody else here can send as you. A domain that already says Verified
+        isn&apos;t asked for it.
+      </P>
+      <P>
+        A domain that says Verified doesn&apos;t change after one look that finds a record missing. The page says we
+        couldn&apos;t confirm it, and we look again by ourselves a few minutes later. Only when the record is still
+        missing does the domain go back to Pending.
+      </P>
 
       <H2 id="sender">Add your sender details</H2>
       <P>
@@ -185,6 +200,31 @@ export default function EmailSendingHelp({
         </>
       ) : null}
 
+      {linkTags ? (
+        <>
+          <H2 id="link-tags">Tags on your links</H2>
+          <P>
+            With <strong>{LINK_TAGS_WORDS.toggle}</strong> ticked on <Open href="/admin/analytics">Insights › Overview</Open>, links to
+            your own pages carry a tag in newsletters, broadcasts and live journeys, so Insights can name the email someone came
+            from. <Open href="/help/write-and-schedule#link-tags">See which posts and emails bring people in</Open> says which links
+            get one and what it holds.
+          </P>
+          <UL>
+            <li>The words of a link stay as you wrote them. A web address you typed out becomes a link with the same words.</li>
+            <li>
+              The plain text copy inside each email shows the whole address with its tag. So does a journey email without
+              formatting that quotes someone&apos;s answers from your form or has its own unsubscribe link.
+            </li>
+            <li>Links in the footer, and links made for one person, such as their referral link, have no tag.</li>
+            <li>
+              In a journey for your app&apos;s users, a step&apos;s link gets a tag when it is the one on your app&apos;s{" "}
+              <strong>Catalog</strong> tab and goes to a page of your own. A link your app sends for one person goes out as your
+              app sent it.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>Your domain shows a tick against every DNS record.</li>
@@ -200,6 +240,14 @@ export default function EmailSendingHelp({
         rows={[
           ["Verify a domain first", "The From address picker needs a verified domain. Finish the first set of steps."],
           ["That doesn't look like a valid domain (e.g. mail.yourbrand.com).", "Type the domain only, with no https:// and no slash."],
+          [
+            "One more record is needed to show this domain is yours.",
+            "Copy the last record in the list into your DNS provider, beside the others, then press Verify. You also see this when you take a domain off and add it again.",
+          ],
+          [
+            "We couldn't look it up just now. Press Verify to try again.",
+            "DNS didn't answer. Give it a few minutes first. Nothing you published is lost.",
+          ],
           ["Enter a valid Privacy Policy URL (https://…)", "Use the full address of your privacy policy, starting https://."],
           [
             "Live sending needs a From address on a verified sending domain.",

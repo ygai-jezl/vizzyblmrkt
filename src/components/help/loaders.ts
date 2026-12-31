@@ -30,6 +30,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "brand-map": () => import("./pages/brand-map"),
   "skills": () => import("./pages/skills"),
   "write-and-schedule": () => import("./pages/write-and-schedule"),
+  "see-what-moved": () => import("./pages/see-what-moved"),
   "what-yougrow-learned": () => import("./pages/what-yougrow-learned"),
   "weekly-retro": () => import("./pages/weekly-retro"),
   "raise-kit": () => import("./pages/raise-kit"),

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { computeHybridAnalytics, computeCampaignAnalytics } from "./analytics";
 import { computeHybridEmailAnalytics, computeEmailAnalytics } from "./email";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -62,6 +62,32 @@ describe("computeHybridAnalytics — BigQuery off → Firestore fallback", () =>
       if (prev === undefined) delete process.env.ANALYTICS_BQ_ENABLED;
       else process.env.ANALYTICS_BQ_ENABLED = prev;
     }
+  });
+});
+
+describe("computeHybridAnalytics — UTM Content, for links YouGrow tagged", () => {
+  const code = "yg-7k2m9qab";
+  const seeded = () => {
+    const db = new FakeFirestore();
+    db.seed("broadcasts", "nl_4", { tenantId: "t1", campaignId: null, name: "Issue 4", subject: "New glazes", body: "b", status: "sent", audienceMode: "newsletter", linkTag: code, createdAt: "2026-06-10T00:00:00.000Z" });
+    seedSignup(db, "a", { utm: { source: "newsletter", campaign: "new-glazes", content: code } });
+    seedSignup(db, "b", { utm: { source: "newsletter", campaign: "new-glazes", content: code } });
+    seedSignup(db, "c", { utm: { source: "flyer", content: "window-poster" } });
+    return db;
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("names what the link was in, and leaves every other tag as it is", async () => {
+    vi.stubEnv("LINK_TAGS_ENABLED", "true");
+    const { utm } = await computeHybridAnalytics(ctx, "c1", seeded());
+    expect(utm.content).toEqual([{ value: code, count: 2, label: "Newsletter “New glazes”" }, { value: "window-poster", count: 1 }]);
+    expect(utm.campaign).toEqual([{ value: "new-glazes", count: 2 }]);
+  });
+
+  it("is what it always was with the switch off", async () => {
+    vi.stubEnv("LINK_TAGS_ENABLED", "");
+    const db = seeded();
+    expect(await computeHybridAnalytics(ctx, "c1", db)).toEqual({ ...(await computeCampaignAnalytics(ctx, "c1", db)), source: { kpis: "firestore", breakdowns: "firestore", views: "absent" } });
   });
 });
 

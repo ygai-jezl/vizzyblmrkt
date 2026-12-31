@@ -1,3 +1,4 @@
+import { isRuleOfferOn } from "@/lib/loops/picks/flags";
 import { isPlansEnabled } from "@/lib/plans/flags";
 
 /**
@@ -237,6 +238,16 @@ export function isConnectorsNumbersEnabled(): boolean {
  */
 export function isConnectorSignalsEnabled(): boolean {
   return isConnectorsCollectEnabled() && process.env.CONNECTOR_SIGNALS_ENABLED === "true";
+}
+
+/**
+ * A brand's own cut offs for those suggestions (Work task 53, ADR-0060): when what a team used and
+ * dismissed says so, Review offers admins another number for one of the rules, and one they accept
+ * holds back most of the smaller ones. Needs suggestions on, picks and rules' results kept
+ * (isRuleOfferOn). Off, YouGrow's own numbers for every brand, and nothing is offered.
+ */
+export function isSignalCutoffLearningEnabled(): boolean {
+  return isConnectorSignalsEnabled() && isRuleOfferOn("SIGNAL_CUTOFF_LEARNING_ENABLED");
 }
 
 /**

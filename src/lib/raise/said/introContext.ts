@@ -7,6 +7,7 @@ import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import type { Contact, RaiseIntroDraft } from "@/lib/types/contact";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { isFollowUpDraftsEnabled, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "./flags";
 import { canBeTheirFirm, fundNameOf } from "./theirFirm";
 import { keptOf } from "./kept";
@@ -93,9 +94,10 @@ export async function introContext(ctx: TenantContext, personId: string, deps: {
   const kept = keep ? keptOf(person as Pick<Contact, "raiseIntro">) : { draft: null, sent: [] };
   const read = history ? await readMessages(ctx, personId, { db: deps.db, contact: person as Pick<Contact, "raiseIntro" | "raiseMessages"> }).catch(() => null) : null;
   const sent = read ? sentViews(read.messages, read.complete) : sentViews([...kept.sent].reverse(), false);
-  // The draft's loop stamp stays on the server, and so do the numbers it was written from while the check is off.
+  // The draft's loop stamp stays on the server, and so do the numbers it was written from while the check is off,
+  // and the skills it followed while writers follow none.
   const stale = isStaleIntrosEnabled();
-  const draft = kept.draft ? (({ made: _made, numbersFrom, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}) }))(kept.draft) : null;
+  const draft = kept.draft ? (({ made: _made, numbersFrom, skills, ...d }) => ({ ...d, ...(stale && numbersFrom ? { numbersFrom } : {}), ...(isBrandSkillsWritersEnabled() && skills ? { skills } : {}) }))(kept.draft) : null;
   const role = rf.stage?.options.find((o) => o.optionId === values[rf.stage!.field.key])?.role;
   const from = draft?.numbersFrom;
   const deckNow = from ? await numbersBehind(ctx, from, decks, fundName, deps) : null;

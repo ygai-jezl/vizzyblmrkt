@@ -4,16 +4,27 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILDERS, type BuilderFlags } from "@/lib/connect/builders";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
+import type { BuilderSignIn } from "@/lib/connect/builders/signIn";
+import { proposedWords } from "@/lib/connect/builders/words";
+import { buildIntegrationGuide } from "@/lib/connect/integrationGuide";
+import { ProductMapSchema } from "@/lib/connect/productMapSchema";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { PublicConnection } from "./api";
 import { ConnectionSettings } from "./ConnectionSettings";
+import { IntegrationGuide } from "./IntegrationGuide";
+import { LearnFromRepo } from "./LearnFromRepo";
 import { SetupWizard } from "./SetupWizard";
 
 // Built with, clicked through (Work tasks 44 and 85): changing the choice while the product is being
-// created, and saving Settings after someone else changed it. Made up products and keys.
+// created, saving Settings after someone else changed it, the Integration guide once it has loaded, and
+// what a builder's AI proposed on Learn from repo. Made up products and keys.
 
 vi.mock("@/components/admin/LogoutButton", () => ({ useSignInAgain: () => async () => {} }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.example.test", "x-forwarded-proto": "https" }) }));
+vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_fernhill", region: "us", role: "admin" }) }));
+// Here and not in its test: the whole page can take longer to load than a test may.
+const { default: ConnectionPage } = await import("@/app/admin/products/[connectionId]/page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const conn = (builtWith: BuiltWithPlatform | null): PublicConnection =>
@@ -57,6 +68,7 @@ afterEach(() => {
   act(() => root.unmount());
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const text = () => host.textContent ?? "";
@@ -187,5 +199,92 @@ describe("Built with in Settings, when it changed somewhere else since", () => {
     await fill(list(), "");
     await click(button("Save settings"));
     expect(saved()[2]).toMatchObject({ builtWith: null });
+  });
+});
+
+describe("where a builder's AI signs in, on the Integration guide", () => {
+  const at = "https://app.example.test/api/mcp/sites";
+  const says = BUILDERS.lovable.words.panel.signIn!.body;
+
+  /** The guide of a product built with one builder, or with none, once it has loaded. */
+  async function open(builtWith: BuiltWithPlatform | null, signIn?: BuilderSignIn) {
+    for (const name of ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED"]) vi.stubEnv(name, "true");
+    const connection = conn(builtWith);
+    const guide = buildIntegrationGuide({ connection: connection as never, origin: "https://app.example.test", productName: connection.name });
+    answer = async () => ({ guide });
+    // Each opened afresh, as the tab is.
+    await act(async () => root.render(createElement(IntegrationGuide, { key: `${builtWith} ${JSON.stringify(signIn)}`, connection, canEdit: true, signIn })));
+    expect(text()).toContain("Integration guide");
+  }
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("shows Lovable's on a Lovable product, to copy", async () => {
+    await open("lovable", { lovable: at });
+    expect(text()).toContain(says);
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => void copied.push(t) } });
+    await click(host.querySelector('[aria-label="Copy Address"]'));
+    expect(copied).toEqual([at]);
+  });
+
+  it("gets there from the product's own page, with this copy's address", async () => {
+    for (const name of ["LIFECYCLE_ENABLED", "LOVABLE_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "MCP_SIGN_IN_ENABLED"]) vi.stubEnv(name, "true");
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
+    window.history.replaceState(null, "", "?tab=guide");
+    const connection = conn("lovable");
+    const shown = async () => {
+      const guide = buildIntegrationGuide({ connection: connection as never, origin: "https://app.example.test", productName: connection.name });
+      answer = async (path) => (path.endsWith("/guide") ? { guide } : { connection, diagnostics: null, features: { base44: true, lovable: true } });
+      const page = await ConnectionPage({ params: Promise.resolve({ connectionId: connection.id }) });
+      await act(async () => root.render(createElement("div", { key: String(process.env.LOVABLE_MCP_ENABLED) }, page)));
+      expect(text()).toContain(BUILDERS.lovable.words.panel.title);
+      return host.innerHTML;
+    };
+    for (const name of ["API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED"]) vi.stubEnv(name, "true");
+    expect(await shown()).toContain(at);
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    expect(await shown()).not.toContain(at);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("shows none while its AI can't sign in, or on a product built with something else", async () => {
+    for (const [builtWith, signIn] of [["lovable", {}], ["lovable", undefined], ["base44", { lovable: at }], [null, { lovable: at }]] as const) {
+      await open(builtWith, signIn);
+      expect(host.innerHTML, `${builtWith}`).not.toContain(at);
+      expect(text(), `${builtWith}`).not.toContain(says);
+    }
+  });
+});
+
+describe("what a builder's AI proposed, on Learn from repo", () => {
+  const map = ProductMapSchema.parse({
+    onboardingSteps: [
+      { id: "first_plant", label: "Add your first plant", completion: "", path: "/plants/new", detection: "reconcile", confidence: "medium", evidence: [] },
+      { id: "first_reminder", label: "Set a watering reminder", completion: "", path: null, detection: "reconcile", confidence: "medium", evidence: [] },
+    ],
+  });
+
+  it.each(["lovable", "base44"] as const)("is marked as %s's, with what's new ticked and what the catalog has left alone", async (source) => {
+    const connection = { ...conn(source), catalog: { onboardingSteps: [{ id: "first_plant", label: "Add a plant" }], events: [], traits: [], facts: [] } } as unknown as PublicConnection;
+    answer = async (path) => (path.endsWith("/learn") ? { analyses: [{ id: "ran_1", connectionId: connection.id, productName: connection.name, repos: [], source, status: "done", map, stats: null, error: null, createdAt: "2026-12-28T10:00:00Z", createdBy: null }] } : { repos: [], installations: [] });
+    await act(async () => root.render(createElement(LearnFromRepo, { connection, canEdit: true, onAccepted: () => {} })));
+    const W = proposedWords(BUILDERS[source].label);
+    for (const line of [W.from, W.badge, W.note]) expect(text()).toContain(line);
+    expect(W.note).toContain(BUILDERS[source].label);
+    const ticked = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="Keep ${label}"]`)!.checked;
+    expect(W.note).toContain("New ones come ticked");
+    expect([ticked("Set a watering reminder (first_reminder)"), ticked("Add your first plant (first_plant)")]).toEqual([true, false]);
+    expect(button("Add selected to the catalog")).toBeTruthy();
+  });
+
+  it("tells a member, who can't tick or add, that an admin does", async () => {
+    const connection = conn("lovable");
+    answer = async (path) => (path.endsWith("/learn") ? { analyses: [{ id: "ran_1", connectionId: connection.id, productName: connection.name, repos: [], source: "lovable", status: "done", map, stats: null, error: null, createdAt: "2026-12-28T10:00:00Z", createdBy: null }] } : { repos: [], installations: [] });
+    await act(async () => root.render(createElement(LearnFromRepo, { connection, canEdit: false, onAccepted: () => {} })));
+    const W = proposedWords("Lovable");
+    expect(text()).toContain(W.memberNote);
+    expect(text()).not.toContain(W.note);
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Keep Add your first plant (first_plant)"]')!.disabled).toBe(true);
+    expect(button("Add selected to the catalog")).toBeFalsy();
   });
 });

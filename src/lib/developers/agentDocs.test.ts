@@ -49,6 +49,9 @@ vi.hoisted(() => {
   process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
+  // YouGrow inside Lovable's AI, which signs in (Work task 85).
+  process.env.LOVABLE_MCP_ENABLED = "true";
+  process.env.MCP_SIGN_IN_ENABLED = "true";
   // Page addresses proven by a tag, in the Base44 guide and Page components.
   process.env.SITES_TAG_VERIFY_ENABLED = "true";
   for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "LISTS_ENABLED", "LISTS_API_ENABLED"]) process.env[k] = "true";
@@ -118,6 +121,18 @@ describe("docs as Markdown", () => {
     expect(md).toContain("(https://www.npmjs.com/package/@yougrowai/node)");
     expect(md).not.toMatch(/\]\(\//); // no relative links left
     expect(md).not.toContain("/developers/events");
+  });
+
+  it("says who joins a journey once it is live, as this environment does it", () => {
+    const ourselves = "; and when a journey goes live, or is turned on again after a pause, we enrol everyone still inside it ourselves (see test mode)";
+    const again = "Once the journey is live, or is turned on again after a pause, send the people who signed up meanwhile again.";
+    vi.stubEnv("LIFECYCLE_GO_LIVE_SWEEP", "true");
+    const on = pageMarkdown("users", ORIGIN)!;
+    expect([on.includes(`inside the window${ourselves}`), on.includes("We do the same when a live journey, or your product, is turned on again"), on.includes(again)]).toEqual([true, true, false]);
+    vi.stubEnv("LIFECYCLE_GO_LIVE_SWEEP", "false");
+    const off = pageMarkdown("users", ORIGIN)!;
+    expect([off.includes("inside the window (see test mode)"), off.includes("ourselves"), off.includes(again)]).toEqual([true, false, true]);
+    vi.unstubAllEnvs();
   });
 
   it("documents API v2 with this environment's origin, every field and every response", () => {

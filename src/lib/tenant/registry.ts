@@ -1,5 +1,7 @@
 import { getDb } from "./firestore";
-import type { FirestoreLike } from "./types";
+import type { DomainGrantAudit } from "./control";
+import type { FirestoreLike, QueryLike } from "./types";
+import { normalizeHost } from "@/lib/domains/registrableDomain";
 import { TenantSchema, type Tenant } from "@/lib/types/tenant";
 import { TenantUserSchema, type TenantUser } from "@/lib/types/tenantUser";
 
@@ -67,16 +69,78 @@ export async function getTenantsByPageTagOrigin(
 }
 
 /**
- * List EVERY tenant in the registry. Used only by trusted system jobs (e.g. the
- * scheduled email-delivery worker) that must fan out across all tenants/regions
- * — there is no single tenant context for a cron. Reads the control-plane
- * `tenants` registry; callers still build a per-tenant context to touch data.
+ * Whether a brand other than `tenantId` has one of `domains` among its sending domains, verified or
+ * not. Every brand shares one account at the email provider, so this is what tells one brand's
+ * domain from another's (sendingProof in src/lib/domains/ownership.ts). Never an authorization
+ * grant. Firestore can't search inside that list, so it reads the one field of every brand; it is
+ * asked only when a domain is added, or is about to count as verified for the first time.
+ */
+export async function sendingDomainHeldElsewhere(
+  domains: readonly string[],
+  tenantId: string,
+  db: FirestoreLike = defaultDb(),
+): Promise<boolean> {
+  const wanted = new Set(domains.map(normalizeHost));
+  const all: QueryLike = db.collection("tenants");
+  const snap = await (all.select ? all.select("emailSenderConfig.domains") : all).get();
+  return snap.docs.some((doc) => {
+    if (doc.id === tenantId) return false;
+    const held = obj(doc.data().emailSenderConfig).domains;
+    return Array.isArray(held) && held.some((d) => wanted.has(normalizeHost(str(obj(d).domain) ?? "")));
+  });
+}
+
+/**
+ * What the log of domain grants (`domain_grants`, logDomainGrant in ./control.ts) holds about any of
+ * `domains`, whichever brand it was. The log outlives the domain and the brand, so a domain somebody
+ * verified and then took off, or whose brand is gone, still isn't the next brand's for the asking
+ * (sendingProof in src/lib/domains/ownership.ts).
+ */
+export async function listDomainGrants(
+  domains: readonly string[],
+  db: FirestoreLike = defaultDb(),
+): Promise<DomainGrantAudit[]> {
+  const hosts = [...new Set(domains.map(normalizeHost))].filter(Boolean);
+  const log: DomainGrantAudit[] = [];
+  // Firestore takes up to 30 values in one "in".
+  for (let i = 0; i < hosts.length; i += 30) {
+    const snap = await db.collection("domain_grants").where("host", "in", hosts.slice(i, i + 30)).get();
+    log.push(...snap.docs.map((doc) => doc.data() as unknown as DomainGrantAudit));
+  }
+  return log;
+}
+
+/**
+ * List EVERY tenant in the registry, stopped ones too. Used only by trusted system jobs that must
+ * fan out across all tenants/regions (there is no single tenant context for a cron) and by
+ * operator scripts. A job wants listOpenTenants below, unless it still owes a stopped brand's
+ * people something. Reads the control-plane `tenants` registry; callers still build a per-tenant
+ * context to touch data.
  */
 export async function listAllTenants(
   db: FirestoreLike = defaultDb(),
 ): Promise<Tenant[]> {
   const snap = await db.collection("tenants").get();
   return snap.docs.map((d) => TenantSchema.parse({ id: d.id, ...d.data() }));
+}
+
+/**
+ * A brand someone stopped (src/lib/brands/stop.ts): `suspended` on its record. Nobody can open it
+ * and nothing runs for it, except what it still owes people, until it is started again. Not the
+ * same as `isActiveBrand` (control.ts), which is a brand someone opened lately.
+ */
+export function isStoppedBrand(brand: { status?: string | null }): boolean {
+  return brand.status === "suspended";
+}
+
+/**
+ * The brands scheduled work runs for: every brand on this copy except the stopped ones. A job
+ * takes its brands from here, never from listAllTenants: src/lib/brands/jobBrands.test.ts fails on
+ * one that doesn't, unless it is named there with what it still does for a stopped brand. `list`
+ * is where a test's own brands come in, filtered the same way.
+ */
+export async function listOpenTenants(list?: () => Promise<Tenant[]>, db?: FirestoreLike): Promise<Tenant[]> {
+  return (await (list ? list() : db ? listAllTenants(db) : listAllTenants())).filter((t) => !isStoppedBrand(t));
 }
 
 /**

@@ -1,4 +1,4 @@
-import { keepDraft, pairDraft } from "@/lib/aiDrafts/keep";
+import { followedByEmail, keepDraft, pairDraft } from "@/lib/aiDrafts/keep";
 import { lifecycleDraftParts } from "@/lib/aiDrafts/places/journey";
 import { lifecycleDraftId } from "@/lib/types/aiDraft";
 import { z } from "zod";
@@ -52,8 +52,11 @@ import { brandHasWhatsNewBlock } from "@/lib/whatsNew/access";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
 import { checkDatesNow, enrolOnDateByHand } from "./dateStart";
+import { onResume } from "./goLive";
 import { runEnrolmentNow, type RunnerDeps } from "./runner";
-import { architectAfter, architectLifecycleDraft } from "./architect";
+import { keptForJourney, skillsForPieces } from "@/lib/brandSkills/writers/forPieces";
+import { NotSkillsSchema } from "@/lib/types/brandSkill";
+import { architectAfter, architectLifecycleDraft, emailCount } from "./architect";
 import { duplicateJourney, exportJourneyDocument, importJourneyDocument, type ExportWhich } from "./transfer";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
@@ -190,6 +193,8 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
         ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null, ...(newsletter ? { newsletter } : {}) }
         : null,
       held,
+      // Past the last day of the version they're on somebody leaves, held or not: this one's, or an earlier one's.
+      ...(held && version && (version.version > 1 || version.settings.sendPolicy.hardStopDays !== null) ? { mayEnd: true } : {}),
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,
       sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },
@@ -224,10 +229,12 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   const own = journeyStyleDetail(tenant);
   const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
+  const resume = journey.status === "paused" && connection?.status === "active" ? onResume(journey, version, (before) => siblings.find((o) => o.id === before)?.name) : null;
   return ok({
     journey,
     audience: "product",
     launch: null,
+    ...(resume ? { resume } : {}),
     connection: connection
       ? {
           id: connection.id,
@@ -786,6 +793,8 @@ export async function journeyAnalytics(ctx: TenantContext, journeyId: string, db
 const GenerateInput = z.object({
   brief: z.string().max(2000).default(""),
   options: z.unknown().optional(),
+  /** Skills someone said aren't for this journey (BRAND_SKILLS_WRITERS_ENABLED). */
+  notSkills: NotSkillsSchema,
 });
 
 /** Rebuild the draft from the template with fresh on-brand copy (the architect Vizzy uses). */
@@ -808,6 +817,7 @@ export async function generateJourneyDraft(
   // A journey that continues from another is rebuilt as the sequence that follows it.
   const upstream = isLifecycleJourneyLinksEnabled() ? await resolveUpstream(ctx, journey, journey.draft.settings, deps.db) : null;
   if (upstream && (upstream.problem || !upstream.journey)) return fail(409, `continue_from_${upstream.problem ?? "not_found"}`);
+  const started = Date.now();
   const built = await architectLifecycleDraft({
     connection,
     ...(upstream?.journey ? { template: "follow_on" as const, after: architectAfter(upstream.journey) } : {}),
@@ -815,6 +825,7 @@ export async function generateJourneyDraft(
     brief: parsed.data.brief,
     brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),
     generate: deps.generate,
+    askSkills: (asks) => skillsForPieces(ctx, asks.map((ask) => ({ ...ask, not: parsed.data.notSkills })), { db: deps.db }),
     usage: aiUsage(ctx, "journeys", { db: deps.db, tenant }),
   });
   if ("error" in built) return fail(422, "invalid_options", built.detail);
@@ -824,11 +835,13 @@ export async function generateJourneyDraft(
   // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
   const made = (await learnedFor(ctx, "journeys")).stamp;
   await countMade(ctx, "journeys", made, { type: "lifecycle_journey", db: deps.db });
+  // The brand's skills its emails followed, for the line above the canvas (BRAND_SKILLS_WRITERS_ENABLED).
+  const skills = await keptForJourney(ctx, built.skills, emailCount(built.draft), Date.now() - started, { db: deps.db });
   // Kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED, Work task 56).
-  await keepDraft(ctx, { id: lifecycleDraftId(journeyId), kind: "journeys", parts: () => lifecycleDraftParts(saved.value.journey.draft), made, journeyId }, { db: deps.db });
+  await keepDraft(ctx, { id: lifecycleDraftId(journeyId), kind: "journeys", parts: () => lifecycleDraftParts(saved.value.journey.draft), made, journeyId, skills: followedByEmail(skills) }, { db: deps.db });
   // AI credits: once saved, each email whose copy the model wrote (none when it kept the template's).
   if (built.written) await countAction(ctx, "journey_email", built.written, { db: deps.db });
-  return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes });
+  return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes, ...(skills ? { skills } : {}) });
 }
 
 // ---- Moving journeys between products and accounts ------------------------------------------

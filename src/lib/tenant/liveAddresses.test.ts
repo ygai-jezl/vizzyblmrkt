@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearPreview, forTenant, keepAddress, liftPageTakedown, newLiveId, newPreviewId, previewName, putPageTakedown, rebuildAddress, takeSiteAddress } from "@/lib/tenant";
+import { clearPreview, forTenant, hasLivePages, keepAddress, liftPageTakedown, livePagesOf, newLiveId, newPreviewId, previewName, putPageTakedown, rebuildAddress, takeSiteAddress } from "@/lib/tenant";
 import { FERN, LUMEN, T0, World } from "@/lib/sites/built/testing/world";
 
 // A brand's address says what its records say, whoever changes them and in whatever order.
@@ -176,6 +176,98 @@ describe("the daily pass over a brand", () => {
     await liftPageTakedown("ten_fernhill", "spring", w.db);
     await keepAddress(FERN, T0 + 11 * DAY, w.deps);
     expect(w.livePages.text("fernhill", "spring")).toContain("Spring");
+  });
+});
+
+describe("a stopped brand (Work task 81)", () => {
+  const status = (now: string) => void (w.db.raw("tenants", "ten_fernhill")!.status = now);
+
+  it("has nothing at its address and no preview open, and its pages are back when it opens again", async () => {
+    await w.live(FERN, "spring", "Spring");
+    await w.live(LUMEN, "ride", "Rides");
+    const open = await preview(FERN, "spring", T0 + DAY);
+    const theirs = await preview(LUMEN, "ride", T0 + DAY);
+    status("suspended");
+    expect(await keepAddress(FERN, T0, w.deps)).toEqual({ rebuilt: 1, finished: 1, cleared: 0 });
+    expect(host("fernhill")!.pages).toEqual({});
+    expect([w.livePages.hosts.has(previewName(open.id)), w.livePages.files.has(open.liveId)]).toEqual([false, false]);
+    expect((await w.page(FERN, "spring")).preview).toBeNull();
+    // Nothing of the brand next door's changed.
+    expect(w.livePages.text("lumen", "ride")).toContain("Rides");
+    expect(w.livePages.text(previewName(theirs.id), "ride")).toBeNull();
+    expect(w.livePages.hosts.has(previewName(theirs.id))).toBe(true);
+    // However long it was stopped, the files are still there to come back to.
+    await keepAddress(FERN, T0 + 200 * DAY, w.deps);
+    status("active");
+    await keepAddress(FERN, T0 + 200 * DAY, w.deps);
+    expect(w.livePages.text("fernhill", "spring")).toContain("Spring");
+  });
+
+  it("is known to have something public by its records: a page, a preview or a change that didn't finish", async () => {
+    expect(await hasLivePages(FERN, w.deps)).toBe(false);
+    await w.live(LUMEN, "ride", "Rides");
+    await w.save(FERN, "spring", "Spring");
+    // A draft alone is nowhere public, and neither is the brand next door's page.
+    expect(await hasLivePages(FERN, w.deps)).toBe(false);
+    const open = await preview(FERN, "spring", T0 + DAY);
+    expect(await hasLivePages(FERN, w.deps)).toBe(true);
+    await clearPreview(FERN, "spring", open.id, w.deps);
+    expect(await hasLivePages(FERN, w.deps)).toBe(false);
+    await w.publish(FERN, "spring");
+    expect(await hasLivePages(FERN, w.deps)).toBe(true);
+    await forTenant(FERN, w.db).builtPages.claim("spring", () => ({ live: null, isLive: false, behind: "a-change" }));
+    expect(await hasLivePages(FERN, w.deps)).toBe(true);
+  });
+});
+
+describe("everything the pages server holds for a brand", () => {
+  /** Pages at an address it changed, an open preview, a copy nothing names and a preview nothing names. */
+  async function lots() {
+    await w.live(FERN, "spring", "Spring");
+    await w.live(FERN, "fern", "Ferns");
+    await takeSiteAddress("ten_fernhill", { name: "ferns", expect: "fernhill", now: new Date(T0).toISOString() }, w.db);
+    await rebuildAddress(FERN, w.deps);
+    await preview(FERN, "spring", T0 + DAY);
+    await w.livePages.putFiles(newLiveId("ten_fernhill"), new Map());
+    await w.livePages.writeHost(previewName(newPreviewId("ten_fernhill")), { v: 1, tenant: "ten_fernhill", pages: {}, expiresAt: "x" }, "0");
+    await w.live(LUMEN, "ride", "Rides");
+    await preview(LUMEN, "ride", T0 + DAY);
+  }
+  const theirs = () => [[...w.livePages.hosts.values()].map((h) => h.host.tenant), [...w.livePages.files.keys()].length];
+
+  it("is found and deleted with the brand's record gone, and nothing of another brand's is", async () => {
+    await lots();
+    w.db.cols.get("tenants")!.delete("ten_fernhill");
+    w.db.cols.get("built_pages")!.clear();
+    // Two names, two previews, two pages, a preview's copy and one nothing names.
+    expect((await livePagesOf("ten_fernhill", w.deps)).count).toBe(8);
+    await (await livePagesOf("ten_fernhill", w.deps)).deleteAll();
+    expect(theirs()).toEqual([["ten_lumen", "ten_lumen"], 2]);
+    expect(w.livePages.text("lumen", "ride")).toContain("Rides");
+    expect((await livePagesOf("ten_fernhill", w.deps)).count).toBe(0);
+    // Its names are still its own.
+    expect(await takeSiteAddress("ten_lumen", { name: "ferns", expect: "lumen", now: new Date(T0).toISOString() }, w.db)).toEqual({ ok: false, error: "taken" });
+  });
+
+  it("goes address first, so one that couldn't be finished serves nothing, and asking again finishes it", async () => {
+    await lots();
+    w.livePages.failing.add("removeFiles");
+    await expect((await livePagesOf("ten_fernhill", w.deps)).deleteAll()).rejects.toThrow("removeFiles");
+    expect(theirs()).toEqual([["ten_lumen", "ten_lumen"], 6]);
+    w.livePages.failing.clear();
+    await (await livePagesOf("ten_fernhill", w.deps)).deleteAll();
+    expect(theirs()).toEqual([["ten_lumen", "ten_lumen"], 2]);
+  });
+
+  it("takes an address file of its own that can't be read, and never one that says it is another brand's", async () => {
+    await w.live(FERN, "spring", "Spring");
+    await w.live(LUMEN, "ride", "Rides");
+    const read = w.livePages.readHost.bind(w.livePages);
+    w.livePages.readHost = async (name) => ({ ...(await read(name)), ...(name === "fernhill" ? { host: null } : {}) });
+    // A record that wrongly says the name is Fernhill's.
+    w.db.seed("site_addresses", "lumen", { name: "lumen", tenantId: "ten_fernhill", createdAt: "x" });
+    await (await livePagesOf("ten_fernhill", w.deps)).deleteAll();
+    expect([...w.livePages.hosts.keys()]).toEqual(["lumen"]);
   });
 });
 

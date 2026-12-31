@@ -1,5 +1,5 @@
 import { tenantMayUse } from "@/lib/plans/brandAccess";
-import { listAllTenants } from "@/lib/tenant/registry";
+import { listOpenTenants } from "@/lib/tenant/registry";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { collectSignal, ownHostsOf, type CollectDeps } from "./collect";
@@ -39,7 +39,7 @@ export async function runSignals(opts: { deadlineMs: number }, deps: SignalTickD
   const result: SignalTickResult = { tenants: 0, ready: 0, failed: 0, waiting: 0 };
   if (!isSignalsDataForSeoEnabled() || !dataForSeoConfigured(deps.env ?? process.env)) return result;
   const clock = deps.clock ?? Date.now;
-  const tenants = (await (deps.listTenants ?? listAllTenants)()).filter((t) => tenantMayUse(t, "next_up"));
+  const tenants = (await listOpenTenants(deps.listTenants)).filter((t) => tenantMayUse(t, "next_up"));
   const offset = tenants.length ? Math.floor(clock() / TICK_MS) % tenants.length : 0;
   const order = [...tenants.slice(offset), ...tenants.slice(0, offset)];
   let collected = 0;

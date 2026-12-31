@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CountBuffer } from "@/lib/loops/count";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import { claimLifecycleSend, forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -23,12 +24,14 @@ import { journeyFooterValues, unsubscribeLinks } from "@/lib/email/footer";
 import { recordEmailEvent } from "@/lib/email/events";
 import { resolveSender } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
+import { launchJourneyName } from "@/lib/insights/names";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import { compileJourneyEmail } from "@/lib/agents/compiler";
 import { syncSignupToWeekly } from "@/lib/mailchimp";
 import { computeRanks } from "@/lib/waitlist/rank";
 import { decideNext, type WalkEnv, type WalkState } from "../planner";
 import { walkStateOf } from "../walk";
-import { personalOffsetMinutes, resolveTimezone } from "../sendWindow";
+import { localHour, personalOffsetMinutes, resolveTimezone } from "../sendWindow";
 import { isTestRecipient, lowestMode } from "../policy";
 import { COUNTER_TTL_MS, counterDocId, utcDayKey } from "../enrol";
 import {
@@ -92,6 +95,7 @@ export class WaitlistRunCache {
   private readonly campaigns = new Map<string, Promise<Campaign | null>>();
   private readonly ranks = new Map<string, Promise<Map<string, number>>>();
   private readonly translations = new Map<string, Promise<Translation | null>>();
+  private linkTagsP?: Promise<LinkTagging | null>;
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
   readonly counts: CountBuffer;
@@ -136,6 +140,11 @@ export class WaitlistRunCache {
   translation(id: string) {
     return this.memo(this.translations, id, () => forTenant(this.ctx, this.db).translations.getById(id));
   }
+  /** Tagging the brand's own links (LINK_TAGS_ENABLED), what it reads about the brand read once per tick. Null: the switch or its tick is off. */
+  linkTags(): Promise<LinkTagging | null> {
+    this.linkTagsP ??= this.tenant().then((t) => linkTagging(this.ctx, t, this.db));
+    return this.linkTagsP;
+  }
 }
 
 interface Scope {
@@ -151,6 +160,8 @@ interface Scope {
   settings: LifecycleSettings;
   mode: DeliveryMode;
   nowMs: number;
+  /** The zone its send window is kept in. */
+  tz: string;
 }
 
 /**
@@ -199,10 +210,14 @@ async function processWaitlistWith(
   if (!leased) return "not_due";
   const run = openRun(repo.waitlistEnrolments, enrolmentId, { leaseId, nowMs, clock, label: `${ctx.tenantId}/${enrolmentId}` });
   const { log, stop, commit } = run;
-  /** Out of the queue until the journey is turned back on (released in batches then). */
+  /**
+   * Out of the queue until the journey is turned back on (released in batches then). Held since it
+   * came due: that is just now, or while the brand was stopped, and people held too long leave
+   * rather than get an email months late.
+   */
   const park = async (reason: WaitlistHeldReason): Promise<EnrolmentRunOutcome> => {
     log(reason);
-    return (await commit({ nextRunAt: null, failures: 0, heldReason: reason, heldAt: iso(nowMs) })) ? "held" : "lost_lease";
+    return (await commit({ nextRunAt: null, failures: 0, heldReason: reason, heldAt: leased.nextRunAt })) ? "held" : "lost_lease";
   };
 
   try {
@@ -293,6 +308,7 @@ async function processWaitlistWith(
       settings,
       mode,
       nowMs,
+      tz,
     };
     const state = walkStateOf(leased, nowMs);
     return await runWalkLoop(run, decideNext(state, env(state)), {
@@ -350,9 +366,13 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
     lang: versionLanguage(signup.locale, base, supportedLocalesFor(campaign, tenant)),
     load: (l) => s.cache.translation(translationIdOf(journey.id, d.pool.id, d.item.id, l)),
   });
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED). Only an email that
+  // really goes to the person: a test or a practice run would count as something that went out.
+  const tagging = mode === "live" ? await s.cache.linkTags() : null;
+  const tagger = await tagging?.tagger({ kind: "journey", id: journey.id, step: d.nodeId, title: launchJourneyName(campaign.waitlistName) }, [d.item.body, reader.item.body]);
   const compile = (v: EmailVersion<typeof d.item>) =>
     compileJourneyEmail(
-      { subject: v.item.subject, body: v.item.body, heroImageUrl: v.item.heroImageUrl ?? null },
+      { subject: v.item.subject, body: tagger?.body(v.item.body) ?? v.item.body, heroImageUrl: v.item.heroImageUrl ?? null },
       { signup, campaign, rank: s.rank, footer },
       resolveJourneyEmailStyle(tenant, journey.emailStyle),
       undefined,
@@ -388,6 +408,8 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
   // What made the email (LOOPS_ENABLED, learning loops step 5): when it went is YouGrow's, its
   // words a person's or Vizzy's journey draft. Read once per run.
   const made = await s.cache.stamps.stamp(ctx, "send_time");
+  // The hour it goes, kept on the enrolment and on its send record (RULE_RESULTS_KEPT_ENABLED). A waitlist email has no insight.
+  const hour = isRuleResultsKeptEnabled() ? localHour(atMs, s.tz) : undefined;
   // With EMAIL_SEND_RECORDS_ENABLED, a send record and a short {t, s}: a canvas node's id alone takes this form past Mandrill's 250 bytes.
   const sent = shadow
     ? null
@@ -403,7 +425,7 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
           recipientKind: "signup",
         },
         "waitlist_v2",
-        { db: deps.db, personId, made },
+        { db: deps.db, personId, made, ...(hour === undefined ? {} : { chose: { hour } }) },
       );
   const result = await (deps.send ?? sendEmail)({
     to,
@@ -440,6 +462,7 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
           signupId: signup.id,
           variantId: d.item.id,
           type: "send",
+          test: mode === "test",
           ts: iso(atMs),
           mandrillMessageId: result.id ?? null,
           personId,
@@ -448,9 +471,9 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
       ).catch(() => {});
     }
     if (result.sent || result.provider === "log") {
-      return { kind: "sent", status: "sent", reason: result.sent ? null : "log provider (not delivered)", insightId: null, atMs };
+      return { kind: "sent", status: "sent", reason: result.sent ? null : "log provider (not delivered)", insightId: null, atMs, hour };
     }
-    return { kind: "sent", status: "unknown", reason: result.reason ?? "ambiguous", insightId: null, atMs };
+    return { kind: "sent", status: "unknown", reason: result.reason ?? "ambiguous", insightId: null, atMs, hour };
   }
 
   // A definite failure: nothing went out, so give the day's slot back.

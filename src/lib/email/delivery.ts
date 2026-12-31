@@ -1,11 +1,12 @@
-import { forTenant, getTenantById, listAllTenants } from "@/lib/tenant";
+import { forTenant, getTenantById, isStoppedBrand, listAllTenants } from "@/lib/tenant";
 import { CountBuffer } from "@/lib/loops/count";
 import { RunCache as LoopsRunCache } from "@/lib/loops/runCache";
 import { ActionTally } from "@/lib/plans/meter";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Region, Tenant } from "@/lib/types/tenant";
-import type { EmailJob } from "@/lib/types/emailJob";
+import type { EmailJob, EmailJobType } from "@/lib/types/emailJob";
 import type { Journey, JourneyGraph, JourneyNode } from "@/lib/types/journey";
+import { takeSecondLooks } from "@/lib/domains/look";
 import { sendEmail } from "@/lib/email";
 import { resolveSender } from "@/lib/email/sender";
 import { countSendUnrecorded, sendMetadata, transactionalTag } from "@/lib/email/sends";
@@ -20,6 +21,8 @@ import { consentGate, noShadow, ShadowTally, signupGate } from "@/lib/email/cons
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
 import { stopTag } from "@/lib/consent/mailchimpStop";
 import { compileBroadcast, compileJourneyEmail } from "@/lib/agents";
+import { launchJourneyName } from "@/lib/insights/names";
+import { linkTagging, type LinkTagging } from "@/lib/linkTags/load";
 import {
   resolveMailchimpConfig,
   createCampaign,
@@ -62,12 +65,13 @@ import { markInviteFailed, processInviteJob } from "@/lib/invites/send";
 import { processRaiseUpdateJob } from "@/lib/raise/updates/send";
 import type { EndedReason, HeldReason } from "@/lib/types/emailJob";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
+import { releaseLeftHeld } from "@/lib/journey/hold";
 import { personIdForSignup } from "@/lib/ontology/personRef";
 import { processPersonRepointJob } from "@/lib/ontology/repoint";
 
 const MAX_ATTEMPTS = 3;
 /** Visibility timeout: a "processing" claim older than this is reclaimable. */
-const LEASE_MS = 5 * 60_000;
+export const LEASE_MS = 5 * 60_000;
 /**
  * Wall-clock budget for one scheduled all-tenant drain. Cloud Scheduler's attempt
  * deadline is 120s (infra/email-worker/setup.sh), so new claims stop well before
@@ -76,8 +80,16 @@ const LEASE_MS = 5 * 60_000;
  */
 const RUN_BUDGET_MS = 90_000;
 
+/**
+ * What a stopped brand's queue still does (src/lib/brands/stop.ts): people's erase requests, made
+ * before it stopped or while it is. Everything else in the queue waits for Start again.
+ */
+export const OWED_JOB_TYPES = ["contact_erase"] as const satisfies readonly EmailJobType[];
+
 /** Options for one drain. */
 export interface DrainOptions {
+  /** Only these kinds of job: OWED_JOB_TYPES, for a stopped brand. Without it, every kind. */
+  only?: readonly EmailJobType[];
   /**
    * Epoch ms after which no NEW job is claimed; the job in flight finishes. Only the scheduled
    * drain sets one. Without it (an inline drain inside a request: a broadcast send, a journey
@@ -122,7 +134,7 @@ export async function processEmailJobs(
 
   // Due pending jobs, PLUS jobs whose "processing" claim has expired (a prior
   // worker crashed mid-run) so they can be reclaimed rather than stuck forever.
-  const [due, stale] = await Promise.all([
+  const [due, stale] = opts.only ? [await jobsOfKinds(ctx, opts.only, limit, db), []] : await Promise.all([
     forTenant(ctx, db).emailJobs.find({
       where: [
         ["status", "==", "pending"],
@@ -250,7 +262,8 @@ export async function processEmailJobs(
         await forTenant(ctx, db).emailJobs.update(job.id, {
           status: "held",
           heldReason: outcome.slice("held:".length) as HeldReason,
-          heldAt: new Date().toISOString(),
+          // Since it came due: that is just now, or while the brand was stopped and no worker ran.
+          heldAt: job.scheduledAt,
           attempts: Math.max(0, attempts - 1),
           claimedAt: null,
         });
@@ -308,6 +321,13 @@ export async function processEmailJobs(
       failed += 1;
     }
   }
+  // The scheduled run also lets go of anyone left waiting in a journey that is on.
+  const { deadlineAt } = opts;
+  if (deadlineAt !== undefined && !opts.only && Date.now() < deadlineAt) {
+    await releaseLeftHeld(ctx, { db, goOn: () => Date.now() < deadlineAt }).catch((err) => {
+      console.warn(`[delivery] tenant ${ctx.tenantId} letting go of held steps failed: ${err instanceof Error ? err.message : "error"}`);
+    });
+  }
   // The shadow's counts go out whatever happens to the others' writes.
   try {
     await loops.counts.flush();
@@ -318,10 +338,25 @@ export async function processEmailJobs(
   return { processed, done, failed };
 }
 
+/**
+ * The waiting jobs of these kinds. Equality only, so it needs no index of its own; the claim says
+ * which are due, and which were left behind by a worker that stopped half way.
+ */
+async function jobsOfKinds(ctx: TenantContext, kinds: readonly EmailJobType[], limit: number, db?: FirestoreLike): Promise<EmailJob[]> {
+  const pages = await Promise.all(
+    kinds.flatMap((type) =>
+      (["pending", "processing"] as const).map((status) => forTenant(ctx, db).emailJobs.find({ where: [["type", "==", type], ["status", "==", status]], limit })),
+    ),
+  );
+  return pages.flat();
+}
+
 /** A run's stamps and counts (learning loops step 5), shared by the jobs that send email. */
 interface JobLoops {
   stamps: LoopsRunCache;
   counts: CountBuffer;
+  /** The brand's link tags (LINK_TAGS_ENABLED): its apps and ideas are read once a run, not once an email. */
+  linkTags?: LinkTagging | null;
 }
 
 export interface TenantDrainResult {
@@ -340,9 +375,11 @@ export interface TenantDrainResult {
 /**
  * Fan the delivery worker out over EVERY tenant, across all regional databases
  * (US/EU/Asia). The scheduled (Cloud Scheduler) worker calls this: a single cron
- * has no one tenant context, so it must drain each tenant's queue in turn. One
+ * has no one tenant context, so it must drain each tenant's queue in turn, once it
+ * has taken the second looks that are due at the brands' sending domains. One
  * tenant's failure (e.g. an unprovisioned region, or a transient read error) is
- * logged and skipped so it can never stall the others.
+ * logged and skipped so it can never stall the others. A stopped brand sends
+ * nothing: its turn does only what it still owes people (OWED_JOB_TYPES).
  */
 export async function processEmailJobsForAllTenants(
   limitPerTenant = 100,
@@ -353,6 +390,8 @@ export async function processEmailJobsForAllTenants(
       limit: number,
       opts?: DrainOptions,
     ) => Promise<{ processed: number; done: number; failed: number }>;
+    /** Look again at the domains the email provider stopped calling verified. Injectable for tests. */
+    secondLooks?: (tenants: readonly Tenant[], nowMs: number) => Promise<void>;
     /** Refresh broadcast open/click stats from MailChimp. Injectable for tests. */
     syncStats?: (ctx: TenantContext) => Promise<unknown>;
     /** Wall-clock budget for the whole run, in ms. Injectable for tests. */
@@ -370,6 +409,8 @@ export async function processEmailJobsForAllTenants(
   const clock = deps.now ?? Date.now;
   const deadlineAt = clock() + (deps.budgetMs ?? RUN_BUDGET_MS);
   const tenants = await listTenants();
+  // First, so what this run sends goes by their answers. A stopped brand sends nothing, so its domain waits.
+  await (deps.secondLooks ?? takeSecondLooks)(tenants.filter((t) => !isStoppedBrand(t)), clock());
   let processed = 0;
   let done = 0;
   let failed = 0;
@@ -387,8 +428,9 @@ export async function processEmailJobsForAllTenants(
       region: t.region,
       source: "system",
     };
+    const stopped = isStoppedBrand(t);
     try {
-      const r = await drain(ctx, limitPerTenant, { deadlineAt });
+      const r = await drain(ctx, limitPerTenant, stopped ? { deadlineAt, only: OWED_JOB_TYPES } : { deadlineAt });
       processed += r.processed;
       done += r.done;
       failed += r.failed;
@@ -396,7 +438,7 @@ export async function processEmailJobsForAllTenants(
       // Refresh broadcast open/click stats from MailChimp (separate source from
       // the Mandrill engagement webhook). Best-effort — never let it fail the
       // run, and skip it once the budget is spent (it catches up next tick).
-      if (clock() < deadlineAt) {
+      if (!stopped && clock() < deadlineAt) {
         await syncStats(ctx).catch((err) => {
           const msg = err instanceof Error ? err.message : "error";
           console.warn(`[delivery] tenant ${t.id} broadcast-stats sync failed: ${msg}`);
@@ -487,9 +529,9 @@ async function processBroadcastJob(
   await catchUpStops(ctx, tenant, cfg.config, { db });
   if (claimRunsOut(job)) return "again";
 
-  // Reuse a campaign from a prior (interrupted) attempt instead of creating a
-  // second one — a fresh createCampaign on each retry is what would double-send.
-  // The id is persisted BEFORE dispatch, so any retry lands here with it set.
+  // Reuse a campaign that an earlier attempt sent, or may have, instead of making
+  // a second one, which is what would double-send. The id is kept BEFORE it is
+  // sent, so any retry lands here with it set.
   let mcId = await earlierCampaign(cfg.config, b);
   if (!mcId) {
     // Scope recipients to THIS launch's audience: the weekly-newsletter segment
@@ -506,11 +548,13 @@ async function processBroadcastJob(
     // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
     // retries: a broadcast never goes without the exclusion while the check is on.
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
       broadcastFooterValues(tenant, campaign),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     // Tenant/campaign sender identity overrides the env defaults. NOTE: a
     // MailChimp Marketing campaign can only override the display name + reply-to;
@@ -531,7 +575,7 @@ async function processBroadcastJob(
       throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     }
     mcId = created.data.id;
-    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false });
+    await repo.update(broadcastId, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -549,18 +593,22 @@ function claimRunsOut(job: EmailJob): boolean {
 }
 
 /**
- * The Mailchimp campaign an earlier try of this broadcast made, or null to make one. One made for an
- * audience the brand has since left is never sent: a fresh one goes to the audience in use. Unless
- * Mailchimp never answered when it was asked to send the old one, which may have gone out: then only
- * a clear answer about it now lets anything happen, and otherwise the send stops and says so.
+ * The Mailchimp campaign an earlier try of this broadcast made, or null to make one. One that Mailchimp
+ * still holds as a draft never went out: a fresh one has the words, the lists and the look as they are
+ * now, so a send after a failure never brings back the old ones. Any other answer (sent, sending, or
+ * none) keeps it, and dispatchCampaign never sends it twice. One made for an audience the brand has
+ * since left is never sent either. Unless Mailchimp never answered when it was asked to send that one,
+ * which may have gone out: then only a clear answer about it now lets anything happen, and otherwise
+ * the send stops and says so.
  */
 async function earlierCampaign(cfg: ResolvedMailchimpConfig, b: Broadcast): Promise<string | null> {
   const id = b.mailchimpCampaignId ?? null;
-  if (!id || !b.mailchimpAudienceId || b.mailchimpAudienceId === cfg.audienceId) return id;
-  if (!b.sendUnanswered) return null;
+  if (!id) return null;
+  const left = !!b.mailchimpAudienceId && b.mailchimpAudienceId !== cfg.audienceId;
+  if (left && !b.sendUnanswered) return null;
   const status = await getCampaignStatus(cfg, id);
   if (status === "save") return null;
-  if (status && WENT_OUT.includes(status)) return id;
+  if (!left || (status && WENT_OUT.includes(status))) return id;
   throw new Error("send_unconfirmed");
 }
 
@@ -575,6 +623,33 @@ async function stopExclusion(ctx: TenantContext, cfg: ResolvedMailchimpConfig): 
   const stopSegment = await ensureTagSegment(cfg, stopTag(ctx.tenantId));
   if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
   return stopSegment.data;
+}
+
+/**
+ * What tags the links to the brand's own pages in a newsletter (LINK_TAGS_ENABLED and the brand's
+ * tick), and the code to keep once it has tagged one. Off = nothing to put on. The compiler uses it
+ * before the footer goes in, so Mailchimp's unsubscribe, preferences and view in browser links are
+ * never touched. `drop`: a newsletter made again with no link tagged (the box unticked since the last
+ * try) loses the old code, which isn't in it.
+ */
+async function newsletterTags(
+  ctx: TenantContext,
+  tenant: Tenant | null,
+  b: Broadcast,
+  db?: FirestoreLike,
+): Promise<{ put?: (html: string) => string; record: () => Pick<Broadcast, "linkTag">; drop: () => { remove?: Array<"linkTag"> } }> {
+  const tagger = await linkTagging(ctx, tenant, db)?.tagger({ kind: "newsletter", id: b.id, title: b.subject }, [b.body]);
+  let used = false;
+  const put = (html: string) => {
+    const tagged = tagger!.html(html);
+    used ||= tagged !== html;
+    return tagged;
+  };
+  return {
+    ...(tagger ? { put } : {}),
+    record: () => (tagger && used ? { linkTag: tagger.code } : {}),
+    drop: () => (b.linkTag && !used ? { remove: ["linkTag"] } : {}),
+  };
 }
 
 /** Send a broadcast's Mailchimp campaign once, and mark it sent. */
@@ -622,20 +697,18 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
   if (claimRunsOut(job)) return "again";
 
   let mcId = await earlierCampaign(cfg.config, b);
-  // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a
-  // fresh one, so a send after a failure uses the issue's words and lists as they are now. Any other
-  // answer (sent, sending, or unreadable) keeps it, and dispatchCampaign never sends it twice.
-  if (mcId && (await getCampaignStatus(cfg.config, mcId)) === "save") mcId = null;
   if (!mcId) {
     const lists = await newsletterLaunchIds(ctx, ws, db);
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);
     if (!audience.ok) throw new Error(audience.reason === "unreadable" ? "newsletter_audience:unreadable" : `newsletter_${audience.reason}`);
     const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const tags = await newsletterTags(ctx, tenant, b, db);
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       { waitlistName: ws.name, productName: ws.name },
       broadcastFooterValues(tenant, null),
       resolveEmailStyle(tenant),
+      tags.put,
     );
     const sender = resolveSender(tenant, null);
     const created = await createCampaign(cfg.config, {
@@ -648,7 +721,7 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, job:
     });
     if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
     mcId = created.data.id;
-    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists });
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, mailchimpAudienceId: cfg.config.audienceId, sendUnanswered: false, campaignIds: lists, ...tags.record() }, tags.drop());
     const content = await setCampaignContent(cfg.config, mcId, compiled.html);
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
@@ -783,8 +856,9 @@ async function processJourneyStepJob(
   if (!journey) throw new Error("journey_not_found");
   // Engine move D1: with WAITLIST_JOURNEY_HOLD_ON_PAUSE on, a paused/draft journey
   // (or an archived launch, below) HOLDS the step instead of ending the person's
-  // sequence. Off = the original behaviour: the step is marked done, nothing more.
-  const holdOnPause = isHoldOnPauseEnabled();
+  // sequence. Off = the original behaviour: the step is marked done, nothing more, unless the
+  // journey was paused as its stopped brand was started again, which keeps everyone's place.
+  const holdOnPause = isHoldOnPauseEnabled() || journey.keepsPlaces === true;
   if (!holdOnPause && journey.status !== "active") return "done"; // paused/draft → stop the chain
 
   const node = journey.graph.nodes.find((n) => n.id === nodeId);
@@ -897,7 +971,11 @@ async function processJourneyStepJob(
     email: signup.email,
   });
   const footer = journeyFooterValues({ tenant, campaign, unsubscribeUrl: unsub.pageUrl });
-  const compiled = compileJourneyEmail(arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
+  // The brand's own links, tagged with this journey and step (LINK_TAGS_ENABLED and its tick),
+  // before the footer goes in and before the person's own values do.
+  loops.linkTags ??= linkTagging(ctx, tenant, db);
+  const tagger = await loops.linkTags?.tagger({ kind: "journey", id: journey.id, step: node.id, title: launchJourneyName(campaign.waitlistName) }, [arm.body]);
+  const compiled = compileJourneyEmail(tagger ? { ...arm, body: tagger.body(arm.body) } : arm, { signup, campaign, rank, footer }, resolveEmailStyle(tenant));
 
   // Send once per job: if a prior attempt already dispatched (then failed during
   // the next-step enqueue), don't re-send — just continue to scheduling.

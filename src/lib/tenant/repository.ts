@@ -71,9 +71,11 @@ import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { AutopilotRun, LearnedEntry, NextUpDoc } from "@/lib/types/autopilot";
 import type { UsageMeterDoc } from "@/lib/types/usageMeter";
 import type { LoopDayDoc } from "@/lib/types/loopDay";
+import type { ResultWeekDoc } from "@/lib/types/resultWeek";
 import type { LiveWatchDoc, LiveWatchSeen } from "@/lib/types/liveWatch";
 import type { FreshnessWatchDoc } from "@/lib/types/freshness";
 import type { ArticleReviewDoc, ArticleVersionsDoc, RefreshRecord } from "@/lib/types/articleRefresh";
+import type { ArticleResult } from "@/lib/types/articleResult";
 import type { AiOriginalDoc } from "@/lib/types/aiOriginal";
 import type { AiDraftDoc } from "@/lib/types/aiDraft";
 import type { StoredEvent } from "@/lib/types/ontologyEvent";
@@ -199,9 +201,13 @@ export class TenantCollection<T extends TenantScoped> {
    * scales with dataset size and needs a matching composite index. Do NOT use
    * it per-request on hot public paths (e.g. live leaderboard rank) — cache or
    * denormalise into a counter instead. See docs/ARCHITECTURE-AND-DELIVERY.md §6.
+   *
+   * A range is counted in rising order unless `orderBy` says otherwise, and Firestore wants an
+   * index in that order: with only a newest first index, count newest first.
    */
-  async count(where: WhereClause[] = []): Promise<number> {
-    const q = this.applyWhere(this.base(), where);
+  async count(where: WhereClause[] = [], orderBy: FindOptions["orderBy"] = []): Promise<number> {
+    let q = this.applyWhere(this.base(), where);
+    for (const [field, dir] of orderBy) q = q.orderBy(field, dir);
     const snap = await q.count().get();
     return snap.data().count;
   }
@@ -433,10 +439,13 @@ export class TenantCollection<T extends TenantScoped> {
    *
    * Intended for irreversible cleanup (purging a launch's children), NOT a hot
    * path. `maxPages` is a runaway backstop, not an expected limit.
+   *
+   * When a delete is refused, the rest of its page is waited for and then this
+   * throws. `onDeleted` hears how many of each page went, that page included.
    */
   async deleteWhere(
     where: WhereClause[],
-    opts: { pageSize?: number; maxPages?: number } = {},
+    opts: { pageSize?: number; maxPages?: number; onDeleted?: (n: number) => void } = {},
   ): Promise<number> {
     const pageSize = opts.pageSize ?? 200;
     const maxPages = opts.maxPages ?? 100_000;
@@ -444,9 +453,12 @@ export class TenantCollection<T extends TenantScoped> {
     for (let page = 0; page < maxPages; page += 1) {
       const snap = await this.applyWhere(this.base(), where).limit(pageSize).get();
       if (snap.empty) break;
-      await Promise.all(
+      const tried = await Promise.allSettled(
         snap.docs.map((d) => this.db.collection(this.name).doc(d.id).delete()),
       );
+      const refused = tried.filter((t) => t.status === "rejected");
+      opts.onDeleted?.(tried.length - refused.length);
+      if (refused.length) throw refused[0]!.reason;
       total += snap.docs.length;
       if (snap.docs.length < pageSize) break; // last (partial) page
     }
@@ -754,6 +766,8 @@ export interface TenantRepositories {
   usageMeters: TenantCollection<UsageMeterDoc>;
   /** The learning loops' counts and pointers, no words and no person (src/lib/tenant/loops.ts). */
   loopDays: TenantCollection<LoopDayDoc>;
+  /** The weeks of the brand's one number (BRAND_RESULT_ENABLED): reads only, ./resultWeeks.ts writes them. */
+  resultWeeks: Pick<TenantCollection<ResultWeekDoc>, "find" | "getById" | "count">;
   /** Found live: when to look next and which addresses it checks (src/lib/content/blog/liveWatch.ts). */
   liveWatch: TenantCollection<LiveWatchDoc>;
   /** Found live: the brand's pages it already opened, hashed (src/lib/content/blog/liveWatch.ts). */
@@ -770,6 +784,8 @@ export interface TenantRepositories {
   articleReviews: TenantCollection<ArticleReviewDoc>;
   /** Article refresh: one record per review, for the monthly cap and the clock readout (src/lib/content/blog/refreshRecords.ts). */
   refreshRecords: TenantCollection<RefreshRecord>;
+  /** What each live article got from Google after it began, added up while its days are kept (src/lib/content/blog/articleResults.ts). */
+  articleResults: TenantCollection<ArticleResult>;
   /**
    * The event history: one row per thing that happened to a person, company, idea or agent
    * action. Append only: written only through ./ontologyEvents.ts and ./agentActions.ts.
@@ -1016,6 +1032,8 @@ export function forTenant(
     usageMeters: new TenantCollection<UsageMeterDoc>(regionalDb, "usage_meters", t),
     // The learning loops' counts and pointers: no words and no person, beside the work they count.
     loopDays: new TenantCollection<LoopDayDoc>(regionalDb, "loop_days", t),
+    // The brand's one number each week, with what went out by its title: regional, beside that work.
+    resultWeeks: new TenantCollection<ResultWeekDoc>(regionalDb, "result_weeks", t),
     // Found live's working state about the brand's own site and articles: regional, beside them.
     liveWatch: new TenantCollection<LiveWatchDoc>(regionalDb, "live_watch", t),
     liveWatchSeen: new TenantCollection<LiveWatchSeen>(regionalDb, "live_watch_seen", t),
@@ -1025,6 +1043,7 @@ export function forTenant(
     aiDrafts: new TenantCollection<AiDraftDoc>(regionalDb, "ai_drafts", t),
     articleReviews: new TenantCollection<ArticleReviewDoc>(regionalDb, "article_reviews", t),
     refreshRecords: new TenantCollection<RefreshRecord>(regionalDb, "refresh_records", t),
+    articleResults: new TenantCollection<ArticleResult>(regionalDb, "article_results", t),
     // A person's history and agents' suggestions are personal: regional, beside the person.
     ontologyEvents: new TenantCollection<StoredEvent>(regionalDb, "ontology_events", t),
     agentActions: new TenantCollection<AgentAction>(regionalDb, "agent_actions", t),

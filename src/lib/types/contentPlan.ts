@@ -3,6 +3,7 @@ import { EmailLayoutSchema, MAX_EMAIL_BLOCKS } from "@/lib/types/emailLayout";
 import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/types/imageStyle";
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
+import { BRAND_SKILL_LIMITS, PieceSkillsSchema } from "@/lib/types/brandSkill";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -617,6 +618,16 @@ export const BlogOutlineSchema = z.object({
   format: z.enum(OUTLINE_FORMATS).catch("other"),
   sections: z.array(BlogOutlineSectionSchema).min(2).max(9),
   missing: z.array(z.string().max(160)).max(3).default([]),
+  /** The brand's skills picked for it and what from (BRAND_SKILLS_WRITERS_ENABLED), so its article follows the same
+   *  ones, and those it was planned with, to know when one has changed. Absent = none, or they couldn't be checked. */
+  skills: z
+    .object({
+      from: z.string().min(1).max(64),
+      skillIds: z.array(z.string().max(64)).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT),
+      used: z.array(z.object({ skillId: z.string().max(64), version: z.number().int().min(1) })).max(BRAND_SKILL_LIMITS.MAX_IN_A_DRAFT).default([]),
+    })
+    .optional()
+    .catch(undefined),
   by: OutlineBy.default("model"),
   /** When it was made or last changed (ISO). */
   at: z.string().max(40).default(""),
@@ -864,6 +875,23 @@ export const FreshnessNewerSourceSchema = z.object({
     .default(null),
 });
 export type FreshnessNewerSource = z.infer<typeof FreshnessNewerSourceSchema>;
+/**
+ * What "Checked, nothing to change", or a refresh review, settled on a live article (src/lib/content/blog/settled.ts): what
+ * each reason stood on when a person looked, by a short hash, so the daily look raises one again
+ * only for something they haven't seen. For the two reasons read from Search Console, when they were
+ * settled: they rest 28 days, and an erase of its numbers clears them. A new field, so a build
+ * without it strips it and reads the rest of the record as it always did.
+ */
+export const FreshnessSettledSchema = z.object({
+  figures: z.array(z.string().max(16)).max(300).default([]),
+  links: z.array(z.string().max(16)).max(300).default([]),
+  sources: z.array(z.string().max(16)).max(300).default([]),
+  noPageDate: z.boolean().default(false),
+  losingAt: z.string().max(40).nullable().default(null),
+  reachAt: z.string().max(40).nullable().default(null),
+});
+export type FreshnessSettled = z.infer<typeof FreshnessSettledSchema>;
+
 /** The clocks a live article can have, in days (the owner's test, 2026-11-24). */
 export const FRESHNESS_CLOCKS = [20, 30, 45] as const;
 export type FreshnessClock = (typeof FRESHNESS_CLOCKS)[number];
@@ -901,6 +929,8 @@ export const BlogArticleFreshnessSchema = z.object({
   theirPoints: FreshnessTheirPointsSchema.optional().catch(undefined),
   /** A newer source the press led to (PUBLISHER_REFRESH_ENABLED). Absent: none looked at. */
   newerSource: FreshnessNewerSourceSchema.optional().catch(undefined),
+  /** What a check settled, so it isn't raised again. Absent: never checked, or nothing to settle. */
+  settled: FreshnessSettledSchema.optional().catch(undefined),
 });
 export type BlogArticleFreshness = z.infer<typeof BlogArticleFreshnessSchema>;
 export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
@@ -1015,6 +1045,10 @@ export const ContentNodeSchema = z.object({
    *  task 57), so the next issue starts from the ones saved after. Server-owned: written only by
    *  fillPlanNode; a canvas Save keeps the stored value. */
   clippingsReadAt: z.string().max(40).optional(),
+  /** The brand's skills its words were written with, and the ones someone said aren't for it
+   *  (BRAND_SKILLS_WRITERS_ENABLED, Work task 86). Server-owned: written only by fillPlanNode and
+   *  setNotForPiece; a canvas Save keeps the stored value. */
+  skills: PieceSkillsSchema.nullable().optional().catch(undefined),
   // ── Email-sequence fields (only on `email`/`wait`/`condition` nodes; null/[]
   //    elsewhere so hub-and-spoke plans are unaffected). ──
   /** Email node — the subject line (email nodes only). */
@@ -1128,6 +1162,10 @@ export const ContentTopologySchema = z.object({
 });
 export type ContentTopology = z.infer<typeof ContentTopologySchema>;
 
+/** Where an article came from (src/lib/content/blog/cameFrom.ts). */
+export const CAME_FROM = ["next_up", "suggestion", "autopilot", "person"] as const;
+export type CameFrom = (typeof CAME_FROM)[number];
+
 export const ContentPlanSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -1166,6 +1204,8 @@ export const ContentPlanSchema = z.object({
     .object({ runId: z.string().max(64), state: z.enum(["working", "done", "stopped"]), at: z.string().max(40) })
     .nullable()
     .optional(),
+  /** Blog only: where the article came from, worked out by the server when it was made (RULE_RESULTS_KEPT_ENABLED). Absent: not known. */
+  cameFrom: z.enum(CAME_FROM).optional().catch(undefined),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

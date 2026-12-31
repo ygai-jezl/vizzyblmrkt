@@ -565,6 +565,8 @@ export const CONNECTED_COPY = {
   grantsLead: "Choose who can read it. Admins always can.",
   members: "Members can read it",
   vizzy: "Vizzy can read it when someone asks",
+  /** On the tool the brand's one number is counted from (BRAND_RESULT_ENABLED). */
+  oneNumber: "Your one number is counted from this, and needs both. Without them no new week is counted. The weeks you have stay on Insights until you disconnect it.",
   /** A tool that finds investors: only admins search with it, so the one choice is Vizzy, for an admin. */
   firmsAdmins: "Only admins search with it.",
   firmsLead: "Only admins search with it. Choose whether Vizzy can search it for them.",
@@ -1549,6 +1551,7 @@ export const BRANDS_COPY = {
   notOwnerThere: "Moves need you as an owner of the organisation the brand is in now. Ask one of its owners.",
   alone: "This brand is the only one in its organisation, so it has one of its own already.",
   busy: "That didn't go through. Nothing moved. Try again in a minute.",
+  moving: "That brand is being moved already. Reload the page in a few minutes.",
   failed: "The Brands section didn't load. Reload the page in a minute.",
   help: "Help: Brands in your organisation",
 } as const;
@@ -1601,7 +1604,8 @@ export function leavingWords(from: string, parts: readonly string[] | null, opts
 export function bringInTextWords(c: BringInCandidate, org: string, plan: string): string {
   const head = `${c.name} joins ${org} and takes its plan, ${plan}.`;
   const leaving = leavingWords(c.organisation.name, c.parts, { emptied: c.organisation.alone ? { connections: c.emptiedConnections, alone: true } : undefined });
-  return c.parts && c.parts.length ? `${head} The plan turns nothing off.${leaving}` : `${head} Nothing it uses today is turned off.${leaving}`;
+  const tasks = c.leavesTasks === false ? "" : ` ${c.leavesTasks ? "Its tasks" : "Any tasks it has"} for the whole business stay behind, where nobody can open them any more. To keep one, add it as a new task first.`;
+  return c.parts && c.parts.length ? `${head} The plan turns nothing off.${leaving}${tasks}` : `${head} Nothing it uses today is turned off.${leaving}${tasks}`;
 }
 
 /** The Move out confirm: "YouGrow gets an organisation of its own on Ultra, the same plan, with you as its only owner. …" */
@@ -1627,5 +1631,8 @@ export function moveRefusalWords(brand: string, why: "home_only" | "not_admin", 
     : `${needs}. Ask an admin of ${brand} to make you one, or ask whoever runs YouGrow to move it for you.`;
 }
 
-export const bringInDoneWords = (brand: string, org: string) => `${brand} joined ${org}.`;
-export const moveOutDoneWords = (brand: string, plan: string) => `${brand} has an organisation of its own now, on ${plan}, with you as its only owner.`;
+/** Some of the brand's Work couldn't be taken along yet: the scheduled run does it (src/lib/work/moves.ts). */
+export const WORK_COMING_LATER = "Some of its Work is still on its way. It follows by itself, usually within the hour.";
+const andLater = (comingLater: boolean) => (comingLater ? ` ${WORK_COMING_LATER}` : "");
+export const bringInDoneWords = (brand: string, org: string, comingLater = false) => `${brand} joined ${org}.${andLater(comingLater)}`;
+export const moveOutDoneWords = (brand: string, plan: string, comingLater = false) => `${brand} has an organisation of its own now, on ${plan}, with you as its only owner.${andLater(comingLater)}`;

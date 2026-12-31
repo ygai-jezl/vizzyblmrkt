@@ -2,6 +2,9 @@ import type { BuilderWords } from "./builders/types";
 import { SECRET_ROW_WORDS } from "./builders/words";
 import { LOVABLE_SECRET } from "./lovableNames";
 
+/** Lovable's Secrets has no edit button: its Add secret with the same name replaces the value (seen 31 Dec 2026). */
+const SAVE_OVER = `In Lovable, open More → Secrets, press Add secret and save it as ${LOVABLE_SECRET}, which replaces the value there.`;
+
 /**
  * Built with Lovable (LOVABLE_CONNECT_ENABLED, Work task 85): the words people see in Connect a product,
  * on a product's guide and on Home. One place, so the help page quotes them exactly
@@ -16,13 +19,18 @@ export const LOVABLE_WORDS = {
   guideLink: "The guide Lovable's AI reads",
 
   connect: {
-    prompt: { title: "Copy the prompt", body: "Paste it into your app's chat in Lovable. It holds no secret." },
+    prompt: {
+      title: "Copy the prompt",
+      body: "Paste it into your app's chat in Lovable. It holds no secret.",
+      /** Lovable's chat turns a long paste into a file (seen 31 Dec 2026). Its AI follows it with no message of your own. */
+      note: "Lovable may turn it into an attached file. Send it as it is: Lovable's AI reads the file.",
+    },
     secret: {
       title: "When Lovable asks for a secret, give it this one",
       body: "Lovable opens a form in the chat. Paste it there, never into a message.",
       locked: "Copy the prompt first, and this step opens.",
       ...SECRET_ROW_WORDS,
-      madeNew: `A new secret: replace ${LOVABLE_SECRET} in Lovable's Secrets with it, then publish. The old one keeps working for 24 hours.`,
+      madeNew: `A new secret. ${SAVE_OVER} Then publish. The old secret keeps working for 24 hours.`,
     },
     publish: {
       title: "Publish, then sign in with a test account",
@@ -35,7 +43,7 @@ export const LOVABLE_WORDS = {
         `A sign in arrived at ${time}. Not published yet? Publish now: your live app sends people only after that. The secret is hidden now: make a new one any time on the product's Integration guide.`,
       wrongTitle: "The secret didn't match",
       wrong: (time: string) =>
-        `A call at ${time} used this product's key id with a different secret. If that was your app, copy the secret again, replace ${LOVABLE_SECRET} in Lovable's Secrets, publish, then sign in again.`,
+        `A call at ${time} used this product's key id with a different secret. If that was your app, copy the secret again. ${SAVE_OVER} Publish, then sign in again.`,
       copyAgain: "Copy secret again",
       stillWaiting: "Still waiting for a sign in that works. This checks every few seconds.",
     },
@@ -61,7 +69,16 @@ export const LOVABLE_WORDS = {
       makeNew: SECRET_ROW_WORDS.makeNew,
       making: SECRET_ROW_WORDS.making,
       oldWorks: "The old one keeps working for 24 hours.",
-      shownOnce: `Copy it now: YouGrow shows it once. Replace ${LOVABLE_SECRET} in Lovable's Secrets with it, then publish.`,
+      shownOnce: `Copy it now: YouGrow shows it once. ${SAVE_OVER} Then publish.`,
+    },
+    /** Lovable's AI (LOVABLE_MCP_ENABLED), which signs in to YouGrow. */
+    signIn: {
+      title: "Lovable's AI",
+      body: "It can check that your app's sign ups arrive. If you're an admin on a plan that lets apps make changes, it can also propose your app's getting started steps, for you to review.",
+      address: "Address",
+      where: "Add it in Lovable's Connectors. There's no key to copy: Lovable sends you here to sign in and press Allow.",
+      local: "Lovable reaches YouGrow over the internet, so it can't use this copy, which runs only on your computer.",
+      steps: "The steps, and what to ask it",
     },
     settings: "This product's app secret is on its Integration guide.",
     revoke: "First ask Lovable's AI to take out the code that sends your users to YouGrow and erases them there, then publish. Without the key, no one can delete their account in your app.",

@@ -2,10 +2,12 @@ import { MAX_TAG_CLAIMS_KEPT, TAG_ORIGIN_RE } from "./pageTag";
 import { SiteAddressSchema } from "./siteAddress";
 import { SearchMarketSchema } from "./brandSignal";
 import { AutopilotSettingsSchema } from "./autopilot";
+import { ResultPickSchema } from "./brandResult";
 import { z } from "zod";
 import { ImageStyleSuggestionSchema, StoredImageStyleSchema } from "./imageStyle";
 import { NotesRestSchema } from "./brandNote";
 import { PlanIdSchema } from "./organisation";
+import { RuleNumbersSchema } from "./ruleNumbers";
 import { BusinessProfileSchema, OnboardingVoiceDaySchema, SidebarRevealSchema } from "./businessProfile";
 
 /**
@@ -152,8 +154,26 @@ export const SenderDomainSchema = z.object({
    * web-routing capability.
    */
   capabilities: DomainCapabilitiesSchema.optional(),
-  /** Pending DNS-TXT ownership challenge token (cleared once proven). */
+  /**
+   * The token in this brand's own DNS-TXT record. Issued when web routing or sending asks for that
+   * record, and cleared once routing is proven, unless sending asked for it too (`ownRecord`).
+   */
   dnsTxtToken: z.string().optional(),
+  /**
+   * Set when the email provider's word on this domain isn't enough for this brand, because someone
+   * else here may have earned it: every brand shares one account there. The brand then shows a DNS
+   * record of its own (`dnsTxtToken`). `needed` until it is found, `unread` when the last look
+   * couldn't be made, `found` for good. Decided in sendingProof in src/lib/domains/ownership.ts.
+   */
+  ownRecord: z.enum(["needed", "unread", "found"]).optional(),
+  /** When the domain first counted as verified for this brand. From then on the provider's word is enough. */
+  verifiedAt: z.string().optional(),
+  /**
+   * When the provider first stopped calling this verified domain verified. One lookup of its records
+   * can go wrong, so it stays verified until a second answer, a few minutes later, says the same
+   * (src/lib/domains/look.ts).
+   */
+  doubtedAt: z.string().optional(),
   /** When web routing was last revoked (origins pulled from allowedOrigins). */
   revokedAt: z.string().optional(),
 });
@@ -508,8 +528,9 @@ export const LearnedPatternRuleSchema = z.object({
   text: z.string().max(200),
   /** How many distinct posts support this move. */
   support: z.number().int().nonnegative().default(0),
-  /** Mean baseline-relative lift of the supporting posts (reward units, ~−1..1). */
-  meanLift: z.number().default(0),
+  /** How much more engagement per view the supporting posts typically got than the brand's other
+   *  posts: 0.38 is 38% more. Left out when its usual post gets none, so there is no share to give. */
+  meanLift: z.number().optional(),
 });
 export const LearnedChannelPatternsSchema = z.object({
   /** The abstract directive injected into generation (null = nothing learned yet). */
@@ -756,6 +777,20 @@ export const EmailStyleSuggestionSchema = z.object({
 });
 export type EmailStyleSuggestion = z.infer<typeof EmailStyleSuggestionSchema>;
 
+/**
+ * The organisations a brand left whose Work for it still has to be looked through (src/lib/tenant/workMoves.ts):
+ * each with when it left, and when the scheduled run looks next. Written in the move's own transaction.
+ */
+export const WorkLeftSchema = z.object({
+  from: z.array(z.object({ organisationId: z.string().min(1).max(160), at: z.string().max(40) })).min(1),
+  nextAt: z.string().max(40),
+});
+export type WorkLeft = z.infer<typeof WorkLeftSchema>;
+
+/** A time a brand was stopped, from when to when it was started again (ISO). */
+export const BrandStopSchema = z.object({ from: z.string().max(40), to: z.string().max(40) });
+export type BrandStop = z.infer<typeof BrandStopSchema>;
+
 export const TenantSchema = z.object({
   id: z.string(),
   tenantName: z.string(),
@@ -768,7 +803,24 @@ export const TenantSchema = z.object({
    * fallback at render time (or shows a monogram).
    */
   faviconUrl: z.string().default(""),
+  /** "suspended" is a brand someone stopped: isStoppedBrand (src/lib/tenant/registry.ts). */
   status: TenantStatus,
+  /**
+   * When someone stopped the brand (ISO), only while it is stopped. Written with `status`, by
+   * setBrandStopped (src/lib/tenant/control.ts) alone; deleting a brand waits a day from it.
+   */
+  stoppedAt: z.string().max(40).optional().catch(undefined),
+  /**
+   * When it was stopped and started again lately, the newest last. What its app sent then was refused,
+   * so no figure is offered of a month with one in it (src/lib/metrics/productTotals.ts). Written by
+   * setBrandStopped alone.
+   */
+  stops: z.array(BrandStopSchema).optional().catch(undefined),
+  /**
+   * When its deletion began (ISO), if one did. From then on it can only be deleted, never started
+   * again: part of it may be gone. Written by beginBrandDeletion (src/lib/tenant/brandDeletion.ts).
+   */
+  deletingAt: z.string().max(40).optional().catch(undefined),
   /** Data-residency region. IMMUTABLE once set (see Region). */
   region: Region,
   /** Allow-listed full origins (scheme + host) for CORS / embed / signup gating. */
@@ -788,6 +840,8 @@ export const TenantSchema = z.object({
    * Unset or damaged means no plan, which means open (src/lib/plans/catalog.ts activePlanOf).
    */
   orgPlan: PlanIdSchema.optional().catch(undefined),
+  /** What a move may have left behind. Gone once the scheduled run has looked. Damaged reads as none. */
+  workLeft: WorkLeftSchema.optional().catch(undefined),
   /** Firebase Auth UID of the primary creator. */
   ownerId: z.string(),
   /** Per-tenant MailChimp / email-provider config + BYO feature gate. */
@@ -934,6 +988,24 @@ export const TenantSchema = z.object({
   refreshShare: z.number().int().min(0).max(3).optional().catch(undefined),
   /** With a fixed clock accepted from the clock readout, a tenth of new live articles keep testing (BLOG_REFRESH_ENABLED). */
   refreshKeepTesting: z.boolean().optional().catch(undefined),
+  /** The numbers an admin accepted in place of YouGrow's own, from what the team did with its suggestions
+   *  (Work task 53, src/lib/types/ruleNumbers.ts). Unset or damaged: YouGrow's own. */
+  ruleNumbers: RuleNumbersSchema.optional().catch(undefined),
+  /**
+   * Tag the links in what I send (LINK_TAGS_ENABLED, src/lib/linkTags): while `on`, links to the
+   * brand's own pages in its posts, newsletters and journey emails go out with utm tags. Who set it
+   * last (a user id) and when. Unset or damaged reads as off, so nothing is tagged.
+   */
+  linkTags: z
+    .object({
+      on: z.boolean(),
+      by: z.string().max(128).optional(),
+      at: z.string().max(40).optional(),
+    })
+    .optional()
+    .catch(undefined),
+  /** The one number the brand wants more of (BRAND_RESULT_ENABLED, src/lib/results). Unset or damaged reads as not picked. */
+  resultPick: ResultPickSchema.optional().catch(undefined),
   /** The next article autopilot's settings (CREATE_ARTICLE_AUTOPILOT_ENABLED, src/lib/autopilot).
    *  Unset: off. A damaged value reads as off. */
   autopilot: AutopilotSettingsSchema.optional().catch(undefined),

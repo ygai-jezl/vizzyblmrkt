@@ -60,11 +60,17 @@ export type PostMeasurement = z.infer<typeof PostMeasurementSchema>;
 
 /** Reward output (filled by the P2 reconciliation pass). */
 export const PostRewardSchema = z.object({
+  /** The engagement rate the brand's posts here usually got when this one was scored. Left out by the
+   *  builds that couldn't read them, so what those said of a post is no proof of anything. */
+  usual: z.number().nonnegative().optional(),
+  /** Whether it was kept as an example to write from. */
+  example: z.boolean().optional(),
   R_baseline: z.number(),
   R_final: z.number(),
   z: z.number(),
   z_cluster: z.number(),
   novelty: z.number(),
+  /** `promoted` is on posts scored before the learner alone said which kinds are proven. */
   tier: z.enum(["cold", "quarantined", "scored", "promoted", "below"]),
   computedAt: z.string(),
 });
@@ -80,6 +86,9 @@ export const PostTopicalitySchema = z.object({
 export type PostTopicality = z.infer<typeof PostTopicalitySchema>;
 
 const MAX_SNAPSHOTS = 12;
+/** A kind of post is named by its first post's document id (postPerformanceDocId): room for the
+ *  longest brand, channel and source post in one. */
+export const CLUSTER_ID_CHARS = 400;
 
 export const PostPerformanceSchema = z.object({
   id: z.string(),
@@ -107,10 +116,10 @@ export const PostPerformanceSchema = z.object({
   snapshots: z.array(PostMetricSnapshotSchema).max(MAX_SNAPSHOTS).default([]),
   measurement: PostMeasurementSchema.nullable().optional(),
   /** Reward lifecycle — the reconciliation pass queries `settled` and advances to `scored`. */
-  /** "late": settled from a backfill of an old post, kept out of reward baselines. */
+  /** "late": settled from a backfill of an old post, or read long after its week, kept out of reward baselines. */
   rewardStatus: z.enum(["collecting", "settled", "scored", "late"]).default("collecting"),
   reward: PostRewardSchema.nullable().optional(),
-  clusterId: z.string().max(120).nullable().optional(),
+  clusterId: z.string().max(CLUSTER_ID_CHARS).nullable().optional(),
   injectionCohort: z.enum(["injected", "holdout"]).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

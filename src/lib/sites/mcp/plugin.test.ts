@@ -21,7 +21,7 @@ import {
 import { HOSTING_TOOLS, SERVER_TOOLS, SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginRepo, pluginRepoOf, pluginSource } from "./plugin";
-import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_AUDIENCE_FROM, SITES_READ_WORDS, SITES_TONE_FROM, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
+import { PRODUCTS_FOR, SITES_INSTRUCTIONS, SITES_AUDIENCE_FROM, SITES_READ_WORDS, SITES_TONE_FROM, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
 
 // The YouGrow plugin for Antigravity (slice 4), plugins/yougrow, checked against what Antigravity's
 // plugin docs (antigravity.google/docs/plugins) say a plugin holds, and against this server. The
@@ -402,8 +402,7 @@ describe("the words", () => {
       ...Object.values(SITES_AUDIENCE_FROM),
       ...Object.values(SITES_TONE_FROM),
       ...Object.values(SITES_WRITE_WORDS).flat(),
-      PRODUCTS_INSTRUCTIONS,
-      ...Object.values(PRODUCTS_WORDS),
+      ...Object.values(PRODUCTS_FOR).flatMap((p) => [p.instructions, ...Object.values(p.words)]),
       ...SERVER_TOOLS.flatMap((t) => [t.title, t.description]),
     ];
     for (const line of lines) {

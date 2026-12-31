@@ -14,6 +14,13 @@ import {
 } from "@/lib/content/editor/flags";
 import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isAngleLearningOn, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
+import { LINKEDIN_MAX_CHARS } from "@/lib/distribute/preview/linkedin";
+import { isLinkTagsEnabled } from "@/lib/linkTags/flags";
+import { LINK_TAGS_WORDS } from "@/lib/linkTags/words";
+import { isBrandResultEnabled } from "@/lib/results/flags";
+import { RESULT_WORDS } from "@/lib/results/words";
+import { publishesPages } from "@/lib/sites/built/hosts";
+import { isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -23,7 +30,7 @@ import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
-import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
+import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshReasonLearningEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
@@ -32,14 +39,20 @@ import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
 import { KEPT_APPLIED_SAID, KIND_SAID, NOTHING_FITS_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
+import { REASON_NAMES, REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { REFRESH_DUE_REASONS } from "@/lib/types/articleRefresh";
 import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
+import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
+
+/** The reasons the Refresh clock may ask about, in its own words: "losing clicks, old figures, a competitor's new points and a newer source". */
+const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).toLowerCase() + REASON_NAMES[r].slice(1)).join(", ").replace(/, ([^,]*)$/, " and $1");
 
 /**
  * The How to drawer passes the server's switches (connectorSignals, ideaWords): it can't read them
@@ -48,7 +61,12 @@ import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
  * says what is learned from the angles a team turns down or changes in the Create wizard, and with
  * notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
  * With Your figures (BRAND_FIGURES_ENABLED, `brandFigures`) it says how an article states a number the
- * brand approved, and what a check and a refresh review do with it.
+ * brand approved, and what a check and a refresh review do with it. With results kept
+ * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) it says what is kept of each article's results,
+ * and with reasons a brand may move (REFRESH_REASON_LEARNING_ENABLED, `refreshReasons`) when one is
+ * offered as look soon and what that changes.
+ * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people
+ * in, and where the box is while a brand picks its one number (BRAND_RESULT_ENABLED, `brandResult`).
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -57,6 +75,10 @@ export default function WriteAndScheduleHelp({
   notesRemovedRest = isNotesRemovedRestOn(),
   mailchimpConnect = isMailchimpConnectEnabled(),
   brandFigures = isBrandFiguresEnabled(),
+  resultsKept = isRuleResultsKeptEnabled(),
+  refreshReasons = isRefreshReasonLearningEnabled(),
+  linkTags = isLinkTagsEnabled(),
+  brandResult = isBrandResultEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -528,8 +550,43 @@ export default function WriteAndScheduleHelp({
           </P>
           <P>
             Looked, and nothing needs to change? Press <strong>Checked, nothing to change</strong> on the Freshness card. The
-            clock starts again from today, and Updated stays as it is, because the page didn&apos;t change.
+            clock starts again from today, and Updated stays as it is, because the page didn&apos;t change. What you checked
+            stays checked: the same old figure, link or source doesn&apos;t make the article due again, only one you
+            haven&apos;t seen. A drop in clicks, or a page a refresh could lift onto page one, is left for 28 days, so the next
+            look has new numbers. A refresh review settles them the same way.
           </P>
+          {refreshReasons ? (
+            <P>
+              When {LOOP_RULES.reasonNothing.nothing} of the last {LOOP_RULES.reasonNothing.of} articles due for the same reason needed no
+              change, <strong>Refresh clock</strong> on <Open href="/admin/brand-kit/map">Brand › Brand map</Open> asks an admin to{" "}
+              <strong>{REASON_WORDS.move}</strong>. It asks about four reasons: {REASONS_ASKED}. From the next daily look, a reason moved
+              there only asks for a look soon, so an article with another strong reason, or past its clock, is still due. A link that no
+              longer opens is always due now. <strong>{REASON_WORDS.keep}</strong> leaves it, and YouGrow won&apos;t ask again until your
+              team has answered {LOOP_RULES.offerRest} more. An admin can move a reason back there at any time.
+            </P>
+          ) : null}
+          {resultsKept ? (
+            <>
+              <H2 id="results">What each article got from Google</H2>
+              <P>
+                When Search Console is connected and shared with your team and with Vizzy, YouGrow adds up the clicks,
+                impressions and average position each live article got: days 1 to 28 after it went live, days 29 to 56, and
+                days 57 to 90. It starts again from the day your page shows a refresh. Each part is added up a few days after
+                it ends, once Google&apos;s numbers are final. Beside them it keeps whether the idea came from Next up, a
+                suggestion, the autopilot or a person.
+              </P>
+              <P>
+                Search Console&apos;s days are kept for 90 days, so for an article that is already live it adds up what is
+                still there. It says how many days it had, and on how many of them the page was left out because only the
+                busiest 500 are kept. A missing day is never counted as zero. If your page is in none of those days, its numbers
+                show as not known: the property you connected may not be the one that reads it.
+              </P>
+              <P>
+                To see them, ask Vizzy &quot;what did our latest articles get from Google?&quot; They say what happened, not
+                why. They go when you delete the article or its programme, or when Search Console is disconnected or its property changed.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -666,8 +723,11 @@ export default function WriteAndScheduleHelp({
         <P>
           Two days after a LinkedIn company page or X post goes out, its card shows <strong>Results</strong>: impressions or
           views, reactions or likes, comments, reposts and, on LinkedIn, clicks. YouGrow reads them again each day until the
-          post is a week old, then says how it did against your usual. Posts with at least 200 impressions and 5 actions that
-          beat your usual become examples Vizzy follows when it drafts. Posts from a personal LinkedIn profile have no results.
+          post is a week old, then says whether its engagement rate, how much people did for each view, was above, about or
+          below your usual. A post seen at least 200 times that clearly beat your usual, with 5 actions or more, becomes an
+          example Vizzy follows when it drafts, unless it repeats an earlier post and does no better. A post whose numbers
+          were read late, such as one that was out while your brand was stopped, isn&apos;t compared. Posts from a personal
+          LinkedIn profile have no results.
         </P>
       ) : null}
 
@@ -761,7 +821,8 @@ export default function WriteAndScheduleHelp({
             </li>
             <li>
               Press <strong>{THIS_WEEK_WORDS.sendNow}</strong>, or pick a time under <strong>{THIS_WEEK_WORDS.scheduleLabel}</strong>{" "}
-              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
+              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>. Read any warning above the button first, such as
+              Mailchimp not being connected.
             </li>
           </Steps>
           <P>
@@ -849,6 +910,65 @@ export default function WriteAndScheduleHelp({
         </P>
       ) : null}
 
+      {linkTags ? (
+        <>
+          <H2 id="link-tags">See which posts and emails bring people in</H2>
+          <P>
+            On <Open href="/admin/analytics">Insights › Overview</Open>, an admin ticks <strong>{LINK_TAGS_WORDS.toggle}</strong>.{" "}
+            {brandResult ? (
+              <>
+                The box is with the question <strong>{RESULT_WORDS.pickTitle}</strong> Once you have a number, press{" "}
+                <strong>{RESULT_WORDS.change}</strong> to get back to it (<Open href="/help/see-what-moved">See what moved</Open>).{" "}
+              </>
+            ) : null}
+            From then on YouGrow adds a tag to the links in your LinkedIn and X posts, newsletters, broadcasts and journey emails
+            as they go out. When someone signs up from one, Insights names it, such as{" "}
+            <strong>LinkedIn post “A team day in clay”</strong>.
+          </P>
+          <UL>
+            <li>
+              Link to the page with your sign-up form, and write the link in full, starting https://. If someone goes to another
+              page before they sign up, the tag is usually lost: their sign-up counts, without the name.
+              {brandResult ? " Your number's week can still count it for the post, when the form is on the very next page of the same site." : ""}
+              {isSiteSignupsEnabled() ? " A form you built yourself with a site key can't send the tag yet, so its sign-ups have no name either." : ""}
+            </li>
+            <li>
+              Only links to your own pages get a tag: your website, your YouGrow page
+              {isSitesTagVerifyEnabled() ? ", the page addresses you connected" : ""}
+              {publishesPages() ? ", the pages you published from your editor" : ""} and your connected apps. Your website is the{" "}
+              <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>.
+            </li>
+            <li>
+              A connected app counts by the web addresses on its <strong>Settings</strong> tab, in{" "}
+              <Open href="/admin/products">Products</Open>: its sign-up link and its endpoints, when they are on its{" "}
+              <strong>Allowed link domains</strong>. A domain on that list doesn&apos;t count by itself, because it can be a service
+              you use, where the other pages are somebody else&apos;s.
+            </li>
+            <li>
+              A shortened link gets no tag, and nor does a link to a file, such as a PDF. The same goes for your page on a site we
+              know many businesses share, such as Etsy.
+            </li>
+            <li>
+              A link that already has a tag keeps it. Unsubscribe links, invites and other links made for one person are left
+              alone. So is a link with a long code after its question mark, because changing it could stop it opening.
+            </li>
+            <li>
+              A tag holds the name of the draft a post came from, an email&apos;s subject or a journey&apos;s name. Anyone who
+              looks at the link can read it. It never says who clicked.
+            </li>
+            <li>
+              Previews, test emails and journeys that aren&apos;t live have no tags. X counts every link as the same length, so a
+              tag never makes a post too long there. A LinkedIn post that its tags would take past{" "}
+              {LINKEDIN_MAX_CHARS.toLocaleString("en-GB")} characters goes out without them.
+            </li>
+            <li>
+              The names are on Insights › Overview and Insights › Content, and under <strong>UTM Content</strong> on {w.a}&apos;s
+              Analytics tab.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>A scheduled post shows pending and its time. After that time it shows done and published (linkedin) or published (x).</li>
@@ -871,6 +991,12 @@ export default function WriteAndScheduleHelp({
         {isPostResultsEnabled() ? (
           <li>Two days after a LinkedIn company page or X post went out, its card shows Results with its numbers.</li>
         ) : null}
+        {linkTags ? (
+          <li>
+            With your links tagged, press one in a post or email that went out. The address in your browser has a code in it that
+            starts yg-.
+          </li>
+        ) : null}
         <li>
           On <Open href="/admin">Home</Open>, &quot;Schedule your first post&quot; and &quot;Send a newsletter to your
           waitlist&quot; are ticked.
@@ -886,6 +1012,16 @@ export default function WriteAndScheduleHelp({
             "Try again. A screenshot has to be a PNG, JPEG or WebP image of 8MB or less.",
           ],
           ["Give this workflow a name.", "Type a Workflow name on the Strategy step."],
+          ...(linkTags
+            ? ([
+                [
+                  LINK_TAGS_WORDS.noMatch,
+                  "The post or email was probably deleted here after it went out, or somebody typed the tag themselves. The sign-ups still count.",
+                ],
+                [LINK_TAGS_WORDS.unnamed, "The number is right. Reload the page to see the name."],
+                [LINK_TAGS_WORDS.unread, "Nothing changed. The box to tag your links is back once the page can read it."],
+              ] as Array<[string, string]>)
+            : []),
           [
             "Research didn't finish. You can still write the article, or try again.",
             "Try again in a minute, or let the article be written without it.",
@@ -940,8 +1076,8 @@ export default function WriteAndScheduleHelp({
                       [
                         broadcastErrorText("mailchimp_config:not_connected"),
                         <>
-                          Nothing went out. An admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>), then
-                          someone sends the issue again.
+                          Nothing goes out until an admin connects it (<Open href="/help/connected-accounts#mailchimp">Connect Mailchimp</Open>). Then
+                          send the issue.
                         </>,
                       ],
                       [broadcastErrorText("stop_catch_up:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
@@ -962,6 +1098,10 @@ export default function WriteAndScheduleHelp({
                   `Follow the link under the list, click the End step, choose "${LAUNCH_WORDS.subscribeTo("Acme weekly")}" and press Publish. People who already finished the journey aren't added.`,
                 ],
                 [SETTINGS_WORDS.notFilling.neither, "Do both: change the End step and press Publish, then turn the welcome emails on."],
+                [
+                  "New people don't reach this sign-up list",
+                  `On ${THIS_WEEK_WORDS.tab}, ${THIS_WEEK_WORDS.seeWhy} opens the newsletter's Settings, where the line under that list says why and links to its welcome emails.`,
+                ],
                 [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
                 [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
                 [broadcastErrorText("newsletter_missing"), "Someone archived the newsletter. Make it again or pick a programme on Content, then write the issue there."],
@@ -1011,7 +1151,8 @@ export default function WriteAndScheduleHelp({
                 ["Refresh reviews aren't included in this brand's plan.", "Ask whoever runs your copy of YouGrow to include them, or press Checked, nothing to change once you've looked yourself."],
                 ["This brand has used its refresh reviews for this month.", "Reviews start again next month. Meanwhile you can edit the article yourself."],
                 [NOTHING_FITS_SAID, "The article, or what a change was based on, isn't as the review read it. A new review looks at it as it is now."],
-                ["Your page doesn't show the update yet. Republish it with the new copy and date.", "Copy the article again and paste it into your site, with its date line."],
+                ["Your page doesn't show the update yet. Republish it with the new copy and date. Its results count from then.", "Copy the article again and paste it into your site, with its date line. The 28 days after a refresh start once your page shows it."],
+                ["Your page shows the new copy with its old date. Republish it with the new date.", "Copy the article's date line again and paste it into your site, and update the page's own date if your site keeps one."],
                 ["No earlier versions yet. YouGrow keeps one each time Apply, Regenerate or Restore replaces the copy.", "Nothing to do. A version is kept the next time the copy is replaced."],
               ] as Array<[string, string]>)
             : []),
@@ -1039,7 +1180,7 @@ export default function WriteAndScheduleHelp({
             ? ([
                 [
                   "Too few views to learn from",
-                  "The post's numbers still show. Vizzy only learns from posts with at least 200 impressions and 5 actions.",
+                  "The post's numbers still show. Vizzy only learns from posts that have been seen at least 200 times.",
                 ],
                 [
                   "No results for posts from a personal profile.",

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { getSenderConfig, saveSenderConfig } from "@/lib/admin/senderConfig";
+import { getSenderConfig, mutateSenderConfig } from "@/lib/admin/senderConfig";
 import { normalizeHost } from "@/lib/domains/registrableDomain";
 import { isReservedHost } from "@/lib/domains/reservedHosts";
 import {
@@ -41,16 +41,17 @@ function findDomain(config: EmailSenderConfig, host: string): SenderDomain | und
   return config.domains.find((d) => normalizeHost(d.domain) === host);
 }
 
-function replaceDomain(
-  config: EmailSenderConfig,
-  next: SenderDomain,
-): EmailSenderConfig {
-  return {
-    ...config,
-    domains: config.domains.map((d) =>
-      normalizeHost(d.domain) === normalizeHost(next.domain) ? next : d,
-    ),
-  };
+/**
+ * Change this domain as it is saved now. A lookup or a reCAPTCHA call can come between reading it and
+ * saving it, and the Domains page checks it again by itself meanwhile: writing back what was read
+ * would undo that check. Returns it as saved, or undefined when it was removed.
+ */
+async function changeDomain(tenantId: string, host: string, change: (fresh: SenderDomain) => SenderDomain): Promise<SenderDomain | undefined> {
+  const next = await mutateSenderConfig(tenantId, (cur) => ({
+    ...cur,
+    domains: cur.domains.map((d) => (normalizeHost(d.domain) === host ? change(d) : d)),
+  }));
+  return findDomain(next, host);
 }
 
 /** Enable web routing (prove ownership → provision). */
@@ -88,8 +89,9 @@ export async function POST(req: Request) {
   const fast = tryEmailFastPath(host, ctx);
   const weak: DomainOwnership | null = fast.ok
     ? { method: "email_match", verifiedAt: now, verifiedBy: ctx.userId!, evidence: fast.evidence }
-    : entry.status === "verified"
-      ? // Publishing Mandrill's DKIM/ownership records already proved DNS control.
+    : entry.status === "verified" && !entry.doubtedAt
+      ? // Publishing Mandrill's DKIM/ownership records already proved DNS control, unless its last look
+        // didn't find them (src/lib/domains/look.ts).
         { method: "mandrill_dns", verifiedAt: now, verifiedBy: ctx.userId!, evidence: "mandrill" }
       : null;
 
@@ -100,14 +102,15 @@ export async function POST(req: Request) {
   }
   if (!proved) {
     // DNS-TXT challenge: issue on first ask, verify on the follow-up.
-    const token = entry.dnsTxtToken ?? issueDnsTxtToken();
-    if (!entry.dnsTxtToken) {
-      await saveSenderConfig(ctx.tenantId, replaceDomain(config, { ...entry, dnsTxtToken: token }));
+    const token = entry.dnsTxtToken;
+    if (!token) {
+      const issued = issueDnsTxtToken();
+      const saved = await changeDomain(ctx.tenantId, host, (d) => ({ ...d, dnsTxtToken: d.dnsTxtToken ?? issued }));
       return NextResponse.json({
         ok: false,
         needsDns: true,
         reason: weak ? "tag_held" : fast.reason,
-        record: dnsChallengeRecord(host, token),
+        record: dnsChallengeRecord(host, saved?.dnsTxtToken ?? issued),
       });
     }
     const verified = await verifyDnsTxt(host, token);
@@ -129,14 +132,15 @@ export async function POST(req: Request) {
   }
 
   // 3) Persist the capability + ownership on the domain entry.
-  const updated: SenderDomain = {
-    ...entry,
+  const enabled = (d: SenderDomain): SenderDomain => ({
+    ...d,
     ownership,
-    capabilities: { email: entry.capabilities?.email ?? false, webRouting: true },
-    dnsTxtToken: undefined,
+    capabilities: { email: d.capabilities?.email ?? false, webRouting: true },
+    // Sending may be waiting for this very record: then its token stays (sendingProof).
+    dnsTxtToken: d.ownRecord ? d.dnsTxtToken : undefined,
     revokedAt: undefined,
-  };
-  await saveSenderConfig(ctx.tenantId, replaceDomain(await getSenderConfig(ctx.tenantId), updated));
+  });
+  const updated = (await changeDomain(ctx.tenantId, host, enabled)) ?? enabled(entry);
 
   return NextResponse.json({
     ok: true,
@@ -163,11 +167,10 @@ export async function DELETE(req: Request) {
   const now = new Date().toISOString();
   await revokeWebRouting({ tenantId: ctx.tenantId, host, now, actorUid: ctx.userId });
 
-  const updated: SenderDomain = {
-    ...entry,
-    capabilities: { email: entry.capabilities?.email ?? false, webRouting: false },
+  const disabled = (d: SenderDomain): SenderDomain => ({
+    ...d,
+    capabilities: { email: d.capabilities?.email ?? false, webRouting: false },
     revokedAt: now,
-  };
-  await saveSenderConfig(ctx.tenantId, replaceDomain(await getSenderConfig(ctx.tenantId), updated));
-  return NextResponse.json({ ok: true, domain: updated });
+  });
+  return NextResponse.json({ ok: true, domain: (await changeDomain(ctx.tenantId, host, disabled)) ?? disabled(entry) });
 }

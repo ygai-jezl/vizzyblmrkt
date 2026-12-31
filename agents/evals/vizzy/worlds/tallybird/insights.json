@@ -4,6 +4,11 @@
     "GET /api/agent/insights/summary": {
       "body": {
         "generatedAt": "2026-12-07T09:00:00.000Z",
+        "oneNumber": {
+          "picked": null,
+          "link": "/admin/analytics",
+          "note": "This brand hasn't picked its one number. An admin picks it at the top of Insights, under \"What do you want more of?\": say so when it would help, and never pick one for them."
+        },
         "headline": [
           {
             "label": "Signups this week",

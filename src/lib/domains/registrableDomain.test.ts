@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   normalizeHost,
   registrableDomain,
-  sameRegistrableDomain,
+  heldDomain,
+  sameHolder,
   isPublicEmailProvider,
 } from "./registrableDomain";
 
@@ -30,11 +31,24 @@ describe("registrableDomain (eTLD+1)", () => {
   });
 });
 
-describe("sameRegistrableDomain", () => {
-  it("is true across subdomains, false across different domains", () => {
-    expect(sameRegistrableDomain("mail.acme.com", "acme.com")).toBe(true);
-    expect(sameRegistrableDomain("acme.com", "evil.com")).toBe(false);
-    expect(sameRegistrableDomain("acme.co.uk", "evil.acme.co.uk.evil.com")).toBe(false);
+describe("whose a domain is", () => {
+  it("is the registrable domain, or the name below a domain that is shared out", () => {
+    for (const [host, held] of [
+      ["mail.acme.com", "acme.com"],
+      ["a.b.acme.co.uk", "acme.co.uk"],
+      ["mail.fernhill.uk.com", "fernhill.uk.com"],
+      ["fernhill.com.de", "fernhill.com.de"],
+      ["www.harbour.github.io", "harbour.github.io"],
+    ] as const) expect(heldDomain(host), host).toBe(held);
+    for (const nobodys of ["uk.com", "com.de", "github.io", "co.uk", "localhost", "127.0.0.1", ""]) expect(heldDomain(nobodys), nobodys).toBeNull();
+  });
+  it("is the same across subdomains, and never across two holders", () => {
+    expect(sameHolder("mail.acme.com", "acme.com")).toBe(true);
+    expect(sameHolder("acme.com", "evil.com")).toBe(false);
+    expect(sameHolder("acme.co.uk", "evil.acme.co.uk.evil.com")).toBe(false);
+    expect(sameHolder("mail.fernhill.uk.com", "fernhill.uk.com")).toBe(true);
+    expect(sameHolder("stranger.uk.com", "fernhill.uk.com")).toBe(false);
+    expect(sameHolder("uk.com", "uk.com")).toBe(false);
   });
 });
 

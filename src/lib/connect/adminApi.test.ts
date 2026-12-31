@@ -182,6 +182,12 @@ describe("connections admin API", () => {
       // A figure approved while it was live can still be withdrawn.
       db.seed("brand_figures", "bfg_1", { tenantId: "ten_A", connectionId: staging.connection.id, status: "approved" });
       expect(await has(staging.connection.id)).toBe(true);
+      // Withdrawn, it keeps the tab while an article still states it.
+      const withdrawn = { tenantId: "ten_A", connectionId: staging.connection.id, status: "withdrawn" };
+      db.seed("brand_figures", "bfg_1", { ...withdrawn, articles: [{ ref: "ws_1/cp_1", title: "Empty slots", at: "2026-12-09T10:00:00.000Z" }] });
+      expect(await has(staging.connection.id)).toBe(true);
+      db.seed("brand_figures", "bfg_1", { ...withdrawn, articles: [] });
+      expect(await has(staging.connection.id)).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }

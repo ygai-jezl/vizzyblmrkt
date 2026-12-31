@@ -113,13 +113,25 @@ const PEOPLE_RULES: Array<[RegExp, string]> = [[/^\/admin\/crm/, "/help/your-aud
  */
 const BRANDS_RULES: Array<[RegExp, string]> = [[/^\/admin\/account\/organisation/, "/help/organisation-brands"]];
 
-export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands" } = {}): string {
-  const rules = [...LIST_RULES, ...(opts.people ? PEOPLE_RULES : []), ...(opts.organisation === "brands" ? BRANDS_RULES : []), ...RULES];
+/**
+ * While a brand picks its one number (from the server: isBrandResultEnabled()), Insights › Overview
+ * opens the page about it. The other Insights pages have none of their own.
+ */
+const RESULT_RULES: Array<[RegExp, string]> = [[/^\/admin\/analytics\/?$/, "/help/see-what-moved"]];
+
+export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands"; brandResult?: boolean } = {}): string {
+  const rules = [
+    ...LIST_RULES,
+    ...(opts.people ? PEOPLE_RULES : []),
+    ...(opts.organisation === "brands" ? BRANDS_RULES : []),
+    ...(opts.brandResult ? RESULT_RULES : []),
+    ...RULES,
+  ];
   return rules.find(([re]) => re.test(pathname))?.[1] ?? "/help";
 }
 
 /** Every help address the app links to from a page, for the tests. */
-export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES].map(([, to]) => to))];
+export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES, ...RESULT_RULES].map(([, to]) => to))];
 
 /** "/help/email-sending#domain" → { slug: "email-sending", anchor: "domain" }; "/help" → slug "". */
 export function parseHelpPath(path: string): { slug: string; anchor: string | null } | null {

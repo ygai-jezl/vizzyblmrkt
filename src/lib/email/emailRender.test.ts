@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { withinTime } from "@/lib/security/timeLimit";
 import {
   renderEmailLayout,
   sanitizeEmailHtml,
@@ -9,6 +10,7 @@ import {
   preheaderHtml,
   wrapLetter,
   layoutButtonLook,
+  htmlToText,
   FOOTER_MARKER,
 } from "./emailRender";
 import { contrastRatio, readableOn, resolveStoredStyle, type ResolvedEmailStyle } from "./emailStyle";
@@ -47,6 +49,32 @@ describe("sanitizeEmailHtml", () => {
   });
 });
 
+describe("htmlToText", () => {
+  it("writes a link as its words and its address, and once when they are the same", () => {
+    expect(htmlToText(`<p>Read <a href="https://acme.example/a" style="color:#111"><strong>the guide</strong></a> today.</p>`)).toBe("Read the guide (https://acme.example/a) today.");
+    expect(htmlToText(`<A HREF="https://acme.example/a">https://acme.example/a</A>`)).toBe("https://acme.example/a");
+    expect(htmlToText(`<a href="#top">Top</a>, <a href="">none</a>, <a name="here">here</a>`)).toBe("Top, none, here");
+    expect(htmlToText(`<p>One</p><p>Two<br>three &amp; four</p><a href="{{unsubscribe_url}}">Unsubscribe</a>`)).toBe("One\nTwo\nthree & four\nUnsubscribe ({{unsubscribe_url}})");
+  });
+
+  it("makes the best of a link that is badly written", () => {
+    // From the first opening tag to the first close, whatever opens in between.
+    expect(htmlToText(`<a href="/x">one <a href="/y">two</a> three`)).toBe("one two (/x) three");
+    expect(htmlToText(`<a <a href="/x">Read</a>`)).toBe("Read (/x)");
+    // An address with a ">" in it, one that never closes, and a link that never does.
+    expect(htmlToText(`<a href="/a>b">Read</a>`)).toBe("Read (/a>b)");
+    expect(htmlToText(`<a href="/x>Read</a> on`)).toBe("Read on");
+    expect(htmlToText(`<a href="/x">Read on`)).toBe("Read on");
+  });
+
+  it("reads the longest body we keep at once, however it is made", () => {
+    for (const bit of ["<", "<a ", `<a href="`, `<a href="/x">`, `<a href="/x"`, `<a "`, "</a", "<p ", "&nbsp;"]) {
+      const body = bit.repeat(Math.ceil(50_000 / bit.length));
+      expect(() => withinTime(() => htmlToText(body), 2_000), bit).not.toThrow();
+    }
+  });
+});
+
 describe("isSafeHref", () => {
   it("allows http(s)/mailto/pure-token, rejects javascript:/data:", () => {
     expect(isSafeHref("https://x.com")).toBe(true);
@@ -61,6 +89,27 @@ describe("isSafeHref", () => {
     expect(isSafeHref("/blog/post")).toBe(true);
     expect(isSafeHref("//evil.com")).toBe(false); // protocol-relative
     expect(isSafeHref("/\\evil.com")).toBe(false); // backslash → browser-normalized to //
+  });
+});
+
+describe("htmlToText", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const page = "https://harbourkiln.example/classes";
+  const tag = "?utm_source=email&utm_medium=email&utm_campaign=first-visit&utm_content=yg-0123abcd";
+  const link = (href: string, words: string) => htmlToText(`<p>Book at <a href="${href.replaceAll("&", "&amp;")}" target="_blank">${words}</a>.</p>`);
+
+  it("prints a link's address after its words, or alone when the words are the address", () => {
+    expect(link(page, "our <b>site</b>")).toBe(`Book at our site (${page}).`);
+    expect(link(page, page)).toBe(`Book at ${page}.`);
+    expect(link(`${page}?utm_source=poster`, page)).toBe(`Book at ${page} (${page}?utm_source=poster).`);
+  });
+
+  it("prints an address once when all that was added to it is YouGrow's tag, with LINK_TAGS_ENABLED on", () => {
+    vi.stubEnv("LINK_TAGS_ENABLED", "true");
+    expect(link(`${page}${tag}`, page)).toBe(`Book at ${page}${tag}.`);
+    expect(link(`${page}${tag}`, "our site")).toBe(`Book at our site (${page}${tag}).`);
+    vi.stubEnv("LINK_TAGS_ENABLED", "");
+    expect(link(`${page}${tag}`, page)).toBe(`Book at ${page} (${page}${tag}).`);
   });
 });
 

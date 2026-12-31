@@ -85,7 +85,7 @@ export const PAGE_ADDRESS_WORDS = {
   placeholder: "yourapp.base44.app",
   add: "Add a page address",
   memberNote: "An admin can add page addresses.",
-  tagStep: "Put this tag in the head of the home page at {address}, publish, then check.",
+  tagStep: "Put this tag in the head of the home page at {address}, publish, then check. If the home page sends visitors to another page, put the tag in the head of every page.",
   copyTag: "Copy tag",
   copied: "Copied",
   check: "Check",
@@ -100,16 +100,21 @@ export const PAGE_ADDRESS_WORDS = {
     proven: "Takes sign-ups",
     dropped: "Stopped",
   },
+  /**
+   * YouGrow reads the page the address sends, following the server's redirects and only on that address. So a
+   * home page that sends visitors on has nowhere of its own for the tag, and one that leads to the brand's own
+   * domain can't be read.
+   */
   results: {
     found: "Tag found. Pages here can take sign-ups.",
     not_in_head: "The tag is on the page but not in its head. Move it into the head, publish, then check again.",
-    missing: "No tag on the home page yet. Publish after adding it, then check again.",
-    unreachable: "The home page couldn't be read. Make sure the address opens in a browser and is published.",
+    missing: "No tag on the home page yet. Publish after adding it, then check again. If the home page sends visitors to another page, put the tag in the head of every page.",
+    unreachable: "The home page couldn't be read. Make sure the address opens in a browser and is published. If it sends visitors to your own domain, verify that domain instead.",
     taken: "Another brand already uses this address.",
   },
   dropped: {
-    tag_gone: "The tag was missing two weeks running, so pages here stopped taking sign-ups. Put it back, then check again.",
-    unreachable: "The home page couldn't be read two weeks running, so pages here stopped taking sign-ups. Check again once it opens.",
+    tag_gone: "The tag was missing two weeks running, so pages here stopped taking sign-ups. Put it back, then check again. If the home page sends visitors to another page, put the tag in the head of every page.",
+    unreachable: "The home page couldn't be read two weeks running, so pages here stopped taking sign-ups. Check again once it opens. If it sends visitors to your own domain, verify that domain instead.",
     taken: "Another brand proved this address, by its tag first or by verifying the domain, so pages here stopped taking sign-ups.",
   },
 } as const;
@@ -737,6 +742,9 @@ export const PAGE_REPORT_WORDS = {
   down: "Taken down",
   none: "No reports to look at.",
   noneDown: "No pages taken down.",
+  older: "Show older reports",
+  /** The list goes on, and this is as far down as it is read. */
+  newestOnly: "Only the newest {n} are listed here.",
   view: "View the page",
   /** A page built in an editor, at its brand's own address. */
   viewHosted: "View it at the brand's address",
@@ -752,7 +760,10 @@ export const PAGE_REPORT_WORDS = {
   noDetails: "No details given.",
   sent: "Sent {when}",
   takenDownOn: "Taken down {when}",
+  ideaGone: "This idea was deleted. If the brand makes it again, its page stays down until you restore it.",
   reviewOne: "1 page report to look at",
+  /** Past what a list reads at once, it isn't counted. */
+  reviewMore: "More than {n} page reports to look at",
   reviewMany: "{n} page reports to look at",
   reviewDetail: "From Report this page, across every brand in this copy",
   reasons: {

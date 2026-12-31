@@ -318,7 +318,8 @@ const getPageResults = sitesTool({
     if (!isSitesPagesEnabled()) return sitesDone({ results: null, off: W.pagesOff });
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
-    const r = await pageResults(call.ctx, c.id, args.days, { db: dbOf(call) });
+    const origins = pageOrigins(brandPageAddresses(call.brand), [platformOrigin(), call.origin]);
+    const r = await pageResults(call.ctx, c.id, args.days, { db: dbOf(call), origins });
     const body: Record<string, unknown> = { ...r, name: c.waitlistName };
     return sitesDone({ ...body, meanings: meaningsOf(numberKeys(body)) });
   },

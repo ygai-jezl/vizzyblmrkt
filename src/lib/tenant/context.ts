@@ -1,8 +1,8 @@
 import type { FirestoreLike, TenantContext } from "./types";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import type { Region } from "@/lib/types/tenant";
-import { getTenantByOrigin, getTenantById, getTenantMembership } from "./registry";
-import { TenantNotFoundError, TenantValidationError } from "./errors";
+import { getTenantByOrigin, getTenantById, getTenantMembership, isStoppedBrand } from "./registry";
+import { ActiveBrandClosedError, TenantNotFoundError, TenantValidationError } from "./errors";
 
 /**
  * Establish a TenantContext for a PUBLIC request, preferring an EXPLICIT tenant
@@ -98,12 +98,16 @@ export function tenantContextFromClaims(claims: VerifiedClaims): TenantContext {
  * should operate under — the heart of brand switching.
  *
  * The candidate is RE-AUTHORIZED on every call: the user must hold a
- * `tenant_users` membership for it AND the tenant must not be suspended. On any
- * failure (no candidate, not a member, tenant missing/deleted, suspended) we
+ * `tenant_users` membership for it, and it must be open. With no candidate, or one
+ * that is somebody else's (left in the browser by whoever used it before), we
  * return the home context UNCHANGED. A switch can therefore only ever move the
- * user to a tenant they independently belong to — never an escalation; the
- * worst case is their own home tenant. `region` (for regional DB routing) and
- * `role` are taken AUTHORITATIVELY from the target docs, never from the client.
+ * user to a tenant they independently belong to — never an escalation. `region`
+ * (for regional DB routing) and `role` are taken AUTHORITATIVELY from the target
+ * docs, never from the client.
+ *
+ * Their brand being stopped or deleted (which takes the membership with it) THROWS
+ * ActiveBrandClosedError. Going home instead would answer a page still open in that
+ * brand from another one: what they typed there would be saved in their own.
  */
 export async function resolveActiveTenant(
   home: TenantContext,
@@ -116,11 +120,11 @@ export async function resolveActiveTenant(
   const membership = db
     ? await getTenantMembership(home.userId, candidateTenantId, db)
     : await getTenantMembership(home.userId, candidateTenantId);
-  if (!membership) return home; // not a member → ignore the cookie (no escalation)
   const tenant = db
     ? await getTenantById(candidateTenantId, db)
     : await getTenantById(candidateTenantId);
-  if (!tenant || tenant.status === "suspended") return home; // deleted/suspended → ignore
+  if (!membership && tenant) return home; // not a member → ignore the cookie (no escalation)
+  if (!membership || !tenant || isStoppedBrand(tenant)) throw new ActiveBrandClosedError(tenant?.tenantName ?? null);
   return {
     tenantId: tenant.id,
     region: tenant.region,

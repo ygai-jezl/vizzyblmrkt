@@ -67,19 +67,37 @@ export function keptEvidence(evidence: readonly OutlineEvidence[], items: readon
   });
 }
 
+/** What happened to the skills an outline was planned with: the ones someone said aren't for the article, and `at` of an outline whose skills have changed since. */
+export interface OutlineSkillNews {
+  not?: readonly string[];
+  changed?: string;
+}
+
 /**
- * Whether the brief's outline still speaks for the brief: a person's always does, until they make it
- * again; the model's only while nothing was researched after it, since research can change the
- * sources it points to.
+ * Why the next draft makes a new outline first, or null while the brief's still speaks for it. A
+ * person's always does, until they make it again. The model's doesn't once a skill it was planned
+ * with isn't for this article or has changed (`skills`, BRAND_SKILLS_WRITERS_ENABLED), or once
+ * anything was researched after it, since research can change the sources it points to.
  */
-export function isFreshOutline(brief: Pick<BlogBrief, "outline" | "researchedAt">): boolean {
+export function outlineIsOld(brief: Pick<BlogBrief, "outline" | "researchedAt">, skills: OutlineSkillNews = {}): "refused" | "changed" | "research" | null {
   const outline = brief.outline;
-  if (!outline) return false;
-  if (outline.by === "person" || !brief.researchedAt) return true;
+  if (!outline || outline.by === "person") return null;
+  if (outline.skills?.used.some((s) => skills.not?.includes(s.skillId))) return "refused";
+  if (outline.at && outline.at === skills.changed) return "changed";
+  if (!brief.researchedAt) return null;
   const made = Date.parse(outline.at);
   const researched = Date.parse(brief.researchedAt);
-  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched);
+  return Number.isFinite(made) && (!Number.isFinite(researched) || made >= researched) ? null : "research";
 }
+
+type SkillVersion = { skillId: string; version: number };
+/** Whether every one of `these` is among `those`, in the same version. */
+export const allIn = (these: readonly SkillVersion[], those: readonly SkillVersion[]) => these.every((a) => those.some((b) => a.skillId === b.skillId && a.version === b.version));
+/** Whether the outline's sections already have the order these skills ask for: it was planned with them, or a person settled it. */
+export const outlineHasSkills = (outline: Pick<BlogOutline, "by" | "skills">, now: readonly SkillVersion[]): boolean => outline.by === "person" || allIn(now, outline.skills?.used ?? []);
+
+/** Whether the brief has an outline the next draft can be written from. */
+export const isFreshOutline = (brief: Pick<BlogBrief, "outline" | "researchedAt">, skills?: OutlineSkillNews): boolean => Boolean(brief.outline) && !outlineIsOld(brief, skills);
 
 /** What each format is, for the maker's prompt and the writer's block: the same words in both. */
 export const FORMAT_MEANS: Record<OutlineFormat, string> = {

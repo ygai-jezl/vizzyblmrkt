@@ -108,12 +108,20 @@ describe("waitlist journeys on the lifecycle engine", () => {
     expect(e.nextRunAt).toBe(iso(T0 + 24 * HOUR));
     const events = await forTenant(system, w.db).emailEvents.find({ where: [["journeyId", "==", w.journey.id]] });
     expect(events.map((x) => [x.type, x.campaignId, x.recipientKind, x.nodeId])).toEqual([["send", CAMPAIGN_ID, "signup", "email1"]]);
+    expect(events[0]).not.toHaveProperty("test");
 
     // A day later: hasn't used the voice chat (missing = hasn't, as on the original engine) → the nudge.
     w.setNow(T0 + 24 * HOUR);
     expect(await w.run()).toBe("sent");
     expect(w.sent.map((x) => x.subject)).toEqual(["Welcome to Fernlight", "Try the voice chat"]);
     expect((await w.enrolment()).status).toBe("completed");
+  });
+
+  it("says on the send's row that it was a test, which isn't an email that went out", async () => {
+    const w = await world({ mode: "test", testEmails: ["ada@example.test"] });
+    expect(await w.run()).toBe("sent");
+    expect(w.sent.map((m) => m.to)).toEqual(["ada@example.test"]);
+    expect(w.db.dump("email_events")).toEqual([expect.objectContaining({ type: "send", test: true })]);
   });
 
   it("reads signup.* conditions like the original engine (someone who used the voice chat gets the other branch)", async () => {
@@ -195,6 +203,46 @@ describe("waitlist journeys on the lifecycle engine", () => {
     const summary = await releaseHeldWaitlistEnrolments(system, { id: w.journey.id, status: "active" }, { db: w.db, now: T0 + 91 * DAY });
     expect(summary).toEqual({ released: 0, expired: 1 });
     expect(await w.enrolment()).toMatchObject({ status: "exited", stopReason: "hold_expired" });
+  });
+
+  it("counts someone as held since their email came due, so one due months before a stopped brand opened never goes", async () => {
+    const w = await world({ people: ["ada", "bo"] });
+    await setLifecycleJourneyStatus(system, w.journey.id, "paused", { db: w.db, nowMs: T0 });
+    // Nothing ran for 100 days: the brand was stopped. Bo's next email came due yesterday.
+    const now = T0 + 100 * DAY;
+    w.setNow(now);
+    const id = (who: string) => waitlistEnrolmentId(w.journey.id, who);
+    const enrolments = forTenant(system, w.db).waitlistEnrolments;
+    await enrolments.update(id("bo"), { nextRunAt: iso(now - DAY) });
+    const due = (await enrolments.getById(id("ada")))!.nextRunAt;
+    expect((await drainWaitlistTenant(system, w.deps)).outcomes).toEqual({ held: 2 });
+    expect(await enrolments.getById(id("ada"))).toMatchObject({ heldReason: "journey_paused", heldAt: due });
+    expect(await enrolments.getById(id("bo"))).toMatchObject({ heldReason: "journey_paused", heldAt: iso(now - DAY) });
+    const resumed = await setLifecycleJourneyStatus(system, w.journey.id, "active", { db: w.db, nowMs: now });
+    expect(resumed.ok && resumed.value.released).toEqual({ released: 1, expired: 1 });
+    await drainWaitlistTenant(system, w.deps);
+    expect(w.sent.map((m) => m.to)).toEqual(["bo@example.test"]);
+  });
+
+  it("lets them leave too when it is turned on before the runner has parked them, and never emails one", async () => {
+    const people = ["ada", "bo", "cy", "di"];
+    const w = await world({ people });
+    await setLifecycleJourneyStatus(system, w.journey.id, "paused", { db: w.db, nowMs: T0 });
+    // Nothing ran for 100 days. Bo's next email came due 89 days ago, and a run is on Cy this minute.
+    const now = T0 + 100 * DAY;
+    w.setNow(now);
+    const id = (who: string) => waitlistEnrolmentId(w.journey.id, who);
+    const enrolments = forTenant(system, w.db).waitlistEnrolments;
+    await enrolments.update(id("bo"), { nextRunAt: iso(now - 89 * DAY) });
+    await enrolments.update(id("cy"), { leaseId: "l1", leaseUntil: iso(now + 60_000) });
+    await enrolments.update(id("di"), { status: "completed", nextRunAt: null });
+    const resumed = await setLifecycleJourneyStatus(system, w.journey.id, "active", { db: w.db, nowMs: now });
+    expect(resumed.ok && resumed.value.released).toEqual({ released: 0, expired: 1 });
+    expect(await enrolments.getById(id("ada"))).toMatchObject({ status: "exited", stopReason: "hold_expired", nextRunAt: null });
+    expect((await enrolments.getById(id("cy")))?.status).toBe("active");
+    expect((await enrolments.getById(id("di")))?.status).toBe("completed");
+    await drainWaitlistTenant(system, w.deps);
+    expect(w.sent.map((m) => m.to)).toEqual(["bo@example.test"]);
   });
 
   it("parks people while the launch is archived, and won't resume or publish it until it's restored", async () => {
@@ -404,6 +452,24 @@ describe("waitlist journeys on the lifecycle engine: a journey's own style", () 
     expect(after!.html).toContain(`src="https://mk.test/api/brand-logo/${TENANT_ID}/${FILE}"`);
     expect(after!.html).not.toContain("#0b1f3a");
     expect(after!.text).not.toContain(CUSTOM.headerColor);
+  });
+});
+
+describe("the hour a waitlist journey's email went (RULE_RESULTS_KEPT_ENABLED)", () => {
+  it("is on the person's place in the journey and on the send record, in the journey's zone, and nowhere with the switch off", async () => {
+    vi.stubEnv("EMAIL_SEND_RECORDS_ENABLED", "true");
+    const off = await world();
+    await off.run();
+    expect((await off.enrolment()).sentItems[0]).not.toHaveProperty("hour");
+    expect(off.db.dump("email_sends")[0]).not.toHaveProperty("hour");
+    vi.stubEnv("RULE_RESULTS_KEPT_ENABLED", "true");
+    const w = await world();
+    expect(await w.run()).toBe("sent");
+    const zone = w.version.settings.sendPolicy.fallbackTimezone;
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(T0));
+    expect((await w.enrolment()).sentItems).toEqual([expect.objectContaining({ hour })]);
+    expect((await w.enrolment()).sentItems[0]).not.toHaveProperty("insightId");
+    expect(w.db.dump("email_sends")).toEqual([expect.objectContaining({ hour })]);
   });
 });
 

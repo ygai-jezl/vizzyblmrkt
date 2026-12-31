@@ -5,8 +5,9 @@ import { JOURNEY_COMPLETED_EVENT, LifecycleSettingsSchema, type LifecycleDraft, 
 import type { ProductUser } from "@/lib/types/productUser";
 import { enrolOnEvents, enrolUser, enrolmentDocId } from "./enrol";
 import { processEnrolment } from "./runner";
-import { createLifecycleJourney, publishLifecycleJourney, saveLifecycleDraft, updateLifecycleDelivery } from "./service";
+import { createLifecycleJourney, publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus, updateLifecycleDelivery } from "./service";
 import { continueToNextJourneys, followersOf, linkNextJourney } from "./chain";
+import { sweepGoLive, type OnResume } from "./goLive";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
 import { getJourneyDetail, listJourneys, previewJourney } from "./adminApi";
 import { validateLifecycleDraft, NO_CATALOG } from "./graph";
@@ -230,6 +231,20 @@ describe("handing people on at the end of a journey", () => {
     const draftOnly = await followOn(w.db, w.first, { publish: false });
     expect(draftOnly.continuesFrom ?? null).toBeNull();
     expect(await followersOf(system, w.first, w.db)).toEqual([]);
+  });
+
+  it("doesn't take in later whoever finished the first while the next was paused, and that one's page says so", async () => {
+    const w = await world();
+    const next = await followOn(w.db, w.first);
+    const live = await updateLifecycleDelivery(ctx, next.id, { deliveryMode: "live", testRecipients: { userIds: [], emails: [] } }, { db: w.db, nowMs: T0 });
+    expect(live.ok).toBe(true);
+    const turn = (status: "active" | "paused") => setLifecycleJourneyStatus(ctx, next.id, status, { db: w.db, nowMs: w.now() });
+    await turn("paused");
+    expect((await getJourneyDetail(ctx, next.id, w.db)).body).toMatchObject({ resume: { start: "journey", name: w.first.name } satisfies OnResume });
+    expect((await w.play(w.first))?.status).toBe("completed");
+    await turn("active");
+    await sweepGoLive(system, { db: w.db, now: w.now, deadlineMs: w.now() + 60_000 });
+    expect(await w.enrolment(next)).toBeNull();
   });
 });
 

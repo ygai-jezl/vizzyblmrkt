@@ -108,7 +108,7 @@ export const searchConsoleManifest = {
         by: ["day", "page", "topic"],
         rowsPerDay: 500,
         keepDays: 90,
-        where: "Collected once a day and kept 90 days in your brand's region; Disconnect deletes them.",
+        where: "Collected once a day and kept 90 days in your brand's region. An article's own totals stay with it. Disconnect deletes them all.",
         lag: "Search Console finishes a day 2 to 3 days later.",
         waitsForFinal: true,
       },

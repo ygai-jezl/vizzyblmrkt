@@ -473,3 +473,51 @@ describe("a follow-up", () => {
     expect(await ticked({ followUps: false, sent: [went("email", "I found your details in a list of investors.")] })).toBe(true);
   });
 });
+
+describe("the skills an intro followed (BRAND_SKILLS_WRITERS_ENABLED)", () => {
+  const skills = { used: [{ skillId: "bs_1", version: 1, name: "Investor intro", useId: null }], leftOut: null, files: [], unread: false, from: "", not: [] };
+  const withDraft: IntroContext = { ...JO, keep: true, draft: { ...kept("Hi Jo, could I send you 6 weeks of updates?"), skills } };
+
+  it("are named under it after a reload, and one that isn't for them is left out of the next draft", async () => {
+    await show(withDraft);
+    expect(host.textContent).toContain("Used:Investor intro");
+    await press("Not for this");
+    expect(host.textContent).toContain(`Noted. Press ${INTRO_WORDS.redraft} to write it without this skill.`);
+    // Its use wasn't kept, so nothing is sent until the next draft is asked for.
+    expect(sent).toEqual([]);
+    await press(INTRO_WORDS.redraft);
+    expect(sent.at(-1)).toMatchObject({ to: "intro", body: { notSkills: ["bs_1"] } });
+    // The new draft followed none, so there is no line.
+    expect(host.textContent).not.toContain("Used:");
+  });
+
+  it("are named when the draft written with one failed a check, before and after a reload, and can be left out of the next", async () => {
+    const stopped = { ...skills, used: [], stopped: [{ skillId: "bs_1", name: "Investor intro" }] };
+    const plain = { subject: "Acme", body: "Hi Jo, could I send you our deck?", privacyLine: null, to: "jo@example.com", profile: null, warm: null, drafted: false, skills: stopped };
+    vi.stubGlobal("fetch", async (_path: string, init: RequestInit = {}) => {
+      sent.push({ to: "intro", body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify(plain), { status: 200 });
+    });
+    const said = () => {
+      expect(host.textContent).toContain(INTRO_WORDS.skillStopped("Investor intro"));
+      expect(host.textContent).not.toContain(INTRO_WORDS.outline);
+      expect(host.textContent).toContain("Tried:Investor intro");
+      expect(host.textContent).not.toContain("Used:");
+    };
+    await show(JO);
+    await press(INTRO_WORDS.draft);
+    said();
+    await press("Not for this");
+    await press(INTRO_WORDS.redraft);
+    expect(sent.at(-1)!.body).toMatchObject({ notSkills: ["bs_1"] });
+
+    await open({ ...JO, keep: true, draft: { ...kept(plain.body), offered: { subject: plain.subject, body: plain.body }, drafted: false, skills: stopped } });
+    said();
+  });
+
+  it("send no list when nobody said so", async () => {
+    await show(JO);
+    await press(INTRO_WORDS.draft);
+    expect(sent.at(-1)!.body).not.toHaveProperty("notSkills");
+  });
+});

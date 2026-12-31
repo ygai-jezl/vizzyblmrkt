@@ -20,11 +20,14 @@ import { isAngleLearningOn, isArticleLearningOn } from "@/lib/content/create/fla
 import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { isWorkDecisionLearningOn, isWorkDraftLearningOn, isWorkKindLearningOn } from "@/lib/work/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
-import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImagePicksLearningOn, isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isLinesTurnedDownOn } from "@/lib/lifecycle/flags";
+import { isRefreshReasonLearningEnabled } from "@/lib/brandMap/flags";
+import { isSignalCutoffLearningEnabled } from "@/lib/connectors/flags";
+import { isInvestorQuietLearningEnabled } from "@/lib/raise/pipeline/flags";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -54,7 +57,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * only page shows Where it is kept for either line. With drafts kept (AI_DRAFTS_KEPT_ENABLED, Work
  * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how,
  * and with picks kept (PICKS_KEPT_ENABLED, Work task 54, `picksKept`) which suggestions are kept
- * beside what the team chose, for how long, and what is never kept.
+ * beside what the team chose, for how long, and what is never kept. With results kept too
+ * (RULE_RESULTS_KEPT_ENABLED, Work task 53, `resultsKept`) that list has articles due a refresh, and
+ * the quiet follow-ups in order.
  * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
  * to Your brand's section on what is learned from changed articles, and with What's new learning
  * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section, and
@@ -67,7 +72,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * no model (ADR-0054), has one section here, a line for each switch that is on: kinds of win
  * (WORK_KIND_LEARNING_ENABLED, `kindLearning`), image styles (IMAGE_PICKS_LEARNING_ENABLED,
  * `imagePicks`), notes taken out (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) and AI lines
- * (LIFECYCLE_PICKS_LEARNING_ENABLED, `linesTurnedDown`).
+ * (LIFECYCLE_PICKS_LEARNING_ENABLED, `linesTurnedDown`), and the fixed rules a brand may move (Work
+ * task 53): how big a number a suggestion needs (SIGNAL_CUTOFF_LEARNING_ENABLED, `signalCutoffs`),
+ * what makes an article due (REFRESH_REASON_LEARNING_ENABLED, `refreshReasons`) and when an investor is
+ * quiet (INVESTOR_QUIET_LEARNING_ENABLED, `quietAfter`).
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -86,6 +94,9 @@ interface Counted {
   styles: boolean;
   notes: boolean;
   lines: boolean;
+  cutoffs: boolean;
+  reasons: boolean;
+  quiet: boolean;
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -109,10 +120,14 @@ export default function WhatYouGrowLearnedHelp({
   imagePicks = isImagePicksLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
   linesTurnedDown = isLinesTurnedDownOn(),
+  signalCutoffs = isSignalCutoffLearningEnabled(),
+  refreshReasons = isRefreshReasonLearningEnabled(),
+  quietAfter = isInvestorQuietLearningEnabled(),
   draftsKept = isAiDraftsKeptEnabled(),
   picksKept = isPicksKeptEnabled(),
+  resultsKept = isRuleResultsKeptEnabled(),
 }: HelpBodyProps = {}) {
-  const counted: Counted = { kinds: kindLearning, styles: imagePicks, notes: notesRemovedRest, lines: linesTurnedDown };
+  const counted: Counted = { kinds: kindLearning, styles: imagePicks, notes: notesRemovedRest, lines: linesTurnedDown, cutoffs: signalCutoffs, reasons: refreshReasons, quiet: quietAfter };
   if (!imageVersions && loops)
     return (
       <CountsOnly
@@ -129,6 +144,7 @@ export default function WhatYouGrowLearnedHelp({
         counted={counted}
         draftsKept={draftsKept}
         picksKept={picksKept}
+        resultsKept={resultsKept}
       />
     );
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
@@ -285,7 +301,7 @@ export default function WhatYouGrowLearnedHelp({
       {decisionLearning ? <DecisionsLearned /> : null}
       <PicksCounted {...counted} />
       {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
-      {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} results={resultsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
       <UL>
@@ -498,9 +514,9 @@ function DecisionsLearned() {
   );
 }
 
-/** What is learned by counting what a team picks (Work task 54, ADR-0054): a line for each place it is on in, with its own numbers. */
-function PicksCounted({ kinds, styles, notes, lines }: Counted) {
-  if (!kinds && !styles && !notes && !lines) return null;
+/** What is learned by counting what a team picks (Work tasks 54 and 53, ADR-0054, ADR-0060): a line for each place it is on in, with its own numbers. */
+function PicksCounted({ kinds, styles, notes, lines, cutoffs, reasons, quiet }: Counted) {
+  if (!kinds && !styles && !notes && !lines && !cutoffs && !reasons && !quiet) return null;
   const { picks, days, same } = LOOP_RULES.picksFloor;
   const often = `${same} of the last ${picks}`;
   return (
@@ -539,8 +555,30 @@ function PicksCounted({ kinds, styles, notes, lines }: Counted) {
             an admin about that email, under <strong>{TURNED_DOWN_WORDS.section}</strong> (<Open href="/help/review-and-approvals#ai-lines">Approve AI lines</Open>).
           </li>
         ) : null}
+        {cutoffs ? (
+          <li>
+            <strong>How big a number a suggestion needs.</strong> Once your team has answered {LOOP_RULES.cutoffLooks.first} of one kind of
+            suggestion from your Search Console numbers, and every {LOOP_RULES.cutoffLooks.every} after that, YouGrow looks at which it
+            used and which it dismissed. When they point to another number, Review asks an admin (
+            <Open href="/help/review-and-approvals#numbers">Plan or dismiss what your numbers suggest</Open>).
+          </li>
+        ) : null}
+        {reasons ? (
+          <li>
+            <strong>What makes an article due a refresh.</strong> When {LOOP_RULES.reasonNothing.nothing} of the last{" "}
+            {LOOP_RULES.reasonNothing.of} articles due for the same reason needed no change, the Refresh clock on your brand map asks an
+            admin if that reason should only mean look soon (<Open href="/help/write-and-schedule#freshness">Article freshness</Open>).
+          </li>
+        ) : null}
+        {quiet ? (
+          <li>
+            <strong>When an investor has gone quiet.</strong> When {LOOP_RULES.quietDismissed.dismissed} of the last{" "}
+            {LOOP_RULES.quietDismissed.of} follow-ups for someone quiet were dismissed, your investor or funding board asks an admin about
+            waiting longer (<Open href="/help/investors-and-funding#quiet-after">Change when someone is quiet</Open>).
+          </li>
+        ) : null}
       </UL>
-      {styles || lines ? <P>A setting never changes by itself: an admin presses the button.</P> : null}
+      {styles || lines || cutoffs || reasons || quiet ? <P>A setting never changes by itself: an admin presses the button.</P> : null}
     </>
   );
 }
@@ -584,7 +622,7 @@ function DraftsKept({ angles }: { angles: boolean }) {
 }
 
 /** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. With `ticks`, `angles` and `counted`, which of them teach something. */
-function PicksKept({ drafts, ticks, angles, counted }: { drafts: boolean; ticks: boolean; angles: boolean; counted: Counted }) {
+function PicksKept({ drafts, results, ticks, angles, counted }: { drafts: boolean; results: boolean; ticks: boolean; angles: boolean; counted: Counted }) {
   const teaches = [
     ticks ? "the pull requests your team ticks" : null,
     angles ? "the angles your team turns down or changes" : null,
@@ -595,6 +633,9 @@ function PicksKept({ drafts, ticks, angles, counted }: { drafts: boolean; ticks:
     counted.styles ? "the image styles your team picks" : null,
     counted.notes ? "the notes your team takes out" : null,
     counted.lines ? "the AI lines your team swaps or skips" : null,
+    counted.cutoffs ? "the Search Console suggestions your team uses or dismisses" : null,
+    counted.reasons ? "the articles due a refresh that needed no change" : null,
+    counted.quiet ? "the follow-ups for someone quiet that your team dismisses" : null,
   ].filter((t) => t !== null);
   return (
     <>
@@ -625,16 +666,23 @@ function PicksKept({ drafts, ticks, angles, counted }: { drafts: boolean; ticks:
         <li>
           the numbers behind a Search Console suggestion your team planned, kept or dismissed, and never the search or the page
         </li>
+        {results ? (
+          <li>
+            for an article due a refresh, whether your team changed something or found nothing to change, by why it was due:
+            fewer clicks, an old figure, a competitor&apos;s new points or a newer source
+          </li>
+        ) : null}
         <li>
           how many investor follow-ups your team followed up or dismissed, by stage and by how many days it had been, and never
           which investor
+          {results ? ". For the newest 50 raised because they went quiet, the days and the answer are also kept in order" : null}
         </li>
       </UL>
       <P>How long each is kept:</P>
       <UL>
         <li>
-          choices about image styles, kinds of win, journey emails, Search Console suggestions and investor follow-ups: in short
-          lists and counts, for up to {LOOP_RULES.picksDays} days after the last one
+          choices about image styles, kinds of win, journey emails, Search Console suggestions
+          {results ? ", articles due a refresh" : null} and investor follow-ups: in short lists and counts, for up to {LOOP_RULES.picksDays} days after the last one
         </li>
         <li>
           how an image&apos;s style was chosen: also on the image in Content › Library, for as long as you keep it. Pictures made in
@@ -650,7 +698,8 @@ function PicksKept({ drafts, ticks, angles, counted }: { drafts: boolean; ticks:
         </li>
       </UL>
       <P>
-        Disconnecting a Search Console site, or changing which site is read, deletes the numbers kept from it.{" "}
+        Disconnecting a Search Console site, or changing which site is read, deletes the numbers kept from it
+        {results ? ", and what your team did about articles with fewer clicks" : null}.{" "}
         {teaches.length ? `Vizzy learns from ${and(teaches)}, as above. ` : null}
         {counts.length ? `YouGrow counts ${and(counts)}, as above. ` : null}
         {teaches.length || counts.length ? "Nothing learns from the other choices yet." : "Nothing learns from these choices yet."}
@@ -673,6 +722,7 @@ function CountsOnly({
   counted,
   draftsKept,
   picksKept,
+  resultsKept,
 }: {
   vizzyTrace: boolean;
   loopsRetro: boolean;
@@ -687,6 +737,7 @@ function CountsOnly({
   counted: Counted;
   draftsKept: boolean;
   picksKept: boolean;
+  resultsKept: boolean;
 }) {
   return (
     <article>
@@ -706,7 +757,7 @@ function CountsOnly({
       {decisionLearning ? <DecisionsLearned /> : null}
       <PicksCounted {...counted} />
       {draftsKept ? <DraftsKept angles={angleLearning} /> : null}
-      {picksKept ? <PicksKept drafts={draftsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} results={resultsKept} ticks={whatsNewPicksLearning} angles={angleLearning} counted={counted} /> : null}
       {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

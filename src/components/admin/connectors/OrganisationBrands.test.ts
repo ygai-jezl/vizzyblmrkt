@@ -28,7 +28,7 @@ const brand = (id: string, name: string, regionName: string, parts: string[] | n
   moveRefusal: null,
   ...over,
 });
-const cafe: BringInCandidate = { id: "ten_cafe", name: "Fernhill Cafe", regionName: "Europe", organisation: { id: "org_ten_cafe", name: "Fernhill Cafe", planName: "Free", alone: true }, narrower: null, parts: [], emptiedConnections: 0 };
+const cafe: BringInCandidate = { id: "ten_cafe", name: "Fernhill Cafe", regionName: "Europe", organisation: { id: "org_ten_cafe", name: "Fernhill Cafe", planName: "Free", alone: true }, narrower: null, parts: [], emptiedConnections: 0, leavesTasks: false };
 const wholesale: BringInCandidate = {
   id: "ten_wholesale",
   name: "Fernhill Wholesale",
@@ -37,6 +37,7 @@ const wholesale: BringInCandidate = {
   narrower: "features",
   parts: [],
   emptiedConnections: 0,
+  leavesTasks: false,
 };
 const screen = (over: Partial<OrganisationBrandsScreen> = {}): OrganisationBrandsScreen => ({
   organisation: { id: "org_ten_fernhill", name: "Fernhill Group", planName: "Ultra" },
@@ -133,6 +134,16 @@ describe("Bring in a brand you run", () => {
       "Its 2 parts from Fernhill Cafe stop now, and what was collected through them is deleted. Its own organisation has no brands left after this, so its connections are disconnected.",
     );
   });
+
+  it("says that its tasks for the whole business stay behind, and what to do about it, or that any would when that couldn't be read", () => {
+    const text = (over: Partial<BringInCandidate>) => W.bringInTextWords({ ...cafe, ...over }, "Fernhill Group", "Ultra");
+    expect(text({ leavesTasks: true })).toBe(
+      "Fernhill Cafe joins Fernhill Group and takes its plan, Ultra. Nothing it uses today is turned off. Its tasks for the whole business stay behind, where nobody can open them any more. To keep one, add it as a new task first.",
+    );
+    expect(text({ leavesTasks: null })).toContain(" Any tasks it has for the whole business stay behind, where nobody can open them any more. To keep one, add it as a new task first.");
+    expect(text({ leavesTasks: true, parts: ["cloudflare"], emptiedConnections: 1 })).toContain("so its connection is disconnected. Its tasks for the whole business stay behind");
+    expect(text({ leavesTasks: false })).not.toContain("tasks");
+  });
 });
 
 describe("Move out", () => {
@@ -175,11 +186,14 @@ describe("the words", () => {
     clean(W.narrowerWords("Fernhill Wholesale", "Enterprise", "Ultra", "features"));
     clean(W.narrowerWords("Fernhill Wholesale", "Ultra", "Pro", "caps"));
     clean(W.fullWords("Fernhill Group", 1, "Free"));
-    clean(W.bringInTextWords({ ...cafe, parts: ["search-console"], emptiedConnections: 1 }, "Fernhill Group", "Ultra"));
+    clean(W.bringInTextWords({ ...cafe, parts: ["search-console"], emptiedConnections: 1, leavesTasks: true }, "Fernhill Group", "Ultra"));
+    clean(W.bringInTextWords({ ...cafe, leavesTasks: null }, "Fernhill Group", "Ultra"));
     clean(W.moveRefusalWords("Harbour Blooms", "home_only"));
     clean(W.moveRefusalWords("Harbour Blooms", "not_admin", "in"));
     clean(W.bringInDoneWords("Fernhill Cafe", "Fernhill Group"));
     clean(W.moveOutDoneWords("Fernhill US", "Ultra"));
+    clean(W.bringInDoneWords("Fernhill Cafe", "Fernhill Group", true));
+    clean(W.moveOutDoneWords("Fernhill US", "Ultra", true));
     clean(W.moveOutTextWords(screen().brands[0]!, "Fernhill Group", "Ultra", screen().brands));
     expect(W.fullWords("Fernhill Group", 1, "Free")).toBe("Fernhill Group already has the 1 brand Free allows. Bringing in another needs a plan change first.");
   });

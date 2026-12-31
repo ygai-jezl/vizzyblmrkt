@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import type { ApprovedRow, FigureOffer, FigureOffers } from "@/lib/brandFigures/offers";
+import type { ApprovedRow, FigureOffer, FigureOffers, WithdrawnRow } from "@/lib/brandFigures/offers";
+import type { FigureArticle } from "@/lib/types/brandFigure";
 import { api, errorText } from "./api";
 import { Badge, Banner, Button, Field, Section, inputClass } from "./ui";
 
@@ -64,6 +65,10 @@ export function FiguresLists({ view, connectionId, onOpenCatalog, onChanged }: {
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const notYet = all ? view.notYet : view.notYet.slice(0, NOT_YET_SHOWN);
+  // The same number offered again shares the withdrawn row, so nothing is listed twice. A share's line
+  // leaves out its months, so how each was counted has to match too.
+  const again = new Map(view.withdrawn.map((w) => [w.id, view.waiting.find((o) => offerKey(o) === offerKey(w) && o.line === w.line && o.counted === w.counted)]));
+  const waiting = view.waiting.filter((o) => ![...again.values()].includes(o));
   const done = async () => {
     setOpen(null);
     await onChanged();
@@ -96,7 +101,12 @@ export function FiguresLists({ view, connectionId, onOpenCatalog, onChanged }: {
             <Approved row={f} view={view} connectionId={connectionId} open={open === f.id} onOpen={(on) => setOpen(on ? f.id : null)} onDone={done} />
           </li>
         ))}
-        {view.waiting.map((o) => (
+        {view.withdrawn.map((w) => (
+          <li key={w.id} className="py-3">
+            <Withdrawn row={w} again={again.get(w.id)} view={view} connectionId={connectionId} open={open === w.id} onOpen={(on) => setOpen(on ? w.id : null)} onDone={done} />
+          </li>
+        ))}
+        {waiting.map((o) => (
           <li key={offerKey(o)} className="py-3">
             <Waiting offer={o} view={view} connectionId={connectionId} open={open === offerKey(o)} onOpen={(on) => setOpen(on ? offerKey(o) : null)} onDone={done} />
           </li>
@@ -155,19 +165,12 @@ function Approved({ row, view, connectionId, open, onOpen, onDone }: { row: Appr
           "In no article yet."
         )}
       </p>
-      {listed ? (
-        <ul className="space-y-1 text-xs">
-          {row.articles.map((a) => {
-            const href = articleHref(a.ref);
-            return <li key={a.ref}>{href ? <Link href={href} className="underline">{a.title || "Untitled article"}</Link> : a.title}</li>;
-          })}
-        </ul>
-      ) : null}
+      {listed ? <Articles articles={row.articles} /> : null}
       {asking ? (
         <div className="space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
           <p className="text-sm">
             New articles will stop using this figure.{" "}
-            {n ? `The ${n === 1 ? "article that states it stays" : `${n} articles that state it stay`} as written, and ${n === 1 ? "its" : "their"} next fact check lists it as a number to check.` : ""}
+            {n ? withdrawnFrom(n) : ""}
           </p>
           <div className="flex gap-2">
             <Button tone="danger" disabled={busy} onClick={() => void withdraw()}>
@@ -188,6 +191,42 @@ function Approved({ row, view, connectionId, open, onOpen, onDone }: { row: Appr
       ) : row.noNewer ? (
         <p className="text-xs text-neutral-500">No newer one yet. {row.noNewer}</p>
       ) : null}
+    </div>
+  );
+}
+
+/** What happens to the articles that state a figure once it is withdrawn. Should: a check keeps a number the brand's other material gives too. */
+export const withdrawnFrom = (n: number): string =>
+  n === 1
+    ? "The article that states it stays as written for now. Its next fact check should take the number out, or list it under Figures to check. This tab names the article until the number is gone."
+    : `The ${n} articles that state it stay as written for now. Each one's next fact check should take the number out, or list it under Figures to check. This tab names them until the number is gone.`;
+
+function Articles({ articles }: { articles: readonly FigureArticle[] }) {
+  return (
+    <ul className="space-y-1 text-xs">
+      {articles.map((a) => {
+        const href = articleHref(a.ref);
+        return <li key={a.ref}>{href ? <Link href={href} className="underline">{a.title || "Untitled article"}</Link> : a.title}</li>;
+      })}
+    </ul>
+  );
+}
+
+/** One the brand took back that an article still states. `again` is the same number, on offer again. */
+function Withdrawn({ row, again, view, connectionId, open, onOpen, onDone }: { row: WithdrawnRow; again?: FigureOffer; view: FiguresView; connectionId: string; open: boolean; onOpen: (on: boolean) => void; onDone: () => Promise<void> }) {
+  const n = row.articles.length;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 text-sm font-medium">{row.line}</span>
+        <Badge tone="amber">Withdrawn</Badge>
+        {again && view.canApprove && !open ? <Button onClick={() => onOpen(true)}>Approve</Button> : null}
+      </div>
+      <p className="text-xs text-neutral-500">
+        {row.counted} Withdrawn by {row.withdrawnBy} on {dayOf(row.withdrawnAt)}. Still in {n} {n === 1 ? "article" : "articles"}. To take the number out, edit {n === 1 ? "the article" : "each one"}, or press Check facts if it isn&apos;t approved yet.
+      </p>
+      <Articles articles={row.articles} />
+      {again && open && view.canApprove ? <ApproveForm offer={again} connectionId={connectionId} onCancel={() => onOpen(false)} onDone={onDone} /> : null}
     </div>
   );
 }

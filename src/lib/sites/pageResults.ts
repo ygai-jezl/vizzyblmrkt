@@ -1,9 +1,10 @@
 import { normalizePageUrl, pageKeyOf, referrerHost } from "@/lib/analytics/viewIngest";
 import { VIEW_SHARDS } from "@/lib/metrics/dailyCounts";
-import { platformHost } from "@/lib/platform/origin";
+import { platformHost, platformOrigin } from "@/lib/platform/origin";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { LaunchPage } from "@/lib/types/launchPage";
+import { brandPageOrigins } from "./cors";
 import { isSitesPublishEnabled } from "./flags";
 import { listPages } from "./launchPages";
 import { getSitePage } from "./pages/service";
@@ -22,8 +23,9 @@ import { PAGE_SOURCES, pageSource, type PageSource } from "./sources";
  *   spam, removed sign-ups and sign-ups from the brand's own form through a site key, whose visits
  *   can't be counted. A sign-up's page is the page it came from (the parts keep it); one without a
  *   page came from the hosted page, unless its referrer is a page on the idea's list, which is how
- *   an embed's sign-up names its page. Its source comes from its utm tags and referrer, by the same
- *   rules as a visit's (src/lib/sites/sources.ts).
+ *   an embed's sign-up names its page, or any other page of the brand's own (one of its verified
+ *   domains), which goes under other as its visits do. Its source comes from its utm tags and
+ *   referrer, by the same rules as a visit's (src/lib/sites/sources.ts).
  */
 
 export const PAGE_DAYS = [7, 30] as const;
@@ -82,8 +84,13 @@ interface SignupFacts {
   isSpam?: boolean;
 }
 
-/** The page and source of one sign-up, or null when the card leaves it out. */
-export function signupFacts(s: SignupFacts, listed: ReadonlyMap<string, string>, appHost: string | null): { page: string; source: PageSource } | null {
+/** The page and source of one sign-up, or null when the card leaves it out. `origins`: the brand's verified domains. */
+export function signupFacts(
+  s: SignupFacts,
+  listed: ReadonlyMap<string, string>,
+  origins: readonly string[],
+  appHost: string | null,
+): { page: string; source: PageSource } | null {
   if (s.isSpam || s.joinedVia === "site" || (s.status !== "verified_active" && s.status !== "unverified")) return null;
   const utmSource = s.utm?.source ?? null;
   const utmMedium = s.utm?.medium ?? null;
@@ -91,6 +98,9 @@ export function signupFacts(s: SignupFacts, listed: ReadonlyMap<string, string>,
   if (own) return { page: pageKeyOf(own), source: pageSource({ referrerHost: referrerHost(s.referrerUrl), utmSource, utmMedium, pageHost: hostOf(own) }) };
   const around = normalizePageUrl(s.referrerUrl);
   if (around && listed.has(pageKeyOf(around))) return { page: pageKeyOf(around), source: pageSource({ utmSource, utmMedium }) };
+  // Any other page of the brand's own: the embed on it, whose visits count under other, so its sign-ups do too.
+  // Someone who came from there to the hosted page has only its site here.
+  if (around && new URL(around).pathname !== "/" && origins.includes(new URL(around).origin)) return { page: "other", source: pageSource({ utmSource, utmMedium }) };
   return { page: "hosted", source: pageSource({ referrerHost: referrerHost(s.referrerUrl), utmSource, utmMedium, pageHost: appHost }) };
 }
 
@@ -98,13 +108,13 @@ export async function pageResults(
   ctx: TenantContext,
   campaignId: string,
   days: PageDays,
-  deps: { db?: FirestoreLike; nowMs?: number; pages?: LaunchPage[] } = {},
+  deps: { db?: FirestoreLike; nowMs?: number; pages?: LaunchPage[]; origins?: readonly string[] } = {},
 ): Promise<PageResults> {
   const nowMs = deps.nowMs ?? Date.now();
   const from = dayOf(nowMs - (days - 1) * DAY_MS);
   const to = dayOf(nowMs);
   const repo = forTenant(ctx, deps.db);
-  const [viewDays, signups, pages, sitePage] = await Promise.all([
+  const [viewDays, signups, pages, sitePage, origins] = await Promise.all([
     repo.widgetViewDays.find({ where: [["campaignId", "==", campaignId], ["day", ">=", from], ["day", "<=", to]], limit: days * VIEW_SHARDS + VIEW_SHARDS }),
     repo.signups.find({
       where: [["campaignId", "==", campaignId], ["createdAt", ">=", `${from}T00:00:00.000Z`]],
@@ -114,6 +124,7 @@ export async function pageResults(
     }),
     deps.pages ? Promise.resolve(deps.pages) : listPages(ctx, campaignId, deps),
     isSitesPublishEnabled() ? getSitePage(ctx, campaignId, deps).catch(() => null) : Promise.resolve(null),
+    deps.origins ?? brandPageOrigins(ctx.tenantId, { exclude: [platformOrigin()], db: deps.db }).catch((): string[] => []),
   ]);
   const listed = new Map(pages.map((p) => [p.pageKey, p.url]));
 
@@ -131,7 +142,7 @@ export async function pageResults(
   let totalSignups = 0;
   const appHost = platformHost();
   for (const s of signups) {
-    const facts = signupFacts(s, listed, appHost);
+    const facts = signupFacts(s, listed, origins, appHost);
     if (!facts) continue;
     totalSignups += 1;
     add(signupsByPage, facts.page, 1);

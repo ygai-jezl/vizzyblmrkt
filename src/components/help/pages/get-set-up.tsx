@@ -1,7 +1,8 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { Messages, NextPage, Open, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { isPhoneLayoutEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { PHONE_WORDS } from "@/lib/nav/phoneWords";
 import { VIZZY_PANEL_WORDS as VP } from "@/lib/nav/vizzyPanelWords";
 import { isOnboardingEnabled, isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
@@ -18,7 +19,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * Here's what I learned works after a call. It also says where to change the answers later (Settings,
  * About your business) and how they order Home's Your next action, what Vizzy reads in every chat,
  * and how something new Vizzy hears in a later chat waits for an admin's Keep. #sidebar says how the
- * sidebar's Coming up works for a brand that answered on the welcome. With Vizzy's card on Home
+ * sidebar's Coming up works for a brand that answered on the welcome. With the phone layout on
+ * (`phoneLayout`), #phone says where the menu, Vizzy and How to are on a phone. With Vizzy's card on Home
  * (`nextActionCard`), #next-action says how Your next action works: the steps and their why, the
  * buttons, a quick question's answer waiting in About your business, Dismiss, Show another, when a
  * new card comes, and the messages it shows. With the panel's sizes on (`vizzySizes`, Work task 38),
@@ -29,6 +31,7 @@ export default function GetSetUpHelp({
   onboarding = isOnboardingEnabled(),
   onboardingVoice = isOnboardingVoiceEnabled(),
   nextActionCard = isNextActionCardEnabled(),
+  phoneLayout = isPhoneLayoutEnabled(),
   vizzySizes = isVizzyPanelSizesEnabled(),
 }: HelpBodyProps = {}) {
   return (
@@ -307,6 +310,23 @@ export default function GetSetUpHelp({
       <Warning>
         <strong>Accounts before posts.</strong> YouGrow won&apos;t schedule a LinkedIn or X post until its account is connected.
       </Warning>
+
+      {phoneLayout ? (
+        <>
+          <H2 id="phone">On your phone</H2>
+          <P>
+            YouGrow works in your phone&apos;s browser, at the same address. The page takes the whole screen. The button with
+            three lines at the top left is <strong>{PHONE_WORDS.menu}</strong>: your sections, your brands, search, the theme
+            and your account. Pick a page and the menu closes by itself.
+          </P>
+          <P>
+            The star at the top right is <strong>{PHONE_WORDS.vizzy}</strong>. Vizzy opens over the page, and closing it takes
+            you back to where you were, with your conversation and anything you hadn&apos;t sent yet kept. Home has no star,
+            as Vizzy is on the page there. The book beside it is <strong>How to</strong>. A wide table scrolls sideways in
+            its own box. Long jobs, such as arranging a page on the canvas, are easier on a bigger screen.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="help">Getting help</H2>
       <H3>Ask Vizzy</H3>

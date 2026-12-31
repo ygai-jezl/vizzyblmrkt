@@ -1223,6 +1223,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Stores:
   - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check. Goes with its brand.
+  - `workspace/{tenantId}/{workspaceId}/{file}`, Cloud Storage, in `src/lib/carousel/files.ts`. A LinkedIn carousel as a PDF, and each of its slides as a picture, private (CAROUSELS_ENABLED); residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region. Goes with its brand.
 - Links: `workspace` through workspaceId; `publisher` through the press on an article's brief (PUBLISHER_SOURCES_ENABLED) (many)
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
@@ -2855,6 +2856,7 @@ Stores that don't keep to the brand's region.
 - Site address: `site_addresses` in `src/lib/tenant/siteAddresses.ts`. A name is public and has to be unique across every brand, so the records sit in the control plane, in the United States.
 - Page report: `page_reports` in `src/lib/tenant/pageReports.ts`. Every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place.
 - Page take down: `page_takedowns` in `src/lib/tenant/pageTakedowns.ts`. Every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region.
+- Content: `workspace/{tenantId}/{workspaceId}/{file}` in `src/lib/carousel/files.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Scrapbook clipping: `workspace/{tenantId}/{workspaceId}/{file}` in `src/lib/workspace/assetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - What posts and image votes taught: `tenants` in `src/lib/tenant/control.ts`. The brand record is in the control plane, in the United States, whatever the brand's region.
 - Generated image: `{tenantId}/{campaignId}/{file}` in `src/lib/agents/imageStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.

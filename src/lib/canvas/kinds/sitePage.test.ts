@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf } from "@/lib/sites/blocks/schema";
+import { setIdea } from "@/lib/ideas/service";
 import { setHidden } from "@/lib/sites/blocks/order";
 import { getSitePage, makeSitePage, saveSitePageDraft } from "@/lib/sites/pages/service";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -219,8 +220,7 @@ describe("site_page canvas kind", () => {
   it("says which claims nothing proves were left out, and where to prove them (IDEA_OFFER_ENABLED)", async () => {
     vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
     vi.stubEnv("IDEA_OFFER_ENABLED", "true");
-    const claims = [{ word: "organic", proof: null }];
-    await db.collection("campaigns").doc("box").set({ idea: { status: "testing", offer: { what: "A rare plant each month", claims } } }, { merge: true });
+    expect((await setIdea(A, "box", { status: "testing", offer: { what: "A rare plant each month", claims: [{ word: "organic", proof: null }] } }, { db })).ok).toBe(true);
     const says = "Vizzy left “organic” out of its words, as nothing proves it yet. Say what proves it on the idea's Overview, then ask again.";
     const drafted = await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } });
     expect(drafted.ok && drafted.summary).toContain(says);

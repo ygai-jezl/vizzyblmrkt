@@ -7,7 +7,7 @@ import { mergeOffer } from "@/lib/ideas/offer";
 import { OFFER_COPY } from "@/lib/ideas/offerWords";
 import { IdeaChangeSchema } from "@/lib/ideas/service";
 import { standInLine } from "@/lib/ideas/words";
-import type { Idea, IdeaOffer } from "@/lib/types/campaign";
+import type { Idea } from "@/lib/types/campaign";
 
 // What are you making?, the five lines and the question about proof, as an admin and a member use them
 // (IDEA_OFFER_ENABLED, Work task 87), on the card and on New idea.

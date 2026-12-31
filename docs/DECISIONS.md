@@ -4,6 +4,25 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0066 · An idea says what it is in the founder's own words, and a word that needs proof waits for it (2026-12-31)
+
+**Context.** YouGrow grew up around software. An idea had a goal, a target count and an audience picked from a list of software buyers, and nothing that said what it was. So a page for vegan dog biscuits, a milk shake or a jumper was written from its name and whatever the brand map held, and the page's own check took its price off, as nothing we had read said it. We looked at a form for each kind of thing: ingredients for food, sizes for clothes, a stack for software. Work task 87.
+
+**Decision.** With `IDEA_OFFER_ENABLED` (needs `LAUNCH_IDEAS_ENABLED`):
+- An idea keeps five lines at `campaign.idea.offer`: What it is, Who it's for, What it costs, A yes is and Then we count. All are text in the founder's own words, and all can stay empty. No field belongs to one kind of thing, so nothing has to be added for the next kind.
+- App, shop or service is asked as Closest to, and None of these is an answer. It picks the examples the lines start with, and nothing we write reads it. The one thing it decides is Home: a brand that is only a shop or a service has no app to launch, so the last two stages leave its track until it connects something.
+- One sentence is enough to start. Vizzy sorts it into the lines, and code keeps a line only when its words are in the sentence, so it never adds a price or a number nobody gave. It works before the idea exists, saves nothing, and is free, up to 30 times a day for each brand.
+- A yes and the steps after the waitlist stay inside the team. Nothing that writes for the public is given them.
+- A claim that needs proof by law, such as organic, is picked out by AI and answered by a person. The law differs by country and changes, so we keep no list, and the screen says that it isn't legal advice. With no proof, writers are told never to make the claim or hint at it, the word is taken out of what they read, and on a page code takes it out of what they wrote. The idea's own name stays as its founder wrote it, and the form says so.
+- When the lines change and Vizzy can't look at them, they save all the same and say that nobody has looked. Nothing passes quietly for checked.
+- The brand's articles, posts and content emails are told of its ideas too, beside what it can prove: the five changed last that are being tested, validated or launched. Research for an article and the check of its facts read the same words, so a price the founder gave isn't marked as one to check.
+- Vizzy gets one tool that reads, `get_ideas`. It talks to the team, so it's told a yes and the steps, and that they stay there.
+- A buying situation has a third side, personal, for somebody buying for themselves or their home.
+
+**Consequences.** Off, every prompt reads word for word as it did and nothing new is stored. An idea that had an audience picked from the old list keeps it, and it is used until somebody writes Who it's for. Code finds the word itself and its longer forms; a hint, or the same claim in another language, is only asked for in the prompt, so a person still reads what goes out. A claim typed into the idea's name when it is changed in Settings isn't looked at until its lines are next saved. An idea with no status isn't told to the brand's articles until somebody gives it one. Counting a yes, and the steps after the waitlist, is the next change.
+
+---
+
 ## ADR-0065 · Somebody new gets in with a link, into a brand of their own and no other (2026-12-29)
 
 **Context.** Two lists let people in, and both put them in the copy's main brand. So a founder from outside could only be let in by showing them somebody else's work. The people who run a copy want to hand a founder a brand of their own, a few at a time. Work task 81.

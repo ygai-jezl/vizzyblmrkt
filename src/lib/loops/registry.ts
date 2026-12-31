@@ -395,6 +395,7 @@ export const LOOPS = {
   vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES, { also: [{ switch: "WORK_DECISION_LEARNING_ENABLED", scopes: WORK_DECISION_SCOPES }] }),
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
+  idea_offer: gap("Each line is the founder's own words and they change it before it is saved, but what they changed is not kept beside what Vizzy read, so nothing learns from it yet.", EDITS_LATER),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
   raise_write: gap(
     "Vizzy keeps its own draft of each slide beside the version a person saves, but a deck has no moment when the team says it is done, so nothing can tell a finished change from one made halfway.",

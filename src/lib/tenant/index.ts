@@ -287,6 +287,7 @@ export type { ResultWeekWrite } from "./resultWeeks";
 // Translations: the brand's mark and daily call count, each in a transaction (the records through forTenant).
 export { markTranslationsQueued, clearTranslationsQueued, takeTranslationCall } from "./translations";
 export { takeVoiceInsightCall } from "./voiceInsights";
+export { takeIdeaDraft } from "./ideaDrafts";
 // The settings log: a setting and its version in one transaction (read the versions through forTenant).
 export { commitSettingsChange, commitSettingsChanges, readSetting, settingsDocId, settingsVersionId } from "./settingsLog";
 export type { SettingsChange, SettingsCommit, StoredSetting } from "./settingsLog";

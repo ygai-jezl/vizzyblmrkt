@@ -1,5 +1,7 @@
 import { BUILT_WITH_PLATFORMS, type BuiltWithPlatform } from "@/lib/types/productConnection";
-import { isBase44ConnectEnabled, isLovableConnectEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isBase44McpEnabled, isLovableConnectEnabled, isLovableMcpEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
+import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
+import type { WorkKey } from "@/lib/work/keys/types";
 import { builderOf, BUILDERS, type Builder, type BuilderFlags } from "./index";
 
 /**
@@ -31,4 +33,24 @@ export function builderFlags(): Required<BuilderFlags> {
 export function builderFor(builtWith: { platform: string } | null | undefined): Builder | null {
   const builder = builderOf(builtWith?.platform);
   return builder && isBuilderOn(builder.id) ? builder : null;
+}
+
+/** The builders whose own AI YouGrow works inside, each by its own switch. */
+const AI_SWITCH: Readonly<Partial<Record<BuiltWithPlatform, () => boolean>>> = { base44: isBase44McpEnabled, lovable: isLovableMcpEnabled };
+
+/** Whether any builder's AI may propose a product's steps here, by the switches alone. */
+export const isAnyBuilderAiOn = (): boolean => Object.values(AI_SWITCH).some((on) => on());
+
+/** Whether a builder's AI may have the Products tools here: its switch, and the product connections they read. */
+export function isBuilderAiOn(id: BuiltWithPlatform): boolean {
+  return AI_SWITCH[id]?.() === true && isLifecycleEnabled();
+}
+
+/**
+ * The builder whose AI a call comes from, while YouGrow works inside it: the one its key was made for, or
+ * the one its app signed in from (WorkKey.signIn.builder). Null for every other key and app.
+ */
+export function aiBuilderOf(key: Pick<WorkKey, "app" | "signIn">): Builder | null {
+  const builder = builderOf(key.signIn ? key.signIn.builder : key.app);
+  return builder && isBuilderAiOn(builder.id) ? builder : null;
 }

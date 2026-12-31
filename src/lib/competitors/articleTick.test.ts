@@ -12,6 +12,13 @@ import { listArticles, readsThisMonth } from "./articles";
 import { refreshReserve, runArticleReads, type ArticleTickDeps } from "./articleTick";
 import { listPosts, monitorCompetitor, savePosts } from "./store";
 
+/** The time limit a test asks for; the real one when it asks for none. */
+const limit = vi.hoisted(() => ({ ms: undefined as number | undefined }));
+vi.mock("@/lib/security/timeLimit", async (original) => {
+  const real = await original<typeof import("@/lib/security/timeLimit")>();
+  return { ...real, withinTime: <T>(work: () => T, ms?: number) => real.withinTime(work, limit.ms ?? ms) };
+});
+
 /**
  * The article lane against a made-up competitor: its posts are queued (the newest 20 first), read
  * three a tick under leases, and each outcome lands where a person can see it.
@@ -180,6 +187,20 @@ describe("runArticleReads", () => {
     expect([of("Post 1").status, of("Post 1").problem]).toEqual(["skipped", "not_an_article"]);
     // No model call was made for any of them, so none counts against the month.
     expect(list.every((a) => a.readMonth === null)).toBe(true);
+  });
+
+  it("reads a good article right after one so badly made that reading it was stopped", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const id = await competitor(3);
+    // Stopped well into the page, past where the next articles end.
+    web.set(`${W}/blog/post-3`, { body: `<html><body><article>${"<p>ordinary words here</p>".repeat(3_000)}</article>${"<!--".repeat(60_000)}</body></html>` });
+    limit.ms = 100;
+    await tick();
+    limit.ms = undefined;
+    const list = await listArticles(A, id, deps);
+    const of = (t: string) => list.find((a) => a.title === t)!;
+    expect([of("Post 3").status, of("Post 3").problem, of("Post 3").attempts]).toEqual(["queued", "unreachable", 1]);
+    expect([of("Post 2").status, of("Post 1").status]).toEqual(["read", "read"]);
   });
 
   it("tries a read the model didn't answer once more, and counts both against the month", async () => {

@@ -59,6 +59,20 @@ describe("a row", () => {
     expect(row(view({ task: after, checkTask: { id: other, hidden: true } })).check?.label).toBe("When another task is done");
   });
 
+  it("asks if a done task worked once its measure's check is due, never as late work, and draws it in full", () => {
+    const done = aStoredTask({
+      status: "done",
+      closedAt: "2026-11-01T09:00:00.000Z",
+      measure: { kind: "used", counts: { none: "" }, look: { days: 14 }, setBy: "uid_nina", setAt: "2026-11-01T09:00:00.000Z" },
+      check: { kind: "date", at: "2026-11-15T08:00:00.000Z", taskId: null, note: "", setBy: "measure", setAt: "2026-11-01T09:00:00.000Z", which: "first", counted: null },
+      hasCheck: true,
+    });
+    expect(row(view({ task: done, due: true }))).toMatchObject({ check: { label: "Did it work?", due: true, measure: true, forecast: false }, closed: false, win: "Used" });
+    // Before that day it is grey, with the day it will ask.
+    const later = { ...done, check: { ...done.check!, at: "2026-12-09T08:00:00.000Z" } };
+    expect(row(view({ task: later }))).toMatchObject({ check: { label: "9 Dec", due: false, measure: true, forecast: false }, closed: true });
+  });
+
   it("forecasts the check a measure sets once the task is done, and names the kind of win", () => {
     const t = aStoredTask({
       measure: { kind: "used", counts: { none: "" }, look: { days: 14 }, setBy: "uid_nina", setAt: "2026-11-20T09:00:00.000Z", then: { kind: "moves", meaning: "conversions", direction: "up", look: { days: 60 } } },

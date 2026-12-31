@@ -50,10 +50,10 @@ const apiDeps = () => ({ db, now: () => NOW, granted: async () => true, limited:
 const author = (input: Record<string, unknown>, ctx: TenantContext = { ...ACME, source: "agent" }) =>
   authorRaiseDeck({ ctx, input: { kind: "raise_deck", action: "save_draft", ...input }, brief: "", made: { unstamped: "loops_off" } }, canvasDeps());
 
-/** The brand's deck records, newest first. */
+/** The brand's deck records, newest first: the fake answers in the order they were made. */
 async function records(ctx: TenantContext = ACME): Promise<AgentAction[]> {
   const rows = (await forTenant(ctx, db).agentActions.find({ where: [["action", "==", "raise_deck.draft"]], limit: 50 })) as AgentAction[];
-  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  return rows.reverse();
 }
 const open = async (ctx: TenantContext = ACME) => (await records(ctx)).filter((a) => a.state === "proposed");
 
@@ -65,6 +65,8 @@ async function vizzyDeck(): Promise<RaiseDoc> {
 }
 
 beforeEach(() => {
+  // Every record is made in the same millisecond, as two of them sometimes are on a real clock.
+  vi.spyOn(Date, "now").mockReturnValue(NOW.getTime());
   db = new FakeFirestore();
   generate = vi.fn(async () => JSON.stringify(answer()));
   vi.stubEnv("RAISE_KIT_ENABLED", "true");
@@ -72,7 +74,10 @@ beforeEach(() => {
   vi.stubEnv("AGENT_RECORD_ENABLED", "true");
   vi.stubEnv("AGENT_RECORD_DECKS_ENABLED", "true");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("deck versions in the agent record", () => {
   it("records a deck Vizzy drafts from the chat, with its id, title, version and fingerprint only", async () => {

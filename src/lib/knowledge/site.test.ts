@@ -34,6 +34,13 @@ describe("siteOf", () => {
     expect(siteOf("https://203.0.113.7/report")).toBe("203.0.113.7");
   });
 
+  it("takes the dots a host ends with off, however many it holds", () => {
+    expect(siteOf("https://www.acme.example./guide")).toBe("acme.example");
+    const began = performance.now();
+    siteOf(`https://a${".".repeat(1_000_000)}b`);
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   it("is empty for what names no host", () => {
     expect(siteOf("")).toBe("");
     expect(siteOf("not a url")).toBe("");

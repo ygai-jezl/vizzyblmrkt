@@ -4,6 +4,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { ConnectionDetail } from "@/components/admin/connect/ConnectionDetail";
 import { base44AiFor } from "@/lib/connect/base44Ai";
+import { builderSignIn } from "@/lib/connect/builders/signIn";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +13,6 @@ export default async function ConnectionPage({ params }: { params: Promise<{ con
   const ctx = await requireAdminContext();
   if (!isLifecycleEnabled()) notFound();
   const { connectionId } = await params;
-  return <ConnectionDetail connectionId={connectionId} canEdit={ctx.role === "admin"} base44Ai={base44AiFor(await headers())} />;
+  const h = await headers();
+  return <ConnectionDetail connectionId={connectionId} canEdit={ctx.role === "admin"} base44Ai={base44AiFor(h)} signIn={builderSignIn(h)} />;
 }

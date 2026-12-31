@@ -2,17 +2,36 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, P, Pairs, UL } from "@/components/developers/Doc";
 import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
-import { HOSTING_TOOL_ERRORS, PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, UPLOAD_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
+import {
+  BOTH_PRODUCTS_TOOL_ERRORS,
+  HOSTING_TOOL_ERRORS,
+  LOVABLE_OWN_TOOL_ERRORS,
+  LOVABLE_PRODUCTS_TOOL_ERRORS,
+  PRODUCTS_TOOL_ERRORS,
+  SITES_GATE_ERRORS,
+  SITES_TOOL_ERRORS,
+  UPLOAD_ERRORS,
+  type SitesErrorRow,
+} from "@/lib/developers/editorToolsDocs";
+import { BUILDERS } from "@/lib/connect/builders";
+import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
 import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
 import { HOSTING_INSTRUCTIONS, HOSTING_TOOL_WORDS, LIMITS_LINE, SAVED_WORDS } from "@/lib/sites/built/words";
 import { UPLOAD_LIMIT } from "@/lib/sites/built/upload";
 import { isSitesHostingEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { HOSTING_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { HOSTING_TOOLS, LOVABLE_PRODUCTS_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { DRAFT_PATH, sendCommand } from "@/lib/sites/mcp/hosting";
-import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
+import { pageStacks } from "@/lib/sites/mcp/pageKit";
 import { MORE_EDITORS_WORDS } from "@/lib/sites/words";
-import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
+import {
+  LOVABLE_PRODUCTS_INSTRUCTIONS,
+  LOVABLE_PRODUCTS_WORDS,
+  PRODUCTS_INSTRUCTIONS,
+  PRODUCTS_WORDS,
+  SITES_INSTRUCTIONS,
+  SITES_TOOL_NOTE,
+  SITES_WRITE_WORDS,
+} from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { antigravityMcpLines } from "@/lib/work/keys/screenWords";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
@@ -42,8 +61,8 @@ const errorRow = (e: SitesErrorRow): [string, string, string] => [e.code, String
  * With SITES_MORE_EDITORS_ENABLED on (website builder 8), the plugin for Claude Code, Grok Build
  * and VS Code too, and the people's steps on Build your page in your editor.
  * Served and listed in llms.txt only while the switch is on. With BASE44_MCP_ENABLED on, the
- * Products tools for a Base44 key too (Work task 34). With SITES_HOSTING_ENABLED on, saving a page to
- * YouGrow (Work task 28).
+ * Products tools for a Base44 key too (Work task 34), and with LOVABLE_MCP_ENABLED on, for Lovable's
+ * sign in (Work task 85). With SITES_HOSTING_ENABLED on, saving a page to YouGrow (Work task 28).
  */
 export default function EditorToolsDocs() {
   if (!isSitesMcpEnabled()) notFound();
@@ -52,7 +71,8 @@ export default function EditorToolsDocs() {
   const reads = SITES_TOOLS.filter((t) => t.kind === "read");
   const writes = SITES_TOOLS.filter((t) => t.kind === "write");
   const base44 = isBase44McpEnabled();
-  const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
+  const lovable = isLovableMcpEnabled();
+  const stacks = pageStacks().filter((s) => s !== "base44" || base44);
   const more = isSitesMoreEditorsEnabled();
   const hosting = isSitesHostingEnabled();
   // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): apps connect with no key.
@@ -118,7 +138,7 @@ export default function EditorToolsDocs() {
         The server&apos;s instructions, sent on <C>initialize</C>: &quot;{SITES_INSTRUCTIONS}&quot;
       </P>
 
-      {signIn ? <SignInSection origin={origin} sites={sites} /> : null}
+      {signIn ? <SignInSection origin={origin} sites={sites} lovable={lovable} /> : null}
 
       <H2 id="key">The key</H2>
       <UL>
@@ -178,51 +198,12 @@ export default function EditorToolsDocs() {
         ))}
         <li>{SITES_WRITE_WORDS.reactKey}</li>
         {base44 ? <li>{SITES_WRITE_WORDS.base44Kit}</li> : null}
+        {lovable ? <li>{SITES_WRITE_WORDS.lovableKit}</li> : null}
       </UL>
 
       {hosting ? <HostingSection origin={origin} /> : null}
 
-      {base44 ? (
-        <>
-          <H2 id="products">Products</H2>
-          <P>
-            A key made for Base44 opens Products: tools for the brand&apos;s app built with Base44, so Base44&apos;s AI can send the
-            app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Base44 it is a custom MCP server with
-            this server&apos;s address and the key. People make the key in the Base44 step of Connect a product; the steps are in{" "}
-            <Link href="/help/grow-your-base44-app">Grow your Base44 app</Link>.
-          </P>
-          <P>
-            For a key with Products, the instructions go on: &quot;{PRODUCTS_INSTRUCTIONS}&quot;
-          </P>
-          <Fields head={["Tool", "Kind", "What it does"]} rows={PRODUCTS_TOOLS.map((t) => [t.name, t.kind, t.description])} />
-          {PRODUCTS_TOOLS.map((t) => {
-            const rows = argRows(t);
-            return (
-              <div key={t.name}>
-                <H3>{t.name}</H3>
-                {rows.length ? <Fields head={["Argument", "Type", "What it takes"]} rows={rows} /> : <P>No arguments.</P>}
-              </div>
-            );
-          })}
-          <UL>
-            <li>The tools see the brand&apos;s apps built with Base44 that aren&apos;t revoked. With more than one, they ask which, by name.</li>
-            <li>{PRODUCTS_WORDS.secret}</li>
-            <li>
-              <C>check_connection</C> counts the people an app sent to {USERS_COUNTED}, and never lists anyone.
-            </li>
-            <li>
-              <C>propose_catalog</C> keeps the proposal for a person to review on the product&apos;s Learn from repo tab: nothing changes
-              until they add what they keep. A newer proposal replaces one no one has reviewed. It waits while YouGrow is learning the
-              app from its code, or that map waits for review.
-            </li>
-            <li>
-              An <C>X-Base44-App-Id</C> header, 24 hex characters, only helps choose among the brand&apos;s apps that already carry that
-              app id, and rules out an app that carries another. YouGrow never records it from a call: one key serves every app in a
-              Base44 workspace. It never decides what a key may do.
-            </li>
-          </UL>
-        </>
-      ) : null}
+      {base44 || lovable ? <ProductsSection base44={base44} lovable={lovable} /> : null}
 
       <H2 id="errors">Errors</H2>
       <P>Before any tool runs, the server checks, in this order:</P>
@@ -235,10 +216,16 @@ export default function EditorToolsDocs() {
           <Fields head={["Code", "Status", "Message"]} rows={HOSTING_TOOL_ERRORS.map(errorRow)} />
         </>
       ) : null}
-      {base44 ? (
+      {base44 || lovable ? (
         <>
           <P>And a Products tool:</P>
-          <Fields head={["Code", "Status", "Message"]} rows={PRODUCTS_TOOL_ERRORS.map(errorRow)} />
+          <Fields head={["Code", "Status", "Message"]} rows={(base44 && lovable ? BOTH_PRODUCTS_TOOL_ERRORS : base44 ? PRODUCTS_TOOL_ERRORS : LOVABLE_PRODUCTS_TOOL_ERRORS).map(errorRow)} />
+        </>
+      ) : null}
+      {base44 && lovable ? (
+        <>
+          <P>Lovable&apos;s AI reads these in other words:</P>
+          <Fields head={["Code", "Status", "Message"]} rows={LOVABLE_OWN_TOOL_ERRORS.map(errorRow)} />
         </>
       ) : null}
 
@@ -255,11 +242,99 @@ export default function EditorToolsDocs() {
                 ["Uploads", `${UPLOAD_LIMIT.burstLimit} a minute and ${UPLOAD_LIMIT.hourlyLimit} an hour a brand`],
               ] as Array<[string, string]>)
             : []),
-          ...(base44 ? [["propose_catalog", `${PROPOSALS_PER_DAY} proposals a day a brand, apart from Learn from repo's runs`] as [string, string]] : []),
+          ...(base44 || lovable ? [["propose_catalog", `${PROPOSALS_PER_DAY} proposals a day a brand, apart from Learn from repo's runs`] as [string, string]] : []),
         ]}
       />
       <P>No call runs an AI model, so the tools use no AI credits.</P>
     </article>
+  );
+}
+
+/**
+ * The Products tools: for Base44's AI, which calls with a key (Work task 34, BASE44_MCP_ENABLED), and for
+ * Lovable's, which signs in (Work task 85, LOVABLE_MCP_ENABLED). Each has the same three, in its own words,
+ * so with both on the page lists them once.
+ */
+function ProductsSection({ base44, lovable }: { base44: boolean; lovable: boolean }) {
+  const both = base44 && lovable;
+  const tools = base44 ? PRODUCTS_TOOLS : LOVABLE_PRODUCTS_TOOLS;
+  return (
+    <>
+      <H2 id="products">Products</H2>
+      {base44 ? (
+        <>
+          <P>
+            A key made for Base44 opens Products: tools for the brand&apos;s app built with Base44, so Base44&apos;s AI can send the
+            app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Base44 it is a custom MCP server with
+            this server&apos;s address and the key. People make the key in the Base44 step of Connect a product; the steps are in{" "}
+            <Link href="/help/grow-your-base44-app">Grow your Base44 app</Link>.
+          </P>
+          <P>
+            For a key with Products, the instructions go on: &quot;{PRODUCTS_INSTRUCTIONS}&quot;
+          </P>
+        </>
+      ) : null}
+      {lovable ? (
+        <>
+          <P>
+            Lovable&apos;s AI opens Products by <a href="#sign-in">signing in</a>, with no key: tools for the brand&apos;s app built with
+            Lovable, so it can send the app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Lovable it is a
+            custom MCP server with this server&apos;s address alone. The Allow page then has a tick for Products, whatever name the app
+            gives itself: YouGrow shows it only for a sign in that names this server as its <C>resource</C> and goes back to{" "}
+            <C>{BUILDERS.lovable.signInReturn}</C>. The steps are in{" "}
+            <Link href="/help/grow-your-lovable-app">Grow your Lovable app</Link>.
+          </P>
+          <P>
+            With Products ticked, the instructions go on: &quot;{LOVABLE_PRODUCTS_INSTRUCTIONS}&quot;
+          </P>
+        </>
+      ) : null}
+      {both ? <P>Both have the same three tools, and each builder&apos;s AI sees only the apps built with that builder. As Base44&apos;s AI reads them:</P> : null}
+      <Fields head={["Tool", "Kind", "What it does"]} rows={tools.map((t) => [t.name, t.kind, t.description])} />
+      {tools.map((t) => {
+        const rows = argRows(t);
+        return (
+          <div key={t.name}>
+            <H3>{t.name}</H3>
+            {rows.length ? <Fields head={["Argument", "Type", "What it takes"]} rows={rows} /> : <P>No arguments.</P>}
+          </div>
+        );
+      })}
+      <UL>
+        <li>
+          The tools see the brand&apos;s apps built with {both ? "that builder" : base44 ? "Base44" : "Lovable"} that aren&apos;t revoked. With
+          more than one, they ask which, by name.
+        </li>
+        {base44 ? <li>{PRODUCTS_WORDS.secret}</li> : null}
+        {lovable ? (
+          <li>
+            {both ? "To Lovable's AI: " : null}
+            {LOVABLE_PRODUCTS_WORDS.secret}
+          </li>
+        ) : null}
+        <li>
+          <C>check_connection</C> counts the people an app sent to {USERS_COUNTED}, and never lists anyone.
+        </li>
+        {lovable ? (
+          <li>
+            {both ? "To Lovable's AI, when" : "When"} the latest call used a different secret, it has <C>wrongSecretAt</C> and says:{" "}
+            {LOVABLE_PRODUCTS_WORDS.wrongSecret}
+          </li>
+        ) : null}
+        <li>
+          <C>propose_catalog</C> keeps the proposal for a person to review on the product&apos;s Learn from repo tab: nothing changes until
+          they add what they keep. A newer proposal replaces one no one has reviewed. It waits while YouGrow is learning the app from its
+          code, or that map waits for review.
+        </li>
+        {base44 ? (
+          <li>
+            An <C>X-Base44-App-Id</C> header, 24 hex characters, only helps choose among the brand&apos;s apps that already carry that app
+            id, and rules out an app that carries another. YouGrow never records it from a call: one key serves every app in a Base44
+            workspace. It never decides what a key may do.
+          </li>
+        ) : null}
+      </UL>
+    </>
   );
 }
 
@@ -306,7 +381,7 @@ function HostingSection({ origin }: { origin: string }) {
  * Sign in with YouGrow for apps (website builder 9, MCP_SIGN_IN_ENABLED): OAuth 2.1 as the MCP
  * authorization spec asks, so an app connects with the server's address alone.
  */
-function SignInSection({ origin, sites }: { origin: string; sites: string }) {
+function SignInSection({ origin, sites, lovable }: { origin: string; sites: string; lovable: boolean }) {
   const hour = Math.round(SIGN_IN_LIMITS.accessMs / 60_000);
   const idle = Math.round(SIGN_IN_LIMITS.refreshIdleMs / 86_400_000);
   const most = Math.round(SIGN_IN_LIMITS.connectionMs / 86_400_000);
@@ -347,6 +422,11 @@ function SignInSection({ origin, sites }: { origin: string; sites: string }) {
         <li>
           Return addresses are https, or this computer at any port. A key left in an app&apos;s settings is used instead of signing in.
         </li>
+        {lovable ? (
+          <li>
+            A sign in opens the one server it asked for. Lovable&apos;s AI can open <a href="#products">Products</a> on this one too.
+          </li>
+        ) : null}
       </UL>
     </>
   );

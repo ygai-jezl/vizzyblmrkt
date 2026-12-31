@@ -1,4 +1,5 @@
 import { safeFetch, readTextCapped } from "@/lib/security/ssrf";
+import { withinTimeOr } from "@/lib/security/timeLimit";
 import { fetchHomepage } from "./homepage";
 import { sanitizeFontFamily } from "@/lib/content/fonts";
 import type { SiteFont, SiteFonts } from "@/lib/types/imageStyle";
@@ -394,11 +395,21 @@ export async function detectSiteFonts(
   if (!host) return null;
   const page = await deps.homepage(host);
   if (!page) return null;
-  const sheets = await Promise.all(stylesheetLinks(page.html, page.baseUrl).map((u) => deps.stylesheet(u)));
-  const inline = [...page.html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]!);
-  const css = [...sheets.filter((s): s is string => !!s), ...inline].join("\n");
-  const onPage = googleFamiliesIn(`${page.html}\n${css}`);
-  const stacks = familyStacks(page.html, css);
+  // A page that takes too long to read is one we couldn't read (timeLimit.ts).
+  const links = withinTimeOr(() => stylesheetLinks(page.html, page.baseUrl), null, "a home page's stylesheets");
+  if (!links) return null;
+  const sheets = await Promise.all(links.map((u) => deps.stylesheet(u)));
+  const read = withinTimeOr(
+    () => {
+      const inline = [...page.html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]!);
+      const css = [...sheets.filter((s): s is string => !!s), ...inline].join("\n");
+      return { onPage: googleFamiliesIn(`${page.html}\n${css}`), stacks: familyStacks(page.html, css) };
+    },
+    null,
+    "a home page's fonts",
+  );
+  if (!read) return null;
+  const { onPage, stacks } = read;
 
   const body = await chooseFamily(stacks.body, onPage, deps.isGoogleFamily);
   const headingStack = stacks.heading && stacks.heading.join() !== stacks.body?.join() ? stacks.heading : null;

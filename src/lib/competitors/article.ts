@@ -5,10 +5,11 @@
  *
  * Addresses only ever come from here. Nothing in this file calls a model.
  */
-import { parse, type HTMLElement, type Node } from "node-html-parser";
+import type { HTMLElement, Node } from "node-html-parser";
 import { readPostMeta } from "@/lib/content/blog/research";
+import { parseHtml } from "@/lib/security/parseHtml";
 import type { ArticleTrust } from "@/lib/types/competitor";
-import { onSite } from "./sitemap";
+import { ADDRESS_MAX, onSite } from "./sitemap";
 
 /** Fewer words than this and the page isn't an article we can learn from (a stub, a gate). */
 export const MIN_ARTICLE_WORDS = 150;
@@ -60,7 +61,7 @@ function day(raw: unknown): string | null {
 
 function absolute(href: string, pageUrl: string): string | null {
   const h = href.trim();
-  if (!h || h.startsWith("#") || /^(mailto|tel|javascript|sms|data):/i.test(h)) return null;
+  if (!h || h.length > ADDRESS_MAX || h.startsWith("#") || /^(mailto|tel|javascript|sms|data):/i.test(h)) return null;
   try {
     const u = new URL(h, pageUrl);
     if (u.protocol !== "https:" && u.protocol !== "http:") return null;
@@ -188,7 +189,7 @@ function trustOf(root: HTMLElement, nodes: Json[], html: string, w: Walk, now: D
 
 /** Read one article page. Never throws: a page we can't make sense of comes back nearly empty. */
 export function readArticlePage(html: string, pageUrl: string, site: string, now = new Date()): ArticlePage {
-  const root = parse(html, { comment: false });
+  const root = parseHtml(html, { comment: false });
   const { title, description } = readPostMeta(html, now);
   // Before the region is chosen: the body fallback strips scripts, JSON-LD among them.
   const nodes = jsonLd(root);

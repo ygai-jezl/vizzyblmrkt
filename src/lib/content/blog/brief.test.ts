@@ -28,8 +28,16 @@ describe("blog brief", () => {
       "https://www.example.com/Pricing?plan=pro",
     );
     expect(normalizeUrl("https://example.com/")).toBe("https://example.com");
+    expect(normalizeUrl("https://example.com/blog//a///")).toBe("https://example.com/blog//a");
     expect(normalizeUrl("javascript:alert(1)")).toBe("");
     expect(normalizeUrl("not a url")).toBe("");
+  });
+
+  it("goes through a long address once", () => {
+    const url = `https://example.com/a${"/".repeat(1_000_000)}x`;
+    const began = performance.now();
+    expect(normalizeUrl(url)).toBe(url);
+    expect(performance.now() - began).toBeLessThan(1_000);
   });
 
   it("takes only the tracking parameters off a link, leaving the page it names as given", () => {

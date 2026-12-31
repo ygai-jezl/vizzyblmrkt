@@ -3,14 +3,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { HOSTING_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { LOVABLE } from "@/lib/connect/builders/lovable";
+import { HOSTING_TOOLS, LOVABLE_PRODUCTS_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
+import { PROPOSALS_PER_DAY } from "@/lib/sites/mcp/connect";
+import { LOVABLE_PRODUCTS_INSTRUCTIONS, LOVABLE_PRODUCTS_WORDS, PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { docToMarkdown } from "./markdown";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { pageMarkdown } from "./agentDocs";
 import { docsOrigin } from "./flags";
-import { HOSTING_TOOL_ERRORS, PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, UPLOAD_ERRORS } from "./editorToolsDocs";
+import { HOSTING_TOOL_ERRORS, LOVABLE_OWN_TOOL_ERRORS, LOVABLE_PRODUCTS_TOOL_ERRORS, PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, UPLOAD_ERRORS } from "./editorToolsDocs";
 
 // Tools for your editor (website builder slice 4): what /developers/editor-tools says has to be
 // what the Sites server and its tools do.
@@ -111,10 +114,72 @@ describe("Tools for your editor", () => {
     }
   });
 
+  describe("for Lovable's AI, which signs in (Work task 85)", () => {
+    const md = () => docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    const products = (text: string) => text.slice(text.indexOf("## Products"), text.indexOf("## Errors"));
+    beforeEach(() => {
+      for (const k of ["LOVABLE_CONNECT_ENABLED", "API_V2_ENABLED", "MCP_SIGN_IN_ENABLED"]) vi.stubEnv(k, "true");
+    });
+
+    it("shows Products in its own words only with LOVABLE_MCP_ENABLED on, and names no other builder", () => {
+      expect(md()).not.toMatch(/lovable/i);
+      vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
+      const text = md();
+      const part = products(text);
+      expect(part).toContain(`"${LOVABLE_PRODUCTS_INSTRUCTIONS}"`);
+      expect(part).toContain(LOVABLE_PRODUCTS_WORDS.secret);
+      expect(part).toContain(`When the latest call used a different secret, it has \`wrongSecretAt\` and says: ${LOVABLE_PRODUCTS_WORDS.wrongSecret}`);
+      expect(part).toContain(`names this server as its \`resource\` and goes back to \`${LOVABLE.signInReturn}\``);
+      const kit = text.slice(text.indexOf("## The kit"), text.indexOf("## Products"));
+      expect(kit).toContain(SITES_WRITE_WORDS.lovableKit);
+      expect(kit).not.toContain(SITES_WRITE_WORDS.base44Kit);
+      expect(text).toContain(`${PROPOSALS_PER_DAY} proposals a day a brand`);
+      for (const t of LOVABLE_PRODUCTS_TOOLS) {
+        expect(part, t.name).toContain(`### ${t.name}`);
+        expect(part, t.name).toContain(t.description);
+        for (const p of Object.keys(((inputSchemaOf(t) as { properties?: object }).properties ?? {}) as object)) expect(part, `${t.name}.${p}`).toContain(p);
+      }
+      for (const e of LOVABLE_PRODUCTS_TOOL_ERRORS) expect(text, e.code).toContain(`${e.message.replace(/ …$/, "")}`);
+      expect(text).toContain("html, react, next, astro, lovable");
+      expect(text.slice(text.indexOf("## Sign in with YouGrow"), text.indexOf("## The key"))).toContain("Lovable's AI can open Products on this one too.");
+      for (const own of [part, text.slice(text.indexOf("And a Products tool:"), text.indexOf("## Limits"))]) expect(own).not.toMatch(/base44/i);
+      for (const line of text.replace(/```[\s\S]*?```/g, " ").split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    });
+
+    it("lists the three tools once with Base44's AI on too, then only the errors that read differently", () => {
+      vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
+      for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED"]) vi.stubEnv(k, "true");
+      const text = md();
+      const part = products(text);
+      for (const line of [PRODUCTS_INSTRUCTIONS, LOVABLE_PRODUCTS_INSTRUCTIONS]) expect(part).toContain(`"${line}"`);
+      for (const t of PRODUCTS_TOOLS) {
+        expect(part.split(`### ${t.name}`), t.name).toHaveLength(2);
+        expect(part, t.name).toContain(t.description);
+      }
+      expect(part).toContain(`To Lovable's AI: ${LOVABLE_PRODUCTS_WORDS.secret}`);
+      expect(part).toContain("To Lovable's AI, when the latest call used a different secret");
+      const kit = text.slice(text.indexOf("## The kit"), text.indexOf("## Products"));
+      for (const line of [SITES_WRITE_WORDS.base44Kit, SITES_WRITE_WORDS.lovableKit]) expect(kit).toContain(line);
+      expect(LOVABLE_OWN_TOOL_ERRORS.map((e) => e.code)).toEqual(["no_products", "no_lovable_app", "app_missing", "which_app", "admin_only", "read_only", "plan_read_only"]);
+      const own = text.slice(text.indexOf("Lovable's AI reads these in other words:"), text.indexOf("## Limits"));
+      // They share the day's limit, so it's listed once, in the words that name neither.
+      const first = text.slice(text.indexOf("And a Products tool:"), text.indexOf("Lovable's AI reads these in other words:"));
+      expect(first).toContain(SHARED_DAILY_CAP);
+      expect(text).not.toContain(PRODUCTS_WORDS.dailyCap);
+      expect(own.split("\n").filter((l) => l.startsWith("| ")).length).toBe(LOVABLE_OWN_TOOL_ERRORS.length + 2);
+      for (const e of LOVABLE_OWN_TOOL_ERRORS) expect(own, e.code).toContain(e.message.replace(/ …$/, ""));
+      for (const line of text.replace(/```[\s\S]*?```/g, " ").split("\n")) expect(dashesIn(line), line).toEqual([]);
+    });
+  });
+
   it("gives each Products error the status its tool answers with", () => {
     const connect = read("src/lib/sites/mcp/connect.ts");
-    for (const e of PRODUCTS_TOOL_ERRORS) {
+    for (const e of [...PRODUCTS_TOOL_ERRORS, ...LOVABLE_PRODUCTS_TOOL_ERRORS]) {
       if (e.code === "no_products") expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: "no_products"`);
+      else if (["read_only", "plan_read_only"].includes(e.code)) expect(read("src/lib/sites/mcp/tools.ts")).toContain(`status: ${e.status}, error: access`);
       else if (["nothing_proposed", "duplicate_id", "proposals_daily_cap", "analysis_in_progress", "code_map_waiting"].includes(e.code)) expect(connect, e.code).toMatch(new RegExp(`${e.code}: \\{ status: ${e.status},`));
       else expect(connect, e.code).toContain(`sitesRefuse(${e.status}, "${e.code}"`);
     }

@@ -52,7 +52,6 @@ import {
   isClosedStatus,
   isPlanApprovalQuestion,
   MAX_WORK_REF,
-  onOpenList,
   PLAN_APPROVAL_OPTIONS,
   PLAN_APPROVAL_QUESTION,
   SET_BY_MEASURE,
@@ -384,22 +383,23 @@ export interface WorkList {
   unreadable: number;
 }
 
-function statusMatches(f: WorkFilters["status"], t: WorkTask, now: Date): boolean {
+/** Open is every task not Done or Dropped. A Done task whose check is due shows under Checks due, not here. */
+function statusMatches(f: WorkFilters["status"], t: WorkTask): boolean {
   if (f === "all") return true;
-  if (f === "open") return onOpenList(t, now);
-  if (f === "closed") return !onOpenList(t, now);
+  if (f === "open") return !isClosedStatus(t.status);
+  if (f === "closed") return isClosedStatus(t.status);
   return t.status === f;
 }
 
 /** Whether the list shows this task under these filters (the brand one included, which the list reads by). */
-export function shownOn(filters: WorkFilters, v: Pick<WorkTaskView, "task" | "due">, now: Date): boolean {
+export function shownOn(filters: WorkFilters, v: Pick<WorkTaskView, "task" | "due">): boolean {
   const brandOk = filters.brand === null || (filters.brand === "none" ? v.task.brandId === null : v.task.brandId === filters.brand);
-  return brandOk && matchesFilters(filters, v, now);
+  return brandOk && matchesFilters(filters, v);
 }
 
-function matchesFilters(filters: WorkFilters, v: Pick<WorkTaskView, "task" | "due">, now: Date): boolean {
+function matchesFilters(filters: WorkFilters, v: Pick<WorkTaskView, "task" | "due">): boolean {
   return (
-    (statusMatches(filters.status, v.task, now) || (filters.due && v.due)) &&
+    (statusMatches(filters.status, v.task) || (filters.due && v.due)) &&
     (!filters.stage || (filters.stage === "none" ? v.task.stage === null : v.task.stage === filters.stage)) &&
     (!filters.mustHave || v.task.mustHave) &&
     (!filters.due || v.due) &&
@@ -416,7 +416,7 @@ export async function listTasks(scope: WorkScope, filters: WorkFilters, deps: Wo
   const down = new Set(loaded.unanswered);
   const map = await lookupMap(scope, loaded.tasks, wantedOf(loaded.tasks), deps, down);
   const views = loaded.tasks.map((t) => viewOf(scope, t, map, now));
-  const shown = views.filter((v) => matchesFilters(filters, v, now));
+  const shown = views.filter((v) => matchesFilters(filters, v));
   shown.sort(listOrder);
   return ok({
     view: scope.view,
@@ -424,7 +424,7 @@ export async function listTasks(scope: WorkScope, filters: WorkFilters, deps: Wo
     brands: scope.brands.map((b) => ({ id: b.id, name: b.name, region: b.region })),
     filters,
     tasks: shown,
-    counts: { open: views.filter((v) => onOpenList(v.task, now)).length, mustHave: views.filter((v) => onOpenList(v.task, now) && v.task.mustHave).length, due: views.filter((v) => v.due).length },
+    counts: { open: views.filter((v) => !isClosedStatus(v.task.status)).length, mustHave: views.filter((v) => !isClosedStatus(v.task.status) && v.task.mustHave).length, due: views.filter((v) => v.due).length },
     regionsDown: downOf(down),
     regionsFull: downOf(loaded.full),
     unreadable: loaded.unreadable,

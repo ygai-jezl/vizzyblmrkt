@@ -54,6 +54,41 @@ describe("which AI crawlers a robots.txt keeps out", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
+  it("reads hundreds of long rules in the time their length takes", () => {
+    const rule = `/*${"a".repeat(590)}b`;
+    const robots = `User-agent: *\n${`Disallow: ${rule}\n`.repeat(330)}Disallow: /n/`;
+    const started = Date.now();
+    for (let i = 0; i < 20; i++) expect(allowedFor(robots, "yougrowbot", `/n/${"a".repeat(1990)}`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("looks for no more than 250 letters after a star, where JavaScript's own search stops being quick", () => {
+    const robots = `User-agent: *\n${`Disallow: /*${"a".repeat(40)}b${"a".repeat(260)}\n`.repeat(640)}`;
+    const started = Date.now();
+    for (let i = 0; i < 50; i++) expect(allowedFor(robots, "yougrowbot", `/n/news-${i}-${"a".repeat(1_970)}`)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    // The rest of a rule is still read: before the first star, after a piece like that, and up to its end.
+    const long = "b".repeat(300);
+    const allowed = (rule: string, path: string) => allowedFor(`User-agent: *\nDisallow: ${rule}`, "yougrowbot", path);
+    expect(allowed(`/${long}`, `/${long}/x`)).toBe(false);
+    expect(allowed(`/${long}`, `/${long.slice(1)}/x`)).toBe(true);
+    expect(allowed(`/*${long}*/x`, `/shop/${long}/x`)).toBe(false);
+    expect(allowed(`/*${long}*/x`, `/shop/${long}/y`)).toBe(true);
+    expect(allowed(`/*${long}$`, `/shop/${long}`)).toBe(false);
+    expect(allowed(`/*${long}$`, `/shop/${long.slice(1)}`)).toBe(true);
+  });
+
+  it("matches the pieces between stars in order, none of them twice", () => {
+    const allowed = (rule: string, path: string) => allowedFor(`User-agent: *\nDisallow: ${rule}`, "yougrowbot", path);
+    expect(allowed("/a*b*c", "/a1b2c3")).toBe(false);
+    expect(allowed("/a*b*c", "/a1c2b3")).toBe(true);
+    // One "ab" can't be both the middle and the end.
+    expect(allowed("/*ab*ab$", "/ab")).toBe(true);
+    expect(allowed("/*ab*ab$", "/abab")).toBe(false);
+    expect(allowed("/x*$", "/x/anything")).toBe(false);
+    expect(allowed("/x$", "/x/anything")).toBe(true);
+  });
+
   it("groups several names over one set of rules, and starts a new group after the rules", () => {
     const groups = parseRobots(["User-agent: a", "User-agent: b", "Crawl-delay: 5", "Disallow: /x", "User-agent: c", "Allow: /"].join("\n"));
     expect(groups).toEqual([

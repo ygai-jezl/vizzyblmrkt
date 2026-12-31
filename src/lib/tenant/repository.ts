@@ -200,9 +200,13 @@ export class TenantCollection<T extends TenantScoped> {
    * scales with dataset size and needs a matching composite index. Do NOT use
    * it per-request on hot public paths (e.g. live leaderboard rank) — cache or
    * denormalise into a counter instead. See docs/ARCHITECTURE-AND-DELIVERY.md §6.
+   *
+   * A range is counted in rising order unless `orderBy` says otherwise, and Firestore wants an
+   * index in that order: with only a newest first index, count newest first.
    */
-  async count(where: WhereClause[] = []): Promise<number> {
-    const q = this.applyWhere(this.base(), where);
+  async count(where: WhereClause[] = [], orderBy: FindOptions["orderBy"] = []): Promise<number> {
+    let q = this.applyWhere(this.base(), where);
+    for (const [field, dir] of orderBy) q = q.orderBy(field, dir);
     const snap = await q.count().get();
     return snap.data().count;
   }

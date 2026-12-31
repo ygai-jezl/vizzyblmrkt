@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG, WORK_TASKS } from "@/lib/tenant";
-import { actOnCheck, addTask, editTask, listTasks, taskPage } from "./service";
+import { actOnCheck, addTask, dueChecks, editTask, listTasks, taskPage } from "./service";
 import { filtersOf, type MeasureInput } from "./inputs";
 import type { WorkResult } from "./result";
 import { agentGetWork } from "./agentApi";
@@ -60,19 +60,31 @@ describe("Done on a measure", () => {
     expect(r.notice).toBe("It asks if it worked on 27 Nov at 08:00.");
   });
 
-  it("keeps a Done task on the Open list only while its measure's check is due, and counts it there", async () => {
-    const t = await add({ title: "Fix the sync crash", brandId: LUMEN_US, measure: { kind: "runs_better", what: "crashes", look: { days: 7 } } });
+  it("keeps a Done task off the Open list and its counts, and under Checks due once its measure's check is due", async () => {
+    const t = await add({ title: "Fix the sync crash", brandId: LUMEN_US, mustHave: true, measure: { kind: "runs_better", what: "crashes", look: { days: 7 } } });
+    const other = await add({ title: "Interview 5 team admins", brandId: LUMEN_US });
     await edit(t.task.task.ref, { status: "done" });
     const list = async (q = "") => value(await listTasks(await nina(), filtersOf(new URLSearchParams(q)), w.deps));
-    // Done, with the check 7 days away: closed until then.
+    const ids = async (q = "") => (await list(q)).tasks.map((v) => v.task.id);
+    // Stored as open, so the read finds it when its check comes due; the list never says it is.
     expect(stored(t.task.task)).toMatchObject({ open: true });
-    expect((await list()).tasks).toEqual([]);
-    expect((await list()).counts.open).toBe(0);
-    expect((await list("status=closed")).tasks.map((v) => v.task.id)).toEqual([t.task.task.id]);
+    expect(await ids()).toEqual([other.task.task.id]);
+    expect((await list()).counts).toEqual({ open: 1, mustHave: 0, due: 0 });
+    expect(await ids("status=closed")).toEqual([t.task.task.id]);
+    expect(await ids("due=1")).toEqual([]);
     w.at("2026-11-27T13:00:00.000Z");
-    const due = await list();
-    expect(due.tasks.map((v) => [v.task.id, v.due])).toEqual([[t.task.task.id, true]]);
-    expect(due.counts.open).toBe(1);
+    // Due: still not open, and one press of Checks due away.
+    expect(await ids()).toEqual([other.task.task.id]);
+    expect(await ids("must=1")).toEqual([]);
+    expect((await list()).counts).toEqual({ open: 1, mustHave: 0, due: 1 });
+    expect(await ids("status=closed")).toEqual([t.task.task.id]);
+    expect(await ids("status=done")).toEqual([t.task.task.id]);
+    expect((await list("due=1")).tasks.map((v) => [v.task.id, v.due])).toEqual([[t.task.task.id, true]]);
+    // Review and Today still ask, and an answer takes it off Checks due.
+    expect((await dueChecks(await nina(), w.deps)).tasks.map((v) => v.task.id)).toEqual([t.task.task.id]);
+    value(await act({ ref: t.task.task.ref, action: "read", read: "better" }));
+    expect(await ids("due=1")).toEqual([]);
+    expect((await list()).counts).toEqual({ open: 1, mustHave: 0, due: 0 });
   });
 
   it("replaces an open check, and says so", async () => {
@@ -371,8 +383,8 @@ describe("a count of this copy's own purposes (operators only)", () => {
     const sam = value(await taskPage(samScope, t.ref, w.deps));
     expect(sam.task.check?.counted).toBeNull();
     expect(sam.checkLine).toBe(OPERATOR_COUNT_LINE);
-    const listed = value(await listTasks(samScope, filtersOf(new URLSearchParams()), w.deps)).tasks.find((v) => v.task.id === t.id);
-    expect(listed?.task.check?.counted).toBeNull();
+    const listed = value(await listTasks(samScope, filtersOf(new URLSearchParams("due=1")), w.deps)).tasks.find((v) => v.task.id === t.id);
+    expect(listed?.task.check).toMatchObject({ setBy: "measure", counted: null });
     // A read keeps the count on its row; the Log gives it only to operators.
     value(await act({ ref: t.ref, action: "read", read: "better" }));
     const day = value(await logDay(samScope, null, w.deps));

@@ -1,5 +1,6 @@
 import { getDomain } from "tldts";
 import { SUBDOMAIN_SITES } from "@/lib/domains/subdomainSites";
+import { trimEndOf } from "@/lib/text/trimEndOf";
 
 /**
  * Which SITE a page is on: its registrable domain, by the public-suffix list (tldts).
@@ -23,7 +24,7 @@ export function siteOf(urlOrHost: string): string {
   } catch {
     return "";
   }
-  host = host.toLowerCase().replace(/\.+$/, "").replace(/^www\./, "");
+  host = trimEndOf(host.toLowerCase(), ".").replace(/^www\./, "");
   if (!host) return "";
   const domain = getDomain(host, { allowPrivateDomains: true });
   // An address with no registrable domain (an IP, a bare suffix) is only ever itself.

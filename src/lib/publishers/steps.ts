@@ -3,7 +3,7 @@ import { isGeminiConfigured, type AiUsage } from "@/lib/agents/gemini";
 import { allowedFor, robotsSitemaps } from "@/lib/content/blog/crawlers";
 import { normalizeUrl } from "@/lib/content/blog/brief";
 import { parseFeed, type FeedItem } from "@/lib/competitors/feed";
-import { fetchFeed, fetchSitemapFile, mayFetch, robotsFor, ROBOTS_TOKEN, type Robots } from "@/lib/competitors/fetch";
+import { fetchFeed, fetchSitemapFile, mayFetch, robotsFor, ROBOTS_TOKEN, type FetchedText, type Robots } from "@/lib/competitors/fetch";
 import { isCompetitorsGoogleReaderEnabled } from "@/lib/competitors/flags";
 import { GOOGLE_SITEMAP_MAX, googleReadRobots, googleReadSitemap, titleFromSlug, type GoogleDeps } from "@/lib/competitors/google";
 import { asHttps, onSite } from "@/lib/competitors/sitemap";
@@ -337,12 +337,13 @@ async function readPosts(p: Publisher, ctx: TenantContext, deadlineMs: number, d
   const robots = await robotsFor(new URL(feedUrl).origin, deps);
   if (robots.turnedAway) return { ok: false, problem: "turned_away" };
   if (!mayFetch(robots, feedUrl)) return { ok: false, problem: robots.reachable ? "blocked" : "feed_unreachable" };
-  const got = p.feedKind === "news_sitemap" ? await fetchSitemapFile(feedUrl, { ...deps, maxSitemapBytes: NEWS_SITEMAP_BYTES }) : await fetchFeed(feedUrl, deps);
+  /** The posts it lists, or null when it is no longer a feed (or a news sitemap). */
+  const news = (f: FetchedText) => (isNewsSitemap(f.text) ? parseNewsSitemap(f.text) : null);
+  const feed = (f: FetchedText) => (/<(rss|feed|rdf:RDF)\b/i.test(f.text.slice(0, 4000)) ? parseFeed(f.text, f.url) : null);
+  const got = p.feedKind === "news_sitemap" ? await fetchSitemapFile(feedUrl, news, { ...deps, maxSitemapBytes: NEWS_SITEMAP_BYTES }) : await fetchFeed(feedUrl, feed, deps);
   if (!got.ok) return { ok: false, problem: got.reason === "turned_away" ? "turned_away" : "feed_unreachable" };
-  const isFeed = p.feedKind === "news_sitemap" ? isNewsSitemap(got.text) : /<(rss|feed|rdf:RDF)\b/i.test(got.text.slice(0, 4000));
-  if (!isFeed) return { ok: false, problem: "feed_unreachable" };
-  const parsed = p.feedKind === "news_sitemap" ? parseNewsSitemap(got.text) : parseFeed(got.text, got.url);
-  return { ok: true, items: newestFirst(parsed.filter((i) => onSite(i.url, p.site))).slice(0, LIMITS.FEED_ITEMS), robots };
+  if (!got.value) return { ok: false, problem: "feed_unreachable" };
+  return { ok: true, items: newestFirst(got.value.filter((i) => onSite(i.url, p.site))).slice(0, LIMITS.FEED_ITEMS), robots };
 }
 
 /** Our own side's first wait after a step failed there, doubling each time up to a day. */

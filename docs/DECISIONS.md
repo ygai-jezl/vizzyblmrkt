@@ -4,6 +4,27 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0061 · An app builder's AI that signs in opens a brand's products only when its sign in goes back to that builder, and the person ticks it (2026-12-31)
+
+**Context.** Base44's AI works with a brand's Base44 products through a Work key a person makes for it. Lovable's AI signs in instead (OAuth), with nothing to copy, and an app that signed in could open Sites or Work, never products. An app that signs in also picks its own name, so one that calls itself Lovable may be anyone's. Work task 85.
+
+**Decision.**
+- The one thing that says a sign in is Lovable's is where it goes back to: `signInReturn` in `src/lib/connect/builders/lovable.ts`, matched whole. YouGrow sends the code there and nowhere else. The app's name, its id and what it says about itself don't count.
+- It must name YouGrow's server by its address too (the resource, RFC 8707), as MCP asks of every app. A stranger could get someone to add their server to Lovable, which sends people here to sign in, and be handed the token. When that sign in names the stranger's address it's refused, and when it names none it's an ordinary app's.
+- One that borrows YouGrow's sign in address, with YouGrow's server already named in it, looks the same as Lovable's own. Nothing in the request tells them apart: only Lovable can, by checking who answered (`iss`, RFC 9207). So the Allow page names the address the person should have added in Lovable, and says to press Cancel if they added another.
+- That sign in makes a connection marked with the builder, and only the next such sign in ever joins it. So every code for it went to that builder's address. A connection without the mark, from before this or from while the switch was off, keeps what it had, and connecting again makes a marked one.
+- Its Allow page for Sites has a tick for Products, which no other sign in sees. Unticked, the tools aren't there, and an app that asks for them without that page is refused. The tick starts on, then as the connection has it. After Disconnect it starts on again.
+- It gets Base44's three tools: read how to connect an app, check that people arrive, and propose the app's steps. Each builder's AI sees only the products built with that builder, in words of its own. A proposal waits for a person on Learn from repo and changes nothing by itself. No tool gives out an app's secret or anyone's details.
+- One switch, `LOVABLE_MCP_ENABLED`, on top of Built with Lovable, the Sites tools and signing in. Off, Lovable signs in as any app does, with no mark, and a marked connection doesn't open Products.
+
+**Why not a key, as for Base44.** Lovable takes one too. But a key is a secret to copy into another tool and look after there, and signing in needs one address. Work keys lists both, and either ends there.
+
+**Why not Products for any app that signs in.** The tools are for the AI that writes the app. Someone's chat app has no use for them, and a tick that every app's page showed would soon be left on without reading.
+
+**Consequences.** YouGrow trusts Lovable to hand a sign in only to the person who began it. Someone could start one in their own Lovable account and send the link to an admin, as with any app that signs in, so the Allow page says to allow it only if you added it yourself just now. If Lovable moves its return address, its sign ins are refused while YouGrow keeps its copy of Lovable's page, a day at most, as for any app with a page. Then they work as an ordinary app's, with no tick, until a line of code has the new address. Lovable's app id is a page about itself (`https://api.lovable.dev/.well-known/oauth-client`), and the address is the one that page gives. A real sign in on dev on 31 December 2026 went back there and named the server. A test server that borrows YouGrow's sign in address is tried too, before the switch goes on in production. If Lovable hands that one the token, there are two ways on: accept it, since the Allow page warns of it, or give each brand an address of its own that nobody can guess. A version from before this one doesn't know the mark, and could join another sign in of the same app to Lovable's connection: after going back to one, disconnect Lovable's connections on Work keys before the switch goes on again. The next builder whose AI signs in needs its address in its own entry and a switch.
+
+---
+
 ## ADR-0060 · What came of a fixed rule is kept before it is lost, and only an admin moves one (2026-12-30)
 
 **Context.** YouGrow has fixed numbers all through it: a search is rising at 50 impressions, an old figure makes an article due at once, an investor is quiet after 14 days. Work task 53 asked for results to move them. Most of those rules have none to learn from. Search Console's daily rows go after 90 days and nothing added them up, a review said what a person did and not why the article had come up, and an email's record didn't say which insight it carried. Four faults also taught the wrong thing: an article marked checked came up again the next day for the same reason, a failed read was stored as a result, a refresh was judged beside articles that had only just gone live, and its 28 days began when someone pressed Apply and not when the live page changed.

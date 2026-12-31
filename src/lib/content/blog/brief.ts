@@ -11,6 +11,7 @@ import {
   type BlogTheirCoverage,
   type BlogOutline,
 } from "@/lib/types/contentPlan";
+import { trimEndOf } from "@/lib/text/trimEndOf";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
 
@@ -47,7 +48,7 @@ export function normalizeUrl(raw: string): string {
   for (const key of [...url.searchParams.keys()]) {
     if (TRACKING_PARAM.test(key)) url.searchParams.delete(key);
   }
-  const path = url.pathname.replace(/\/+$/, "");
+  const path = trimEndOf(url.pathname, "/");
   const query = url.searchParams.toString();
   return `${url.protocol}//${url.host.toLowerCase()}${path}${query ? `?${query}` : ""}`;
 }

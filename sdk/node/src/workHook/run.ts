@@ -297,7 +297,9 @@ export async function runHookEvent(event: HookEventName, mode: "installed" | "ru
       if (!recordsHere(mode, d)) return;
       const input = parseHookInput(await d.readInput());
       if (!input) return;
-      return onStatus(input, event === "prompt" ? WORKING : event === "failure" ? FAILED : notificationStatus(input.notificationType), d);
+      const status = event === "prompt" ? WORKING : event === "failure" ? FAILED : notificationStatus(input.notificationType);
+      // Of a subagent's own, only a permission or a question is the chat's: its person has to answer.
+      return input.subagent && status?.status !== "needs_you" ? undefined : onStatus(input, status, d);
     }
     if (event === "tool") {
       if (recordsHere(mode, d)) onTool(await d.readInput(), d);
@@ -308,7 +310,8 @@ export async function runHookEvent(event: HookEventName, mode: "installed" | "ru
     if (event === "flush") return await onFlush(c, d);
     if (event === "status") return await onSendStatus(c, d);
     const input = parseHookInput(await d.readInput());
-    if (!input) return;
+    // A subagent summarises its own work under the chat's session id: that summary isn't the chat's.
+    if (!input || input.subagent) return;
     if (event === "start") return await onStart(input, c, d);
     if (event === "stop") return await onStop(input, c, d);
     if (event === "precompact") return onPreCompact(input, d);

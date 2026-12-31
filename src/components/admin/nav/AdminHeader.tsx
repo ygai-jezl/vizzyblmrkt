@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BookOpen, ChevronRight } from "lucide-react";
@@ -10,6 +11,23 @@ import { isInsightsHubEnabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from
 import { breadcrumbsFor, type CrumbNames } from "@/lib/nav/model";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { ThemeSwitch } from "./ThemeSwitch";
+
+/** Where a page's own words start: this header's 48px and the page's margin of 24. */
+const PAGE_TOP = 72;
+
+/**
+ * Next leaves the window where it is when the new page's top is still in it. After a small scroll
+ * that top is behind the header, so the page starts at its very top instead.
+ */
+function useNextPageAtItsTop() {
+  const pathname = usePathname();
+  const shown = useRef(pathname);
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (window.scrollY > 0 && window.scrollY <= PAGE_TOP) window.scrollTo(0, 0);
+  }, [pathname]);
+}
 
 /**
  * The slim bar above every admin page: where you are on the left, the theme switch on the right.
@@ -32,6 +50,7 @@ export function AdminHeader({
   watch?: boolean;
   organisation?: "brands";
 }) {
+  useNextPageAtItsTop();
   const pathname = usePathname() ?? "/admin";
   const crumbs = breadcrumbsFor(pathname, names, {
     phase3: isNavV2Phase3Enabled(),

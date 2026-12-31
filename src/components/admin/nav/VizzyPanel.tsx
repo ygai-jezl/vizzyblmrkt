@@ -78,7 +78,9 @@ export function VizzyPanel() {
   }, [open]);
 
   useEffect(() => {
-    if (open && exchange?.length) bottomRef.current?.scrollIntoView({ block: "end" });
+    // Its own box only: scrollIntoView would move the page behind it too, a little more with each piece of an answer.
+    const box = bottomRef.current?.parentElement;
+    if (open && exchange?.length && box) box.scrollTop = box.scrollHeight;
   }, [open, exchange, shell?.chat.toolStatus]);
 
   if (!shell || !open) return null;

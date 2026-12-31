@@ -80,6 +80,9 @@ export const PostTopicalitySchema = z.object({
 export type PostTopicality = z.infer<typeof PostTopicalitySchema>;
 
 const MAX_SNAPSHOTS = 12;
+/** A kind of post is named by its first post's document id (postPerformanceDocId): room for the
+ *  longest brand, channel and source post in one. */
+export const CLUSTER_ID_CHARS = 400;
 
 export const PostPerformanceSchema = z.object({
   id: z.string(),
@@ -110,7 +113,7 @@ export const PostPerformanceSchema = z.object({
   /** "late": settled from a backfill of an old post, kept out of reward baselines. */
   rewardStatus: z.enum(["collecting", "settled", "scored", "late"]).default("collecting"),
   reward: PostRewardSchema.nullable().optional(),
-  clusterId: z.string().max(120).nullable().optional(),
+  clusterId: z.string().max(CLUSTER_ID_CHARS).nullable().optional(),
   injectionCohort: z.enum(["injected", "holdout"]).nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

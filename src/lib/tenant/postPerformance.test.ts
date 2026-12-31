@@ -85,10 +85,30 @@ describe("a channel's newest scored posts", () => {
     expect(runs).toHaveLength(1);
   });
 
-  it("leave out a record that can't be read, and it takes nobody's place", async () => {
+  it("leave out a record that can't be read, say so in the log, and it takes nobody's place", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     seed(2, 3, 4);
     fake.seed(POST_PERFORMANCE, "damaged", { ...post(daysAgo(1)), snapshots: "none" });
     expect(await ids(listScoredForChannel(A, "linkedin", 2, db))).toEqual(["2", "3"]);
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([expect.stringMatching(/damaged can't be read\. snapshots: /)]);
+  });
+
+  it("are found without reading the whole history: the first look for the oldest takes one post", async () => {
+    for (let age = 1; age <= 400; age += 1) seed(age);
+    let read = 0;
+    const counted = new Proxy(fake, {
+      get: (target, prop) => (prop === "collection" ? (name: string) => counting(target.collection(name)) : Reflect.get(target, prop)),
+    });
+    const counting = (query: object): object =>
+      new Proxy(query, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop) as (...a: unknown[]) => unknown;
+          if (prop === "get") return async () => ((snap) => ((read += snap.docs.length), snap))((await value.apply(target, [])) as { docs: unknown[] });
+          return (...args: unknown[]) => counting(value.apply(target, args) as object);
+        },
+      });
+    expect(await ids(listScoredForChannel(A, "linkedin", 20, counted))).toHaveLength(20);
+    expect(read).toBeLessThanOrEqual(1 + 30);
   });
 });
 
@@ -104,9 +124,25 @@ describe("the posts a new one is scored against", () => {
   });
 });
 
-it("the other lists of post records are ones the index has too", async () => {
+it("the posts waiting to be scored are read by the index too, the oldest first", async () => {
   seed(1);
-  fake.seed(POST_PERFORMANCE, "waiting", post(daysAgo(2), { rewardStatus: "settled" }));
-  expect(await ids(listSettledForReward(A, "linkedin", 20, db))).toEqual(["waiting"]);
-  expect(await ids(listPostPerformance(A, { channel: "linkedin", sinceIso: daysAgo(90), limit: 100 }, db))).toEqual(["1", "waiting"]);
+  for (const age of [2, 9, 5]) fake.seed(POST_PERFORMANCE, `waiting ${age}`, post(daysAgo(age), { rewardStatus: "settled" }));
+  expect(await ids(listSettledForReward(A, "linkedin", 2, db))).toEqual(["waiting 9", "waiting 5"]);
+});
+
+describe("a brand's posts with their numbers, as Vizzy reads them", () => {
+  const list = (limit: number, days = 90) => ids(listPostPerformance(A, { channel: "linkedin", sinceIso: daysAgo(days), limit }, db));
+
+  it("are its newest, whatever their status, and never the oldest of the time asked for", async () => {
+    (["collecting", "settled", "scored", "late"] as const).forEach((rewardStatus, i) => fake.seed(POST_PERFORMANCE, rewardStatus, post(daysAgo(i + 1), { rewardStatus })));
+    seed(40, 80, 95);
+    expect(await list(100)).toEqual(["collecting", "settled", "scored", "late", "40", "80"]);
+    expect(await list(3)).toEqual(["collecting", "settled", "scored"]);
+  });
+
+  it("are the newest 100 of a busy channel's, back from today", async () => {
+    for (let half = 1; half <= 150; half += 1) fake.seed(POST_PERFORMANCE, `half ${half}`, post(daysAgo(half / 2), { rewardStatus: "settled" }));
+    const got = await list(100);
+    expect([got[0], got.at(-1), got.length]).toEqual(["half 1", "half 100", 100]);
+  });
 });

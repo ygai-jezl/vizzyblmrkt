@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLUSTER_ID_CHARS } from "./postPerformance";
 import { LearnedPatternRuleSchema } from "./tenant";
 
 /**
@@ -9,7 +10,7 @@ import { LearnedPatternRuleSchema } from "./tenant";
  * and course-correct back to any prior version. Lives in `learned_pattern_versions` (regional DB).
  */
 export const PatternEvidenceSchema = z.object({
-  clusterId: z.string().max(200),
+  clusterId: z.string().max(CLUSTER_ID_CHARS),
   support: z.number().int().nonnegative(),
   meanLift: z.number(),
   samplePostIds: z.array(z.string().max(200)).max(5).default([]),

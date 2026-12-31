@@ -55,7 +55,7 @@ export function MarketIntelView({
                 <div className="mb-2 flex items-center justify-between">
                   <span className="font-medium">#{e.tag}</span>
                   <span className="text-xs text-neutral-400">
-                    {e.postCount} posts · {er(e.medianComposite)} median
+                    {e.postCount} {e.postCount === 1 ? "post" : "posts"} · {er(e.medianComposite)} median
                   </span>
                 </div>
                 <ul className="space-y-1.5">

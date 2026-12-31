@@ -22,6 +22,16 @@ export const POST_PERFORMANCE = "post_performance" as const;
 const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike =>
   db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
 
+/** A stored record as the app reads it, or null. One that doesn't read is said in the log: left out in
+ *  silence, a brand's posts go missing from its lists with nothing to show for it. */
+function recordOf(id: string, data: object | undefined): PostPerformance | null {
+  const read = PostPerformanceSchema.safeParse({ ...data, id });
+  if (read.success) return read.data;
+  const { path, message } = read.error.issues[0]!;
+  console.warn(`[post_performance] ${id} can't be read. ${path.join(".")}: ${message}`);
+  return null;
+}
+
 /** The immutable link-back + descriptor fields set once when a record is created. */
 export interface PostPerformanceBase {
   channel: string;
@@ -147,10 +157,7 @@ export async function listSettledForReward(
     .orderBy("publishedAt", "asc")
     .limit(limit)
     .get();
-  return snap.docs.flatMap((d) => {
-    const p = PostPerformanceSchema.safeParse({ ...d.data(), id: d.id });
-    return p.success ? [p.data] : [];
-  });
+  return snap.docs.flatMap((d) => recordOf(d.id, d.data()) ?? []);
 }
 
 /** The first look for the newest posts goes back this far. Each one after it covers twice as long. */
@@ -158,26 +165,28 @@ const FIRST_LOOK_MS = 30 * 24 * 60 * 60 * 1000;
 const BEFORE_ANY_POST = "2000-01-01T00:00:00.000Z";
 
 /**
- * A channel's newest scored posts, newest first, none published before `sinceIso`, at most `limit`.
+ * A channel's newest posts with one of `statuses`, newest first, none published before `sinceIso`, at
+ * most `limit`.
  *
  * Their index (tenantId, channel, rewardStatus, publishedAt) goes from the oldest post to the
  * newest, and Firestore never reads one backwards: asked for the newest first, it refuses, and only
  * once deployed. So this goes back from now a stretch of time at a time, each one read oldest
  * first, until it has enough or nothing older is left.
  */
-async function newestScored(
+async function newestPosts(
   ctx: TenantContext,
   channel: string,
+  statuses: PostPerformance["rewardStatus"][],
   sinceIso: string,
   limit: number,
   db?: FirestoreLike,
 ): Promise<PostPerformance[]> {
-  const scored = regionalDb(ctx, db)
+  const posts = regionalDb(ctx, db)
     .collection(POST_PERFORMANCE)
     .where("tenantId", "==", ctx.tenantId)
     .where("channel", "==", channel)
-    .where("rewardStatus", "==", "scored");
-  const first = await scored.where("publishedAt", ">=", sinceIso).orderBy("publishedAt", "asc").limit(1).get();
+    .where("rewardStatus", "in", statuses);
+  const first = await posts.where("publishedAt", ">=", sinceIso).orderBy("publishedAt", "asc").limit(1).get();
   const oldest = first.docs[0]?.data().publishedAt;
   if (typeof oldest !== "string") return [];
 
@@ -186,11 +195,11 @@ async function newestScored(
   for (let lookMs = FIRST_LOOK_MS; newest.length < limit && before !== oldest; lookMs *= 2) {
     const back: string = new Date((before ? Date.parse(before) : Date.now()) - lookMs).toISOString();
     const from: string = back > oldest ? back : oldest;
-    const stretch = scored.where("publishedAt", ">=", from);
+    const stretch = posts.where("publishedAt", ">=", from);
     const snap = await (before ? stretch.where("publishedAt", "<", before) : stretch).orderBy("publishedAt", "asc").get();
     for (const d of [...snap.docs].reverse()) {
-      const p = PostPerformanceSchema.safeParse({ ...d.data(), id: d.id });
-      if (p.success) newest.push(p.data);
+      const p = recordOf(d.id, d.data());
+      if (p) newest.push(p);
     }
     before = from;
   }
@@ -209,7 +218,7 @@ export async function listBaselineCohort(
   limit: number,
   db?: FirestoreLike,
 ): Promise<PostPerformance[]> {
-  return newestScored(ctx, channel, sinceIso, limit, db);
+  return newestPosts(ctx, channel, ["scored"], sinceIso, limit, db);
 }
 
 /** A channel's newest scored posts, however old: what the pattern synthesis groups by cluster to
@@ -220,7 +229,7 @@ export async function listScoredForChannel(
   limit: number,
   db?: FirestoreLike,
 ): Promise<PostPerformance[]> {
-  return newestScored(ctx, channel, BEFORE_ANY_POST, limit, db);
+  return newestPosts(ctx, channel, ["scored"], BEFORE_ANY_POST, limit, db);
 }
 
 export async function readPostPerformance(
@@ -229,9 +238,7 @@ export async function readPostPerformance(
   db?: FirestoreLike,
 ): Promise<PostPerformance | null> {
   const snap = await regionalDb(ctx, db).collection(POST_PERFORMANCE).doc(id).get();
-  if (!snap.exists) return null;
-  const parsed = PostPerformanceSchema.safeParse({ ...snap.data(), id: snap.id });
-  return parsed.success ? parsed.data : null;
+  return snap.exists ? recordOf(snap.id, snap.data()) : null;
 }
 
 /** How many records one batch read looks up at most (one Distribute page's published posts). */
@@ -252,37 +259,23 @@ export async function readPostPerformanceMany(
   const snaps = await Promise.all(unique.map((id) => col.doc(id).get()));
   const out = new Map<string, PostPerformance>();
   for (const snap of snaps) {
-    if (!snap.exists) continue;
-    const parsed = PostPerformanceSchema.safeParse({ ...snap.data(), id: snap.id });
-    if (parsed.success && parsed.data.tenantId === ctx.tenantId) out.set(parsed.data.id, parsed.data);
+    const record = snap.exists ? recordOf(snap.id, snap.data()) : null;
+    if (record?.tenantId === ctx.tenantId) out.set(record.id, record);
   }
   return out;
 }
 
 /**
- * A brand's post records on one channel published since `sinceIso`, newest first, at most `limit`.
- * Uses the (tenantId, channel, rewardStatus, publishedAt) index with every status. Defence in depth:
- * a row must still be this brand's.
+ * A brand's post records on one channel published since `sinceIso`, whatever their status, newest
+ * first, at most `limit`. Defence in depth: a row must still be this brand's.
  */
 export async function listPostPerformance(
   ctx: TenantContext,
   opts: { channel: string; sinceIso: string; limit: number },
   db?: FirestoreLike,
 ): Promise<PostPerformance[]> {
-  const snap = await regionalDb(ctx, db)
-    .collection(POST_PERFORMANCE)
-    .where("tenantId", "==", ctx.tenantId)
-    .where("channel", "==", opts.channel)
-    .where("rewardStatus", "in", ["collecting", "settled", "scored", "late"])
-    .where("publishedAt", ">=", opts.sinceIso)
-    .orderBy("publishedAt", "asc")
-    .limit(Math.max(1, Math.min(opts.limit, 500)))
-    .get();
-  const out: PostPerformance[] = [];
-  for (const d of snap.docs) {
-    const parsed = PostPerformanceSchema.safeParse({ id: d.id, ...d.data() });
-    if (parsed.success && parsed.data.tenantId === ctx.tenantId) out.push(parsed.data);
-  }
-  return out.reverse();
+  const limit = Math.max(1, Math.min(opts.limit, 500));
+  const posts = await newestPosts(ctx, opts.channel, ["collecting", "settled", "scored", "late"], opts.sinceIso, limit, db);
+  return posts.filter((p) => p.tenantId === ctx.tenantId);
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { IdeaSchema, OFFER_LIMITS, type Campaign, type IdeaOffer } from "@/lib/types/campaign";
-import { mergeOffer, OfferChangeSchema, offerOf, offerToTell, type OfferChange } from "./offer";
+import { ideasRun, mergeOffer, OfferChangeSchema, offerOf, offerToTell, type OfferChange } from "./offer";
 import { startWords, thenLine, yesLine } from "./offerWords";
 import { IdeaChangeSchema, setIdea } from "./service";
 import { madeUp, SEVEN_IDEAS } from "./testing/sevenIdeas";
@@ -201,5 +201,23 @@ describe("what a writer is told of the lines", () => {
     expect(offerToTell(stored(madeUp("milkshakes").offer, { justAList: true }))).toBeNull();
     vi.stubEnv("IDEA_OFFER_ENABLED", "");
     expect(offerToTell(stored(madeUp("milkshakes").offer))).toBeNull();
+  });
+});
+
+describe("what the brand's ideas say they are", () => {
+  const idea = (key: string, more: object = {}) => ({ idea: { status: "testing", offer: mergeOffer(undefined, madeUp(key).offer, who), ...more } }) as unknown as Campaign;
+
+  it("is the one they agree on, whatever an idea that hasn't said, is parked or is a plain list says", () => {
+    expect(ideasRun([idea("biscuits"), idea("shirts")])).toBe("shop");
+    expect(ideasRun([idea("groomer"), {} as Campaign, idea("app", { offer: { what: "An app" } }), idea("app", { status: "killed" }), idea("app", { status: "parked" }), idea("app", { justAList: true })])).toBe("service");
+  });
+
+  it("is nothing where they differ, where one is none of the three, or with the switch off", () => {
+    expect(ideasRun([idea("biscuits"), idea("app")])).toBeUndefined();
+    expect(ideasRun([idea("biscuits"), idea("festival")])).toBeUndefined();
+    expect(ideasRun([idea("festival"), idea("charity")])).toBeUndefined();
+    expect(ideasRun([])).toBeUndefined();
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    expect(ideasRun([idea("biscuits")])).toBeUndefined();
   });
 });

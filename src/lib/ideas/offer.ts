@@ -114,6 +114,21 @@ export function offerOf(campaign: Pick<Campaign, "idea">): IdeaOffer | null {
 }
 
 /**
+ * What the brand's open ideas say they are, an app, a shop or a service, where they agree. An idea
+ * that is none of them disagrees with one that is; one that hasn't said, or that is parked or killed,
+ * doesn't count.
+ */
+export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): ProfileRun | undefined {
+  const said = new Set<ProfileRun | null>();
+  for (const c of campaigns) {
+    if (c.idea?.status === "parked" || c.idea?.status === "killed") continue;
+    const run = offerOf(c)?.run;
+    if (run !== undefined) said.add(run);
+  }
+  return said.size === 1 ? ([...said][0] ?? undefined) : undefined;
+}
+
+/**
  * What whoever writes for the public is told of an idea's lines. What a yes is, and the steps after
  * the waitlist, are left out on purpose: they stay inside the team. Who it's for comes from
  * `ideaAudience` (audience.ts), which knows what stands in for it.

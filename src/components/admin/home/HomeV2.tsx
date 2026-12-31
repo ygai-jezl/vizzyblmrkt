@@ -12,7 +12,8 @@ import { place } from "@/lib/nav/places";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
 import { cardFits, homeNextAction, homeSignalOptions } from "@/lib/nextAction/service";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
-import { computeGrowth, nextStepOf, type StageView } from "@/lib/nav/growth";
+import { computeGrowth, homeStage, nextStepOf, type StageView } from "@/lib/nav/growth";
+import { growthOptions } from "@/lib/nav/growthOptions";
 import { ideaWord } from "@/lib/nav/terms";
 import { makeFirstIdea, owesFirstIdea } from "@/lib/signupLinks/firstIdea";
 import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
@@ -261,7 +262,10 @@ export async function HomeV2() {
   }
   // Launches are called Ideas (worked out on the server): stage 2, its steps, the tile and the prompts.
   const ideas = isIdeaWordsEnabled();
-  const growth = computeGrowth(signals, { ideas });
+  const words = growthOptions(signals, tenant?.businessProfile?.answers);
+  const growth = computeGrowth(signals, words);
+  // The tiles and prompts: a shop or a service has no journeys to show once every stage is running.
+  const fits = homeStage(growth, words);
   const current = growth.stages.find((s) => s.key === growth.current) ?? null;
   const position = current ? growth.stages.indexOf(current) + 1 : 0;
   // Your next action: the card lists the stage that fits the brand's answers (no extra read: they
@@ -349,7 +353,7 @@ export async function HomeV2() {
           This week
         </h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {homeTiles(growth.firstRun && !guide ? "launch" : growth.current, signals, week, new Date(), { ideas, number }).map((t, i) => {
+          {homeTiles(growth.firstRun && !guide ? "launch" : fits, signals, week, new Date(), { ideas, number }).map((t, i) => {
             const figure = (
               <>
                 <p className="break-words text-xs text-shell-muted">{t.label}</p>
@@ -370,7 +374,7 @@ export async function HomeV2() {
         </div>
       </section>
 
-      <AskChips prompts={homePrompts(growth.firstRun && !(guide && growth.current === "ready") ? "first" : growth.current, { ideas, noWebsite: hasNoWebsite(tenant) })} />
+      <AskChips prompts={homePrompts(growth.firstRun && !(guide && growth.current === "ready") ? "first" : fits, { ideas, noWebsite: hasNoWebsite(tenant) })} />
       <DashboardChat intro="compact" />
     </div>
   );

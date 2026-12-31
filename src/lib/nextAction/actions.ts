@@ -32,6 +32,8 @@ export interface ActionEnv {
    * step is then offered as before.
    */
   start?: { page: "none" | "draft" | "live"; vizzyWrites: boolean; website: boolean };
+  /** The brand's growth path has no Launch product (a shop or a service with nothing connected): nothing about one is offered. */
+  noProduct?: boolean;
 }
 
 interface PageAction {
@@ -65,7 +67,7 @@ const programmePage = (tab: string) => (env: ActionEnv) => (env.signals.firstWor
 const newsletterPage = (env: ActionEnv) =>
   env.signals.newsletterWorkspaceId ? `/admin/workspace/${encodeURIComponent(env.signals.newsletterWorkspaceId)}/weekly` : programmePage("weekly")(env);
 const always = (path: string) => () => path;
-const withLifecycle = (path: string) => (env: ActionEnv) => (env.signals.lifecycle ? path : null);
+const withLifecycle = (path: string) => (env: ActionEnv) => (env.signals.lifecycle && !env.noProduct ? path : null);
 
 export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
   "page.create_launch": { what: "create a launch: an idea with its own waitlist page", label: "Create it", path: always("/admin/launches/new") },

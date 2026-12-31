@@ -10,6 +10,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isMapSaved } from "@/lib/types/brandMap";
 import { workspaceKind } from "@/lib/types/workspace";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { ideasRun } from "@/lib/ideas/offer";
 import type { Campaign } from "@/lib/types/campaign";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
@@ -116,6 +117,7 @@ export async function loadGrowthSignals(
   const page = isIdeaStartEnabled() && activeLaunches[0] ? soft("idea's page", ideaPage(ctx, activeLaunches[0], activeLaunches.length === 1, db), undefined) : undefined;
   const setupSignals = await setup;
   const ideaPageNow = await page;
+  const run = ideasRun(activeLaunches);
   const activeWorkspaces = workspaces.filter((w) => !w.archivedAt).sort(byNewest);
   // Sandboxes ship with a demo catalog and fake events, so only real products count.
   const products = connections.filter((c) => c.kind === "custom" && c.status !== "revoked").sort(byNewest);
@@ -139,6 +141,7 @@ export async function loadGrowthSignals(
     activeLaunches: activeLaunches.length,
     firstLaunchId: activeLaunches[0]?.id ?? null,
     ...(ideaPageNow ? { ideaPage: ideaPageNow } : {}),
+    ...(run ? { ideasRun: run } : {}),
     welcomeEmailLive: liveWelcome + liveMovedWelcome > 0,
     signups: verified === null || unverified === null ? null : verified + unverified,
     workspaces: activeWorkspaces.length,

@@ -8,7 +8,7 @@ import { forTenant, getTenantById, readNextActionCard } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { nextActionDocId, type NextActionRecord } from "@/lib/types/nextAction";
-import { actionEnv, composeNextAction, homeNextAction, recordStepOutcome, reasonLine, type NextActionDeps } from "./service";
+import { actionEnv, composeNextAction, homeNextAction, loadNextActionState, recordStepOutcome, reasonLine, type NextActionDeps } from "./service";
 import type { TransactionLike } from "@/lib/tenant/types";
 
 /**
@@ -479,6 +479,24 @@ describe("the allowlist's switches", () => {
     expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: false });
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
     expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: true });
+  });
+});
+
+describe("a shop with nothing connected (IDEA_OFFER_ENABLED)", () => {
+  const PRODUCT = ["page.connect_product", "page.journeys"];
+  const offered = async () => (await loadNextActionState(A, {}, deps())).allowed.filter((id) => PRODUCT.includes(id));
+
+  it("is offered nothing about a product until it connects one, as its track has none", async () => {
+    vi.stubEnv("NEXT_PUBLIC_LIFECYCLE_ENABLED", "true");
+    vi.stubEnv("LIFECYCLE_ENABLED", "true");
+    expect(await offered()).toEqual(PRODUCT);
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const state = await loadNextActionState(A, {}, deps());
+    expect(state.allowed).not.toEqual(expect.arrayContaining(PRODUCT));
+    expect(state.inputs.growth.stages.map((s) => s.key)).not.toContain("product");
+    db.seed("product_connections", "pc_1", { tenantId: "ten_A", kind: "custom", status: "active", createdAt: "2026-11-20T00:00:00.000Z" });
+    expect(await offered()).toEqual(PRODUCT);
   });
 });
 

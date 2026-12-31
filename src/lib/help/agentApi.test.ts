@@ -80,6 +80,17 @@ describe("the setup status Vizzy reads", () => {
     expect(db.collectionCalls("tenants")).toBe(2);
   });
 
+  it("has no product stages for a shop with nothing connected, as Home has none (IDEA_OFFER_ENABLED)", async () => {
+    for (const name of SWITCHES) vi.stubEnv(name, "true");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    const keys = async (db: FakeFirestore) => ((await agentSetupStatus(ctx, db, ORIGIN)).body.stages as { key: string }[]).map((s) => s.key);
+    const shop = seeded({ run: "shop", want: "customers" });
+    expect(await keys(shop)).toEqual(["ready", "launch", "grow", "product", "retain"]);
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    expect(await keys(shop)).toEqual(["ready", "launch", "grow"]);
+    expect(await keys(seeded({ run: "app" }))).toEqual(["ready", "launch", "grow", "product", "retain"]);
+  });
+
   it("is the current stage and step with no answers, or with no record of the brand", async () => {
     process.env.ONBOARDING_ENABLED = "true";
     const r = await agentSetupStatus(ctx, seeded(), ORIGIN);

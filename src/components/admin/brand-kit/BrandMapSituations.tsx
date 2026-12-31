@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Star } from "lucide-react";
-import { SITUATION_W_LABEL, type BrandMapSituation, type SituationSide, type SituationW } from "@/lib/types/brandMapRecords";
+import { SITUATION_SIDE_LABEL, SITUATION_W_LABEL, type BrandMapSituation, type SituationSide, type SituationW } from "@/lib/types/brandMapRecords";
 import type { SituationRead } from "@/lib/brandMap/situations";
 import { api, errorText } from "@/components/admin/connect/api";
 import { Banner, Button, inputClass } from "@/components/admin/connect/ui";
@@ -27,7 +27,11 @@ import { askedText, askSituation, proposedOf, type AskRun } from "./situationAsk
 const MAP = "/api/admin/brand-kit/map";
 const SMALL = "rounded border border-neutral-300 px-2 py-0.5 text-[11px] hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800";
 const W_ORDER = Object.keys(SITUATION_W_LABEL) as SituationW[];
-const SIDE_LABEL: Record<SituationSide, string> = { business: "Business", professional: "Professional" };
+const SIDE_OPTION: Record<SituationSide, string> = { business: "Business: its goals", professional: "Professional: their own", personal: "Personal: for themselves or their home" };
+
+/** The sides to choose from: personal while it can be set (IDEA_OFFER_ENABLED), or where one is personal already. */
+export const sidesFor = (home: boolean, there: ReadonlyArray<SituationSide | undefined>): SituationSide[] =>
+  home || there.includes("personal") ? ["business", "professional", "personal"] : ["business", "professional"];
 
 type Filter = { kind: "all" } | { kind: "focus" } | { kind: "proposed" } | { kind: "w"; w: SituationW } | { kind: "side"; side: SituationSide };
 type Draft = { text: string; w: SituationW; wText: string; who: string; side: SituationSide; want: string; feel: string };
@@ -61,6 +65,7 @@ export function BrandMapSituations({
   brandName,
   programmes,
   readsPagesHere = false,
+  home = false,
 }: {
   canEdit: boolean;
   /** Research can run here (its switch, and a model). */
@@ -73,6 +78,8 @@ export function BrandMapSituations({
   programmes: Array<{ id: string; name: string }> | null;
   /** We know the brand has no website: research reads the pages it made here (IDEA_START_ENABLED). */
   readsPagesHere?: boolean;
+  /** Someone buying for themselves or their home is a side too (IDEA_OFFER_ENABLED). */
+  home?: boolean;
 }) {
   const { yours } = researchWords(readsPagesHere);
   const { round } = useMapMove();
@@ -219,6 +226,7 @@ export function BrandMapSituations({
       {adding ? (
         <SituationForm
           busy={busy}
+          home={home}
           submitLabel="Add it"
           onCancel={() => setAdding(false)}
           onSubmit={(d) => void add(d)}
@@ -230,8 +238,7 @@ export function BrandMapSituations({
           {chip({ kind: "all" }, "All")}
           {chip({ kind: "focus" }, "Focus")}
           {chip({ kind: "proposed" }, "Proposed")}
-          {chip({ kind: "side", side: "business" }, "Business")}
-          {chip({ kind: "side", side: "professional" }, "Professional")}
+          {sidesFor(home, (list ?? []).map((s) => s.side)).map((side) => chip({ kind: "side", side }, SITUATION_SIDE_LABEL[side]))}
           {W_ORDER.map((w) => chip({ kind: "w", w }, SITUATION_W_LABEL[w]))}
         </div>
         <p className="text-[11px] text-neutral-500">Why, when, while, with whom, with what, how they feel: the questions research asks to find each situation.</p>
@@ -288,6 +295,7 @@ export function BrandMapSituations({
               yours={yours}
               canEdit={canEdit}
               busy={busy}
+              home={home}
               programmes={programmes}
               act={act}
               decide={decide}
@@ -315,7 +323,7 @@ export function BrandMapSituations({
 }
 
 function SituationCard({ s, open, onOpen, children }: { s: BrandMapSituation; open: boolean; onOpen: () => void; children?: ReactNode }) {
-  const meta = [s.who, SIDE_LABEL[s.side], s.wText ? `${SITUATION_W_LABEL[s.w]}: ${s.wText}` : ""].filter(Boolean).join(" · ");
+  const meta = [s.who, SITUATION_SIDE_LABEL[s.side], s.wText ? `${SITUATION_W_LABEL[s.w]}: ${s.wText}` : ""].filter(Boolean).join(" · ");
   const pct = s.counts.questions ? Math.round((100 * s.counts.answered) / s.counts.questions) : 0;
   return (
     <div
@@ -345,6 +353,7 @@ function SituationDetail({
   yours,
   canEdit,
   busy,
+  home,
   programmes,
   act,
   decide,
@@ -356,6 +365,7 @@ function SituationDetail({
   yours: string;
   canEdit: boolean;
   busy: boolean;
+  home: boolean;
   programmes: Array<{ id: string; name: string }> | null;
   act: (run: () => Promise<{ ok: boolean; data: unknown }>, done?: string) => Promise<boolean>;
   decide: (id: string, accept: boolean) => Promise<boolean>;
@@ -376,7 +386,7 @@ function SituationDetail({
   const facts = [
     s.wText ? [SITUATION_W_LABEL[s.w], s.wText] : null,
     s.who ? ["Who", s.who] : null,
-    ["Side", SIDE_LABEL[s.side]],
+    ["Side", SITUATION_SIDE_LABEL[s.side]],
     s.want ? ["What they want", s.want] : null,
     s.feel ? ["How it feels", s.feel] : null,
   ].filter((x): x is [string, string] => Boolean(x));
@@ -386,6 +396,7 @@ function SituationDetail({
       <SituationForm
         initial={draftOf(s)}
         busy={busy}
+        home={home}
         submitLabel="Save"
         onCancel={() => setEditing(false)}
         onSubmit={(d) =>
@@ -580,12 +591,14 @@ function SituationDetail({
 function SituationForm({
   initial,
   busy,
+  home,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
   initial?: Draft;
   busy: boolean;
+  home: boolean;
   submitLabel: string;
   onSubmit: (d: Draft) => void;
   onCancel: () => void;
@@ -632,8 +645,11 @@ function SituationForm({
         <label className="space-y-1 text-xs">
           <span className="font-medium text-neutral-600 dark:text-neutral-300">Whose stake</span>
           <select value={d.side} onChange={(e) => setD({ ...d, side: e.target.value as SituationSide })} className={`${inputClass} text-sm`}>
-            <option value="business">Business: its goals</option>
-            <option value="professional">Professional: their own</option>
+            {sidesFor(home, [initial?.side]).map((side) => (
+              <option key={side} value={side}>
+                {SIDE_OPTION[side]}
+              </option>
+            ))}
           </select>
         </label>
         {field("want", "What they want", "Win the clicks back, and explain the drop")}

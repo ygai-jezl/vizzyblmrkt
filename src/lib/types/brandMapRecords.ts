@@ -217,9 +217,14 @@ export const SITUATION_W_LABEL: Record<SituationW, string> = {
   feeling: "How it feels",
 };
 
-/** The business's own goals, or the person's own stake (looking good to the board, not getting caught out). */
-export const SituationSide = z.enum(["business", "professional"]);
+/**
+ * The business's own goals, the person's own stake at work (looking good to the board, not getting
+ * caught out), or someone buying for themselves or their home. What may be set: situationSides.ts.
+ */
+export const SituationSide = z.enum(["business", "professional", "personal"]);
 export type SituationSide = z.infer<typeof SituationSide>;
+
+export const SITUATION_SIDE_LABEL: Record<SituationSide, string> = { business: "Business", professional: "Professional", personal: "Personal" };
 
 /** Something of the brand's own that backs a situation: a page on its site, or a knowledge passage. */
 export const SituationBackingSchema = z.object({

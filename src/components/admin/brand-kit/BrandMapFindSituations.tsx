@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { SITUATION_W_LABEL, type BrandMapSituation } from "@/lib/types/brandMapRecords";
+import { SITUATION_SIDE_LABEL, SITUATION_W_LABEL, type BrandMapSituation } from "@/lib/types/brandMapRecords";
 import type { PlacedQuestion } from "@/lib/brandMap/situationQuestions";
 import { api, errorText } from "@/components/admin/connect/api";
 import { Banner, Button } from "@/components/admin/connect/ui";
@@ -197,7 +197,7 @@ export function BrandMapFindSituations({
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <span className="block text-sm font-medium">“{s.text}”</span>
                       <span className="block text-[11px] text-neutral-500">
-                        {[s.who, s.side === "professional" ? "Professional" : "Business", s.wText ? `${SITUATION_W_LABEL[s.w]}: ${s.wText}` : ""].filter(Boolean).join(" · ")}
+                        {[s.who, SITUATION_SIDE_LABEL[s.side], s.wText ? `${SITUATION_W_LABEL[s.w]}: ${s.wText}` : ""].filter(Boolean).join(" · ")}
                       </span>
                       <span className={`block text-[11px] ${s.backed ? "text-neutral-500" : "text-amber-700 dark:text-amber-400"}`}>
                         {s.backed ? `Backed by ${s.backedBy.map((b) => b.label).join(", ")}` : `Not backed by ${yours} or knowledge`}

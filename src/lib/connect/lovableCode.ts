@@ -65,11 +65,13 @@ async function stateOf(person: Person) {
 
 async function callYouGrow(secret: string | undefined, method: string, path: string, body?: unknown) {
   if (!secret) throw new Error("${LOVABLE_SECRET} is not set");
+  // Erasing someone takes longer than sending them: YouGrow clears them out of everywhere it keeps them.
+  const waitFor = path === "batch" ? 60_000 : method === "DELETE" ? 30_000 : 10_000;
   const res = await fetch(\`\${ORIGIN}/api/v2/users/\${path}\`, {
     method,
     headers: { authorization: \`Basic \${btoa(\`\${KEY_ID}:\${secret}\`)}\`, "content-type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(path === "batch" ? 60_000 : 10_000),
+    signal: AbortSignal.timeout(waitFor),
   });
   if (!res.ok) throw new Error(\`\${res.status} \${(await res.text()).slice(0, 300)}\`);
   return res;

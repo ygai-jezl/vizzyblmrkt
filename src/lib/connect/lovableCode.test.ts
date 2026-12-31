@@ -430,6 +430,17 @@ describe("erasing a person", () => {
     expect(lovableDeleteCode()).toMatch(/^\/\/ Just before this app deletes the account.*\nawait removePerson\(/);
   });
 
+  it("waits longer for an erase than for a send: one took 8 seconds on 31 December 2026", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const w = await yougrow();
+    await STACKS["a newer app"](w, SAM)();
+    expect(timeout.mock.calls.at(-1)).toEqual([10_000]);
+    await (w.shared.removePerson as unknown as (secret: string, id: string) => Promise<void>)(w.secret, SAM.id);
+    expect(timeout.mock.calls.at(-1)).toEqual([30_000]);
+    await (w.shared.sendEveryone as unknown as (secret: string, list: (page: number) => Promise<Person[]>) => Promise<unknown>)(w.secret, async (page) => (page === 1 ? [{ ...SAM, email_confirmed_at: SAM.created_at }] : []));
+    expect(timeout.mock.calls.at(-1)).toEqual([60_000]);
+  });
+
   it("lets them come back with their first sign up date when the app then keeps them", async () => {
     const w = await yougrow();
     const send = STACKS["a newer app"](w, SAM);

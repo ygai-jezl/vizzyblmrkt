@@ -1,4 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import { withinTime } from "@/lib/security/timeLimit";
 import {
   renderEmailLayout,
   sanitizeEmailHtml,
@@ -45,6 +46,32 @@ describe("sanitizeEmailHtml", () => {
     const clean = sanitizeEmailHtml('<a href="/ok">ok</a> then <a href="/x" oops');
     expect(clean).toContain('href="/ok"'); // first complete anchor kept
     expect(clean).toContain("&lt;a"); // unterminated tag became escaped text, not live markup
+  });
+});
+
+describe("htmlToText", () => {
+  it("writes a link as its words and its address, and once when they are the same", () => {
+    expect(htmlToText(`<p>Read <a href="https://acme.example/a" style="color:#111"><strong>the guide</strong></a> today.</p>`)).toBe("Read the guide (https://acme.example/a) today.");
+    expect(htmlToText(`<A HREF="https://acme.example/a">https://acme.example/a</A>`)).toBe("https://acme.example/a");
+    expect(htmlToText(`<a href="#top">Top</a>, <a href="">none</a>, <a name="here">here</a>`)).toBe("Top, none, here");
+    expect(htmlToText(`<p>One</p><p>Two<br>three &amp; four</p><a href="{{unsubscribe_url}}">Unsubscribe</a>`)).toBe("One\nTwo\nthree & four\nUnsubscribe ({{unsubscribe_url}})");
+  });
+
+  it("makes the best of a link that is badly written", () => {
+    // From the first opening tag to the first close, whatever opens in between.
+    expect(htmlToText(`<a href="/x">one <a href="/y">two</a> three`)).toBe("one two (/x) three");
+    expect(htmlToText(`<a <a href="/x">Read</a>`)).toBe("Read (/x)");
+    // An address with a ">" in it, one that never closes, and a link that never does.
+    expect(htmlToText(`<a href="/a>b">Read</a>`)).toBe("Read (/a>b)");
+    expect(htmlToText(`<a href="/x>Read</a> on`)).toBe("Read on");
+    expect(htmlToText(`<a href="/x">Read on`)).toBe("Read on");
+  });
+
+  it("reads the longest body we keep at once, however it is made", () => {
+    for (const bit of ["<", "<a ", `<a href="`, `<a href="/x">`, `<a href="/x"`, `<a "`, "</a", "<p ", "&nbsp;"]) {
+      const body = bit.repeat(Math.ceil(50_000 / bit.length));
+      expect(() => withinTime(() => htmlToText(body), 2_000), bit).not.toThrow();
+    }
   });
 });
 

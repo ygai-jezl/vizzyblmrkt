@@ -1,4 +1,5 @@
 import { safeFetch, readBytesCapped } from "@/lib/security/ssrf";
+import { withinTimeOr } from "@/lib/security/timeLimit";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { generateText, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { clampColors, harvestCssColors } from "./colorPalette";
@@ -66,9 +67,7 @@ export function extractBrandImageUrl(html: string, baseUrl: string): string | nu
 }
 
 /** Fetch + vision-extract colours from the site's brand image. Best-effort; null on any miss. */
-async function brandImageColors(html: string, baseUrl: string, usage: AiUsage): Promise<PaletteColor[] | null> {
-  const url = extractBrandImageUrl(html, baseUrl);
-  if (!url) return null;
+async function brandImageColors(url: string, usage: AiUsage): Promise<PaletteColor[] | null> {
   try {
     const res = await safeFetch(
       url,
@@ -94,8 +93,12 @@ async function brandImageColors(html: string, baseUrl: string, usage: AiUsage): 
 
 export async function extractPaletteFromDomain(domain: string, opts: { usage: AiUsage }): Promise<PaletteColor[] | null> {
   const page = await homepageOf(domain);
-  const cssTokens = page ? harvestCssColors(page.html, MAX_TOKENS) : [];
-  const imageColors = page ? await brandImageColors(page.html, page.baseUrl, opts.usage) : null;
+  // A page that takes too long to read gives no colours of its own (timeLimit.ts), only its words.
+  const found = page
+    ? withinTimeOr(() => ({ css: harvestCssColors(page.html, MAX_TOKENS), image: extractBrandImageUrl(page.html, page.baseUrl) }), null, "a home page's colours")
+    : null;
+  const cssTokens = found?.css ?? [];
+  const imageColors = found?.image ? await brandImageColors(found.image, opts.usage) : null;
 
   // Brand-image hexes lead the token list (higher signal than CSS chrome), then CSS tokens.
   const tokens = [...new Set([...(imageColors ?? []).map((c) => c.hex), ...cssTokens])].slice(

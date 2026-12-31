@@ -24,6 +24,7 @@ import {
 } from "@/lib/agents/knowledgeRetrieval";
 import type { TenantContext } from "@/lib/tenant/types";
 import { assertSafeHttpsUrl, readTextCapped, safeFetch } from "@/lib/security/ssrf";
+import { withinTime } from "@/lib/security/timeLimit";
 import { CITE_TAG, isCiteSource, isCiteSourcesEnabled } from "@/lib/knowledge/cite";
 import { siteOf, sitesOf } from "@/lib/knowledge/site";
 import { indexedSitePages, type SitePages } from "@/lib/knowledge/sitePages";
@@ -457,18 +458,21 @@ export async function fetchSourcePage(url: string): Promise<FetchedPage | null> 
       return null;
     }
     const html = await readTextCapped(res, PAGE_BYTES);
-    const ogImage = metaContent(html, "og:image").slice(0, 2000);
-    const h1 = readH1(html);
-    const dates = readPageDates(html);
-    return {
-      url: res.url || url,
-      ...readPageMeta(html),
-      text: htmlToText(html),
-      ...(ogImage ? { ogImage } : {}),
-      ...(h1 ? { h1 } : {}),
-      ...(dates.published || dates.modified ? { dates } : {}),
-      ...readLanguageTags(html, res.url || url),
-    };
+    const at = res.url || url;
+    return withinTime(() => {
+      const ogImage = metaContent(html, "og:image").slice(0, 2000);
+      const h1 = readH1(html);
+      const dates = readPageDates(html);
+      return {
+        url: at,
+        ...readPageMeta(html),
+        text: htmlToText(html),
+        ...(ogImage ? { ogImage } : {}),
+        ...(h1 ? { h1 } : {}),
+        ...(dates.published || dates.modified ? { dates } : {}),
+        ...readLanguageTags(html, at),
+      };
+    });
   } catch {
     return null;
   }

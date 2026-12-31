@@ -471,6 +471,16 @@ describe("cutting a file's text", () => {
     expect(chunks.map((c) => c.heading)).toEqual([...chunks.map((c) => c.heading)].sort());
   });
 
+  it("takes a heading's closing marks off, and passes a long run of spaces in one once", () => {
+    const heading = (line: string) => driveChunks(`${line}\n\nOur plans`, "text/markdown").chunks[0]!.heading;
+    expect(heading("## Plans ##")).toBe("Plans");
+    expect(heading("## Plans   ##   ")).toBe("Plans");
+    expect(heading("# **Plans** and # prices")).toBe("Plans and # prices");
+    const began = performance.now();
+    expect(heading(`# a${" ".repeat(50_000)}x`)).toMatch(/^a +$/);
+    expect(performance.now() - began).toBeLessThan(1_000);
+  });
+
   it("gives Slides text no headings", () => {
     expect(driveChunks("# Not a heading in Slides\n\nOur plans", "text/plain").chunks).toEqual([{ content: "# Not a heading in Slides\n\nOur plans", heading: null }]);
   });

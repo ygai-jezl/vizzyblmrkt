@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { TenantContext } from "@/lib/tenant/types";
 import { MAX_SCREENSHOT_BYTES, storeWorkspaceImage, storeWorkspacePdf } from "@/lib/workspace/assetStore";
-import { altOf, type Picture } from "./crop";
+import { altOf, openCovered, type OpenPicture, type Picture } from "./crop";
 import { paintSlide } from "./draw/paint";
 import { inTurn } from "./draw/queue";
 import { deleteFiles } from "./keptFiles";
@@ -9,8 +9,6 @@ import { layOut, type SlideBrand } from "./layout";
 import { carouselPdf, linesOn, type PdfPage } from "./pdf";
 import { cutsOn, SLIDE_SIZE, type CarouselFiles, type CarouselWords } from "./types";
 
-/** Opens one of the brand's pictures by its id. Null when it's gone. */
-export type OpenPicture = (id: string) => Promise<Picture | null>;
 
 export interface DrawnSlide {
   png: Buffer;
@@ -21,12 +19,13 @@ export interface DrawnSlide {
 }
 
 /** One slide of a carousel, drawn when its turn comes. Its pictures are opened only then, so the slides that wait take no memory. Throws DrawingBusyError when too many are waiting. */
-export async function drawSlide(carousel: Pick<CarouselWords, "slides">, index: number, brand: SlideBrand, open: OpenPicture): Promise<DrawnSlide> {
+export async function drawSlide(carousel: Pick<CarouselWords, "slides" | "covers">, index: number, brand: SlideBrand, open: OpenPicture): Promise<DrawnSlide> {
   const slide = carousel.slides[index]!;
+  const covered = openCovered(open, carousel);
   return inTurn(async () => {
     const pictures = new Map<string, Picture>();
     for (const { picture: id } of cutsOn(slide)) {
-      const picture = pictures.get(id) ?? (await open(id));
+      const picture = pictures.get(id) ?? (await covered(id));
       if (picture) pictures.set(id, picture);
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: carousel.slides.length }, brand, pictures);

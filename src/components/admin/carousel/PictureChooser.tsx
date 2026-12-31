@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { ScreenshotFactsFields, type ScreenshotFacts } from "@/components/admin/brand-kit/ScreenshotFacts";
 import { Banner, Button, Tabs } from "@/components/admin/connect/ui";
-import { CHOOSE_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { CAPTURE_WORDS, CHOOSE_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetFileUrl } from "@/lib/content/brandKit";
 import type { BrandAsset } from "@/lib/types/brandAsset";
+import { CaptureButton, CaptureScreen } from "./CaptureScreen";
 import { Dialog } from "./Dialog";
 import { editorPicture, type EditorPicture } from "./pictures";
 import { sizeOf, type Size } from "./pictureSize";
@@ -17,13 +18,17 @@ export function PictureChooser({
   onPick,
   onAdded,
   onClose,
+  screen: started,
 }: {
   /** Null when they couldn't be read. */
   pictures: readonly EditorPicture[] | null;
   onPick: (id: string, size: Size) => void;
   onAdded: (picture: EditorPicture) => void;
   onClose: () => void;
+  /** A screen somebody has already chosen to capture. */
+  screen?: MediaStream;
 }) {
+  const [screen, setScreen] = useState(started);
   const [kind, setKind] = useState<EditorPicture["kind"]>("screenshot");
   const [file, setFile] = useState<File | null>(null);
   const [cantOpen, setCantOpen] = useState(false);
@@ -35,12 +40,22 @@ export function PictureChooser({
     else setCantOpen(true);
   }
 
+  if (screen && !file) {
+    return (
+      <Dialog onClose={onClose} title={CAPTURE_WORDS.open} wide>
+        <CaptureScreen screen={screen} onTaken={setFile} onAnother={setScreen} onCancel={() => setScreen(undefined)} />
+      </Dialog>
+    );
+  }
   if (file) {
     return (
       <Dialog onClose={onClose} title={W.add}>
         <AddScreenshot
           file={file}
-          onCancel={() => setFile(null)}
+          onCancel={() => {
+            setScreen(undefined);
+            setFile(null);
+          }}
           onAdded={(asset) => {
             onAdded(editorPicture(asset));
             if (asset.width && asset.height) onPick(asset.id, { width: asset.width, height: asset.height });
@@ -83,7 +98,8 @@ export function PictureChooser({
             {W.add}
             <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
-          <p className="min-w-0 flex-1 text-xs text-neutral-500">{W.addHint}</p>
+          <CaptureButton onScreen={setScreen} />
+          <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-500">{W.addHint}</p>
         </div>
       ) : null}
     </Dialog>

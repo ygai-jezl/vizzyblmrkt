@@ -46,6 +46,7 @@ const cases: [string, number, Mark[]][] = [
   ["bars, and one still being counted", 2, [{ kind: "bar", x: 60, y: 300, width: 80, height: 250, fill: "#50b060" }, { kind: "bar", x: 200, y: 400, width: 80, height: 150, fill: "#50b060", stripe: "#f3efe6" }]],
   ["a part of a picture, with its shadow", 16, [{ ...place, cut: { left: 80, top: 10, width: 100, height: 60 }, shadow: 0.9 }]],
   ["a picture that fades and runs off the slide", 16, [{ kind: "box", x: 200, y: 400, width: 340, height: 275, fill: "#ffffff" }, { ...place, x: 200, y: 420, width: 340, height: 255, radius: 60, fade: true, runsOff: { right: true, bottom: true } }]],
+  ["what's covered on a picture, kept inside its round corners", 16, [{ ...place, covers: [{ x: 50, y: 80, width: 60, height: 40, color: "#202020" }, { x: 200, y: 150, width: 90, height: 30, color: "#a9afbb" }] }]],
   ["a ring", 7, [{ kind: "ring", x: 120, y: 130, width: 120, height: 70, color: "#ff2020" }]],
 ];
 

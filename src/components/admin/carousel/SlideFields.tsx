@@ -7,7 +7,7 @@ import { KINDS, tryKind, type SlideOf } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type Cut, type Figure } from "@/lib/carousel/types";
 import { FIELD_WORDS as W, KIND_WORDS } from "@/lib/carousel/words";
 import { Amount, Choice, Item, Text } from "./fields";
-import type { EditorPicture } from "./pictures";
+import type { Shelf } from "./pictures";
 import { SlidePictures } from "./SlidePictures";
 
 interface Fields<S> {
@@ -20,22 +20,19 @@ interface Fields<S> {
 export function SlideFields({
   slide,
   onChange,
-  pictures,
-  onAdded,
+  shelf,
   alt,
 }: {
   slide: CarouselSlide;
   onChange: (slide: CarouselSlide, typing?: string) => void;
-  pictures: readonly EditorPicture[] | null;
-  /** A picture somebody just added to Brand. */
-  onAdded: (picture: EditorPicture) => void;
+  shelf: Shelf;
   /** What its pictures show, as Brand says it. */
   alt?: string;
 }) {
   const change = (part: object, typing?: string) => onChange({ ...slide, ...part } as CarouselSlide, typing);
   const cuts = cutsOn(slide);
-  const madeUp = cuts.some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp);
-  const setCuts = (next: Cut[]) => change(slide.kind === "screens" ? { cuts: next } : { cut: next[0] });
+  const madeUp = cuts.some((cut) => shelf.pictures?.find(({ id }) => id === cut.picture)?.madeUp);
+  const setCuts = (next: Cut[], typing?: string) => change(slide.kind === "screens" ? { cuts: next } : { cut: next[0] }, typing);
   return (
     <div className="space-y-4">
       <div className="space-y-1.5">
@@ -51,7 +48,7 @@ export function SlideFields({
         </>
       )}
       {slide.kind === "cover" || slide.kind === "screens" || slide.kind === "phone" ? (
-        <SlidePictures kind={slide.kind} cuts={cuts} onChange={setCuts} pictures={pictures} onAdded={onAdded} />
+        <SlidePictures kind={slide.kind} cuts={cuts} onChange={setCuts} shelf={shelf} />
       ) : null}
       {slide.kind === "words" ? <Points slide={slide} change={change} /> : null}
       {slide.kind === "close" ? <Close slide={slide} change={change} /> : null}

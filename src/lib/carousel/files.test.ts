@@ -93,6 +93,36 @@ describe("a carousel's files", () => {
     expect(await last({ cuts: [cut("two")] })).toBe("Hi");
   });
 
+  it("shows nothing of what's covered, on any slide with that picture, in the picture and the PDF's page", async () => {
+    // Bright green stands for a name. It fills the middle of a grey picture.
+    const name = { left: 120, top: 60, width: 160, height: 40 };
+    const image = new Uint8Array(
+      await sharp({ create: { width: 400, height: 160, channels: 3, background: "#808080" } })
+        .composite([{ input: { create: { width: name.width, height: name.height, channels: 3, background: "#00ff00" } }, left: name.left, top: name.top }])
+        .png()
+        .toBuffer(),
+    );
+    const open = async () => ({ image, width: 400, height: 160, density: 1 });
+    const area = { x: 0, y: 0, width: 400, height: 160 };
+    const slides = [
+      { id: "a", kind: "cover", headline: "Hi", cut: { picture: "people", area } },
+      { id: "b", kind: "screens", headline: "Hi", cuts: [{ picture: "people", area: { ...area, x: 130, width: 200 }, fade: true }] },
+      { id: "c", kind: "phone", headline: "Hi", cut: { picture: "people", area: { ...area, x: 100, width: 100 } } },
+    ];
+    const green = async (file: Buffer | Uint8Array) => {
+      const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      let n = 0;
+      for (let i = 0; i < data.length; i += info.channels) if (data[i + 1]! > data[i]! + 40 && data[i + 1]! > data[i + 2]! + 40) n++;
+      return n;
+    };
+    const covers = [{ picture: "people", x: name.left, y: name.top, width: name.width, height: name.height }];
+    for (const index of [0, 1, 2]) {
+      const [bare, covered] = await Promise.all([[], covers].map((c) => drawSlide(CarouselSchema.parse({ version: 1, title: "Hi", slides, covers: c }), index, brand, open)));
+      expect(await green(bare!.png)).toBeGreaterThan(1000);
+      expect([await green(covered!.png), await green(covered!.page.jpeg.data)]).toEqual([0, 0]);
+    }
+  });
+
   it("opens a slide's own pictures, each once, and only when its turn comes", async () => {
     const cut = (picture: string) => ({ picture, area: { x: 0, y: 0, width: 9, height: 9 } });
     const slides = [

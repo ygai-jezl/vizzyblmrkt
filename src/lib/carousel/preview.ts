@@ -1,8 +1,7 @@
 import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loadSlideBrand } from "./brand";
-import { altOf, type Picture } from "./crop";
-import type { OpenPicture } from "./files";
+import { altOf, openCovered, type OpenPicture, type Picture } from "./crop";
 import { layOut, type SlideBrand } from "./layout";
 import type { Tone } from "./look";
 import { measuredPictures } from "./pictures";
@@ -33,19 +32,20 @@ export async function previewCarousel(ctx: TenantContext, words: CarouselWords, 
 }
 
 /** Lays slides out without painting them. */
-export async function lookAt({ slides }: CarouselWords, brand: SlideBrand, open: OpenPicture, only?: readonly string[]): Promise<SlidePreview[]> {
+export async function lookAt({ slides, covers }: CarouselWords, brand: SlideBrand, open: OpenPicture, only?: readonly string[]): Promise<SlidePreview[]> {
   const images = new Map<Uint8Array, ViewImage>();
   for (const tone of ["dark", "light"] as const) {
     const logo = brand.logos[tone];
     if (logo) images.set(logo.image, { logo: tone, width: logo.width, height: logo.height });
   }
+  const covered = openCovered(open, { covers });
   const opened = new Map<string, Picture | null>();
   const looks: SlidePreview[] = [];
   for (const [index, slide] of slides.entries()) {
     if (only && !only.includes(slide.id)) continue;
     const pictures = new Map<string, Picture>();
     for (const { picture: id } of cutsOn(slide)) {
-      if (!opened.has(id)) opened.set(id, await open(id));
+      if (!opened.has(id)) opened.set(id, await covered(id));
       const picture = opened.get(id);
       if (!picture) continue;
       pictures.set(id, picture);

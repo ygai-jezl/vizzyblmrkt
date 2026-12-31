@@ -129,7 +129,7 @@ function Ring({ id, ring: { x, y, width, height, color }, whole }: { id: string;
 }
 
 /** The part of a picture that shows, with round corners, square where it runs off the slide. */
-function Picture({ id, picture: { image, cut, x, y, width, height, radius, fade, runsOff }, src }: { id: string; picture: MarkOf<"picture">; src: string }) {
+function Picture({ id, picture: { image, cut, x, y, width, height, radius, fade, covers = [], runsOff }, src }: { id: string; picture: MarkOf<"picture">; src: string }) {
   const part = cut ?? { left: 0, top: 0, width: image.width, height: image.height };
   const place = { x, y, width, height };
   return (
@@ -147,6 +147,9 @@ function Picture({ id, picture: { image, cut, x, y, width, height, radius, fade,
         <svg {...place} viewBox={`${part.left} ${part.top} ${part.width} ${part.height}`} preserveAspectRatio="none">
           <image href={src} width={image.width} height={image.height} preserveAspectRatio="none" />
         </svg>
+        {covers.map(({ color, ...cover }, i) => (
+          <rect key={i} {...cover} rx="3" fill={color} />
+        ))}
       </g>
     </>
   );

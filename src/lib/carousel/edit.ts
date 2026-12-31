@@ -45,6 +45,14 @@ export function addSlide(words: CarouselWords, slide: CarouselSlide, after?: str
 
 export const removeSlide = (words: CarouselWords, id: string): CarouselWords => ({ ...words, slides: words.slides.filter((slide) => slide.id !== id) });
 
+/** What is covered on one of its pictures, on every slide that shows it. */
+export const coversOf = ({ covers = [] }: Pick<CarouselWords, "covers">, picture: string): Area[] => covers.flatMap(({ picture: id, ...area }) => (id === picture ? [area] : []));
+/** All that is covered on one picture. One too many changes nothing. */
+export function coverPicture(words: CarouselWords, picture: string, areas: readonly Area[]): CarouselWords {
+  const covers = [...(words.covers ?? []).filter((cover) => cover.picture !== picture), ...areas.map((area) => ({ picture, ...area }))];
+  return covers.length > L.covers ? words : { ...words, covers: covers.length ? covers : undefined };
+}
+
 /** One place earlier (-1) or later (1). At either end it stays. */
 export function moveSlide(words: CarouselWords, id: string, by: -1 | 1): CarouselWords {
   const slides = [...words.slides];

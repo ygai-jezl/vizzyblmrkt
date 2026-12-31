@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addSlide, changeSlide, emptySlide, moveSlide, removeSlide } from "@/lib/carousel/edit";
+import { addSlide, changeSlide, coverPicture, emptySlide, moveSlide, removeSlide } from "@/lib/carousel/edit";
 import type { CarouselWords } from "@/lib/carousel/types";
 import { LATER_MS, slideLooker, SOON_MS, type Looks } from "./looker";
 
@@ -141,5 +141,31 @@ describe("the slides on screen while somebody writes", () => {
     await asked[0]!.refuse(429, "busy");
     await vi.advanceTimersByTimeAsync(60_000);
     expect([asked.length, told]).toEqual([1, 1]);
+  });
+
+  it("asks again for the slides with a picture when a name is covered or Brand says something new about one", async () => {
+    const area = { x: 0, y: 0, width: 9, height: 9 };
+    const words: CarouselWords = { ...start, slides: [start.slides[0]!, { id: "p", kind: "cover", headline: "People", cut: { picture: "one", area } }, start.slides[2]!] };
+    const l = looker();
+    const pictures = [{ id: "one" }];
+    l.want(words, pictures);
+    await soon();
+    await asked[0]!.answer();
+    l.want({ ...words, title: "Another name" }, pictures);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asked).toHaveLength(1);
+
+    const covered = coverPicture(words, "one", [area]);
+    l.want(covered, pictures);
+    await soon();
+    expect([asked[1]!.only, asked[1]!.carousel.covers]).toEqual([["p"], [{ picture: "one", ...area }]]);
+    // Said while the last look is still on its way, so it takes another.
+    l.want(covered, [{ id: "one", madeUp: true }]);
+    await asked[1]!.answer();
+    await soon();
+    expect(asked[2]!.only).toEqual(["p"]);
+    await asked[2]!.answer();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(asked).toHaveLength(3);
   });
 });

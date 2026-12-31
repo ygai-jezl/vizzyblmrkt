@@ -1,3 +1,4 @@
+import type { Area } from "@/lib/carousel/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 
 /** One of the brand's pictures, as the editor lists it. Its file is at brandAssetFileUrl(id). */
@@ -8,6 +9,20 @@ export interface EditorPicture {
   /** What it shows, in the brand's words. */
   shows?: string;
   madeUp?: boolean;
+}
+
+/** The brand's pictures, and what a carousel covers on them, wherever a slide's own are changed. */
+export interface Shelf {
+  /** Null when they couldn't be read. */
+  pictures: readonly EditorPicture[] | null;
+  covers: (picture: string) => Area[];
+  /** There is room for another cover. */
+  roomToCover: boolean;
+  onCovers: (picture: string, covers: Area[], typing?: string) => void;
+  /** Somebody just added one to Brand. */
+  onAdded: (picture: EditorPicture) => void;
+  /** Brand now says whether its data is made up. */
+  onMadeUp: (picture: string, madeUp: boolean) => void;
 }
 
 /** The page lists them on the server, so nothing here needs a browser. */

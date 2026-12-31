@@ -56,6 +56,8 @@ interface Picture {
   shadow?: number;
   /** Fades out towards the bottom. */
   fade?: boolean;
+  /** Names and other private things on it, painted over for good. Where they are on the slide. */
+  covers?: { x: number; y: number; width: number; height: number; color: string }[];
   /** The sides where it meets the slide's edge: square there, as if it went on behind it. */
   runsOff?: { right: boolean; bottom: boolean };
 }
@@ -210,11 +212,14 @@ async function picture(m: Picture, slide: Slide, scale: number): Promise<Overlay
   const mask =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${from.left} ${from.top} ${width} ${height}">${m.fade ? fade : ""}` +
     `<rect width="${full.width + (m.runsOff?.right ? round : 0)}" height="${full.height + (m.runsOff?.bottom ? round : 0)}" rx="${round}" fill="${m.fade ? "url(#fade)" : "#fff"}"/></svg>`;
+  const covers =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${(left + from.left) / scale} ${(top + from.top) / scale} ${width / scale} ${height / scale}">` +
+    `${(m.covers ?? []).map((c) => `<rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="3" fill="${color(c.color)}"/>`).join("")}</svg>`;
   const whole = await openImage(m.image);
   const input = await (m.cut ? whole.extract(m.cut) : whole)
     .resize(full.width, full.height, { fit: "fill" })
     .extract({ ...from, width, height })
-    .composite([{ input: Buffer.from(mask), blend: "dest-in" }])
+    .composite([...(m.covers ? [{ input: Buffer.from(covers) }] : []), { input: Buffer.from(mask), blend: "dest-in" as const }])
     .png({ compressionLevel: 1 })
     .toBuffer();
   return { input, left: left + from.left, top: top + from.top };

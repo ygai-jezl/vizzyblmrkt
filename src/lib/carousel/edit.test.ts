@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSlide, asKind, changeSlide, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
+import { addSlide, asKind, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
 import { CAROUSEL_LIMITS, CarouselWordsSchema, SlideSchema, type CarouselSlide, type CarouselWords, type Cut } from "./types";
 
 const ids = (words: CarouselWords) => words.slides.map((slide) => slide.id).join("");
@@ -8,9 +8,9 @@ const cut = (picture: string): Cut => ({ picture, area: { x: 0, y: 0, width: 10,
 /** As it's sent and stored. */
 const stored = (slide: CarouselSlide) => JSON.parse(JSON.stringify(slide)) as CarouselSlide;
 
-describe("slides", () => {
-  const abc = slides("a", "b", "c");
+const abc = slides("a", "b", "c");
 
+describe("slides", () => {
   it("are added after another one, or first", () => {
     const d = emptySlide("close", "d");
     expect([ids(addSlide(abc, d, "a")), ids(addSlide(abc, d, "c")), ids(addSlide(abc, d)), ids(addSlide(slides(), d, "a"))]).toEqual(["adbc", "abcd", "dabc", "d"]);
@@ -31,6 +31,26 @@ describe("slides", () => {
   it("of every kind start empty, each with an id of its own", () => {
     for (const kind of KINDS) expect(SlideSchema.parse(emptySlide(kind))).toMatchObject({ kind, ...(kind === "numbers" ? { title: "" } : { headline: "" }) });
     expect(new Set(Array.from({ length: 50 }, () => emptySlide("words").id)).size).toBe(50);
+  });
+});
+
+describe("what's covered on a picture", () => {
+  const at = (x: number) => ({ x, y: 0, width: 5, height: 5 });
+  it("is kept for the whole carousel, picture by picture", () => {
+    const one = coverPicture(abc, "one", [at(1), at(2)]);
+    const both = coverPicture(one, "two", [at(3)]);
+    expect([coversOf(both, "one"), coversOf(both, "two"), coversOf(both, "three")]).toEqual([[at(1), at(2)], [at(3)], []]);
+    expect(CarouselWordsSchema.parse(both).covers).toEqual([{ picture: "one", ...at(1) }, { picture: "one", ...at(2) }, { picture: "two", ...at(3) }]);
+    expect(both.slides).toBe(abc.slides);
+    const less = coverPicture(both, "one", []);
+    expect([coversOf(less, "one"), coversOf(less, "two"), coverPicture(less, "two", []).covers]).toEqual([[], [at(3)], undefined]);
+  });
+
+  it("never drops one to make room for another", () => {
+    const full = coverPicture(abc, "one", Array.from({ length: CAROUSEL_LIMITS.covers }, (_, i) => at(i)));
+    expect(coversOf(full, "one")).toHaveLength(CAROUSEL_LIMITS.covers);
+    expect(coverPicture(full, "two", [at(1)])).toBe(full);
+    expect(coversOf(coverPicture(full, "one", [at(1)]), "one")).toEqual([at(1)]);
   });
 });
 

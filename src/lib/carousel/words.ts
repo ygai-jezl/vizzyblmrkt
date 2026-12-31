@@ -159,6 +159,38 @@ export const FIELD_WORDS = {
   right: "Right",
 } as const;
 
+/** Choosing the part of a picture that shows, ringing one thing in it and covering names. */
+export const CROP_WORDS = {
+  hint: "Drag the blue box or its sides to choose what the slide shows. A side you let go of moves to the nearest gap, so it doesn't cut through a word. The arrow keys put it exactly where you want it.",
+  larger: "Open it larger",
+  title: "Choose what the slide shows",
+  done: "Done",
+  part: "What the slide shows",
+  ring: "The ring",
+  ringOne: "Ring one part",
+  coverNames: "Cover names",
+  coverHint: "Drag across a name, an email or a private number to cover it. It stays covered on every slide here that shows this picture.",
+  addCover: "Add a cover",
+  coversDone: "Done covering",
+  coversFull: "There's no room for more covers in this carousel. Crop the rest out instead.",
+  cover: (n: number) => `Cover ${n}`,
+  uncover: (n: number) => `Take away cover ${n}`,
+  sides: { top: "top", bottom: "bottom", left: "left side", right: "right side" },
+  madeUpNotSaved: "Couldn't save that this picture's data is made up. Try again.",
+} as const;
+
+/** Taking a picture of another tab or window. */
+export const CAPTURE_WORDS = {
+  open: "Capture a screen",
+  hint: "Open the page you want in the tab or window you chose, then come back here and press Take it. Nothing is kept until you do.",
+  live: "The screen you chose, as it looks now",
+  take: "Take it",
+  another: "Choose another screen",
+  stopped: "That screen isn't shared any more. Choose it again.",
+  blocked: "Your computer doesn't let this browser capture the screen. Allow it in your computer's privacy settings, or add a screenshot.",
+  failed: "Couldn't capture that screen. Try again, or add a screenshot.",
+} as const;
+
 /** Choosing a picture for a slide. */
 export const CHOOSE_WORDS = {
   title: "Choose a picture",

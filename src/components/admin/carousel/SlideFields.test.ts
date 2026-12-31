@@ -6,7 +6,7 @@ import { asKind, emptySlide, KINDS } from "@/lib/carousel/edit";
 import { SlideSchema, type CarouselSlide } from "@/lib/carousel/types";
 import { FIELD_WORDS as W, KIND_WORDS } from "@/lib/carousel/words";
 import { Amount, amountOf, Choice, Item, Text } from "./fields";
-import type { EditorPicture } from "./pictures";
+import type { EditorPicture, Shelf } from "./pictures";
 import { Kind, SlideFields } from "./SlideFields";
 import { SlidePictures } from "./SlidePictures";
 
@@ -25,13 +25,15 @@ function* partsOf(tree: ReactNode): Generator<Part> {
   }
 }
 
+const shelfOf = (pictures: EditorPicture[]): Shelf => ({ pictures, covers: () => [], roomToCover: true, onCovers: () => {}, onAdded: () => {}, onMadeUp: () => {} });
+
 /** Somebody at a slide's fields: finds a field by its label, and each change is there for the next. */
 function at(slide: CarouselSlide, pictures: EditorPicture[] = []) {
   const it = {
     slide,
     /** What each change calls the text somebody typed in, for Undo. */
     typed: [] as (string | undefined)[],
-    parts: () => [...partsOf(createElement(SlideFields, { slide: it.slide, pictures, onAdded: () => {}, alt: "As Brand says", onChange: (next, typing) => ((it.slide = next), it.typed.push(typing)) }))],
+    parts: () => [...partsOf(createElement(SlideFields, { slide: it.slide, shelf: shelfOf(pictures), alt: "As Brand says", onChange: (next, typing) => ((it.slide = next), it.typed.push(typing)) }))],
     labels: () => it.parts().flatMap(({ props: { label } }) => label ?? []),
     fields: (label: string) => it.parts().filter(({ props }) => props.label === label),
     set: (label: string, value: unknown, nth = 0) => it.fields(label)[nth]!.props.onChange(value),
@@ -86,7 +88,7 @@ describe("the fields of a slide", () => {
   it("offer the six kinds, say what this one is for, and keep what the next one has a place for", () => {
     const it = at(FULL[1]!);
     for (const kind of KINDS) {
-      const html = renderToStaticMarkup(createElement(SlideFields, { slide: emptySlide(kind), pictures: [], onAdded: () => {}, onChange: () => {} }));
+      const html = renderToStaticMarkup(createElement(SlideFields, { slide: emptySlide(kind), shelf: shelfOf([]), onChange: () => {} }));
       expect(html).toContain(KIND_WORDS[kind].about);
       expect([...html.matchAll(/aria-pressed="(\w+)"[^>]*>([^<]*)/g)].slice(0, 6).map(([, on, name]) => [name, on])).toEqual(KINDS.map((id) => [KIND_WORDS[id].name, String(id === kind)]));
     }

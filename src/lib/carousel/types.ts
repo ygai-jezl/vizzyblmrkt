@@ -21,6 +21,8 @@ export const CAROUSEL_LIMITS = {
   corner: 40,
   alt: 500,
   cuts: 3,
+  /** Names and other private things covered, on all of a carousel's pictures together. */
+  covers: 120,
   points: 5,
   point: 140,
   /** A number slide's title: one big word or number. */
@@ -62,6 +64,10 @@ export const CutSchema = z.object({
   side: z.enum(["left", "right"]).optional(),
 });
 export type Cut = z.infer<typeof CutSchema>;
+
+/** A part of a picture that no slide may show, such as somebody's name. */
+export const CoverSchema = AreaSchema.extend({ picture: CutSchema.shape.picture });
+export type Cover = z.infer<typeof CoverSchema>;
 
 /** One big number. */
 export const FigureSchema = z.object({
@@ -144,6 +150,8 @@ export const CarouselSchema = z.object({
     .array(SlideSchema)
     .max(L.slides)
     .refine((slides) => new Set(slides.map((slide) => slide.id)).size === slides.length, "Each slide needs an id of its own"),
+  /** What is covered on its pictures. Kept here and not on a slide, so another slide with the same picture can't show it. */
+  covers: z.array(CoverSchema).max(L.covers).optional(),
   /** Posted under the carousel, where its links go. */
   firstComment: z.string().trim().max(L.comment).optional(),
 });

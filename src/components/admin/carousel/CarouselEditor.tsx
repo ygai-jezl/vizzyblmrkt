@@ -5,13 +5,13 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Copy, Download, Eye, Plus, Redo2, Trash2, Undo2, type LucideIcon } from "lucide-react";
 import { Banner, Button } from "@/components/admin/connect/ui";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey } from "@/components/sites/editor/undo";
-import { addSlide, changeSlide, emptySlide, moveSlide, newId, removeSlide, wordsOf } from "@/lib/carousel/edit";
+import { addSlide, changeSlide, coverPicture, coversOf, emptySlide, moveSlide, newId, removeSlide, wordsOf } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
 import { EDITOR_WORDS as W, FILE_WORDS } from "@/lib/carousel/words";
 import { CarouselDownload } from "./CarouselDownload";
 import { CarouselPreview } from "./CarouselPreview";
 import { useLooks } from "./looker";
-import type { EditorPicture } from "./pictures";
+import type { EditorPicture, Shelf } from "./pictures";
 import { useCarouselSaver } from "./saver";
 import { SlideFields } from "./SlideFields";
 import { readOut, SlideShown } from "./SlideShown";
@@ -60,7 +60,7 @@ export function CarouselEditor({
   const [open, setOpen] = useState<"preview" | "download" | null>(null);
   const [tookTheirs, setTookTheirs] = useState(false);
   const { saving, saver } = useCarouselSaver(api, version);
-  const looks = useLooks(`${api}/preview`, words);
+  const looks = useLooks(`${api}/preview`, words, pictures);
 
   const count = words.slides.length;
   const at = Math.max(0, words.slides.findIndex(({ id }) => id === selected));
@@ -79,6 +79,14 @@ export function CarouselEditor({
     show(next);
     saver.edited(next.present);
   }
+  const shelf: Shelf = {
+    pictures,
+    covers: (picture) => coversOf(words, picture),
+    roomToCover: (words.covers?.length ?? 0) < L.covers,
+    onCovers: (picture, covers, typing) => change((now) => coverPicture(now, picture, covers), typing),
+    onAdded: (picture) => setPictures((all) => all && [picture, ...all]),
+    onMadeUp: (id, madeUp) => setPictures((all) => all && all.map((picture) => (picture.id === id ? { ...picture, madeUp } : picture))),
+  };
   function add(fresh: CarouselSlide): void {
     if (count >= L.slides) return;
     change((now) => addSlide(now, fresh, slide?.id));
@@ -250,8 +258,7 @@ export function CarouselEditor({
             key={slide.id}
             slide={slide}
             alt={look?.alt}
-            pictures={pictures}
-            onAdded={(picture) => setPictures((all) => all && [picture, ...all])}
+            shelf={shelf}
             onChange={(next, typing) => change((now) => changeSlide(now, slide.id, () => next), typing && `${slide.id}.${typing}`)}
           />
         ) : null}

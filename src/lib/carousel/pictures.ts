@@ -2,9 +2,8 @@ import { getBrandAsset } from "@/lib/admin/brandAssets";
 import { folderOf, readBrandAsset } from "@/lib/tenant/brandAssetStore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isLibraryAsset, type BrandAsset } from "@/lib/types/brandAsset";
-import { densityOf, type Picture } from "./crop";
+import { densityOf, type OpenPicture, type Picture } from "./crop";
 import { uprightSize } from "./draw/images";
-import type { OpenPicture } from "./files";
 import { rememberer } from "./remember";
 
 type Size = { width: number; height: number };

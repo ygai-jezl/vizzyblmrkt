@@ -108,16 +108,32 @@ function newerApp(shared: Exports, signedIn: Person | null, listUsers = listUser
   return (code: string) => run(code, modules);
 }
 
-/** An older app's edge function: `people` are the tokens its sign in knows. */
-function edgeFunction(code: string, shared: Exports, secret: string | null, people: Record<string, Person>, listUsers = listUsersOf([])) {
+/** The keys Supabase gives an edge function: the older kind, which it retires in 2027, and the newer, each a JSON dictionary. */
+const OLDER_KEYS = { SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" };
+const NEWER_KEYS = { SUPABASE_PUBLISHABLE_KEYS: '{"default":"sb_publishable_1"}', SUPABASE_SECRET_KEYS: '{"default":"sb_secret_1"}' };
+
+/** An older app's edge function: `people` are the tokens its sign in knows, and `used` hears each key it opens the app with. */
+function edgeFunction(
+  code: string,
+  shared: Exports,
+  secret: string | null,
+  people: Record<string, Person>,
+  listUsers = listUsersOf([]),
+  keys: Record<string, string> = OLDER_KEYS,
+  used: string[] = [],
+) {
   let handler: (req: Request) => Promise<Response> = async () => new Response(null, { status: 500 });
-  const env: Record<string, string | undefined> = { SUPABASE_URL: "https://db.example.com", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", [LOVABLE_SECRET]: secret ?? undefined };
-  const createClient = (_url: string, key: string) => ({
-    auth: {
-      getUser: async (token: string) => ({ data: { user: Object.hasOwn(people, token) ? people[token] : null } }),
-      admin: { listUsers: key === "service" ? listUsers : async () => ({ data: { users: [] }, error: new Error("not allowed") }) },
-    },
-  });
+  const env: Record<string, string | undefined> = { SUPABASE_URL: "https://db.example.com", ...keys, [LOVABLE_SECRET]: secret ?? undefined };
+  const createClient = (_url: string, key: string) => {
+    if (!key) throw new Error("supabaseKey is required.");
+    used.push(key);
+    return {
+      auth: {
+        getUser: async (token: string) => ({ data: { user: Object.hasOwn(people, token) ? people[token] : null } }),
+        admin: { listUsers: ["service", "sb_secret_1"].includes(key) ? listUsers : async () => ({ data: { users: [] }, error: new Error("not allowed") }) },
+      },
+    };
+  };
   run(
     code,
     { "npm:@supabase/supabase-js@2": { createClient }, "../_shared/yougrow.ts": shared },
@@ -275,6 +291,32 @@ describe("an older app's functions, called from the browser", () => {
       expect((await call("anon")).headers.get("Access-Control-Allow-Origin")).toBe("*");
     }
     expect(w.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("an older app's functions, as Supabase changes its keys", () => {
+  const OWNER: Person = { ...SAM, id: "owner-1", email: "owner@fernhill.test", email_confirmed_at: SAM.created_at };
+
+  it.each([
+    ["only the older ones", OLDER_KEYS, ["anon", "service"]],
+    ["both", { ...OLDER_KEYS, ...NEWER_KEYS }, ["sb_publishable_1", "sb_secret_1"]],
+    ["only the newer ones, once the older are gone", NEWER_KEYS, ["sb_publishable_1", "sb_secret_1"]],
+    ["the newer names with no key in them", { ...OLDER_KEYS, SUPABASE_PUBLISHABLE_KEYS: "{}", SUPABASE_SECRET_KEYS: "" }, ["anon", "service"]],
+    // Supabase's own compose file, on a copy that hasn't made the newer keys yet.
+    ["the newer names with an empty key", { ...OLDER_KEYS, SUPABASE_PUBLISHABLE_KEYS: '{"default":""}', SUPABASE_SECRET_KEYS: '{"default":""}' }, ["anon", "service"]],
+    // Changed for one with a name of its own, the first one deleted and the older kind turned off.
+    ["a newer key by another name", { SUPABASE_PUBLISHABLE_KEYS: '{"web":"sb_publishable_1"}', SUPABASE_SECRET_KEYS: '{"server":"sb_secret_1"}' }, ["sb_publishable_1", "sb_secret_1"]],
+  ])("open the app with the right key when it has %s", async (_name, keys, expected) => {
+    const w = await yougrow();
+    const used: string[] = [];
+    const send = edgeFunction(lovableOlderCode(), w.shared, w.secret, { "their-token": SAM }, undefined, keys, used);
+    expect(await (await send("their-token")).json()).toEqual({ ok: true });
+    expect((await send("anon")).status).toBe(401);
+    const code = lovableEveryoneCode("older").replace("YOUR_USER_ID", OWNER.id);
+    const everyone = edgeFunction(code, w.shared, w.secret, { "their-token": OWNER }, listUsersOf([OWNER, SAM]), keys, used);
+    expect(await (await everyone("their-token")).json()).toMatchObject({ sent: 1, failed: 0, leftOut: 1 });
+    expect([...new Set(used)]).toEqual(expected);
+    expect(logged).toEqual([]);
   });
 });
 

@@ -20,3 +20,12 @@ export function isIdeasEnabled(): boolean {
 export function isIdeaWordsEnabled(): boolean {
   return isNavIdeasEnabled() && isIdeasEnabled();
 }
+
+/**
+ * An idea says what it is (Work task 87): five lines in the founder's own words, drafted from one
+ * sentence, that everything our AI writes for the idea reads. Off: nobody is asked, nothing new is
+ * stored, and lines already saved are read by nothing. Needs ideas.
+ */
+export function isIdeaOfferEnabled(): boolean {
+  return process.env.IDEA_OFFER_ENABLED === "true" && isIdeasEnabled();
+}

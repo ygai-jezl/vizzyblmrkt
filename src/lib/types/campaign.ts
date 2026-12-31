@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ProfileRun } from "./businessProfile";
 
 /**
  * Campaign (a single waitlist). Lives in the root-level `campaigns` collection,
@@ -212,6 +213,63 @@ export type IdeaStatus = z.infer<typeof IdeaStatusSchema>;
 /** The longest hypothesis and outcome, in characters. */
 export const IDEA_LIMITS = { hypothesis: 500, outcome: 2000 } as const;
 
+/** How long each line of an idea's offer may be, in characters, and how many of each list it keeps. */
+export const OFFER_LIMITS = {
+  /** The same as the sentence a founder types as they join (MAKING_MAX, src/lib/signupLinks/types.ts). */
+  what: 240,
+  audience: 200,
+  price: 80,
+  yesWords: 80,
+  yesCount: 1_000_000,
+  steps: 4,
+  stepLabel: 40,
+  claims: 8,
+  claimWord: 60,
+  claimProof: 300,
+} as const;
+
+/** One step after the waitlist, in the founder's own words: "Ordered". Its id never changes. */
+export const OfferStepSchema = z.object({
+  id: z.string(),
+  label: z.string().max(OFFER_LIMITS.stepLabel),
+});
+export type OfferStep = z.infer<typeof OfferStepSchema>;
+
+/** A word in the idea that needs proof, such as organic, and what proves it. No proof: nothing we write says it. */
+export const OfferClaimSchema = z.object({
+  word: z.string().max(OFFER_LIMITS.claimWord),
+  proof: z.string().max(OFFER_LIMITS.claimProof).nullable(),
+  /** Who answered (a user id, never an address), and when. */
+  by: z.string().nullable(),
+  at: z.string(),
+});
+export type OfferClaim = z.infer<typeof OfferClaimSchema>;
+
+/**
+ * What an idea is (IDEA_OFFER_ENABLED, Work task 87): five lines in the founder's own words, for an
+ * app, a box of dog biscuits or a festival alike. Every line is optional, null once cleared, and none
+ * is a fixed choice: `run` only picks the words the lines start with. Read it through `offerOf`
+ * (src/lib/ideas/offer.ts), which knows whether the switch is on.
+ */
+export const IdeaOfferSchema = z.object({
+  run: ProfileRun.nullable().optional(),
+  what: z.string().max(OFFER_LIMITS.what).nullable().optional(),
+  audience: z.string().max(OFFER_LIMITS.audience).nullable().optional(),
+  /** As they said it: "£12 a box". */
+  price: z.string().max(OFFER_LIMITS.price).nullable().optional(),
+  /** What would make it a yes: 30 "people order a box". For the team only, never for the public. */
+  yes: z
+    .object({ count: z.number().int().min(1).max(OFFER_LIMITS.yesCount), words: z.string().max(OFFER_LIMITS.yesWords) })
+    .nullable()
+    .optional(),
+  /** What we count after the waitlist, in order. For the team only, never for the public. */
+  then: z.array(OfferStepSchema).max(OFFER_LIMITS.steps).nullable().optional(),
+  claims: z.array(OfferClaimSchema).max(OFFER_LIMITS.claims).nullable().optional(),
+  /** The words changed and nobody has looked for claims in them since. */
+  unchecked: z.boolean().optional(),
+});
+export type IdeaOffer = z.infer<typeof IdeaOfferSchema>;
+
 /**
  * A launch as an idea being tested (LAUNCH_IDEAS_ENABLED). Every part is optional, so an old
  * launch reads with no status (and shows no badge, never Exploring by default). A cleared field
@@ -235,6 +293,8 @@ export const IdeaSchema = z.object({
   handedOffBy: z.string().nullable().optional(),
   /** A newsletter or sign-up list, not an idea: no card, no badge, left out of comparisons. */
   justAList: z.boolean().optional(),
+  /** What it is, who it's for, what it costs, what a yes is and what to count (IDEA_OFFER_ENABLED). */
+  offer: IdeaOfferSchema.optional(),
 });
 export type Idea = z.infer<typeof IdeaSchema>;
 

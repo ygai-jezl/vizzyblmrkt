@@ -1,0 +1,175 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import { IdeaSchema, OFFER_LIMITS, type Campaign, type IdeaOffer } from "@/lib/types/campaign";
+import { mergeOffer, OfferChangeSchema, offerOf, type OfferChange } from "./offer";
+import { startWords, thenLine, yesLine } from "./offerWords";
+import { IdeaChangeSchema, setIdea } from "./service";
+import { madeUp, SEVEN_IDEAS } from "./testing/sevenIdeas";
+
+const admin: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const T1 = "2026-12-31T10:00:00.000Z";
+const T2 = "2027-01-04T09:00:00.000Z";
+const who = { userId: "usr_admin", nowIso: T1 };
+
+function world(idea: Record<string, unknown> = { status: "testing" }): FakeFirestore {
+  const db = new FakeFirestore();
+  db.seed("campaigns", "the-idea", { tenantId: "ten_A", waitlistName: "The idea", createdAt: T1, idea });
+  return db;
+}
+const storedOffer = (db: FakeFirestore) => (db.raw("campaigns", "the-idea")?.idea as { offer?: IdeaOffer } | undefined)?.offer;
+const save = (db: FakeFirestore, offer: unknown, nowIso = T1) => setIdea(admin, "the-idea", IdeaChangeSchema.parse({ offer }), { db, nowIso });
+
+beforeEach(() => {
+  vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+  vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("saving what an idea is", () => {
+  it.each(SEVEN_IDEAS)("keeps every line of the $key as it was typed", async ({ offer }) => {
+    const db = world();
+    expect(await save(db, offer)).toMatchObject({ ok: true, changed: true });
+    const kept = storedOffer(db)!;
+    expect(kept).toMatchObject({ run: offer.run, what: offer.what, audience: offer.audience, price: offer.price, yes: offer.yes });
+    expect(kept.then!.map((s) => s.label)).toEqual(offer.then!.map((s) => s.label));
+    expect(new Set(kept.then!.map((s) => s.id)).size).toBe(offer.then!.length);
+    expect(kept.claims ?? []).toEqual((offer.claims ?? []).map((c) => ({ ...c, by: "usr_admin", at: T1 })));
+    // What is kept is what the stored shape allows, and what readers are given.
+    expect(IdeaSchema.parse(db.raw("campaigns", "the-idea")!.idea).offer).toEqual(kept);
+    expect(offerOf(db.raw("campaigns", "the-idea") as unknown as Campaign)).toEqual(kept);
+  });
+
+  it("changes one line and leaves the rest, and its steps keep their ids", async () => {
+    const db = world();
+    await save(db, madeUp("biscuits").offer);
+    const before = storedOffer(db)!;
+    await save(db, { price: "£14 a box", claims: [{ word: "Vegan", proof: "Every ingredient is a plant, and it's on the label." }] }, T2);
+    expect(storedOffer(db)).toEqual({ ...before, price: "£14 a box", claims: [{ ...before.claims![0]!, word: "Vegan" }] });
+    const [ordered] = before.then!;
+    await save(db, { then: [{ label: "Tasted" }, { id: ordered!.id, label: "Bought a box" }] }, T2);
+    const steps = storedOffer(db)!.then!;
+    expect(steps[1]).toEqual({ id: ordered!.id, label: "Bought a box" });
+    expect(before.then!.map((s) => s.id)).not.toContain(steps[0]!.id);
+    expect(storedOffer(db)).toMatchObject({ what: before.what, audience: before.audience, yes: before.yes });
+  });
+
+  it("clears a line with null or blanks, and never leaves an old one behind", async () => {
+    const db = world();
+    await save(db, madeUp("shirts").offer);
+    await save(db, { price: "   ", audience: null, yes: null, then: [], claims: null }, T2);
+    expect(storedOffer(db)).toMatchObject({ what: "Sustainable shirts", price: null, audience: null, yes: null, then: null, claims: null });
+  });
+
+  it("writes nothing when nothing moved", async () => {
+    const db = world();
+    await save(db, madeUp("app").offer);
+    const steps = storedOffer(db)!.then!;
+    expect(await save(db, { ...madeUp("app").offer, then: steps, claims: null }, T2)).toMatchObject({ ok: true, changed: false });
+  });
+
+  it("keeps the status, hypothesis and outcome when only the lines change, and makes no event for them", async () => {
+    const db = world({ status: "testing", hypothesis: "They'll pay.", outcome: "Not yet." });
+    await save(db, { what: "Dog biscuits" });
+    expect(db.raw("campaigns", "the-idea")!.idea).toMatchObject({ status: "testing", hypothesis: "They'll pay.", outcome: "Not yet." });
+    expect(db.dump("ontology_events")).toHaveLength(0);
+  });
+
+  it("stores nothing, and reads nothing, while the switch is off", async () => {
+    const db = world({ status: "testing", offer: { what: "Dog biscuits" } });
+    for (const off of ["", "false", "1"]) {
+      vi.stubEnv("IDEA_OFFER_ENABLED", off);
+      expect(await save(db, { what: "Something else" })).toEqual({ ok: false, status: 400, error: "offer_off" });
+      expect(offerOf(db.raw("campaigns", "the-idea") as unknown as Campaign)).toBeNull();
+    }
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "");
+    expect(await save(db, { what: "Something else" })).toMatchObject({ error: "offer_off" });
+    expect(storedOffer(db)).toEqual({ what: "Dog biscuits" });
+  });
+
+  it("never reaches another brand's idea", async () => {
+    const db = world();
+    expect(await setIdea({ ...admin, tenantId: "ten_B" }, "the-idea", { offer: { what: "Theirs" } }, { db })).toMatchObject({ status: 404 });
+    expect(storedOffer(db)).toBeUndefined();
+  });
+});
+
+describe("a word that needs proof", () => {
+  const claim = (word: string, proof: string | null) => ({ word, proof });
+
+  it("keeps who answered and when until the proof changes", () => {
+    const first = mergeOffer(undefined, { claims: [claim("organic", null)] }, who);
+    const same = mergeOffer(first, { claims: [claim("organic", null)] }, { userId: "usr_other", nowIso: T2 });
+    expect(same.claims).toEqual([{ word: "organic", proof: null, by: "usr_admin", at: T1 }]);
+    const proven = mergeOffer(first, { claims: [claim("Organic", "Certified in 2026")] }, { userId: "usr_other", nowIso: T2 });
+    expect(proven.claims).toEqual([{ word: "Organic", proof: "Certified in 2026", by: "usr_other", at: T2 }]);
+  });
+
+  it("keeps a word once, however it is written", () => {
+    expect(mergeOffer(undefined, { claims: [claim("organic", null), claim("Organic", "Certified")] }, who).claims).toHaveLength(1);
+  });
+
+  it("says the words haven't been looked at when they change with no answer about claims", () => {
+    const looked = mergeOffer(undefined, { what: "Milkshakes", claims: [] }, who);
+    expect(looked.unchecked).toBe(false);
+    expect(mergeOffer(looked, { what: "Organic milkshakes" }, who).unchecked).toBe(true);
+    expect(mergeOffer(looked, { yes: { count: 5, words: "cafés take a crate" } }, who).unchecked).toBe(false);
+    expect(mergeOffer(looked, { what: null }, who).unchecked).toBe(false);
+    expect(mergeOffer(mergeOffer(looked, { what: "Organic milkshakes" }, who), { claims: [claim("organic", null)] }, who).unchecked).toBe(false);
+  });
+});
+
+describe("what a change may set", () => {
+  const ok = (offer: unknown) => OfferChangeSchema.safeParse(offer).success;
+
+  it("makes every line one line, and counts its letters after that", () => {
+    expect(OfferChangeSchema.parse({ what: "  Milkshakes\n\nin   bottles " })).toEqual({ what: "Milkshakes in bottles" });
+    expect(ok({ what: `${"a".repeat(OFFER_LIMITS.what)}   ` })).toBe(true);
+    expect(ok({ what: "a".repeat(OFFER_LIMITS.what + 1) })).toBe(false);
+  });
+
+  it("refuses what no screen sends", () => {
+    for (const bad of [
+      {},
+      { kind: "app" },
+      { run: "charity" },
+      { yes: { count: 0, words: "people" } },
+      { yes: { count: 2.5, words: "people" } },
+      { yes: { count: 3, words: " " } },
+      { then: [{ label: "" }] },
+      { then: [{ id: "somebody-elses", label: "Ordered" }] },
+      { then: Array.from({ length: OFFER_LIMITS.steps + 1 }, (_, i) => ({ label: `Step ${i}` })) },
+      { claims: [{ word: "organic", proof: null, by: "usr_other" }] },
+    ])
+      expect(ok(bad), JSON.stringify(bad)).toBe(false);
+  });
+
+  it("gives a step it doesn't know a new id, and never keeps one twice", () => {
+    const was = mergeOffer(undefined, { then: [{ label: "Booked" }] }, who);
+    const id = was.then![0]!.id;
+    const asked: OfferChange = { then: [{ id, label: "Booked" }, { id, label: "Came back" }, { id: "st_00000000", label: "Told a friend" }] };
+    const ids = mergeOffer(was, asked, who).then!.map((s) => s.id);
+    expect(ids[0]).toBe(id);
+    expect(new Set([...ids, "st_00000000"]).size).toBe(4);
+  });
+});
+
+describe("who reads the lines", () => {
+  it("a plain list has none, and nor does an idea with nothing filled in", () => {
+    const idea = (i: Record<string, unknown>) => ({ idea: i }) as unknown as Campaign;
+    expect(offerOf(idea({ justAList: true, offer: { what: "Our newsletter" } }))).toBeNull();
+    expect(offerOf(idea({ offer: { run: "shop", what: null, then: null, unchecked: false } }))).toBeNull();
+    expect(offerOf({} as Campaign)).toBeNull();
+  });
+
+  it("starts an app, a shop and a service with their own words, and offers a festival no steps", () => {
+    expect([startWords("app"), startWords("shop"), startWords("service")].map((w) => thenLine(w.steps.map((label, i) => ({ id: `${i}`, label }))))).toEqual([
+      "Signed up, then Activated",
+      "Ordered, then Ordered again",
+      "Booked, then Came back",
+    ]);
+    expect(startWords(null).steps).toEqual([]);
+    expect(yesLine({ count: 1200, words: "people say they'll come" })).toBe("1,200 people say they'll come");
+  });
+});

@@ -101,8 +101,10 @@ async function verdictOf(ctx: TenantContext, a: AgentAction, reader: CatchUpRead
         const j = await repos.journeys.getById(ref);
         if (!j || j.retiredAt) return { to: "stale" };
         // Only sending counts as turned on: Vizzy saves into a paused journey too, and pausing a
-        // draft makes it paused, so a draft or paused journey still waits.
-        return j.status === "active" ? { to: "acted" } : null;
+        // draft makes it paused, so a draft or paused journey still waits. Not once its launch has
+        // moved to the lifecycle engine: it went there as a draft, and is published there.
+        if (j.status === "active") return { to: "acted" };
+        return (await repos.campaigns.getById(j.campaignId))?.waitlistEngine === "lifecycle" ? { to: "stale" } : null;
       }
       const j = await repos.lifecycleJourneys.getById(ref);
       if (!j || j.status === "archived") return { to: "stale" };

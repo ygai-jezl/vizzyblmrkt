@@ -26,7 +26,11 @@ export async function GET(req: Request, { params }: Params) {
   return NextResponse.json(status, { headers: { "Cache-Control": "no-store" } });
 }
 
-const Body = z.object({ action: z.enum(["rehearse", "end_rehearsal", "switch", "rollback"]) });
+const Body = z.object({
+  action: z.enum(["rehearse", "end_rehearsal", "switch", "rollback"]),
+  // The answer to a switch's 409 confirm_existing_signups: the people who joined while nobody emailed them.
+  existingSignups: z.enum(["include", "skip"]).optional(),
+});
 
 export async function POST(req: Request, { params }: Params) {
   if (!isWaitlistEngineUiEnabled()) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -39,7 +43,8 @@ export async function POST(req: Request, { params }: Params) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   const { campaignId } = await params;
-  const r = await switchEngine(ctx, campaignId, parsed.data.action);
+  const { action, existingSignups } = parsed.data;
+  const r = await switchEngine(ctx, campaignId, action, { existingSignups });
   if (!r.ok) return NextResponse.json({ error: r.error, ...(r.detail ? { detail: r.detail } : {}) }, { status: r.status });
   return NextResponse.json({ ok: true, ...r.value, status: await engineStatus(ctx, campaignId) });
 }

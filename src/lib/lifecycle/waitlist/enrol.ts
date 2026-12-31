@@ -324,10 +324,33 @@ export async function countHeldWaitlistEnrolments(ctx: TenantContext, journeyId:
 }
 
 /**
+ * Since when somebody who joined a launch can have been left out of its journey here: its first publish, which
+ * asked about everyone before. While the launch was back on the original engine with nothing published there,
+ * nobody emailed whoever joined. Past WAITLIST_HOLD_MAX_AGE_DAYS a welcome is too late. Null when its emails
+ * go to no real person, or never have.
+ */
+export function leftOutSince(journey: Pick<LifecycleJourney, "publishedVersion" | "liveSince" | "deliveryMode"> | null, nowMs: number): string | null {
+  if (!journey?.publishedVersion || !journey.liveSince || journey.deliveryMode !== "live") return null;
+  const oldest = new Date(nowMs - WAITLIST_HOLD_MAX_AGE_DAYS * DAY_MS).toISOString();
+  return journey.liveSince > oldest ? journey.liveSince : oldest;
+}
+
+/** How many of a launch's verified signups joined after that and are in neither engine's journey. */
+export async function countLeftOut(ctx: TenantContext, campaignId: string, since: string, db?: FirestoreLike): Promise<number> {
+  const people = await forTenant(ctx, db).signups.findFields(["createdAt", "email", "journeyEngine", "unsubscribedAt"], {
+    where: [
+      ["campaignId", "==", campaignId],
+      ["status", "==", "verified_active"],
+    ],
+  });
+  return people.filter((s) => s.createdAt > since && s.email && !s.journeyEngine && !s.unsubscribedAt).length;
+}
+
+/**
  * Enrol a launch's existing verified signups (a launch that never ran on the
- * original engine, on its first publish). Resumable: stops at the deadline and
- * leaves a cursor on the journey; the next call carries on. Returns whether it
- * finished.
+ * original engine, on its first publish), or those its backfill's `since` reaches.
+ * Resumable: stops at the deadline and leaves a cursor on the journey; the next
+ * call carries on. Returns whether it finished.
  */
 export async function backfillWaitlistJourney(
   ctx: TenantContext,
@@ -339,7 +362,7 @@ export async function backfillWaitlistJourney(
   const repo = forTenant(ctx, deps.db);
   const fresh = await repo.lifecycleJourneys.getById(a.journey.id);
   if (!fresh || fresh.backfill?.status === "done") return { enrolled: 0, done: true };
-  const cursor = fresh.backfill?.cursor ?? null;
+  const { cursor = null, since = null } = fresh.backfill ?? {};
   // Equality-only (no composite index); processed in id order so a cursor resumes it.
   const people = (
     await repo.signups.find({
@@ -349,7 +372,7 @@ export async function backfillWaitlistJourney(
       ],
     })
   )
-    .filter((s) => cursor === null || s.id > cursor)
+    .filter((s) => (cursor === null || s.id > cursor) && (since === null || s.createdAt > since))
     .sort((x, y) => x.id.localeCompare(y.id));
 
   let enrolled = 0;
@@ -370,6 +393,7 @@ export async function backfillWaitlistJourney(
   }
   await repo.lifecycleJourneys.update(a.journey.id, {
     backfill: {
+      ...(since ? { since } : {}),
       status: done ? "done" : "running",
       cursor: last,
       enrolled: (fresh.backfill?.enrolled ?? 0) + enrolled,

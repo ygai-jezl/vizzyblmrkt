@@ -202,6 +202,18 @@ describe("a brand's week", () => {
     expect(await row(EVENT)).toMatchObject({ state: "kept", value: null, traced: null, missing: { tool: "Kiln Club", why: "never_sent" }, items: [{ title: "Issue 4", came: null }] });
   });
 
+  it("is kept without a number, and doesn't wait, when the brand was stopped for some of it", async () => {
+    seedKiln(db, { resultPick: SIGNUPS, stops: [{ from: "2026-11-02T09:00:00.000Z", to: "2026-11-10T09:00:00.000Z" }] });
+    seedSignup(db, "su_1");
+    seedNewsletter(db, "Issue 4");
+    expect(await run(WEDNESDAY)).toEqual({ brands: 1, kept: 1, waiting: 0, failed: 0 });
+    expect(await row()).toMatchObject({ state: "kept", value: null, waits: 0, missing: { why: "brand_stopped", href: null }, items: [{ title: "Issue 4", came: null }] });
+    // The week after it is whole.
+    seedSignup(db, "su_2", { createdAt: "2026-11-18T12:00:00.000Z" });
+    await run(tickFrom("2026-11-25T09:00:00.000Z"));
+    expect(await row(SIGNUPS, "2026-W47")).toMatchObject({ state: "kept", value: 1, missing: null });
+  });
+
   it("isn't counted for a brand that is stopped, or has picked nothing", async () => {
     seedKiln(db, { resultPick: SIGNUPS, status: "suspended" });
     seedKiln(db, {}, "ten_other");

@@ -76,10 +76,14 @@ describe("per-source rules", () => {
   it("launch welcome journeys with Vizzy-written emails that are still off", () => {
     const graph = { nodes: [{ id: "e1", type: "email", position: { x: 0, y: 0 }, data: { agentMeta: { source: "agent3" } } }], edges: [] };
     const j = { id: "journey_c1", campaignId: "c1", status: "draft" as const, graph };
-    expect(agentLaunchJourneyItem(j as never, "Beta")?.title).toBe("Welcome emails for Beta");
-    expect(agentLaunchJourneyItem({ ...j, status: "active" } as never, "Beta")).toBeNull();
+    const launch = { waitlistName: "Beta" };
+    expect(agentLaunchJourneyItem(j as never, launch)?.title).toBe("Welcome emails for Beta");
+    expect(agentLaunchJourneyItem({ ...j, status: "active" } as never, launch)).toBeNull();
     const human = { ...j, graph: { ...graph, nodes: [{ ...graph.nodes[0]!, data: { agentMeta: { source: "human" } } }] } };
-    expect(agentLaunchJourneyItem(human as never, "Beta")).toBeNull();
+    expect(agentLaunchJourneyItem(human as never, launch)).toBeNull();
+    // On the newer engine, by a move or a rehearsal of one: only the move takes the row away.
+    expect(agentLaunchJourneyItem(j as never, { ...launch, waitlistEngine: "rehearsal" })).not.toBeNull();
+    expect(agentLaunchJourneyItem(j as never, { ...launch, waitlistEngine: "lifecycle" })).toBeNull();
   });
 
   it("call a launch with no name an idea while the words are on", () => {
@@ -94,7 +98,7 @@ describe("per-source rules", () => {
       expect(agentLaunchJourneyItem(j as never, undefined)?.title).toBe("Welcome emails for an idea");
       expect(agentJourneyItem(lc as never)?.title).toBe("Welcome emails for an idea");
       expect(agentInviteWaveItem(wave as never, undefined)?.title).toBe("Invite 120 people from an idea");
-      expect(agentLaunchJourneyItem(j as never, "Beta")?.title).toBe("Welcome emails for Beta");
+      expect(agentLaunchJourneyItem(j as never, { waitlistName: "Beta" })?.title).toBe("Welcome emails for Beta");
     } finally {
       vi.unstubAllEnvs();
     }
@@ -288,6 +292,17 @@ describe("loadReview", () => {
     expect(r.aiLines).toBe(1);
     expect(r.items.map((i) => i.kind)).toEqual(["failed_post", "connection", "agent_draft", "repo_results"]);
     expect(r.items[0]!.detail).toContain("Weekly");
+  });
+
+  it("leaves out the original emails of a launch that has moved to the newer engine", async () => {
+    const db = new FakeFirestore();
+    const graph = { nodes: [{ id: "e1", type: "email", position: { x: 0, y: 0 }, data: { agentMeta: { source: "agent3" } } }], edges: [] };
+    for (const [id, waitlistEngine] of [["stayed", "legacy"], ["moved", "lifecycle"]] as const) {
+      db.seed("campaigns", id, { tenantId: "ten_A", waitlistName: id, waitlistEngine, createdAt: "2026-11-01T00:00:00Z" });
+      db.seed("journeys", `journey_${id}`, { tenantId: "ten_A", campaignId: id, status: "draft", graph });
+    }
+    const r = await loadReview(ctx, { lifecycle: false, includeContent: false }, db);
+    expect(r.items.map((i) => i.title)).toEqual(["Welcome emails for stayed"]);
   });
 
   it("lists only non-lifecycle sources when lifecycle is off", async () => {

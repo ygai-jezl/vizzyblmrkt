@@ -31,6 +31,7 @@ import {
   reposOfWork,
   sendAfterTasks,
   whoseWorkIn,
+  WorkMoveCutShortError,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
@@ -43,9 +44,12 @@ import { allocateWorkRefs, claimImportRefs, deleteWorkRefs, IMPORT_HOLD_MS, peek
 import { proposeAgentAction } from "./agentActions";
 import { readsFirst } from "./testing/readsFirst";
 import { flakyFirestore } from "./testing/flakyFirestore";
+import { countDocReads } from "./testing/countReads";
 import type { TenantContext } from "./types";
 import type { Region } from "@/lib/types/tenant";
-import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
+import { aTask, aWrite, taskId, LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, PERSON, SAM, T0, T1 } from "@/lib/work/testing/fixtures";
+import { agentId, aSession } from "@/lib/work/testing/sessions";
+import type { WorkSession } from "@/lib/work/sessions/types";
 import { PLAN_APPROVAL_OPTIONS, PLAN_APPROVAL_QUESTION, WORK_LIMITS, WorkLogRowSchema, type WorkCheckRow } from "@/lib/work/types";
 import { retroEntry } from "@/lib/loops/retro/testing/entry";
 
@@ -545,6 +549,38 @@ describe("erasing an organisation's Work (an empty id taken up again)", () => {
     expect(control.raw(WORK_REFS, ORG)).toBeDefined();
   });
 
+  it("goes no further once the id isn't the caller's any more, and leaves the counter", async () => {
+    await createWorkTask(aTask(), aWrite(), stores);
+    await createWorkTask(aTask({ ref: 2, region: "eu", brandId: LUMEN_EU, addedFrom: LUMEN_EU }), aWrite(), stores);
+    await allocateWorkRefs(ORG, 2, control);
+    for (const region of ["eu", "us", "asia"] as const) (region === "eu" ? eu : region === "us" ? us : asia).seed("work_ship_paths", `ws_${region}`, { organisationId: ORG });
+    const lost = async () => Promise.reject(new Error("somebody else has it"));
+    // Lost before anything went, then just before the last thing in the last region.
+    await expect(eraseOrganisationWork(ORG, NINA, stores, lost)).rejects.toThrow("work_erase_failed:us,eu,asia");
+    expect([us, eu].map((db) => db.dump(WORK_TASKS).length + db.dump(WORK_LOG).length)).toEqual([2, 2]);
+    await expect(eraseOrganisationWork(ORG, NINA, stores, () => (asia.dump("work_ship_paths").length ? Promise.resolve() : lost()))).rejects.toThrow("work_erase_failed:asia");
+    expect([us, eu].flatMap((db) => [...db.dump(WORK_TASKS), ...db.dump(WORK_LOG)])).toEqual([]);
+    expect(control.raw(WORK_REFS, ORG)).toBeDefined();
+    // With nothing left it asks as often as for an organisation that has nothing, and the last time is for the counter.
+    let asked = 0;
+    await eraseOrganisationWork(OTHER_ORG, NINA, stores, async () => void (asked += 1));
+    const last = asked;
+    asked = 0;
+    await expect(eraseOrganisationWork(ORG, NINA, stores, () => ((asked += 1) === last ? lost() : Promise.resolve()))).rejects.toThrow("somebody else has it");
+    expect(control.raw(WORK_REFS, ORG)).toBeDefined();
+  });
+
+  const KINDS = [WORK_TASKS, WORK_LOG, "work_plans", "work_session_notes", "work_sessions", "work_ship_paths"];
+  it.each(KINDS.map((kind, i) => [kind, i] as const))("leaves %s, and what comes after it, once the id is somebody else's by then", async (_kind, i) => {
+    const id = `ws_${"x".repeat(20)}`;
+    for (const kind of KINDS) us.seed(kind, id, { organisationId: ORG });
+    // It asks twice for each kind before: for the page that has something, and for the next, which has nothing.
+    let asked = 0;
+    const lost = () => ((asked += 1) > 2 * i ? Promise.reject(new Error("somebody else has it")) : Promise.resolve());
+    await expect(eraseOrganisationWork(ORG, NINA, stores, lost)).rejects.toThrow("work_erase_failed:us,eu,asia");
+    expect(KINDS.filter((kind) => us.raw(kind, id))).toEqual(KINDS.slice(i));
+  });
+
   it("has nothing to erase in a region this copy never made a database in", async () => {
     await createWorkTask(aTask(), aWrite(), stores);
     await allocateWorkRefs(ORG, 1, control);
@@ -721,13 +757,110 @@ describe("a brand moving to another organisation", () => {
     expect([us.raw("work_plans", "wp_theirs"), us.raw(WORK_LOG, "wl_theirs")].map((x) => x?.organisationId)).toEqual([EARLIER, EARLIER]);
   });
 
-  it("leaves a row it wrote about a task that is another brand's by now, wherever that task is, and takes one about a task that is gone", async () => {
-    const row = (id: string, taskId: string | null) => us.seed(WORK_LOG, id, { organisationId: ORG, brandId: LUMEN_US, taskId });
+  it("sends what it wrote about a task that is somewhere else by now to where that is, with all else about it, and takes along what is about no task", async () => {
+    const THIRD = "org_ten_third";
+    const row = (id: string, about: string | null, brandId = LUMEN_US) => us.seed(WORK_LOG, id, { organisationId: ORG, brandId, taskId: about });
     us.seed(WORK_TASKS, "wt_theirs", { organisationId: OTHER_ORG, brandId: "ten_other", title: "Given to another brand, which has moved out since" });
-    us.seed(WORK_TASKS, "wt_whole", { organisationId: "org_ten_third", brandId: null, title: "The whole business's, elsewhere" });
+    us.seed(WORK_TASKS, "wt_whole", { organisationId: THIRD, brandId: null, title: "The whole business's, elsewhere" });
     for (const [id, about] of [["wl_1", "wt_theirs"], ["wl_2", "wt_whole"], ["wl_3", "wt_deleted"], ["wl_4", null]] as const) row(id, about);
-    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 2, plans: 0, sessions: 0 });
-    expect(["wl_1", "wl_2", "wl_3", "wl_4"].map((id) => us.raw(WORK_LOG, id)?.organisationId)).toEqual([ORG, ORG, OTHER_ORG, OTHER_ORG]);
+    row("wl_5", "wt_whole", "ten_other");
+    us.seed("work_plans", "wp_1", { organisationId: ORG, taskId: "wt_whole" });
+    // Another brand's about no task is nothing to do with this one.
+    row("wl_6", null, "ten_other");
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1))).toEqual({ tasks: 0, rows: 5, plans: 1, sessions: 0 });
+    expect(["wl_1", "wl_2", "wl_3", "wl_4", "wl_5", "wl_6"].map((id) => us.raw(WORK_LOG, id)?.organisationId)).toEqual([OTHER_ORG, THIRD, OTHER_ORG, OTHER_ORG, THIRD, ORG]);
+    expect(us.raw("work_plans", "wp_1")).toMatchObject({ organisationId: THIRD });
+  });
+
+  it("moves what it finds a few hundred tasks at a time, so a run that is stopped leaves less for the next one", async () => {
+    // An earlier run took these along, and stopped before anything about them had moved.
+    for (let i = 0; i < 500; i++) {
+      const id = taskId();
+      us.seed(WORK_TASKS, id, { organisationId: OTHER_ORG, brandId: LUMEN_US });
+      us.seed(WORK_LOG, `wl_${id}`, { organisationId: ORG, brandId: LUMEN_US, taskId: id });
+      us.seed("work_plans", `wp_${id}`, { organisationId: ORG, taskId: id });
+    }
+    const left = (collection: string) => us.dump(collection).filter((r) => r.organisationId === ORG).length;
+    const run = (enough?: () => boolean) => repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1), enough);
+    await expect(run(() => left(WORK_LOG) < 500)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect([left(WORK_LOG), left("work_plans")]).toEqual([260, 260]);
+    // Stopped among a lot's plans: its rows still say that some of it is left.
+    await expect(run(() => left("work_plans") < 200)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+    expect(left(WORK_LOG)).toBe(260);
+    expect(left("work_plans")).toBeLessThan(200);
+    expect(await run()).toMatchObject({ tasks: 0, rows: 260, sessions: 0 });
+    expect([left(WORK_LOG), left("work_plans")]).toEqual([0, 0]);
+  });
+
+  describe("when its time is up", () => {
+    // An earlier run took its one task along, and stopped before anything else had moved.
+    const MINE = taskId();
+    const THEIRS = taskId();
+    const its = (collection: string, n: number, over: (i: number) => Record<string, unknown> = () => ({})) => {
+      for (let i = 0; i < n; i++) us.seed(collection, `x${i}`, { organisationId: ORG, brandId: LUMEN_US, ...over(i) });
+    };
+    /** A session in the organisation it leaves, on one task. */
+    const linkedTo = (id: string, key: string, over: Partial<WorkSession>): WorkSession => {
+      const s = aSession({ keyId: `wk_${key.padEnd(20, "a")}`, organisationId: ORG, taskIds: [id], streams: [{ taskId: id, brandId: null, region: "us", workstream: "#1 A task" }], linkedAny: true, ...over });
+      return { ...s, linked: { how: "branch", at: T0, by: { kind: "coding_agent", id: s.keyId } } };
+    };
+    const left = (collection: string) => us.dump(collection).filter((r) => r.organisationId === ORG).length;
+    const run = (enough?: () => boolean) => repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, stores, new Date(T1), enough);
+    beforeEach(() => us.seed(WORK_TASKS, MINE, { organisationId: OTHER_ORG, brandId: LUMEN_US }));
+
+    it.each<[string, () => void, () => number]>([
+      [
+        "the sessions that stay and are linked to its tasks",
+        () => {
+          for (let i = 1; i <= 9; i++) {
+            const s = linkedTo(MINE, "samdesk", { agentSessionId: agentId(i), brandId: LUMEN_EU, region: "eu" });
+            eu.seed("work_sessions", s.id, { ...s });
+          }
+        },
+        () => eu.dump("work_sessions").filter((s) => (s.taskIds as string[]).length).length,
+      ],
+      ["the Log's rows about its tasks", () => its(WORK_LOG, 301, () => ({ taskId: MINE })), () => left(WORK_LOG)],
+      ["the Log's rows about no task", () => its(WORK_LOG, 301, () => ({ taskId: null })), () => left(WORK_LOG)],
+      ["its own sessions", () => its("work_sessions", 11), () => left("work_sessions")],
+      ["their notes", () => its("work_session_notes", 301), () => left("work_session_notes")],
+    ])("it stops among %s, and the next run does the rest", async (_what, make, still) => {
+      make();
+      await expect(run(() => still() <= 1)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(still()).toBe(1);
+      await run();
+      expect(still()).toBe(0);
+    });
+
+    it("it looks for nothing more: not for what is about its tasks, nor for the tasks the next rows are about", async () => {
+      await expect(run(() => true)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(us.collectionCalls("work_plans")).toBe(0);
+      its(WORK_LOG, 301, (i) => ({ taskId: `gone${i}` }));
+      const read = countDocReads(us);
+      await expect(run(() => left(WORK_LOG) <= 1)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(read.reads.filter((collection) => collection === WORK_TASKS)).toHaveLength(300);
+    });
+
+    it("a session of its own ends nothing on a task that stays before it goes itself", async () => {
+      us.seed(WORK_TASKS, THEIRS, { organisationId: ORG, brandId: null });
+      const s = linkedTo(THEIRS, "ninalaptop", { brandId: LUMEN_US });
+      us.seed("work_sessions", s.id, { ...s });
+      its(WORK_LOG, 1, () => ({ taskId: null }));
+      const ended = () => rowsOf(us).filter((r) => r.kind === "entry" && r.state === "done");
+      // The Log has gone, and its sessions are next.
+      await expect(run(() => left(WORK_LOG) === 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect([ended().length, us.raw("work_sessions", s.id)?.organisationId]).toEqual([0, ORG]);
+      await run();
+      expect(ended()).toEqual([expect.objectContaining({ organisationId: ORG, taskId: THEIRS, sessionId: s.id })]);
+      expect(us.raw("work_sessions", s.id)).toMatchObject({ organisationId: OTHER_ORG, taskIds: [], streams: [] });
+    });
+  });
+
+  it("waits for the tasks that are on their way when one of them is refused, and starts no more", async () => {
+    const ids: string[] = [];
+    for (let ref = 1; ref <= 10; ref++) ids.push((await createWorkTask(aTask({ ref }), aWrite(), stores)).task.id);
+    await expect(repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, SAM, { ...stores, regionDb: by(eu, flaky(us, 1), asia) }, new Date(T1))).rejects.toThrow(/contention/);
+    // 8 at once: the first was refused, and the 7 beside it are there by the time that is said.
+    expect(ids.map((id) => us.raw(WORK_TASKS, id)?.organisationId)).toEqual([ORG, ...Array(7).fill(OTHER_ORG), ORG, ORG]);
   });
 
   it("knows a task that stays however many there are, so a row about the last of them stays too", async () => {
@@ -805,12 +938,28 @@ describe("a brand moving to another organisation", () => {
       expect(await sendAfterTasks(ORG, stores)).toBe(0);
     });
 
+    it("stops when its time is up, among the plans as among the rows, and the next go sends the rest", async () => {
+      const plans = Array.from({ length: 20 }, (_, i) => `p${i}`);
+      for (const id of plans) at(us, "work_plans", id, ORG, { taskId: "t_moved" });
+      at(us, WORK_LOG, "r1", ORG, { brandId: null, taskId: "t_moved" });
+      const sent = () => plans.filter((id) => us.raw("work_plans", id)?.organisationId === THIRD).length;
+      await expect(sendAfterTasks(ORG, stores, () => sent() > 0)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect(sent()).toBeGreaterThan(0);
+      expect(sent()).toBeLessThan(plans.length);
+      await expect(sendAfterTasks(ORG, stores, () => sent() === plans.length)).rejects.toBeInstanceOf(WorkMoveCutShortError);
+      expect([sent(), us.raw(WORK_LOG, "r1")?.organisationId]).toEqual([plans.length, ORG]);
+      expect(await sendAfterTasks(ORG, stores)).toBe(1);
+      expect(us.raw(WORK_LOG, "r1")?.organisationId).toBe(THIRD);
+    });
+
     it("isn't taken for sent when a row of it goes meanwhile: that says so, and the next go sends the rest", async () => {
       for (const id of ["r1", "r2"]) at(us, WORK_LOG, id, ORG, { brandId: null, taskId: "t_moved" });
       at(us, "work_plans", "p1", ORG, { taskId: "t_moved" });
       us.onBeforeCommit = () => void us.cols.get(WORK_LOG)!.delete("r1");
       await expect(sendAfterTasks(ORG, stores)).rejects.toMatchObject({ code: 5 });
-      expect(await sendAfterTasks(ORG, stores)).toBe(2);
+      // Its plan had gone before its rows.
+      expect([us.raw(WORK_LOG, "r2"), us.raw("work_plans", "p1")].map((row) => row?.organisationId)).toEqual([ORG, THIRD]);
+      expect(await sendAfterTasks(ORG, stores)).toBe(1);
       expect([us.raw(WORK_LOG, "r2"), us.raw("work_plans", "p1")].map((row) => row?.organisationId)).toEqual([THIRD, THIRD]);
     });
   });

@@ -267,11 +267,7 @@ async function holdBackJourneys({ ctx, nowMs, apply, held }: Run): Promise<void>
   const originals = await repos.journeys.find({ where: [["status", "==", "active"]] });
   const launches = new Set(originals.map((j) => j.campaignId));
   for (const journey of await repos.lifecycleJourneys.find({ where: [["status", "==", "active"]] })) {
-    if (apply) {
-      // Before it is paused: a run that fails in between finds it still running, and does both.
-      if (journey.goLiveSweep) await repos.lifecycleJourneys.update(journey.id, { goLiveSweep: null });
-      await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs, withLaunch: true });
-    }
+    if (apply) await setLifecycleJourneyStatus(ctx, journey.id, "paused", { nowMs, withLaunch: true });
     // A launch that moved engines while people were still finishing on the first has both, as one
     // journey on its page. It counts once the original is paused too, which is why that goes last.
     if (!(journey.audience?.kind === "waitlist" && launches.has(journey.audience.campaignId))) held.journeys += 1;
@@ -353,7 +349,7 @@ export function heldBackWords(held: HeldBack, { cutShort = false }: { cutShort?:
     ...(journeys.length ? journeys : ["It has no running journeys to pause."]),
     ...(held.apps
       ? [
-          `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise "Ignore events older than (hours)" and publish it first.`,
+          `What ${many ? `its ${held.apps.toLocaleString("en-GB")} apps` : "its app"} sent while it was stopped was refused, so people who were active can look quiet. Wait a minute after it opens, then have ${many ? "each app" : "the app"} send every user's current state again, before anyone turns a journey on. Have ${many ? "each" : "it"} send them once more when the journeys are on, so whoever signed up meanwhile is taken in. A journey leaves out sign-ups older than its settings say, 72 hours unless changed, so after a longer stop raise "Ignore events older than (hours)", and "Stop after (days)" too if that is shorter, and publish it first.`,
         ]
       : []),
   ];

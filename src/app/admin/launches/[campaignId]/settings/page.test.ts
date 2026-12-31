@@ -1,4 +1,4 @@
-import { createElement, isValidElement, type ReactElement } from "react";
+import { createElement, isValidElement, type ComponentType, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -28,6 +28,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }), notFoun
 
 const { default: SettingsPage } = await import("./page");
 const { ArchiveLaunchSection } = await import("@/components/admin/ArchiveLaunchSection");
+const { DeleteLaunchSection } = await import("@/components/admin/DeleteLaunchSection");
 const { startBrand } = await import("@/lib/brands/stop");
 const { setJourneyState } = await import("@/lib/journey/service");
 const { waitlistJourneyId } = await import("@/lib/lifecycle/waitlist/ids");
@@ -79,10 +80,10 @@ function find(node: unknown, type: unknown): ReactElement | null {
   if (!isValidElement(node)) return null;
   return node.type === type ? node : find((node.props as { children?: unknown }).children, type);
 }
-/** The words about its paused welcome emails, as the tab shows them. */
-async function says(): Promise<string> {
-  const section = find(await SettingsPage({ params: Promise.resolve({ campaignId: "camp1" }) }), ArchiveLaunchSection)!;
-  return renderToStaticMarkup(createElement(ArchiveLaunchSection, section.props as never)).replace(/<[^>]+>/g, " ").replace(/&rsquo;|&#x27;/g, "'").replace(/\s+/g, " ");
+/** One part of the tab in words: what it says about its paused welcome emails, unless another is asked for. */
+async function says(Part: ComponentType<never> = ArchiveLaunchSection): Promise<string> {
+  const section = find(await SettingsPage({ params: Promise.resolve({ campaignId: "camp1" }) }), Part)!;
+  return renderToStaticMarkup(createElement(Part, section.props as never)).replace(/<[^>]+>/g, " ").replace(/&rsquo;|&#x27;/g, "'").replace(/\s+/g, " ");
 }
 const turnOn = () => setJourneyState({ tenantId: "ten_tidewell", region: "us", source: "system" }, "camp1", "activate");
 
@@ -121,5 +122,33 @@ describe("turning welcome emails back on", () => {
     const unsure = await says();
     expect(unsure).not.toContain(lost);
     expect(unsure).toContain("Turning it back on sends new signups the welcome, and anyone waiting part-way through their next email.");
+  });
+});
+
+describe("deleting a launch", () => {
+  const TAGS = "waitlist-camp1 and weekly-camp1";
+  const mailchimp = (config: Record<string, unknown>) => Object.assign(db.raw("tenants", "ten_tidewell")!, { mailchimpConfig: config });
+
+  it.each([
+    ["with its own key", { requiresOwnApiKey: true, apiKey: "made-up-us21", audienceId: "aud_1" }],
+    ["with a key that can't be opened any more", { apiKeyEnc: { ct: "made", iv: "up", tag: "key" } }],
+  ])("says its people stay in the brand's own Mailchimp, and how to find them: %s", async (_how, config) => {
+    mailchimp(config);
+    expect((await says(DeleteLaunchSection)).replace(/ \./g, ".")).toContain(
+      `The people it added to your Mailchimp stay there. To take them out too, look there for these tags: ${TAGS}. Check their other tags first: some may be in another launch too.`,
+    );
+  });
+
+  it("asks for whoever runs the copy where everybody shares its Mailchimp, and says nothing without one", async () => {
+    vi.stubEnv("MAILCHIMP_API_KEY", "");
+    expect(await says(DeleteLaunchSection)).not.toContain("Mailchimp");
+    vi.stubEnv("MAILCHIMP_API_KEY", "made-up-us21");
+    vi.stubEnv("MAILCHIMP_AUDIENCE_ID", "aud_shared");
+    expect((await says(DeleteLaunchSection)).replace(/ \./g, ".")).toContain(
+      `The people it added to Mailchimp stay there. To have them taken out too, give these tags to whoever runs your YouGrow: ${TAGS}.`,
+    );
+    // A brand that has to bring its own, and hasn't yet, sends nobody to the shared one.
+    mailchimp({ requiresOwnApiKey: true });
+    expect(await says(DeleteLaunchSection)).not.toContain("Mailchimp");
   });
 });

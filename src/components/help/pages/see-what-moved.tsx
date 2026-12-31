@@ -154,7 +154,8 @@ export default function SeeWhatMovedHelp({ linkTags = isLinkTagsEnabled(), ideaW
       </P>
       <P>
         An action your app has never sent has no number either, because a 0 would say nobody did it. Its first week starts on the day the
-        first one arrives.
+        first one arrives. If your brand was stopped for some of a week, that week has no number for sign-ups or for something in your
+        app: nobody could sign up then and what your app sent was refused, so a count would be too low.
       </P>
       <P>
         If you stop your team or Vizzy reading a payments tool, no new week is counted, and the weeks you have stay for everyone to see. If you

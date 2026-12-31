@@ -52,6 +52,7 @@ import { brandHasWhatsNewBlock } from "@/lib/whatsNew/access";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
 import { checkDatesNow, enrolOnDateByHand } from "./dateStart";
+import { onResume } from "./goLive";
 import { runEnrolmentNow, type RunnerDeps } from "./runner";
 import { keptForJourney, skillsForPieces } from "@/lib/brandSkills/writers/forPieces";
 import { NotSkillsSchema } from "@/lib/types/brandSkill";
@@ -192,6 +193,8 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
         ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null, ...(newsletter ? { newsletter } : {}) }
         : null,
       held,
+      // Past the last day of the version they're on somebody leaves, held or not: this one's, or an earlier one's.
+      ...(held && version && (version.version > 1 || version.settings.sendPolicy.hardStopDays !== null) ? { mayEnd: true } : {}),
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,
       sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },
@@ -226,10 +229,12 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   const own = journeyStyleDetail(tenant);
   const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
+  const resume = journey.status === "paused" && connection?.status === "active" ? onResume(journey, version, (before) => siblings.find((o) => o.id === before)?.name) : null;
   return ok({
     journey,
     audience: "product",
     launch: null,
+    ...(resume ? { resume } : {}),
     connection: connection
       ? {
           id: connection.id,

@@ -5,7 +5,7 @@ import { productUserDocId } from "@/lib/connect/profile";
 import { deleteUser, patchUser, recordUserEvent } from "@/lib/connect/v2/users";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
-import { enrolmentDocId, enrolUser, pastSignupWindow, signupWindowHours } from "./enrol";
+import { enrolmentDocId, enrolOnEvents, enrolUser, entryWindowHours, pastSignupWindow, signupWindowHours } from "./enrol";
 import { CONNECTION_ID, T0, publishOnboarding, seedUser, seedWorld, system } from "./testing/fixtures";
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -88,13 +88,36 @@ describe("enrolment from the product's state writes", () => {
 });
 
 describe("the sign-up window", () => {
-  const version = (event: string, maxEventAgeHours: number) =>
-    ({ version: { settings: { trigger: { event, maxEventAgeHours } } } }) as unknown as Parameters<typeof signupWindowHours>[0][number];
+  const version = (event: string, maxEventAgeHours: number, hardStopDays: number | null = null) =>
+    ({ version: { settings: { trigger: { event, maxEventAgeHours }, sendPolicy: { hardStopDays } } } }) as unknown as Parameters<typeof signupWindowHours>[0][number];
 
   it("is the longest among the sign-up journeys, 72 hours without one", () => {
     expect(signupWindowHours([])).toBe(72);
     expect(signupWindowHours([version("user.marketing_consent_granted", 500)])).toBe(72);
     expect(signupWindowHours([version("user.signed_up", 24), version("user.signed_up", 168), version("report.exported", 700)])).toBe(168);
+  });
+
+  it("is no longer than the days a journey runs for: past those somebody would leave at once, and never enter again", () => {
+    const hours = (window: number, days: number | null) => entryWindowHours(version("user.signed_up", window, days).version.settings);
+    expect([hours(720, 12), hours(72, 12), hours(72, 1), hours(720, null)]).toEqual([288, 72, 24, 720]);
+    expect(signupWindowHours([version("user.signed_up", 24, 12), version("user.signed_up", 720, 12)])).toBe(288);
+  });
+
+  it("holds for a sign-up and for any other event: raising the days later still takes them in", async () => {
+    for (const event of ["user.signed_up", "report.exported"]) {
+      const db = new FakeFirestore();
+      seedWorld(db);
+      const settings = { trigger: { event, maxEventAgeHours: 720 } };
+      const { journey } = await publishOnboarding(db, { mode: "live", settings });
+      const connection = (await forTenant(system, db).productConnections.getById(CONNECTION_ID)) as ProductConnection;
+      const [recent, longAgo] = [T0 - 11 * 24 * HOUR, T0 - 13 * 24 * HOUR];
+      const inIt = async (id: string) => Boolean(await forTenant(system, db).lifecycleEnrolments.getById(enrolmentDocId(journey.id, productUserDocId(CONNECTION_ID, id))));
+      for (const [id, at] of [["recent", recent], ["long_ago", longAgo]] as const) {
+        if (event === "user.signed_up") await patchUser(system, connection, id, { email: `${id}@customer.test`, signedUpAt: iso(at) }, { db, nowMs: T0 });
+        else await enrolOnEvents(system, connection, [{ user: seedUser(db, id), event, timestamp: iso(at) }], { db, nowMs: T0 });
+      }
+      expect([await inIt("recent"), await inIt("long_ago")], event).toEqual([true, false]);
+    }
   });
 
   it("counts from signedUpAt, else from when YouGrow first heard of them", () => {

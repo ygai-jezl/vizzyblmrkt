@@ -512,6 +512,17 @@ export default function LaunchAndWaitlistHelp({
         </>
       ) : null}
 
+      <H2 id="close">Close {w.a}, or delete it</H2>
+      <P>
+        Both are at the bottom of the {w.own} <strong>Settings</strong> tab, for admins.{" "}
+        <strong>Archive {w.one}</strong> closes the waitlist, pauses its emails and keeps everything. You can restore it from
+        the same place.
+      </P>
+      <P>
+        Deleting it takes its sign-ups, emails and results for good. The people it added to Mailchimp stay there, and the box
+        says which tags to look for.
+      </P>
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>

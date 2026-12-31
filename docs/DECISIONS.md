@@ -5495,7 +5495,24 @@ accepted those departures on 26 Nov):
     moved tasks new refs from the target's counter with a change row, and a brand on its own
     brings what it kept under `org_<tenantId>`. The repoint carries on from where a stopped run
     left off, and a move tries it again before warning. An organisation a move takes past 5,000
-    tasks keeps them all; the list names the region it can't show in full.
+    tasks keeps them all; the list names the region it can't show in full. Amended 30 Dec 2026: a
+    move used to leave the rest behind when its tries failed, or its server stopped, and taking the
+    id up again erased it. Now the move's own transaction notes on the brand's record which
+    organisation it left (`workLeft`), and a job on the lifecycle tick (`src/lib/work/moves.ts`)
+    looks through each once, 5 minutes on, after a move that went well too, since a page that was
+    open may have written there. The owner is told when some is still on its way. The tasks go first,
+    and then their plans and their rows of the Log, a few hundred tasks at a time. These are looked
+    for by the task they are about, wherever they are kept, so a run that stops leaves none behind
+    that a later run wouldn't find. Until a brand's Work has gone, only an owner of the organisation
+    it left sees it there: everybody else sees their own brand's. Before an id is taken up again,
+    what is there for a brand that is somewhere else goes to that brand first. It is noted on that
+    brand's record like a move's, so the job takes the rest where this stops part way. An id is left
+    as it is while some of that can't go, while another brand's record names it, and for the first 5
+    minutes after a brand left it, when a move may still be writing there. Move out and move-brand
+    then give the brand a new id. A new brand, and one the backfill comes to, stays without an
+    organisation, and move-brand gives it one. One taker at a time clears an id: the organisation
+    says who and until when (`clearing`, 10 minutes), because a second would erase what the first had
+    just brought there.
 13. **Registry lines.** Ontology types `work_task` and `work_log` (home organisation, personal
     team, search none), the rule lines `work_check_due` (none), `work_ready` and
     `work_measure_kind` (gaps, revisit 2027-05-01), `vizzy_chat` moved from none to a gap, and the
@@ -8736,6 +8753,12 @@ Decision (engine move D1–D6, one PR, every part behind a flag off in prod):
   lifecycle) with rehearsal in shadow, a switch with no backfill, a drain that
   retires the original journey, and rollback; a pilot list
   (`WAITLIST_ENGINE_PILOT_TENANTS`, `*` = everyone); the zero-double-send check.
+  Amended 30 Dec 2026: rollback turns nothing on. A retired original comes back
+  as the launch's emails are on the lifecycle engine, so on only where those
+  reach real people, and one nobody ever published stays a draft (drafts no
+  longer retire). Whoever is still part way on the lifecycle engine is paused
+  and let go from that journey's own page, which the launch links to, and a
+  rehearsal waits until nobody is.
 - **D6** — retirement as a switch, not a deletion: `WAITLIST_LEGACY_EDITOR`
   (`read_only`, then `retired`) once every launch has moved and drained and 30
   days have passed. The original engine keeps sending whatever is queued, and

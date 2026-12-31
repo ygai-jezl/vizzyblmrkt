@@ -2,7 +2,9 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
+import type { Tenant } from "@/lib/types/tenant";
 import { resolveMailchimpConfig } from "./config";
+import { hasOwnMailchimpKey } from "./keyBox";
 import { upsertMember, archiveMember } from "./client";
 import type { MailchimpResult, ResolvedMailchimpConfig, UpsertMemberInput } from "./types";
 import { isConsentCheckEnabled } from "@/lib/consent/flags";
@@ -42,6 +44,20 @@ export function campaignTag(campaignId: string): string {
  */
 export function weeklyTag(campaignId: string): string {
   return `weekly-${campaignId}`;
+}
+
+/** What deleting a launch leaves in Mailchimp: its people, who can be found by these tags. */
+export interface LeftInMailchimp {
+  /** In the brand's own account, or else in the one everybody on this copy shares. */
+  own: boolean;
+  tags: string[];
+}
+
+/** That, for the box that deletes one. Deleting never touches Mailchimp. Null for a brand that sends nobody there. */
+export function leftInMailchimp(tenant: Tenant | null, campaignId: string): LeftInMailchimp | null {
+  // A key that can't be opened any more still put people there.
+  const own = hasOwnMailchimpKey(tenant?.mailchimpConfig);
+  return own || resolveMailchimpConfig(tenant).ok ? { own, tags: [campaignTag(campaignId), weeklyTag(campaignId)] } : null;
 }
 
 /**

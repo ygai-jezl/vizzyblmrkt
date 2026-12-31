@@ -283,7 +283,8 @@ export default function ConnectYourProductHelp({
             </li>
             <li>
               A month is offered only when the event was arriving before it began and still arrives after it ended. One that
-              started or stopped part way through would give a number that is too low.
+              started or stopped part way through would give a number that is too low. So would a month in which your brand was
+              stopped for a time, since what your app sent then isn&apos;t kept, and that isn&apos;t offered either.
             </li>
             <li>
               Two figures can each be fine and still give away a small group side by side: 100 people signed up, and 97 did

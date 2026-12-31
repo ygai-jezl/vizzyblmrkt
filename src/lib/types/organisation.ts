@@ -123,6 +123,12 @@ export const OrganisationSchema = z.object({
    */
   closingFor: Id.optional().catch(undefined),
   /**
+   * While it is empty and somebody is clearing it, so that its id can be taken up again: whose hold on it
+   * that is, and until when nobody else may have one (holdOrganisationId in
+   * src/lib/tenant/organisations.ts). Gone once it is taken up. Damaged reads as none.
+   */
+  clearing: z.object({ hold: z.string().min(1).max(60), until: z.string().max(40) }).optional().catch(undefined),
+  /**
    * Keep full transcripts of coding sessions (K's Work slice, decision S15): an owner's choice for
    * the whole organisation, with who made it and when. Missing or null reads as off.
    */

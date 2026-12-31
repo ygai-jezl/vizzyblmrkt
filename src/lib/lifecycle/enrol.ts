@@ -3,7 +3,7 @@ import { forTenant, TenantIsolationError, type TenantContext } from "@/lib/tenan
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ConsentPolicy, ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
-import type { LifecycleJourney, LifecycleVersion } from "@/lib/types/lifecycle";
+import type { LifecycleJourney, LifecycleSettings, LifecycleVersion } from "@/lib/types/lifecycle";
 import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { isLifecycleConsentAtSendEnabled, isLifecycleGoLiveSweepEnabled, lifecycleModeCeiling } from "./flags";
 import { entryCursor } from "./planner";
@@ -130,6 +130,7 @@ export async function enrolUser(
   const counter = await repo.lifecycleCounters.getById(counterId);
   if ((counter?.enrolments ?? 0) >= journey.caps.enrolmentsPerDay) {
     console.warn(`[lifecycle] enrolment cap reached: ${ctx.tenantId}/${journey.id}`);
+    if (a.source === "trigger") await lookTomorrow(ctx, { journey, version }, { db: deps.db, nowMs });
     return { outcome: "skipped", reason: "enrolment_cap" };
   }
 
@@ -208,6 +209,31 @@ export async function enrolPerson(
 export const DEFAULT_SIGNUP_WINDOW_HOURS = 72;
 
 /**
+ * How many hours after what starts it (a sign-up, an export) a journey still takes somebody: its
+ * "Ignore events older than", or its "Stop after" when that is shorter. Past that they'd leave again
+ * at once with no email, and nobody enters the same journey twice.
+ */
+export function entryWindowHours({ trigger, sendPolicy }: Pick<LifecycleSettings, "trigger" | "sendPolicy">): number {
+  return sendPolicy.hardStopDays === null ? trigger.maxEventAgeHours : Math.min(trigger.maxEventAgeHours, sendPolicy.hardStopDays * 24);
+}
+
+/** The earliest sign-up a journey still takes somebody for now. */
+export function lookFrom(version: Pick<LifecycleVersion, "settings">, nowMs: number): string {
+  return new Date(nowMs - entryWindowHours(version.settings) * 3600_000).toISOString();
+}
+
+/**
+ * Somebody signed up on a day a journey had taken in as many people as it may. With the look for people who
+ * signed up (./goLive.ts) over, it begins again, so that they join the next day without their product having to
+ * send them again. One that is still going on, or hasn't begun, reaches them as it is.
+ */
+export async function lookTomorrow(ctx: TenantContext, { journey, version }: { journey: Pick<LifecycleJourney, "id">; version: LifecycleVersion }, deps: { db?: FirestoreLike; nowMs: number }): Promise<void> {
+  if (!isLifecycleGoLiveSweepEnabled() || version.settings.trigger.event !== RESERVED_EVENTS.signedUp) return;
+  const updatedAt = new Date(deps.nowMs).toISOString();
+  await forTenant(ctx, deps.db).lifecycleJourneys.claim(journey.id, ({ goLiveSweep: s }) => (s?.status === "done" ? { goLiveSweep: { ...s, status: "running", cursor: null, updatedAt, from: lookFrom(version, deps.nowMs) } } : null));
+}
+
+/**
  * How long after signing up a sign-up journey can still take someone: the
  * longest window among the journeys that start on `user.signed_up`, or 72 hours
  * when there are none.
@@ -215,8 +241,7 @@ export const DEFAULT_SIGNUP_WINDOW_HOURS = 72;
 export function signupWindowHours(journeys: ReadonlyArray<{ version: LifecycleVersion }>): number {
   let hours = 0;
   for (const { version } of journeys) {
-    const t = version.settings.trigger;
-    if (t.event === RESERVED_EVENTS.signedUp) hours = Math.max(hours, t.maxEventAgeHours);
+    if (version.settings.trigger.event === RESERVED_EVENTS.signedUp) hours = Math.max(hours, entryWindowHours(version.settings));
   }
   return hours || DEFAULT_SIGNUP_WINDOW_HOURS;
 }
@@ -277,7 +302,7 @@ export async function enrolOnSignup(
   for (const user of candidates) {
     const signedUpMs = Date.parse(user.signedUpAt!);
     for (const { journey, version } of journeys) {
-      if (nowMs - signedUpMs > version.settings.trigger.maxEventAgeHours * 3600_000) continue;
+      if (nowMs - signedUpMs > entryWindowHours(version.settings) * 3600_000) continue;
       try {
         const about = aboutOf(version);
         for (const entityId of enrolTargets(user, about)) {
@@ -310,7 +335,7 @@ export interface TriggerEvent {
 
 /**
  * The ingest hook: enrol users whose event just triggered an active journey on
- * this connection. Events older than the journey's `maxEventAgeHours` (e.g. a
+ * this connection. Events older than the journey takes (entryWindowHours, e.g. a
  * backfill replay) don't enrol. Best-effort per user — one failure never fails
  * the ingest batch (it's logged; a manual enrol can repair it).
  */
@@ -330,7 +355,7 @@ export async function enrolOnEvents(
       // A journey that continues from another is started by the runner (./chain.ts), and one that
       // starts when a date passes by the daily check (./dateStart.ts): never by an event.
       if (trigger.event === JOURNEY_COMPLETED_EVENT || trigger.event === DATE_PASSED_EVENT || trigger.event !== e.event) continue;
-      if (nowMs - Date.parse(e.timestamp) > trigger.maxEventAgeHours * 3600_000) continue;
+      if (nowMs - Date.parse(e.timestamp) > entryWindowHours(version.settings) * 3600_000) continue;
       try {
         const rs = await enrolPerson(
           ctx,

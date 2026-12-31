@@ -828,7 +828,7 @@ describe("ideas on Launch and waitlist", () => {
 
   it("say nothing about ideas while they are off", () => {
     vi.stubEnv("NEXT_PUBLIC_NAV_V2_ENABLED", "true");
-    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "check", "messages"]);
+    expect(ids(false)).toEqual(["create", "who-its-for", "welcome", "share", "own-form", "voice-insights", "close", "check", "messages"]);
     const text = md(false);
     for (const word of ["Hypothesis", "Idea card", "Just a list", "Hand off", "Compare"]) expect(text).not.toContain(word);
   });

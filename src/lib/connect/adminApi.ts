@@ -40,6 +40,7 @@ import {
 } from "./sandbox";
 import { zodReason } from "./protocol";
 import { ENTITY_ID_RE } from "./v2/contract";
+import { lookAgain } from "@/lib/lifecycle/goLive";
 import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
@@ -320,6 +321,8 @@ export async function patchConnection(
       : {}),
     updatedAt: new Date().toISOString(),
   };
+  // First, so that a Resume that fails half way can be pressed again.
+  if (conn.status === "paused" && p.status === "active") await lookAgain(ctx, id, db);
   if (!p.catalog) {
     await forTenant(ctx, db).productConnections.update(id, patch);
     invalidateConnectionCaches(conn.keyId, ctx.tenantId, id);

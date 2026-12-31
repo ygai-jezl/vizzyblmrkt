@@ -204,6 +204,20 @@ describe("Stop", () => {
     expect(brand("ten_harbour").stoppedAt).toBe("2026-12-28T10:00:00.000Z");
     // With no organisation, its row is under the id it would start in.
     expect(log()).toEqual([expect.objectContaining({ kind: "brand.stopped", organisationId: "org_ten_harbour", tenantId: "ten_harbour" })]);
+    // Nobody knows since when it had been, so that is kept as since its first day, started again or not.
+    const byHand = { from: brand("ten_harbour").createdAt, to: "2026-12-28T10:00:00.000Z" };
+    expect(brand("ten_harbour").stops).toEqual([byHand]);
+    vi.setSystemTime(Date.parse("2026-12-29T10:00:00Z"));
+    await startBrand("ten_harbour", BY);
+    expect(brand("ten_harbour").stops).toEqual([byHand, { from: "2026-12-28T10:00:00.000Z", to: "2026-12-29T10:00:00.000Z" }]);
+  });
+
+  it("counts a stop that somebody ended by hand until it is stopped again, since nobody knows when that was", async () => {
+    await stop();
+    Object.assign(brand(), { status: "active" });
+    vi.setSystemTime(Date.parse("2027-01-20T10:00:00Z"));
+    await expect(stop()).resolves.toMatchObject({ ok: true, changed: true });
+    expect(brand()).toMatchObject({ status: "suspended", stoppedAt: "2027-01-20T10:00:00.000Z", stops: [{ from: "2026-12-28T10:00:00.000Z", to: "2027-01-20T10:00:00.000Z" }] });
   });
 });
 
@@ -222,6 +236,40 @@ describe("Start again", () => {
     await expect(startBrand("ten_nobody", BY)).resolves.toEqual({ ok: false, why: "no_brand" });
   });
 
+  it("keeps when the brand was stopped and started again for half a year, one line for each time", async () => {
+    const at = (t: string) => vi.setSystemTime(Date.parse(t));
+    await stop();
+    // While it is stopped there is nothing to keep yet: `stoppedAt` says since when.
+    expect(brand()).not.toHaveProperty("stops");
+    at("2026-12-30T08:00:00Z");
+    await startBrand("ten_tidewell", BY);
+    const first = { from: "2026-12-28T10:00:00.000Z", to: "2026-12-30T08:00:00.000Z" };
+    expect(brand().stops).toEqual([first]);
+    // Asked again, it was open already: no second line.
+    await startBrand("ten_tidewell", BY);
+    expect(brand().stops).toEqual([first]);
+
+    at("2027-01-10T08:00:00Z");
+    await stop();
+    at("2027-01-11T08:00:00Z");
+    await startBrand("ten_tidewell", BY);
+    const second = { from: "2027-01-10T08:00:00.000Z", to: "2027-01-11T08:00:00.000Z" };
+    expect(brand().stops).toEqual([first, second]);
+
+    // 180 days after the first ended it goes, and the second stays.
+    at("2027-06-28T07:00:00Z");
+    await stop();
+    at("2027-06-28T08:00:00Z");
+    await startBrand("ten_tidewell", BY);
+    expect(brand().stops).toEqual([second, { from: "2027-06-28T07:00:00.000Z", to: "2027-06-28T08:00:00.000Z" }]);
+  });
+
+  it("counts a brand marked stopped by hand from its first day, since nobody knows when it was", async () => {
+    seedBrand(db, "ten_harbour", { status: "suspended", createdAt: "2026-03-01T00:00:00.000Z" });
+    await expect(startBrand("ten_harbour", BY)).resolves.toMatchObject({ ok: true });
+    expect(brand("ten_harbour")).toMatchObject({ status: "active", stops: [{ from: "2026-03-01T00:00:00.000Z", to: "2026-12-28T10:00:00.000Z" }] });
+  });
+
   it("is refused once the brand's deletion has begun, even in the moment it is being opened", async () => {
     await stop();
     // It begins after Start again has looked, while that is holding back what is overdue.
@@ -235,9 +283,9 @@ describe("Start again", () => {
 
   it("is the only way back: saving a brand's settings never opens or stops it", async () => {
     await stop();
-    await updateTenantConfig("ten_tidewell", { tenantName: "Tidewell", ...({ status: "active", stoppedAt: "2020-01-01T00:00:00.000Z", deletingAt: "2020-01-01T00:00:00.000Z" } as object) });
+    await updateTenantConfig("ten_tidewell", { tenantName: "Tidewell", ...({ status: "active", stoppedAt: "2020-01-01T00:00:00.000Z", stops: [], deletingAt: "2020-01-01T00:00:00.000Z" } as object) });
     expect(brand()).toMatchObject({ tenantName: "Tidewell", status: "suspended", stoppedAt: "2026-12-28T10:00:00.000Z" });
-    expect(brand()).not.toHaveProperty("deletingAt");
+    for (const field of ["stops", "deletingAt"]) expect(brand()).not.toHaveProperty(field);
     await updateTenantConfig("ten_harbour", { ...({ status: "suspended" } as object) });
     expect(brand("ten_harbour").status).toBe("active");
   });

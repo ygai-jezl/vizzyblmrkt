@@ -121,6 +121,8 @@ export async function setJourneyState(
   const now = new Date().toISOString();
 
   if (action === "pause") {
+    // The other one first: if it fails, the launch still says its emails are on.
+    await pauseOnLifecycleEngine(ctx, campaignId, db);
     await repo.journeys.update(id, { status: "paused", updatedAt: now });
     return { ok: true, status: "paused" };
   }
@@ -154,12 +156,18 @@ export async function setJourneyState(
   return { ok: true, status: "active", enqueued, held, ...(moved ? { moved } : {}), result };
 }
 
+/** Pause a launch's journey on the lifecycle engine with the rest of its emails, so that turning them on turns it on too. */
+async function pauseOnLifecycleEngine(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<void> {
+  const there = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaignId));
+  if (there?.status === "active") await setLifecycleJourneyStatus(ctx, there.id, "paused", { db, withLaunch: true });
+}
+
 /**
  * A launch on the original engine can have a journey on the lifecycle engine too: its rehearsal, or
- * the people finishing there since it was switched back. Archiving the launch, and starting a stopped
- * brand again, pause both, so turning its emails on turns on both. This is that other one, when they
- * were paused together. One whose rehearsal has ended stays off, and so does one somebody paused on
- * its own page.
+ * the people finishing there since it was switched back. Pausing the launch's emails, archiving it,
+ * and starting a stopped brand again, pause both, so turning its emails on turns on both. This is that
+ * other one, when they were paused together. One whose rehearsal has ended stays off, and so does one
+ * somebody paused on its own page.
  */
 async function pausedOnOtherEngine(ctx: TenantContext, campaign: Pick<Campaign, "id" | "waitlistEngine">, db?: FirestoreLike): Promise<LifecycleJourney | null> {
   const other = await forTenant(ctx, db).lifecycleJourneys.getById(waitlistJourneyId(campaign.id));
@@ -207,22 +215,23 @@ async function setMovedLaunchState(
   const now = new Date().toISOString();
 
   if (action === "pause") {
-    if (moved && moved.status === "active") await setLifecycleJourneyStatus(ctx, moved.id, "paused", { db, withLaunch: true });
     if (original?.status === "active") await repo.journeys.update(original.id, { status: "paused", updatedAt: now });
+    await pauseOnLifecycleEngine(ctx, campaignId, db);
     return { ok: true, status: "paused" };
   }
 
-  let movedRelease: WaitlistReleaseSummary | undefined;
-  if (moved && moved.publishedVersion && moved.status !== "active") {
-    const r = await setLifecycleJourneyStatus(ctx, moved.id, "active", { db });
-    if (r.ok) movedRelease = r.value.released;
-  }
+  // The original first: a moved launch says its emails are on once its newer journey is, so where this fails it can be pressed again.
   let held: ReleaseSummary | undefined;
   if (original?.status === "paused" && !original.retiredAt) {
     const overdue = await endLongOverdueSteps(ctx, original, { db });
     await repo.journeys.update(original.id, { status: "active", keepsPlaces: null, updatedAt: now });
     held = await releaseHeldJourneySteps(ctx, { ...original, status: "active" }, { db });
     held.expired += overdue;
+  }
+  let movedRelease: WaitlistReleaseSummary | undefined;
+  if (moved && moved.publishedVersion && moved.status !== "active") {
+    const r = await setLifecycleJourneyStatus(ctx, moved.id, "active", { db });
+    if (r.ok) movedRelease = r.value.released;
   }
   const result = await processEmailJobs(ctx, 25, db);
   return { ok: true, status: "active", enqueued: 0, ...(held ? { held } : {}), ...(movedRelease ? { moved: movedRelease } : {}), result };

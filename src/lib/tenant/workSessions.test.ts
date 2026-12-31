@@ -523,6 +523,33 @@ describe("with its organisation", () => {
     expect(await getWorkSession(OTHER_ORG, s.id, "us", stores)).toMatchObject({ taskIds: [mine.id] });
   });
 
+  it.each([
+    ["in another organisation", { organisationId: "org_ten_third" }],
+    ["another brand's", { brandId: "ten_other" }],
+  ])("a brand move leaves a session that is %s by the time it gets to it", async (_what, now) => {
+    const s = await started();
+    us.onBeforeCommit = () => us.collection(WORK_SESSIONS).doc(s.id).update(now) as Promise<void>;
+    expect(await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, new Set())).toEqual({ sessions: 0, notes: 0 });
+    expect(us.raw(WORK_SESSIONS, s.id)).toMatchObject({ organisationId: ORG, ...now });
+  });
+
+  it("a brand move leaves what the brand has in an organisation it isn't leaving", async () => {
+    const elsewhere = aSession({ keyId: NINA_KEY, organisationId: "org_ten_third", brandId: LUMEN_US });
+    us.seed(WORK_SESSIONS, elsewhere.id, { ...elsewhere });
+    us.seed(WORK_SESSION_NOTES, "n1", { ...aNote(elsewhere, { n: 1 }) });
+    expect(await repointBrandSessions(us, LUMEN_US, ORG, OTHER_ORG, new Set())).toEqual({ sessions: 0, notes: 0 });
+    expect([us.raw(WORK_SESSIONS, elsewhere.id), us.raw(WORK_SESSION_NOTES, "n1")].map((x) => x?.organisationId)).toEqual(["org_ten_third", "org_ten_third"]);
+  });
+
+  it("a brand move unlinks a closed session that stays too, and ends nothing of it a second time", async () => {
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const sam = linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), mine);
+    await save({ ...sam, state: "closed", closed: { by: { kind: "person", id: "uid_sam" }, at: T_SESSION, why: "person" } });
+    await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
+    expect(eu.raw(WORK_SESSIONS, sam.id)).toMatchObject({ state: "closed", taskIds: [], streams: [] });
+    expect(us.dump(WORK_LOG).filter((x) => x.kind === "entry")).toEqual([]);
+  });
+
   it("a brand move unlinks a session that stays from a task that moved, and its workstream ends before the task's rows move", async () => {
     const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
     const sam = await save(linkedTo(await started({ keyId: SAM_KEY, brandId: LUMEN_EU, region: "eu", userId: "uid_sam", agentSessionId: agentId(2) }), mine));
@@ -539,5 +566,18 @@ describe("with its organisation", () => {
     // Run again: the session is no longer linked, so no second row.
     await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, stores, MOVED_AT);
     expect(us.dump(WORK_LOG).filter((x) => x.kind === "entry" && x.sessionId === sam.id)).toHaveLength(2);
+  });
+
+  it("a brand move isn't stopped by a session that stays and doesn't read, or by a region that doesn't answer: those keep their links, and it says so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { task: mine } = await createWorkTask(aTask(), aWrite(), stores);
+    const sams = (region: Region, n: number) => started({ keyId: SAM_KEY, brandId: LUMEN_EU, region, userId: "uid_sam", agentSessionId: agentId(n) }).then((s) => save(linkedTo(s, mine)));
+    const [odd, fine, away] = [await sams("eu", 2), await sams("eu", 3), await sams("asia", 4)];
+    eu.raw(WORK_SESSIONS, odd.id)!.state = "a state from a newer version";
+    const partly = { ...stores, regionDb: by(eu, us, failingFirestore(asia, { collections: [WORK_SESSIONS] })) };
+    expect(await repointBrandWork({ tenantId: LUMEN_US, region: "us" }, ORG, OTHER_ORG, NINA, partly, MOVED_AT)).toMatchObject({ tasks: 1 });
+    expect([eu.raw(WORK_SESSIONS, odd.id), eu.raw(WORK_SESSIONS, fine.id), asia.raw(WORK_SESSIONS, away.id)].map((s) => s?.taskIds)).toEqual([[mine.id], [], [mine.id]]);
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([`[work] ${odd.id} in eu keeps its links to tasks that left ${ORG}:`, `[work] every session in asia keeps its links to tasks that left ${ORG}:`]);
+    warn.mockRestore();
   });
 });

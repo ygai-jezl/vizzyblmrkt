@@ -777,6 +777,20 @@ export const EmailStyleSuggestionSchema = z.object({
 });
 export type EmailStyleSuggestion = z.infer<typeof EmailStyleSuggestionSchema>;
 
+/**
+ * The organisations a brand left whose Work for it still has to be looked through (src/lib/tenant/workMoves.ts):
+ * each with when it left, and when the scheduled run looks next. Written in the move's own transaction.
+ */
+export const WorkLeftSchema = z.object({
+  from: z.array(z.object({ organisationId: z.string().min(1).max(160), at: z.string().max(40) })).min(1),
+  nextAt: z.string().max(40),
+});
+export type WorkLeft = z.infer<typeof WorkLeftSchema>;
+
+/** A time a brand was stopped, from when to when it was started again (ISO). */
+export const BrandStopSchema = z.object({ from: z.string().max(40), to: z.string().max(40) });
+export type BrandStop = z.infer<typeof BrandStopSchema>;
+
 export const TenantSchema = z.object({
   id: z.string(),
   tenantName: z.string(),
@@ -796,6 +810,12 @@ export const TenantSchema = z.object({
    * setBrandStopped (src/lib/tenant/control.ts) alone; deleting a brand waits a day from it.
    */
   stoppedAt: z.string().max(40).optional().catch(undefined),
+  /**
+   * When it was stopped and started again lately, the newest last. What its app sent then was refused,
+   * so no figure is offered of a month with one in it (src/lib/metrics/productTotals.ts). Written by
+   * setBrandStopped alone.
+   */
+  stops: z.array(BrandStopSchema).optional().catch(undefined),
   /**
    * When its deletion began (ISO), if one did. From then on it can only be deleted, never started
    * again: part of it may be gone. Written by beginBrandDeletion (src/lib/tenant/brandDeletion.ts).
@@ -820,6 +840,8 @@ export const TenantSchema = z.object({
    * Unset or damaged means no plan, which means open (src/lib/plans/catalog.ts activePlanOf).
    */
   orgPlan: PlanIdSchema.optional().catch(undefined),
+  /** What a move may have left behind. Gone once the scheduled run has looked. Damaged reads as none. */
+  workLeft: WorkLeftSchema.optional().catch(undefined),
   /** Firebase Auth UID of the primary creator. */
   ownerId: z.string(),
   /** Per-tenant MailChimp / email-provider config + BYO feature gate. */

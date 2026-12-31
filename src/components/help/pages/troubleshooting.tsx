@@ -68,7 +68,8 @@ export default function TroubleshootingHelp({
         <li>Turn your journeys on again.</li>
         <li>
           Have your app send everyone once more. A journey for new users then takes in whoever signed up meanwhile, unless it is
-          longer ago than <strong>Ignore events older than (hours)</strong> in the journey&apos;s settings.
+          longer ago than <strong>Ignore events older than (hours)</strong> or <strong>Stop after (days)</strong> in the
+          journey&apos;s settings.
         </li>
       </Steps>
       <P>
@@ -249,7 +250,10 @@ export default function TroubleshootingHelp({
       <H2 id="nobody-joins">Nobody joins my journey</H2>
       <UL>
         <li>
-          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>.
+          <strong>Not published, or paused.</strong> Press <strong>Publish</strong>, or <strong>Resume</strong>. While a live
+          journey is paused, its page says who can still join then. Whoever finishes the journey before it meanwhile, or does
+          what starts it, isn&apos;t taken in later: add them under <strong>Enrol someone now</strong> on its{" "}
+          <strong>People</strong> tab once it is on.
         </li>
         <li>
           <strong>Test mode.</strong> Only listed test users join. Add them on the <strong>Delivery</strong> tab, or switch to
@@ -257,7 +261,9 @@ export default function TroubleshootingHelp({
         </li>
         <li>
           <strong>Signed up too long ago.</strong> It only takes people who signed up in the last 72 hours. Raise{" "}
-          <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up to 720.
+          <strong>Ignore events older than (hours)</strong> on its <strong>Settings</strong> tab, up to 720, and{" "}
+          <strong>Stop after (days)</strong> too if that is shorter. For people who have signed up already, publish that and
+          press <strong>Pause</strong>: its page then says who can still join when you press <strong>Resume</strong>.
         </li>
         <li>
           <strong>Already been through it.</strong> Each person joins a sign-up journey once.

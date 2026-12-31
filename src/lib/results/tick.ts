@@ -46,9 +46,10 @@ const HOUR_MS = 3_600_000;
 export const MAX_WAITS = 2;
 /**
  * Waiting won't change these: a connection never comes back once it is gone, what an app sends from now on
- * isn't in a week that is over, and money in no one currency can't be added up.
+ * isn't in a week that is over, money in no one currency can't be added up, and what came while the brand
+ * was stopped was never kept.
  */
-const FOR_GOOD: readonly MissingWhy[] = ["gone", "never_sent", "currency"];
+const FOR_GOOD: readonly MissingWhy[] = ["gone", "never_sent", "currency", "brand_stopped"];
 
 export const isResultTick = (nowMs: number): boolean => Math.floor(nowMs / TICK_MS) % EVERY === OFFSET;
 

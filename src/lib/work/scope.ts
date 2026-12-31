@@ -249,12 +249,14 @@ export function brandIn(scope: WorkScope, id: string | null | undefined): WorkBr
 }
 
 /**
- * Whether the person sees what is for this brand, or for the whole business (null): all of it but a
- * stopped brand's in the organisation view, the session brand's in the brand view. Everything Work
- * shows asks here: a task, a line of the Log, a draft, a suggestion.
+ * Whether the person sees what is for this brand, or for the whole business (null). An owner sees all of it but
+ * a stopped brand's. Everybody else sees their own brand's, and the whole business's where theirs is the only
+ * brand: never what a brand that has left still has here, which is on its way to where that brand is
+ * (src/lib/tenant/workMoves.ts). Everything Work shows asks here: a task, a line of the Log, a draft, a
+ * suggestion.
  */
-export function seesBrand(scope: Pick<WorkScope, "view" | "stoppedBrandIds"> & { session: Pick<WorkBrand, "id"> }, brandId: string | null): boolean {
-  if (scope.view === "brand") return brandId === scope.session.id;
+export function seesBrand(scope: Pick<WorkScope, "view" | "oneBrand" | "owner" | "stoppedBrandIds"> & { session: Pick<WorkBrand, "id"> }, brandId: string | null): boolean {
+  if (scope.view === "brand" || (scope.oneBrand && !scope.owner)) return brandId === scope.session.id || (brandId === null && scope.oneBrand);
   return brandId === null || !scope.stoppedBrandIds.includes(brandId);
 }
 

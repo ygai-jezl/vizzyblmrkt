@@ -117,6 +117,8 @@ export {
   ORGANISATION_CHANGES,
   organisationIdFor,
   getOrganisation,
+  isNamedByABrand,
+  organisationIsEmpty,
   organisationMembership,
   listOrganisations,
   organisationsOwnedBy,
@@ -125,6 +127,13 @@ export {
   makeOrganisationToLeaveFor,
   moveBrandToNewOrganisation,
   reusableOrganisationId,
+  HOLD_MS,
+  holdOrganisationId,
+  hasOrganisationHold,
+  dropOrganisationHold,
+  WORK_LOOK_AFTER_MS,
+  listBrandsWithWorkLeft,
+  putOffWorkLeft,
   setOrganisationPlan,
   setOrganisationName,
   setOrganisationWorkTranscripts,
@@ -138,6 +147,7 @@ export {
   hasDrift,
 } from "./organisations";
 export type { AttachGuards, DriftBrand, EnsureOrganisationOptions, EnsureOrganisationResult, OrganisationConnectionChangeKind, OrganisationDrift, SetPlanResult } from "./organisations";
+export { bringWorkAlong, countWorkToGiveBack, giveWorkBack, WORK_MOVE_RETRY_MS, WorkStaysError, type WorkBrought } from "./workMoves";
 export { countLiveLaunches } from "./liveLaunches";
 export {
   appendPatternVersion,
@@ -373,12 +383,14 @@ export {
   listWorkTasks,
   listWorkChecks,
   countWorkTasks,
+  hasWholeBusinessTasks,
   listWorkLog,
   listTaskLog,
   listTaskDecisions,
   countWorkLog,
   eraseOrganisationWork,
   repointBrandWork,
+  WorkMoveCutShortError,
   countBrandWork,
   reposOfWork,
   sendAfterTasks,
@@ -401,6 +413,7 @@ export {
   pageWorkTasksForDeliverySeed,
 } from "./work";
 export type {
+  StillMine,
   WorkStores,
   WorkWrite,
   WorkWriteOpts,

@@ -1,6 +1,6 @@
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
-import { BRANDS_COPY } from "@/components/admin/connectors/words";
+import { BRANDS_COPY, WORK_COMING_LATER } from "@/components/admin/connectors/words";
 import { isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -91,7 +91,12 @@ export default function OrganisationBrandsHelp({ sharing = isConnectorsSharingEn
           </li>
         ) : null}
       </UL>
-      <P>Moving a brand never removes anyone from its team, or anything it made.</P>
+      <P>
+        Moving a brand never removes anyone from its team, or anything it made. Its tasks in Work go with it. Tasks for the
+        whole business stay with the organisation it leaves. When that leaves it with no brands, nobody can open those tasks
+        any more, and they may be deleted when the brand is moved out again. To keep one, add it as a new task before you
+        bring the brand in.
+      </P>
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -107,6 +112,8 @@ export default function OrganisationBrandsHelp({ sharing = isConnectorsSharingEn
           [BRANDS_COPY.alone, "Nothing to move: the brand has an organisation of its own already."],
           [BRANDS_COPY.changed, "Someone moved the brand meanwhile. Reload the page and look again."],
           [BRANDS_COPY.busy, "Nothing changed. Try again in a minute."],
+          [BRANDS_COPY.moving, "Someone else is moving the brand, or you pressed twice. Reload the page in a few minutes to see where it is now."],
+          [WORK_COMING_LATER, "The brand has moved, and YouGrow takes the rest of its tasks in Work along by itself. If some are still missing a few hours later, ask whoever runs your copy of YouGrow."],
         ]}
       />
 

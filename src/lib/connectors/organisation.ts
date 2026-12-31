@@ -2,13 +2,17 @@ import { clearRetroHome } from "@/lib/tenant/loopLane";
 import {
   changeOrganisationConnection,
   disconnectOrganisationConnectionRecord,
+  dropOrganisationHold,
   endPart,
   eraseOrganisationWork,
   forTenant,
   getOrganisationConnection,
+  giveWorkBack,
+  hasOrganisationHold,
+  holdOrganisationId,
   isRateLimited,
   listOrganisationConnections,
-  organisationMembership,
+  organisationIsEmpty,
   pageRegionOrganisationConnections,
   provisionedRegions,
   removePartEntry,
@@ -16,6 +20,7 @@ import {
   REPAIR_AFTER_MS,
   type BrandRef,
   type SourceRef,
+  type StillMine,
   type TenantContext,
   type TranscriptStores,
   type WorkStores,
@@ -239,15 +244,13 @@ export async function endBrandParts(brand: BrandRef, opts: { fromOrganisationId?
 }
 
 /**
- * Disconnect, in every region, the connected connections of an organisation that is gone or lists
- * no brands any more: nobody is left for their parts to serve, and a later claimant of the id must
- * never inherit them. An organisation that still lists brands keeps its connections. Returns how
- * many were disconnected. A read error throws, so nothing is decided on it.
+ * Disconnect, in every region, the connected connections of an organisation that nobody is in any
+ * more: nobody is left for their parts to serve, and a later claimant of the id must never inherit
+ * them. An organisation that still lists brands, or that a brand's record still names, keeps its
+ * connections. Returns how many were disconnected. A read error throws, so nothing is decided on it.
  */
 export async function disconnectEmptiedOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<number> {
-  const control = deps.controlDb ?? deps.db;
-  const m = control ? await organisationMembership(organisationId, control) : await organisationMembership(organisationId);
-  if (m.exists && m.brandIds.length > 0) return 0;
+  if (!(await organisationIsEmpty(organisationId, deps.controlDb ?? deps.db))) return 0;
   // Its connections only: the organisation's Work stays (its whole business tasks and their log)
   // until the id is taken up again, so a move that empties it never erases what the team wrote.
   return disconnectEveryConnection(organisationId, by, deps);
@@ -270,19 +273,48 @@ export function workStoresOf(deps: OrganisationActionDeps): WorkStores {
 }
 
 /**
- * Before an empty organisation id is taken up again (move-brand --to new, Move out, the backfill,
- * a new brand), disconnect every connected connection kept under it in any region, so the new
- * owners never inherit a sign in or an address, and erase the Work left under it (its tasks, its
- * log and its task counter, in every region; ADR-0020), so they never inherit a task either. The
- * weekly retro's home (learning loops step 6) is cleared too when it names that id, so the retro
- * never writes into the new owners' Work. Whatever any switch says. A region that can't be read or
- * erased throws, so the id is not taken up. Returns how many connections were disconnected.
+ * Clear what is kept under an organisation's id: disconnect every connected connection under it in any
+ * region, so nobody who has the id later inherits a sign in or an address, and erase the Work left under
+ * it (its tasks, its log and its task counter, in every region; ADR-0020), so they never inherit a task
+ * either. First, what a move that stopped part way left there for a brand that is somewhere else now goes
+ * to where that brand is, and while some of it can't, nothing is erased (giveWorkBack, WorkStaysError).
+ * The weekly retro's home (learning loops step 6) is cleared too when it names that id, so the retro never
+ * writes into the new owners' Work. Whatever any switch says. A region that can't be read or erased
+ * throws. `still` throws when the id isn't the caller's any more. `enough` says when to stop taking Work
+ * to where it belongs (WorkMoveCutShortError, with nothing erased). Returns how many connections were
+ * disconnected. The deletion of a brand calls it for an organisation nobody can join; anyone else goes
+ * through clearOrganisationIdForReuse.
  */
-export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}): Promise<number> {
+export async function clearOrganisation(organisationId: string, by: string, deps: OrganisationActionDeps = {}, still?: StillMine, enough?: () => boolean): Promise<number> {
   const n = await disconnectEveryConnection(organisationId, by, deps);
-  await eraseOrganisationWork(organisationId, by, workStoresOf(deps));
+  await giveWorkBack(organisationId, by, workStoresOf(deps), enough);
+  await eraseOrganisationWork(organisationId, by, workStoresOf(deps), still);
+  await still?.();
   await clearRetroHome("brand_moved", (deps.now ?? new Date()).toISOString(), workStoresOf(deps).controlDb, { organisationId });
   return n;
+}
+
+/**
+ * Before an empty organisation id is taken up again (move-brand --to new, Move out, the backfill,
+ * a new brand), clear it, one taker at a time: a second would erase what the first had just brought
+ * there. Answers how many connections were disconnected and the hold to take the id up with
+ * (moveBrandToNewOrganisation, ensureBrandOrganisation), or null when somebody else is clearing it just
+ * now, or is in it by now. It throws when the id can't be cleared, so it is not taken up, or not before
+ * `enough` says to stop.
+ */
+export async function clearOrganisationIdForReuse(organisationId: string, by: string, deps: OrganisationActionDeps = {}, enough?: () => boolean): Promise<{ hold: string; disconnected: number } | null> {
+  const db = deps.controlDb ?? deps.db;
+  const hold = await holdOrganisationId(organisationId, db);
+  if (!hold) return null;
+  const still = async () => {
+    if (!(await hasOrganisationHold(organisationId, hold, db))) throw new Error(`somebody else has taken ${organisationId} meanwhile`);
+  };
+  try {
+    return { hold, disconnected: await clearOrganisation(organisationId, by, deps, still, enough) };
+  } catch (err) {
+    await dropOrganisationHold(organisationId, hold, db).catch(() => {});
+    throw err;
+  }
 }
 
 // --- Housekeeping --------------------------------------------------------------------------------
@@ -384,7 +416,7 @@ export function sweepStart(nowMs: number): string {
 /**
  * The lane's sweep over every region's connected organisation connections (equality on status,
  * ordered by id, a page at a time, from a starting id that moves on each run and wraps round):
- * those whose organisation is gone or lists no brands are disconnected (which also catches moves an
+ * those whose organisation nobody is in any more are disconnected (which also catches moves an
  * older build made), and the parts a give, change or take back left half done are repaired, on
  * positive evidence only. Whatever any switch says; a region or an organisation that can't be read
  * is left for the next run.
@@ -393,20 +425,18 @@ export async function sweepOrganisationConnections(opts: { deadlineMs: number; c
   const clock = opts.clock ?? Date.now;
   const minLeft = opts.minLeftMs ?? 0;
   const result: SweepResult = { disconnected: 0, repaired: 0 };
-  const control = deps.controlDb ?? deps.db;
-  const memberships = new Map<string, Promise<{ exists: boolean; brandIds: string[] }>>();
-  const membership = (id: string) => {
-    let hit = memberships.get(id);
+  const known = new Map<string, Promise<boolean>>();
+  const isEmpty = (id: string) => {
+    let hit = known.get(id);
     if (!hit) {
-      hit = control ? organisationMembership(id, control) : organisationMembership(id);
-      memberships.set(id, hit);
+      hit = organisationIsEmpty(id, deps.controlDb ?? deps.db);
+      known.set(id, hit);
     }
     return hit;
   };
   const visit = async (c: OrganisationConnection) => {
     try {
-      const m = await membership(c.organisationId);
-      if (!m.exists || m.brandIds.length === 0) {
+      if (await isEmpty(c.organisationId)) {
         // Nobody asked for this disconnect, so it never revokes (see disconnectOrganisationConnection).
         if ((await disconnectOrganisationConnection(refOf(c), "system", { ...deps, now: new Date(clock()), deadlineMs: Date.now() + (opts.deadlineMs - clock()) })).disconnected) result.disconnected += 1;
         return;

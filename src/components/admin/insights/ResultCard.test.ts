@@ -229,6 +229,12 @@ describe("a week with no number", () => {
     expect(said.join(" ")).not.toMatch(/Came from it|can't trace|doesn't say which link|None traced|didn't see anyone come|too few|Where there's no number|People who/);
   });
 
+  it("has nowhere to send anybody when the brand was stopped, as nothing can put that right", () => {
+    const markup = html({ change: null }, { value: null, traced: null, missing: { tool: "YouGrow", why: "brand_stopped", since: null, href: null, at: MISSING.at }, items: [] });
+    expect(lines(markup).join(" ")).toContain("Your brand was stopped for some of that week, so a count would be too low.");
+    expect(markup).not.toContain(W.checkTool);
+  });
+
   it("is also said of the newest week, over the one that is in", () => {
     const next = { state: "waiting" as const, from: "2026-11-16", to: "2026-11-22", missing: { ...MISSING, at: "2026-11-25T09:00:00.000Z" }, again: "2026-11-26" };
     expect(read({ next })[2]).toBe("The week of 16 to 22 November isn't in yet. When we looked on 25 November, we couldn't read Stripe. It hadn't worked since 9 November. We'll look again on Thursday 26 November.");

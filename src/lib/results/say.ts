@@ -113,6 +113,8 @@ export function missingInWords(missing: WeekMissing & { at?: string }, timeZone:
       return `${tool} gave amounts in more than one currency, or in none, so they can't be added up.`;
     case "partial":
       return `${tool} answered, but not with every day of the week.`;
+    case "brand_stopped":
+      return "Your brand was stopped for some of that week, so a count would be too low.";
   }
 }
 

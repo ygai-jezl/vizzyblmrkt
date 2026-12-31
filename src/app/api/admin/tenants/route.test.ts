@@ -21,7 +21,7 @@ vi.mock("@/lib/tenant", async () => {
   return { ...tenant, isStoppedBrand, TenantIsolationError: errors.TenantIsolationError };
 });
 // An empty org_<id> taken up again has its organisation connections disconnected first (Connectors 3).
-const orgConnections = vi.hoisted(() => ({ clearOrganisationIdForReuse: vi.fn(async () => 0) }));
+const orgConnections = vi.hoisted(() => ({ clearOrganisationIdForReuse: vi.fn(async () => ({ hold: "hold_1", disconnected: 0 }) as { hold: string; disconnected: number } | null) }));
 vi.mock("@/lib/connectors/organisation", () => orgConnections);
 
 const { POST } = await import("./route");
@@ -38,6 +38,7 @@ const req = (b: unknown = body) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  tenant.reusableOrganisationId.mockResolvedValue(null);
   vi.stubEnv("PLANS_ENABLED", "");
   vi.stubEnv("PLANS_NEW_ORGANISATION_PLAN", "");
   session.getAdminContext.mockResolvedValue(admin);
@@ -99,6 +100,17 @@ describe("POST /api/admin/tenants", () => {
     expect(tenant.attachBrandToOrganisation).not.toHaveBeenCalled();
   });
 
+  it("never clears the first organisation of a brand of theirs that is in another by now", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    tenant.createTenant.mockRejectedValueOnce(new TenantIsolationError("tenant ten_acme already exists"));
+    tenant.getTenantById.mockResolvedValueOnce({ id: "ten_acme", ownerId: "usr_creator", organisationId: "org_ten_group" });
+    tenant.reusableOrganisationId.mockResolvedValue("org_ten_acme");
+    expect((await POST(req())).status).toBe(201);
+    expect(tenant.addTenantMember).toHaveBeenCalledWith("usr_creator", "ten_acme", "admin");
+    expect(orgConnections.clearOrganisationIdForReuse).not.toHaveBeenCalled();
+    expect(tenant.ensureBrandOrganisation).not.toHaveBeenCalled();
+  });
+
   it("409s when the name belongs to someone else's brand, with no organisation", async () => {
     vi.stubEnv("PLANS_ENABLED", "true");
     tenant.createTenant.mockRejectedValueOnce(new TenantIsolationError("tenant ten_acme already exists"));
@@ -142,5 +154,18 @@ describe("POST /api/admin/tenants", () => {
     expect(tenant.reusableOrganisationId).toHaveBeenLastCalledWith("ten_acme");
     expect(orgConnections.clearOrganisationIdForReuse).toHaveBeenCalledWith("org_ten_acme", "usr_creator");
     expect(orgConnections.clearOrganisationIdForReuse.mock.invocationCallOrder[0]!).toBeLessThan(tenant.ensureBrandOrganisation.mock.invocationCallOrder.at(-1)!);
+    // Taken up under the hold it was cleared under.
+    expect(tenant.ensureBrandOrganisation).toHaveBeenLastCalledWith("ten_acme", expect.objectContaining({ hold: "hold_1" }));
+  });
+
+  it("leaves an empty org_<id> to the request that is at it already, as when the form is sent twice, and still makes the brand", async () => {
+    vi.stubEnv("PLANS_ENABLED", "true");
+    tenant.reusableOrganisationId.mockResolvedValueOnce("org_ten_acme");
+    orgConnections.clearOrganisationIdForReuse.mockResolvedValueOnce(null);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await POST(req())).status).toBe(201);
+    expect(tenant.ensureBrandOrganisation).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith("[admin/tenants] organisation_link_failed", { code: "held" });
+    errors.mockRestore();
   });
 });

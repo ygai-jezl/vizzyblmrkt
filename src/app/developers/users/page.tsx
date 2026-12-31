@@ -2,7 +2,7 @@ import Link from "next/link";
 import { C, Code, Fields, H1, H2, H3, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
 import { V2_LIMITS } from "@/lib/connect/v2/contract";
 import { isDateFactsEnabled } from "@/lib/connect/v2/flags";
-import { isLifecycleDateStartEnabled } from "@/lib/lifecycle/flags";
+import { isLifecycleDateStartEnabled, isLifecycleGoLiveSweepEnabled } from "@/lib/lifecycle/flags";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { ACTIVITY_FACT, QUIET_AFTER_DAYS } from "@/lib/audience/personStage";
@@ -18,6 +18,7 @@ export default function UsersDocs() {
   // Described only where they're switched on, so the docs never promise what this YouGrow doesn't do yet.
   const dateFacts = isDateFactsEnabled();
   const dateStart = isLifecycleDateStartEnabled();
+  const goLiveSweep = isLifecycleGoLiveSweepEnabled();
   const personView = isPersonViewEnabled();
   return (
     <article>
@@ -206,7 +207,9 @@ export const yougrowSignup = functions.auth.user().onCreate(async (user) => {
         We create the person&apos;s profile, and <C>signedUpAt</C> enrols them in every published journey that starts on
         sign-up — as long as they&apos;re inside the journey&apos;s sign-up window (72 hours by default), so importing past
         users won&apos;t email them all. We check on every write, so a retry or a late write still enrols them while
-        they&apos;re inside the window; and when a journey goes live, we enrol everyone still inside it ourselves (see{" "}
+        they&apos;re inside the window
+        {goLiveSweep ? "; and when a journey goes live, or is turned on again after a pause, we enrol everyone still inside it ourselves" : ""}{" "}
+        (see{" "}
         <a className="underline" href="#test-mode">
           test mode
         </a>
@@ -702,11 +705,19 @@ await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u), updatedAt:
         While a journey is in <strong>test</strong> mode, it enrols and emails only its listed test users. Add your team and
         test accounts in the journey&apos;s <strong>Delivery</strong> tab. Everyone else is left out, not held.
       </P>
-      <P>
-        When the journey goes live, or this YouGrow starts sending for real, we enrol everyone whose <C>signedUpAt</C> is
-        still inside the journey&apos;s window. You don&apos;t resend anyone, and nobody outside the window gets a late
-        welcome.
-      </P>
+      {goLiveSweep ? (
+        <P>
+          When the journey goes live, or this YouGrow starts sending for real, we enrol everyone whose <C>signedUpAt</C> is
+          still inside the journey&apos;s window. We do the same when a live journey, or your product, is turned on again after
+          a pause. Past the journey&apos;s daily limit, people join the next day. You don&apos;t resend anyone, and nobody outside
+          the window gets a late welcome.
+        </P>
+      ) : (
+        <P>
+          Once the journey is live, or is turned on again after a pause, send the people who signed up meanwhile again. We enrol
+          everyone whose <C>signedUpAt</C> is still inside the journey&apos;s window, and nobody outside it gets a late welcome.
+        </P>
+      )}
 
       <H2 id="checking">Checking your integration</H2>
       <UL>

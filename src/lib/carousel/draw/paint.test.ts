@@ -142,6 +142,18 @@ describe("a screen on a slide", () => {
     near(picture.at(399, 199), yellow, 6);
   });
 
+  it("is square where it meets the slide's edge, as if it went on behind it", async () => {
+    const image = await screen();
+    const corners = async (runsOff?: { right: boolean; bottom: boolean }) => {
+      const picture = await look(await paintSlide(paper([{ kind: "picture", image, x: 100, y: 20, width: 100, height: 80, radius: 20, ...(runsOff ? { runsOff } : {}) }], { ground: "#000000" }), {}, 1));
+      return [[101, 21], [198, 21], [101, 98], [198, 98]].map(([x, y]) => picture.at(x!, y!).some((v) => v > 40));
+    };
+    expect(await corners()).toEqual([false, false, false, false]);
+    expect(await corners({ right: true, bottom: false })).toEqual([false, true, false, true]);
+    expect(await corners({ right: false, bottom: true })).toEqual([false, false, true, true]);
+    expect(await corners({ right: true, bottom: true })).toEqual([false, true, true, true]);
+  });
+
   it("shows a phone's photo the right way up", async () => {
     // The top half red, kept on its side with a note that says which way up it goes.
     const upright = await sharp({ create: { width: 100, height: 200, channels: 3, background: "#1e3cdc" } })
@@ -169,13 +181,15 @@ describe("a screen on a slide", () => {
 
   it("paints in order, with shadows under everything", async () => {
     const image = await screen();
-    const whole = { kind: "picture", image, x: 50, y: 10, width: 60, height: 60, radius: 0, shadow: true } as const;
+    const whole = { kind: "picture", image, x: 50, y: 10, width: 60, height: 60, radius: 0, shadow: 0.55 } as const;
     const box = (x: number): Mark => ({ kind: "box", x, y: 0, width: 20, height: 100, fill: "#00ffff" });
     const picture = await look(await paintSlide(paper([box(60), whole, box(80)]), {}, 1));
     near(picture.at(65, 20), red, 6); // the box that came first is behind
     near(picture.at(90, 20), [0, 255, 255]); // the one that came after is in front
     near(picture.at(65, 90), [0, 255, 255]); // and so is any box over the shadow
     expect(picture.at(55, 90)[0]).toBeLessThan(245); // which falls below the picture
+    const lighter = await look(await paintSlide(paper([{ ...whole, shadow: 0.2 }]), {}, 1));
+    expect(lighter.at(55, 90)[0]).toBeGreaterThan(picture.at(55, 90)[0]! + 5);
   });
 
   it("rings a part without touching what is inside", async () => {
@@ -205,7 +219,7 @@ describe("soft edges", () => {
 
   it("lets the shadow of a small picture fade right out", async () => {
     const image = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#ff0000" } }).png().toBuffer();
-    const slide = paper([{ kind: "picture", image, x: 150, y: 100, width: 100, height: 20, radius: 0, shadow: true }], { width: 400, height: 400 });
+    const slide = paper([{ kind: "picture", image, x: 150, y: 100, width: 100, height: 20, radius: 0, shadow: 0.55 }], { width: 400, height: 400 });
     const picture = await look(await paintSlide(slide, {}, 1));
     const out = Array.from({ length: 270 }, (_, i) => picture.at(200, 125 + i)[1]!);
     expect(Math.min(...out)).toBeLessThan(240);
@@ -222,6 +236,23 @@ describe("the ground and its boxes", () => {
     near(picture.at(20, 160), [0, 0, 0]); // out of its reach
     near(picture.at(36, 180), [102, 102, 102], 8); // a dot, 18 in and then every 36
     near(picture.at(36, 160), [0, 0, 0]);
+  });
+
+  it("draws a bar round at the top, and striped while it is still being counted", async () => {
+    const bars: Mark[] = [
+      { kind: "bar", x: 20, y: 20, width: 40, height: 80, fill: "#0000ff" },
+      { kind: "bar", x: 80, y: 20, width: 40, height: 80, fill: "#0000ff", stripe: "#ff0000" },
+      { kind: "bar", x: 140, y: 98, width: 40, height: 2, fill: "#0000ff" }, // hardly there, and still whole
+    ];
+    const picture = await look(await paintSlide(paper(bars), {}, 2));
+    near(picture.at(80, 120), [0, 0, 255]);
+    near(picture.at(41, 41), [255, 255, 255]); // its top corner is round
+    near(picture.at(41, 198), [0, 0, 255]); // and its foot isn't
+    const row = Array.from({ length: 76 }, (_, i) => picture.at(162 + i, 120));
+    const share = (color: number[]) => row.filter((p) => p.every((v, i) => Math.abs(v - color[i]!) < 60)).length / row.length;
+    expect(share([255, 0, 0])).toBeGreaterThan(0.3);
+    expect(share([0, 0, 255])).toBeGreaterThan(0.3);
+    near(picture.at(320, 198), [0, 0, 255], 40);
   });
 
   it("draws a box with its line and round corners", async () => {

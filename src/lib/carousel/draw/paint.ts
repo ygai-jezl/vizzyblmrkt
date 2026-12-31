@@ -23,6 +23,8 @@ export type Mark =
   | { kind: "box"; x: number; y: number; width: number; height: number; radius?: number; fill: string; line?: { color: string; width: number } }
   | Picture
   | { kind: "ring"; x: number; y: number; width: number; height: number; color: string }
+  /** One bar of a chart, round at the top. Stripes say it is still being counted. */
+  | { kind: "bar"; x: number; y: number; width: number; height: number; fill: string; stripe?: string }
   | {
       kind: "words";
       /** Which of the slide's fonts, by the name it was handed over with. */
@@ -48,9 +50,12 @@ interface Picture {
   width: number;
   height: number;
   radius: number;
-  shadow?: boolean;
+  /** How dark its shadow is, from 0 to 1. */
+  shadow?: number;
   /** Fades out towards the bottom. */
   fade?: boolean;
+  /** The sides where it meets the slide's edge: square there, as if it went on behind it. */
+  runsOff?: { right: boolean; bottom: boolean };
 }
 
 /** A page 17,000 pixels long at twice its size. Some kinds of file are read whole, at up to 4 bytes a pixel, so more could fill the server's memory. */
@@ -80,6 +85,7 @@ export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>,
       if (glow) layers.push(glow);
       shapes.push(ringLine(mark));
     } else if (mark.kind === "box") shapes.push(box(mark));
+    else if (mark.kind === "bar") shapes.push(bar(mark));
     else if (mark.kind === "words") shapes.push(words(mark, fonts));
   }
   finishShapes();
@@ -133,7 +139,7 @@ function ground(slide: Slide, scale: number): Promise<Buffer> {
       );
     }
     if (m.kind === "picture" && m.shadow) {
-      return `<rect x="${m.x}" y="${m.y + 40}" width="${m.width}" height="${m.height}" rx="${m.radius}" fill="#000" fill-opacity=".55" filter="url(#shadow)"/>`;
+      return `<rect x="${m.x}" y="${m.y + 40}" width="${m.width}" height="${m.height}" rx="${m.radius}" fill="#000" fill-opacity="${m.shadow}" filter="url(#shadow)"/>`;
     }
     return "";
   });
@@ -156,6 +162,17 @@ function dots(slide: Slide, { color: c, opacity }: { color: string; opacity: num
 function box(m: Extract<Mark, { kind: "box" }>): string {
   const line = m.line ? ` stroke="${color(m.line.color)}" stroke-width="${m.line.width}"` : "";
   return `<rect x="${m.x}" y="${m.y}" width="${m.width}" height="${m.height}" rx="${m.radius ?? 0}" fill="${color(m.fill)}"${line}/>`;
+}
+
+function bar({ x, y, width, height, fill, stripe }: Extract<Mark, { kind: "bar" }>): string {
+  const r = Math.min(6, height, width / 2);
+  const shape = `M${x} ${y + height}V${y + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${y + height}Z`;
+  if (!stripe) return `<path fill="${color(fill)}" d="${shape}"/>`;
+  const id = `stripes${color(fill)}${color(stripe)}`.replaceAll("#", "-");
+  return (
+    `<pattern id="${id}" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="${fill}"/><rect width="6" height="12" fill="${stripe}"/></pattern>` +
+    `<path fill="url(#${id})" d="${shape}"/>`
+  );
 }
 
 type Ring = Extract<Mark, { kind: "ring" }>;
@@ -206,10 +223,11 @@ async function picture(m: Picture, slide: Slide, scale: number): Promise<Overlay
   const height = Math.min(full.height, px(slide.height) - top) - from.top;
   if (width <= 0 || height <= 0) return null;
 
+  const round = m.radius * scale;
   const fade = `<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".1" stop-color="#fff"/><stop offset=".95" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
   const mask =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${from.left} ${from.top} ${width} ${height}">${m.fade ? fade : ""}` +
-    `<rect width="${full.width}" height="${full.height}" rx="${m.radius * scale}" fill="${m.fade ? "url(#fade)" : "#fff"}"/></svg>`;
+    `<rect width="${full.width + (m.runsOff?.right ? round : 0)}" height="${full.height + (m.runsOff?.bottom ? round : 0)}" rx="${round}" fill="${m.fade ? "url(#fade)" : "#fff"}"/></svg>`;
   // A phone keeps a photo as its sensor saw it, with a note of which way up it goes.
   const whole = sharp(m.image, { limitInputPixels: MAX_IMAGE_PIXELS, autoOrient: true });
   const input = await (m.cut ? whole.extract(m.cut) : whole)

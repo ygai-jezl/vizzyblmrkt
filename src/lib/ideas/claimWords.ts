@@ -20,12 +20,19 @@ export function standsOf(offer: { proven: ReadonlyArray<{ word: string }> } | nu
   return { names: names.filter((n): n is string => !!n?.trim()), proven: (offer?.proven ?? []).map((c) => c.word) };
 }
 
+/** The claims nothing proves yet, where a prompt lists them. A list of what not to say holds no figures to write from. */
+export const notProvenList = (words: readonly string[]) => `<not_proven>${words.join("; ")}</not_proven>`;
+export const lessNotProven = (text: string) => text.replace(/<not_proven>.*?<\/not_proven>/gs, " ");
+/** What a person typed can't open or close that list, or the block around it. */
+export const lessIdeaTags = (text: string) => text.replace(/<\/?\s*(?:brand_ideas|not_proven)[^>]*>/gi, " ");
+
 const APOSTROPHE = /['‘’ʼ`´′]/;
 const MARK = /\p{M}/u;
 const ACCENTED = /[\p{Script=Latin}\p{Script=Greek}]/u;
 
 /** Text as compared: accents, apostrophes and hidden characters alike, letter by letter, so a match is found again in the text itself. */
 interface Folded {
+  text: string;
   /** With its own capitals, for names. */
   cased: string;
   lower: string;
@@ -52,7 +59,7 @@ function fold(text: string): Folded {
     for (let i = 0; i < plain.length; i++) at.push(start);
   }
   at.push(text.length);
-  return { cased, lower, at };
+  return { text, cased, lower, at };
 }
 
 const plainOf = (word: string) => fold(word.normalize("NFC")).lower.trim();
@@ -85,11 +92,12 @@ const either = (...ways: string[]) => (ways.length > 1 ? `(?:${ways.join("|")})`
 
 /**
  * Bio and eco make the claim in any word they start, "Biomilch" for one, which is how EU law on organic
- * food reads them. These words only look alike: economy, e-commerce, a school in French.
+ * food reads them. These words only look alike: economy, e-commerce, a school in French, "they take"
+ * in Polish.
  */
 const ECO = `nom|s[iy]st|mmer|gra[fp]|cardi|l(?:es?|iers?|ieres?)${NOT_BEFORE}|ut|ul|ss[aeo]|ur[ti]|rc|pe`;
 const LAW: Record<string, string> = {
-  bio: "gra(?:ph|f)|log(?:y|ie|ia|ist)|metr|tech|psy|nic|chem|sphere|hack|tin|pic|rhythm|r[iy]tm|mecha|meca|med|marker",
+  bio: `gra(?:ph|f)|log(?:y|ie|ia|ist)|metr|tech|psy|nic|chem|sphere|hack|tin|pic|rhythm|r[iy]tm|r[ea]${NOT_BEFORE}|ra?c|sc[oi]|diversi|mecha|meca|med|marker`,
   eco: ECO,
   oko: ECO,
   eko: ECO,
@@ -105,7 +113,45 @@ function lawIn(first: string): string | null {
 
 /** Polish and Czech: naturalny, naturalna. */
 const SLAVIC = /(?:czn|ln|nn|wn|ow)y$|[sc]k[iya]$/;
+/** The same word in Russian and Ukrainian: натуральный, натуральное, экологично. */
+const CYRILLIC = /^(\p{Script=Cyrillic}{3,}?)(?:[ыи]й|ой|ая|яя|[оеы]е|ие|[оеь]го|[оеь]му|[ыи]м|[ыи]х|ую|юю|[ыи]ми|ої|ою|ій|(?<=[нвк])[аеіоы])$/u;
+const CYRILLIC_ENDINGS = "(?:[ыи]й|ой|ая|яя|[оеы]е|ие|[оеь]го|[оеь]му|[ыи]м|[ыи]х|ую|юю|[ыи]ми|ої|ою|ій|[аеіоыу])";
 const DOUBLED = /^(.*)([aeou])\2([^aeiou])$/;
+
+/**
+ * The same word without the ending it was typed with: "vegan" for Vegane, "natürlich" for natürlichen,
+ * "local" for locaux. A founder types the claim as their sentence has it, and our AI writes it as its
+ * own does. Each is looked for beside the word itself, so nothing that was found is lost. A short word
+ * is left alone, as what is left of it could be another: "proven" isn't "prov".
+ */
+function baresOf(raw: string): string[] {
+  const found = new Set<string>();
+  const from = (word: string) => {
+    const ways = [
+      /^(.{4,})(?<!s)s$/.exec(word)?.[1],
+      /^(.{3,}[^aeiou])[eoai]$/.exec(word)?.[1],
+      /^(.{4,}[^aeiou])e[nmr]$/.exec(word)?.[1],
+      /^(.{4,}e)e$/.exec(word)?.[1],
+      /^(.{4,}el)l$/.exec(word)?.[1],
+      // Dutch: duurzame is duurzaam.
+      /^.{2,}[^aeiou][aeou][^aeiou]e$/.test(word) ? word.replace(/(.)(.)e$/, "$1$1$2") : null,
+      // French and Portuguese plurals.
+      ...[/^(.{3,}a)(?:ux|is)$/.exec(word)?.[1], /^(.{3,}ve)is$/.exec(word)?.[1]].map((stem) => (stem ? `${stem}l` : null)),
+      // Polish and Czech, back to the form SLAVIC reads.
+      /^.{2,}(?:czn|ln|nn|wn|ow|[sc]k)(?:a|e|i|ie|i?ego|i?ej|[yi]ch|[yi]m)$/.test(word) ? word.replace(/([sc]k)?(?:a|e|i|ie|i?ego|i?ej|[yi]ch|[yi]m)$/, (_, k?: string) => (k ? `${k}i` : "y")) : null,
+    ];
+    for (const bare of ways)
+      if (bare && !found.has(bare)) {
+        found.add(bare);
+        from(bare);
+      }
+  };
+  const word = plainOf(raw);
+  if (/^\p{Script=Latin}+$/u.test(word)) from(word);
+  found.delete(word);
+  return [...found];
+}
+const inEveryForm = (raw: string, forms: (word: string) => string) => either(...new Set([raw, ...baresOf(raw)].map(forms)));
 
 /**
  * A word and the endings that keep it the same word, where a longer one could be another: free and
@@ -119,12 +165,15 @@ function listed(raw: string): string {
   const base = word.slice(0, -1);
   const plain = "(?:e|en|er|em|es|s|est|ly|ty|ness|o|a|i|os|as)?";
   const ways: string[] = [];
-  if (SLAVIC.test(word)) ways.push(`${base}(?:y|i|a|e|ie|ego|iego|ej|iej|ych|ich)`);
+  const cyrillic = CYRILLIC.exec(word);
+  if (cyrillic) ways.push(`${cyrillic[1]}${CYRILLIC_ENDINGS}`);
+  else if (SLAVIC.test(word)) ways.push(`${base}(?:y|i|a|e|ie|ego|iego|ej|iej|ych|ich)`);
   else if (/[^aeiou]y$/.test(word)) ways.push(`${base}(?:y|ies|ier|iest|ily|iness)`);
   else if (/al$/.test(word)) ways.push(`${base}(?:l${plain}|ux|is)`);
   else if (/vel$/.test(word)) ways.push(`${base}(?:l|is)`);
   else if (/e$/.test(word)) ways.push(`${base}(?:e(?:s|r|st|d|ly|ty|ness${/[éÉ]$/.test(raw.normalize("NFC")) ? "|e|es" : ""})?|ity|i)`);
   else if (/[oa]$/.test(word) && base.length > 2) ways.push(`${base}(?:o|a|os|as|i|e|es|en|he|hi)${base.length > 4 ? "?" : ""}`);
+  else if (/[^aeiou]i$/.test(word) && base.length > 2) ways.push(`${base}[ioae]`);
   else ways.push(`${word}${plain}`);
   const doubled = DOUBLED.exec(word);
   if (doubled) ways.push(`${doubled.slice(1).join("")}(?:e|en|er)`);
@@ -142,6 +191,8 @@ function withForms(raw: string): string {
   const stem = word.replace(/ically$/, "ic").replace(/ally$/, "al");
   if ([...stem].length <= 6 && !/^\p{Script=Greek}{5,}$/u.test(stem)) return `${listed(stem === word ? raw : stem)}${NOT_BEFORE}`;
   const ways: string[] = [];
+  const cyrillic = CYRILLIC.exec(stem);
+  if (cyrillic) ways.push(`${cyrillic[1]}${CYRILLIC_ENDINGS}${NOT_BEFORE}`);
   const doubled = DOUBLED.exec(stem);
   if (doubled) ways.push(open(`${doubled.slice(1).join("")}e`));
   if (/al$/.test(stem)) ways.push(`${stem.slice(0, -1)}(?:l[${L}]*|ux|is)`);
@@ -158,7 +209,7 @@ function patternOf(claim: string): RegExp | null {
   const last = parts.at(-1);
   if (!last || !/[\p{L}\p{N}]/u.test(claim)) return null;
   const first = plainOf(parts[0]!);
-  const whole = [...parts.slice(0, -1).map((part) => either(listed(part), ...asTwo(plainOf(part)))), withForms(last)].join(`${GAP}*`);
+  const whole = [...parts.slice(0, -1).map((part) => either(inEveryForm(part, listed), ...asTwo(plainOf(part)))), inEveryForm(last, withForms)].join(`${GAP}*`);
   const law = lawIn(first);
   return new RegExp(`${starts(first)}${law ? either(whole, ofLaw(law)) : whole}`, "gu");
 }
@@ -167,7 +218,32 @@ function patternOf(claim: string): RegExp | null {
 const PLAIN = new Map([
   ["first", /\b(?:be (?:the |one of the |among the )?first|first in line)\b/gu],
   ["best", /\bbest (?:before|wishes)\b/gu],
+  // "Have the chance to", which starts with the letters of organic.
+  ["有机", /有机会/gu],
+  ["有機", /有機[会會]/gu],
 ]);
+
+const markedLetters = (s: string) => s.match(/\p{L}\p{M}*/gu) ?? [];
+/**
+ * Two words may differ by their accents alone. Text often leaves an accent out, so one without still
+ * counts, except in a word so short that it is another word: "sûr" (safe) and "sur" (on). Where both
+ * have one and it isn't the same, they are two words: "sạch" (clean) and "sách" (book) in Vietnamese.
+ */
+function anotherWord(claim: string, found: string): boolean {
+  const [said, there] = [claim, found].map((s) => s.normalize("NFD").toLowerCase());
+  if (MARK.test(said!) && !MARK.test(there!) && !/\P{Script=Latin}/u.test(said!.replace(/\p{M}/gu, "")) && said!.replace(/\p{M}/gu, "").length <= 4 && !lawIn(plainOf(claim))) return true;
+  const [a, b] = [said!, there!].map((s) => s.split(/[^\p{L}\p{M}]+/u).filter(Boolean));
+  const pairs = a!.length === b!.length ? a!.map((w, i) => [w, b![i]!] as const) : [[a!.join(""), b!.join("")] as const];
+  return pairs.some(([x, y]) => {
+    const theirs = markedLetters(y);
+    for (const [i, letter] of markedLetters(x).entries()) {
+      const other = theirs[i];
+      if (!other || [...letter][0] !== [...other][0]) return false;
+      if (MARK.test(letter) && MARK.test(other) && letter !== other) return true;
+    }
+    return false;
+  });
+}
 
 /** Nothing matches it, and it is no letter, so a word beside it still stands on its own. */
 const HIDDEN = "\u0001";
@@ -201,7 +277,8 @@ function placesOf(folded: Folded, word: string, { names = [], proven = [] }: Sta
   return [...left.matchAll(pattern)]
     .map((m) => [m.index, m.index + m[0].length] as const)
     .filter(([from, to]) => !shouted || folded.cased.slice(from, to) === folded.cased.slice(from, to).toUpperCase())
-    .map(([from, to]) => [folded.at[from]!, folded.at[to]!]);
+    .map(([from, to]): [number, number] => [folded.at[from]!, folded.at[to]!])
+    .filter(([from, to]) => !anotherWord(word.trim(), folded.text.slice(from, to)));
 }
 
 /** The words a text says, of those with no proof. */

@@ -30,7 +30,7 @@ import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
 import { isFreshOutline, type FigureEvidence } from "@/lib/content/blog/outlineEvidence";
-import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
+import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, OUTLINE_WITHOUT_IDEAS, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
   PromoNode,
@@ -1048,9 +1048,9 @@ export function ContentCanvas({
           method: "POST",
           headers: { "Content-Type": "application/json" },
         });
-        const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; ideasUnread?: boolean; error?: string };
         if (res.ok && data.outline) setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
-        said = res.ok && data.outline ? OUTLINE_MADE : outlineError(data.error, OUTLINE_NOT_MADE);
+        said = res.ok && data.outline ? (data.ideasUnread ? OUTLINE_WITHOUT_IDEAS : OUTLINE_MADE) : outlineError(data.error, OUTLINE_NOT_MADE);
       }
     } catch {
       said = OUTLINE_NOT_MADE;

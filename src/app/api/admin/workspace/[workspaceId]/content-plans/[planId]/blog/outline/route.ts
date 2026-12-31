@@ -65,9 +65,10 @@ export async function POST(req: Request, { params }: RouteParams) {
 
   const { workspaceId, plan } = got;
   const map = await loadArticleMap(ctx, {}, { ask: askOfPlan(plan) }).catch(() => null);
-  const outline = await makeOutline(ctx, { workspaceId, plan, map });
+  let ideasUnread = false;
+  const outline = await makeOutline(ctx, { workspaceId, plan, map }, { onIdeasUnread: () => (ideasUnread = true) });
   if (!outline || !(await keepOutline(ctx, { workspaceId, planId: plan.id, outline }))) return no("not_made", 502);
-  return NextResponse.json({ outline });
+  return NextResponse.json({ outline, ...(ideasUnread ? { ideasUnread } : {}) });
 }
 
 /** Keep a person's change to the outline: theirs until they make it again. It calls no model. */

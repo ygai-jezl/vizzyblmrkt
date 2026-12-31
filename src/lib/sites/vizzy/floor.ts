@@ -1,5 +1,5 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
-import { claimsSaid, standsOf } from "@/lib/ideas/claimWords";
+import { claimsSaid, standsOf, withoutClaims } from "@/lib/ideas/claimWords";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
@@ -348,8 +348,11 @@ export function numbersIn(text: string): string[] {
 
 /** Everything the sources say, where a number on the page must come from. */
 export function sourceText(s: PageSources): string {
-  const said = s.offer ? [s.offer.what, s.offer.price, ...(s.offer.audience?.words ?? []), ...s.offer.proven.flatMap((c) => [c.word, c.proof])] : [];
-  return [s.idea.name, s.idea.product, s.idea.hypothesis, s.idea.joinWords, ...said, s.brand.name, s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
+  // Less the claims nothing proves yet, as the writer reads them: the 100% of "100% natural" is no number to write.
+  const known = (text: string | null | undefined) => withoutClaims(text ?? "", s.offer?.unproven ?? [], standsOf(s.offer, [s.brand.name]));
+  const said = s.offer ? [known(s.offer.what), known(s.offer.price), ...(s.offer.audience?.words ?? []).map(known), ...s.offer.proven.flatMap((c) => [c.word, c.proof])] : [];
+  const brand = [s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions].map(known);
+  return [s.idea.name, s.idea.product, known(s.idea.hypothesis), known(s.idea.joinWords), ...said, s.brand.name, ...brand, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
 }
 
 /**

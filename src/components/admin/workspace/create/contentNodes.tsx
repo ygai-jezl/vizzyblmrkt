@@ -273,6 +273,7 @@ export function ConditionNode({ data, selected }: NodeProps) {
 export function EmailNode({ data, selected }: NodeProps) {
   const d = data as ContentNodeData;
   const cn = d.cn;
+  const warnings = shortWarnings(cn);
   const busy = d.busy || cn.status === "generating";
   const chip = statusChip(cn, busy);
   return (
@@ -299,9 +300,7 @@ export function EmailNode({ data, selected }: NodeProps) {
       ) : cn.brief ? (
         <p className="mt-1.5 line-clamp-2 text-[11px] italic leading-snug text-neutral-400">{cn.brief}</p>
       ) : null}
-      {cn.warnings.length ? (
-        <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">⚠ {cn.warnings.join(", ")}</div>
-      ) : null}
+      {warnings ? <div className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">⚠ {warnings}</div> : null}
       <button
         type="button"
         onClick={(e) => {

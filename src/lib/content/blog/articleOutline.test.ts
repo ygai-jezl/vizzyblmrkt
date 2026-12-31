@@ -229,10 +229,22 @@ describe("the prompt", () => {
     vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
     vi.stubEnv("IDEA_OFFER_ENABLED", "true");
     const on = await ask(idea(offer));
-    expect(on).toContain("What it is: A list that fills cancelled slots. Nothing proves these claims yet, so never make one or hint at it, in any language: clinically proven. What it costs: £9 a month.");
+    expect(on).toContain("What it is: A list that fills cancelled slots. Nothing proves these claims yet, so never make one or hint at it, in any language: <not_proven>clinically proven</not_proven>. What it costs: £9 a month.");
     expect(on.indexOf("<brand_ideas>")).toBeLessThan(on.indexOf("<material>"));
     expect(await ask(idea())).toBe(off);
     expect(off).not.toMatch(/brand_ideas|£9/);
+    // Made without them, whoever asked is told.
+    const onIdeasUnread = vi.fn();
+    await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) }, { db: idea(offer), onIdeasUnread });
+    expect(onIdeasUnread).not.toHaveBeenCalled();
+    const down = idea(offer);
+    vi.spyOn(down, "collection").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await outlinePrompt(A, { workspaceId: WS, plan: planOf(brief()) }, { db: down, onIdeasUnread })).prompt).not.toContain("brand_ideas");
+    expect(onIdeasUnread).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it("asks each writer's shape: the editorial one's sections and notes, or the standard one's", async () => {

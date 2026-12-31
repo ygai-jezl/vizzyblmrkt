@@ -51,6 +51,30 @@ describe("what a founder's sentence gives", () => {
     // Nothing is left to say, so they say it: a yes never goes out for want of another line.
     expect(what("Dog biscuits if 30 people order a box", { yes_count: 30, yes_words: "people order a box" })).toBeNull();
     expect(what("Dog biscuits at £12", { price: "£12" })).toBe("Dog biscuits at £12");
+    // A price in the middle of what it is takes nothing else with it.
+    const made = "Dog biscuits at £12 a box, made with peas and oats";
+    expect(what(made, { price: "£12 a box", what: "Dog biscuits made with peas and oats" })).toBe(made);
+    expect(what("A £4 a month meal planner, with a shopping list", { price: "£4 a month", what: "A meal planner" })).toBe("A £4 a month meal planner, with a shopping list");
+    // One whose number can't be kept stays out too.
+    expect(what("Dog biscuits, worth it if 50+ people order a box", { yes_count: 50, yes_words: "people order a box" })).toBe("Dog biscuits");
+    expect(what("Dog biscuits, worth it if thirty people order a box", { yes_count: 30, yes_words: "people order a box" })).toBe("Dog biscuits");
+    // Said twice, a yes goes both times.
+    expect(what("Dog biscuits. 30 people order a box. Yes, 30 people order a box!", { yes_count: 30, yes_words: "people order a box" })).toBe("Dog biscuits. Yes");
+  });
+
+  it("reads a sentence in a script that puts no spaces between its words", () => {
+    const zh = "有机奶昔，玻璃瓶装，给咖啡馆，每瓶30元，如果40个人订购就值得做";
+    expect(checkOfferDraft(said({ run: "shop", what: "玻璃瓶装", audience: "咖啡馆", price: "30元", yes_count: 40, yes_words: "个人订购", claims: ["有机"] }), { sentence: zh })).toMatchObject({
+      what: "玻璃瓶装",
+      audience: "咖啡馆",
+      price: "30元",
+      yes: { count: 40, words: "个人订购" },
+      claims: ["有机"],
+    });
+    // Nothing usable for what it is: the sentence, less the part that says the yes.
+    expect(checkOfferDraft(said({ yes_count: 40, yes_words: "个人订购" }), { sentence: zh })!.what).toBe("有机奶昔，玻璃瓶装，给咖啡馆，每瓶30元");
+    const ja = "有機ミルクシェイク、カフェ向け、1本￥600";
+    expect(checkOfferDraft(said({ what: "ミルクシェイク", audience: "カフェ", price: "¥600" }), { sentence: ja })).toMatchObject({ what: "ミルクシェイク", audience: "カフェ", price: "￥600" });
   });
 
   it("starts a line with a capital, and leaves a name as they write it", () => {

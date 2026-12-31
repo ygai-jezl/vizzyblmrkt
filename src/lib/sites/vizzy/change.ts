@@ -1,7 +1,6 @@
 import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
-import { claimsSaid } from "@/lib/ideas/claimWords";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -245,7 +244,8 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const block = BlockSchema.parse(next);
   // Asked to make a claim nothing proves yet, or one the person had typed went as the words around it changed: Vizzy says so.
   const isTitle = kind === "hero";
-  const there = new Set(claimsSaid(currentText(next), sources.offer?.unproven ?? []));
+  // A claim in the idea's own name, up in the heading, is its name and not Vizzy saying it.
+  const there = new Set(unprovenIn(currentText(next), sources, isTitle));
   const leftOut = [...new Set([...unprovenIn(ask, sources, isTitle), ...unprovenIn(currentText(current), sources, isTitle)])].filter((word) => !there.has(word));
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
   if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks, leftOut } };

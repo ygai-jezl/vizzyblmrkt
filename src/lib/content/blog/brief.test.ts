@@ -19,6 +19,7 @@ import {
   usableSources,
   withoutTracking,
 } from "./brief";
+import { ideasBlock, type ToldIdea } from "@/lib/brandContext/ideas";
 import { SAMPLE_BRIEF } from "./testing/sampleArticle";
 import { theirFiguresIn, unsupportedFigures } from "./figures";
 
@@ -157,6 +158,20 @@ describe("research's buying situation in the brief", () => {
     expect(mergeResearch(BlogBriefSchema.parse({}), found, "2026-10-15T10:00:00.000Z").situationId).toBe("sit_aaaaaaaa");
     expect(mergeResearch(BlogBriefSchema.parse({ situationId: null }), found, "2026-10-15T10:00:00.000Z").situationId).toBeNull();
     expect(mergeResearch(BlogBriefSchema.parse({ situationId: "sit_bbbbbbbb" }), found, "2026-10-15T10:00:00.000Z").situationId).toBe("sit_bbbbbbbb");
+  });
+});
+
+describe("a claim nothing proves yet, in the figure check's reference (IDEA_OFFER_ENABLED)", () => {
+  const idea = (unproven: string[]): ToldIdea => ({
+    ...{ id: "soap", name: "Soap", brand: "Fields", launched: true, audience: null },
+    offer: { ...({ price: "£6 a bar", proven: [], audience: null } as unknown as NonNullable<ToldIdea["offer"]>), what: "100% natural soap", unproven },
+  });
+  const figures = (unproven: string[]) =>
+    unsupportedFigures("It is £6 a bar and 100% of buyers like it.", blogReference({ plan: { scope: { spark: "" }, strategy: { subscriberCount: null } }, brief: BlogBriefSchema.parse({}), knowledgeContext: "", proofBlock: ideasBlock([idea(unproven)]) }));
+
+  it("is no source for a number, and the price is", () => {
+    expect(figures(["100% natural"])).toEqual(["100%"]);
+    expect(figures([])).toEqual([]);
   });
 });
 

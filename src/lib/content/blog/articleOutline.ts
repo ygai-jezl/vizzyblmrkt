@@ -71,6 +71,8 @@ export interface OutlineDeps {
   readPlan?: (ctx: TenantContext, deps: { db?: FirestoreLike }) => Promise<{ slots: ReadonlyArray<{ id: string; kind: PageKind }> } | null>;
   /** Whether the brand may plan articles this way (tests inject the answer). */
   canUse?: (ctx: TenantContext) => Promise<boolean>;
+  /** Told when the brand's own ideas couldn't be read, so the outline was made without them. */
+  onIdeasUnread?: () => void;
 }
 
 /** Whether this brand's articles get an outline: the switch, then the grant. A brand that can't be read has none. */
@@ -208,6 +210,7 @@ export async function outlinePrompt(
   const brief = editorial ? focusedBrief(whole, question) : whole;
   const onQuestion = editorial && !isChoosingQuestion(question);
   const [coverage, kind, own, skills, ideas] = await Promise.all([briefCoverage(ctx, brief).catch(() => null), planKind(ctx, brief, deps), figuresForWriting(ctx, { db: deps.db, now: deps.now }), asked, ideasToTell(ctx, deps.db)]);
+  if (!ideas) deps.onIdeasUnread?.();
   const ownIdeas = ideasBlock(ideas);
   const material = numbered(evidenceItems(brief, plan.knowledge.proofAssets ?? [], { press: Boolean(brief.press), notes: editorial, ...(own ? { figures: own.figures.map(withoutMonth) } : {}) }));
   const entities = formatEntities(brief.entities);

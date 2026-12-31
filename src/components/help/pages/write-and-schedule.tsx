@@ -4,7 +4,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
-import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
+import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WITHOUT_IDEAS, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BAR_TITLE } from "@/lib/competitors/barView";
 import {
   isEditModeEnabled,
@@ -1040,7 +1040,10 @@ export default function WriteAndScheduleHelp({
           [POST_GAP_WORDS.post_detail_left_out, "Read the post. It is complete without that sentence."],
           [POST_GAP_WORDS.promo_missing_link, "Read the post before you schedule it, as its job is to send people to the hub."],
           ...(isIdeaOfferEnabled()
-            ? ([[POST_GAP_WORDS.ideas_unread, "Nothing is broken. Read the piece for a price or a claim such as organic, or press Regenerate in a minute."]] as Array<[string, string]>)
+            ? ([
+                [POST_GAP_WORDS.ideas_unread, "Nothing is broken. Read the piece for a price or a claim such as organic, or press Regenerate in a minute."],
+                [OUTLINE_WITHOUT_IDEAS, `Nothing is broken. Press ${OUTLINE_MAKE_AGAIN} in a minute, or read the outline for a price or a claim such as organic.`],
+              ] as Array<[string, string]>)
             : []),
           [
             "Connect LinkedIn in Settings › Connections first",

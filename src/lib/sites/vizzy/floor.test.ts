@@ -495,6 +495,14 @@ describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
     expect(JSON.stringify(r.draft.blocks)).not.toMatch(/organic/i);
   });
 
+  it("doesn't know a number from a claim nothing proves", async () => {
+    const soap = { ...milk, offer: { ...offer, what: "100% natural soap in boxes of 6", unproven: ["100% natural"] } };
+    const lede = async (text: string, from: PageSources) => blockOf((await applyFloor({ ...input(model({ faq: [], proof: [], ...hero({ lede: text }) })), sources: from, fallback: milkFallback }, null)).draft, "hero").lede;
+    expect(await lede("Soap from 100% plants.", soap)).toBe("");
+    expect(await lede("Soap in boxes of 6.", soap)).toBe("Soap in boxes of 6.");
+    expect(await lede("Soap from 100% plants.", { ...soap, offer: { ...soap.offer, unproven: [] } })).toBe("Soap from 100% plants.");
+  });
+
   it("lets the idea's name stand as a title, and only there", async () => {
     const r = await run({ ...hero({ heading: "Organic milkshakes, by the crate" }), waitlist: { heading: "Join Organic milkshakes", line: "We'll write first." } });
     expect(blockOf(r.draft, "hero").heading).toBe("Organic milkshakes, by the crate");

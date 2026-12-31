@@ -83,6 +83,9 @@ describe("the help on saying what an idea is", { timeout: 30_000 }, () => {
     const { POST_GAP_WORDS } = await import("@/lib/content/create/postGapWords");
     expect((await load(true))("write-and-schedule")).toContain(POST_GAP_WORDS.ideas_unread);
     expect((await load(false))("write-and-schedule")).not.toContain(POST_GAP_WORDS.ideas_unread);
+    const { OUTLINE_WITHOUT_IDEAS } = await import("@/lib/content/blog/outlineView");
+    expect((await load(true))("write-and-schedule")).toContain(OUTLINE_WITHOUT_IDEAS);
+    expect((await load(false))("write-and-schedule")).not.toContain(OUTLINE_WITHOUT_IDEAS);
   });
 
   it("needs ideas, as the lines do", async () => {

@@ -155,10 +155,10 @@ describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   /** An idea with "organic" unproven, its page made and, when given, a block the person typed. */
-  async function claimed(typed?: (b: PageDraft["blocks"][number]) => PageDraft["blocks"][number]): Promise<FirestoreLike> {
+  async function claimed(typed?: (b: PageDraft["blocks"][number]) => PageDraft["blocks"][number], name = "Rare plant box"): Promise<FirestoreLike> {
     const fake = new FakeFirestore();
     const claims = [{ word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" }];
-    fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z", idea: { status: "testing", offer: { what: "One rare plant a month", claims } } });
+    fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: name, hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z", idea: { status: "testing", offer: { what: "One rare plant a month", claims } } });
     const db = fake as unknown as FirestoreLike;
     await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
     if (typed) {
@@ -199,6 +199,14 @@ describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
     const { heading, button } = blockOf(await draftOf(db), "hero");
     const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "keep saying they're organic" }, deps(db, gen({ eyebrow: "", heading, lede, button })));
     expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: [] } });
+  });
+
+  it("says so though the idea's own name, in the heading, has the word", async () => {
+    const db = await claimed(undefined, "Organic plant box");
+    const { button } = blockOf(await draftOf(db), "hero");
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "say they're organic" }, deps(db, gen({ eyebrow: "", heading: "Organic plant box", lede: "One rare plant a month.", button })));
+    expect(r).toMatchObject({ ok: true, value: { leftOut: ["organic"] } });
+    expect(blockOf(await draftOf(db), "hero").heading).toBe("Organic plant box");
   });
 
   it("says which word went when the line that held it was changed", async () => {

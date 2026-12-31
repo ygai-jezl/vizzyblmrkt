@@ -95,20 +95,29 @@ export function wordsForPrompt(words: FoundersWords): string {
 
 /** Less the marks around it. A bracket at the end stays with the one that opens it: "£12 (a box)". */
 const trimmed = (s: string) => {
-  const text = oneLine(s).replace(/^[\s,;:.'"‘’“”()]+|[\s,;:.'"‘’“”(]+$/g, "");
-  return text.includes("(") ? text : text.replace(/[\s,;:.'"‘’“”)]+$/g, "");
+  const text = oneLine(s).replace(/^[\s,;:.'"‘’“”()，。、；：]+|[\s,;:.'"‘’“”(，。、；：]+$/g, "");
+  return text.includes("(") ? text : text.replace(/[\s,;:.'"‘’“”)，。、；：]+$/g, "");
 };
 /** A line starts with a capital, but a name written "iPhone" or "eBike" stays as it is. */
 const capital = (s: string) => s.replace(/^\p{Ll}(?!\p{Lu})/u, (c) => c.toUpperCase());
 /** As many of its whole words as a claim has room for: they are still the founder's, and still found. */
 const roomFor = (claim: string) => (claim.length <= OFFER_LIMITS.claimWord ? claim : trimmed(claim.slice(0, OFFER_LIMITS.claimWord + 1).replace(/\s+\S*$/, "")).slice(0, OFFER_LIMITS.claimWord));
 
-/** Some of the founder's words in a row, cut from their line, with what stands on either side. */
-interface Slice {
+/** A word or a few in a row, and where in the founder's line they stand. */
+interface Said {
   text: string;
-  before: string;
-  after: string;
+  from: number;
+  to: number;
 }
+/** Some of the founder's words in a row, cut from their line, with the word on either side. */
+interface Slice extends Said {
+  before?: Said;
+  after?: Said;
+}
+
+/** The words of a line. A script with no spaces has each letter as one, and each full-width mark stands alone. */
+const ONE_WORD = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u30fc\u3001\u3002\uff01-\uff0f\uff1a-\uff20\uffe5]\p{M}*/u;
+const WORDS = new RegExp(`${ONE_WORD.source}|(?:(?!${ONE_WORD.source})\\S)+`, "gu");
 
 /**
  * Everywhere a line says `text`, in the founder's own letters. The model may write "£42" for their
@@ -116,16 +125,18 @@ interface Slice {
  */
 function ownSlices(line: string, text: string): Slice[] {
   const key = quoteKey(text);
-  const words = line.split(" ");
+  const words = [...line.matchAll(WORDS)].map((m): Said => ({ text: m[0], from: m.index, to: m.index + m[0].length }));
   const found: Slice[] = [];
   if (!key) return found;
-  for (let to = 1; to <= words.length; to++) {
+  for (const [last, { to }] of words.entries()) {
     // The latest start is the shortest slice, so no loose mark comes along.
-    for (let from = to - 1; from >= 0; from--) {
-      const here = quoteKey(words.slice(from, to).join(" "));
+    for (let first = last; first >= 0; first--) {
+      const { from } = words[first]!;
+      const own = line.slice(from, to);
+      const here = quoteKey(own);
       if (here.length > key.length) break;
       if (here !== key) continue;
-      found.push({ text: words.slice(from, to).join(" "), before: words[from - 1] ?? "", after: words[to] ?? "" });
+      found.push({ text: own, from, to, before: words[first - 1], after: words[last + 1] });
       break;
     }
   }
@@ -133,11 +144,11 @@ function ownSlices(line: string, text: string): Slice[] {
 }
 
 const CURRENCY = /\p{Sc}/u;
-const signAlone = (word: string) => CURRENCY.test(word) && !quoteKey(word);
+const signAlone = (word?: Said) => (word && CURRENCY.test(word.text) && !quoteKey(word.text) ? word : undefined);
 
 /** The founder's own price, with a sign that stands alone beside it: "12 €", "£ 12". */
 function ownPrice(sentence: string, text: string): string | null {
-  const own = ownSlices(sentence, text).map((s) => [signAlone(s.before) ? s.before : "", s.text, signAlone(s.after) ? s.after : ""].filter(Boolean).join(" "));
+  const own = ownSlices(sentence, text).map((s) => sentence.slice((signAlone(s.before) ?? s).from, (signAlone(s.after) ?? s).to));
   const priced = own.find((p) => CURRENCY.test(p));
   if (priced) return priced;
   // A bare number they gave no currency isn't their price because the answer put a sign on it.
@@ -148,31 +159,44 @@ function ownPrice(sentence: string, text: string): string | null {
 
 const PLAIN_NUMBER = /^(?:\d+|\d{1,3}(?:[.,]\d{3})+)$/;
 
-/** A yes only as they said it: a plain number, "1,200" but never "£1,200" or "2.5", and its words straight after. */
-function ownYes(sentence: string, count: number, text: string): NonNullable<IdeaOffer["yes"]> | null {
-  if (!(count >= 1 && count <= OFFER_LIMITS.yesCount)) return null;
-  const said = ownSlices(sentence, text).find(({ before }) => {
-    const number = before.replace(/^[("'‘“]+/, "");
+/**
+ * A yes only as they said it: a plain number, "1,200" but never "£1,200" or "2.5", and its words
+ * straight after. `words` is what the sentence says of it, given even when its number can't be kept
+ * ("50+", "thirty"), as it stays out of What it is all the same.
+ */
+function ownYes(sentence: string, count: number, text: string): { yes: NonNullable<IdeaOffer["yes"]> | null; words: string | null } {
+  const slices = count >= 1 ? ownSlices(sentence, text) : [];
+  const said = slices.find(({ before }) => {
+    const number = (before?.text ?? "").replace(/^[("'‘“]+/, "");
     return PLAIN_NUMBER.test(number) && Number(number.replace(/[.,]/g, "")) === count;
   });
   const words = trimmed(said?.text ?? "");
-  return words && words.length <= OFFER_LIMITS.yesWords ? { count, words } : null;
+  if (words && words.length <= OFFER_LIMITS.yesWords && count <= OFFER_LIMITS.yesCount) return { yes: { count, words }, words };
+  // One word on its own, after no number, may be any word of theirs.
+  const near = slices.find((s) => /\p{N}/u.test(s.before?.text ?? "") || quoteKey(s.text).includes(" "));
+  return { yes: null, words: near ? trimmed(near.text) : null };
 }
 
+/** What stands between two marks, its own mark included. A comma inside a number is no mark. */
+const PART = /.+?(?:[.,;:!?]+\s+|[，。、；：！？]\s*|$)/gsu;
+
 /**
- * What it is, less the parts of the sentence that say a yes, which stays inside the team, or a price,
- * which has a line of its own. A part is what stands between two marks, so the rest still reads well.
+ * What it is, less the parts of the sentence that say a yes, which stays inside the team, and a part
+ * that is nothing but the price, which has a line of its own. A price in the middle of a part stays,
+ * as the rest of that part says what it is: "Dog biscuits at £12 a box, made with peas".
  */
-function lessTheRest(line: string, yes: OfferDraft["yes"], price: string | null): string {
-  let left = line.split(/(?<=[.,;:!?])\s+/);
-  const without = (said: string) => {
-    let from = 0;
-    const at = left.join(" ").indexOf(said);
-    return at < 0 ? left : left.filter((part) => ((from += part.length + 1), from <= at || from - part.length - 1 >= at + said.length));
+function lessTheRest(line: string, yes: string | null, price: string | null): string {
+  const parts = [...line.matchAll(PART)].map((m) => ({ text: m[0], from: m.index, to: m.index + m[0].length }));
+  const small = line.toLowerCase();
+  const words = yes?.toLowerCase();
+  const saysYes = ({ from, to }: Said) => {
+    for (let at = words ? small.indexOf(words) : -1; words && at >= 0; at = small.indexOf(words, at + 1)) if (from < at + words.length && to > at) return true;
+    return false;
   };
-  if (yes) left = without(yes.words);
-  const unpriced = price ? without(price) : left;
-  return (unpriced.length ? unpriced : left).join(" ");
+  const priced = ` ${quoteKey(price ?? "")} `;
+  const left = parts.filter((p) => !saysYes(p));
+  const unpriced = left.filter(({ text }) => !quoteKey(text) || !priced.includes(` ${quoteKey(text)} `));
+  return (unpriced.length ? unpriced : left).map((p) => p.text).join("");
 }
 
 /**
@@ -203,11 +227,11 @@ export function checkOfferDraft(raw: unknown, words: FoundersWords): OfferDraft 
   const own = (line: string, max: number) => fits((ownSlices(sentence, line)[0] ?? ownSlices(without, line)[0])?.text, max);
   const run = (PROFILE_CHOICES.run as readonly string[]).includes(a.run) ? (a.run as ProfileRun) : null;
   const price = fits(ownPrice(sentence, trimmed(a.price)), OFFER_LIMITS.price);
-  const yes = ownYes(sentence, a.yes_count, trimmed(a.yes_words));
+  const { yes, words: yesWords } = ownYes(sentence, a.yes_count, trimmed(a.yes_words));
   return {
     run,
     // Whatever went wrong with this one, their sentence is what it is.
-    what: fits(lessTheRest(own(a.what, OFFER_LIMITS.what) ?? sentence, yes, price), OFFER_LIMITS.what),
+    what: fits(lessTheRest(own(a.what, OFFER_LIMITS.what) ?? sentence, yesWords, price), OFFER_LIMITS.what),
     audience: own(a.audience, OFFER_LIMITS.audience),
     price,
     yes,

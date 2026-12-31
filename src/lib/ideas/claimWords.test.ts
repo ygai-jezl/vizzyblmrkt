@@ -88,6 +88,35 @@ describe("finding a word that needs proof", () => {
     ["ecológico", "Leche eco"],
     ["eco-friendly", "Eco packaging"],
     ["first", "The first dog café in Leeds"],
+    // The ending is what they typed, and our AI writes the word with another, or with none.
+    ["Vegane", "Unsere Kekse sind vegan"],
+    ["natürlichen", "Natürliche Seife"],
+    ["veganen", "Vegane Kekse"],
+    ["nachhaltiger", "Nachhaltige Mode"],
+    ["Verse", "Elke dag vers bereid"],
+    ["duurzame", "Duurzaam gemaakt"],
+    ["orgánicos", "Leche orgánica"],
+    ["veganos", "Un pastel vegano"],
+    ["naturales", "Jabón natural"],
+    ["naturels", "Savon naturel"],
+    ["naturelles", "Un savon naturel"],
+    ["locaux", "Un produit local"],
+    ["fabriquées en France", "Fabriqué en France"],
+    ["naturali", "Sapone naturale"],
+    ["sani", "Uno spuntino sano"],
+    ["fatti a mano", "Fatto a mano"],
+    ["naturais", "Sabonete natural"],
+    ["sustentáveis", "Moda sustentável"],
+    ["zdrowe", "Zdrowy chleb"],
+    ["wegańskie", "Wegańska czekolada"],
+    ["Натуральный", "Натуральное мыло"],
+    ["органический", "Органическое молоко"],
+    ["органічний", "Органічне молоко"],
+    ["экологичный", "Экологично упаковано"],
+    // An accent left out, in a word long enough to be known without it.
+    ["sạch", "Rau sạch"],
+    ["sûr", "Une veste sûre"],
+    ["有机", "有机牛奶"],
   ])("finds %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word])).toEqual([word]);
   });
@@ -126,6 +155,16 @@ describe("finding a word that needs proof", () => {
     ["constructor", "A box of biscuits"],
     ["biodegradable", "Bio milk"],
     ["biotech", "Bio milk"],
+    ["paleo", "A pale ale"],
+    ["bio", "Ci, którzy biorą udział. Biorę to"],
+    ["bio", "De bioscoop om de hoek"],
+    // Words that differ by an accent alone.
+    ["sạch", "Một cuốn sách hay"],
+    ["tươi", "Trẻ em 3 tuổi"],
+    ["sûr", "Inscrivez-vous sur la liste"],
+    // "Have the chance to", in Chinese.
+    ["有机", "加入名单，有机会率先体验"],
+    ["有機", "有機會率先體驗"],
   ])("doesn't find %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word]).filter((w) => w !== "?")).toEqual([]);
   });

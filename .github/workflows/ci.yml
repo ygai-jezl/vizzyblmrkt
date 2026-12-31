@@ -52,6 +52,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
+      # A deployment gets only the files Next packs for each route, and sharp picks its drawing
+      # engine while it runs, so this draws with the packed files alone.
+      - name: The build packs what drawing a carousel slide needs
+        run: node scripts/check-drawing-packed.mjs
+
   # The n8n node (sdk/n8n) is a package of its own, built and checked with n8n's tools, so none of them
   # is in the app's install. No package's install script runs: those tools work without them.
   n8n-node:

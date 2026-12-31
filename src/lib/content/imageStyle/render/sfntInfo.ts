@@ -15,19 +15,19 @@ export interface FontInfo {
   italic: boolean;
 }
 
-/** Biggest table we'll inflate from a WOFF (a whole font is capped at 5 MB on upload). */
-const MAX_TABLE_BYTES = 20 * 1024 * 1024;
+/** The most we'll inflate from a WOFF, all its tables together (a whole font is capped at 5 MB on upload). */
+const MAX_INFLATED_BYTES = 20 * 1024 * 1024;
 
-type Tables = Map<string, DataView>;
+export type FontTables = Map<string, DataView>;
 
 function tag(v: DataView, at: number): string {
   return String.fromCharCode(v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2), v.getUint8(at + 3));
 }
 
-function sfntTables(v: DataView, start: number): Tables | null {
+function sfntTables(v: DataView, start: number): FontTables | null {
   const numTables = v.getUint16(start + 4);
   if (numTables === 0 || numTables > 200) return null;
-  const tables: Tables = new Map();
+  const tables: FontTables = new Map();
   for (let i = 0; i < numTables; i++) {
     const rec = start + 12 + i * 16;
     const offset = v.getUint32(rec + 8);
@@ -38,16 +38,17 @@ function sfntTables(v: DataView, start: number): Tables | null {
   return tables;
 }
 
-function woffTables(v: DataView): Tables | null {
+function woffTables(v: DataView): FontTables | null {
   const numTables = v.getUint16(12);
   if (numTables === 0 || numTables > 200) return null;
-  const tables: Tables = new Map();
+  const tables: FontTables = new Map();
+  let inflated = 0;
   for (let i = 0; i < numTables; i++) {
     const rec = 44 + i * 20;
     const offset = v.getUint32(rec + 4);
     const compLength = v.getUint32(rec + 8);
     const origLength = v.getUint32(rec + 12);
-    if (offset + compLength > v.byteLength || origLength > MAX_TABLE_BYTES) return null;
+    if (offset + compLength > v.byteLength || (inflated += origLength) > MAX_INFLATED_BYTES) return null;
     const raw = new Uint8Array(v.buffer, v.byteOffset + offset, compLength);
     const data = compLength < origLength ? inflateSync(raw, { maxOutputLength: origLength }) : raw;
     if (data.byteLength !== origLength) return null;
@@ -56,7 +57,8 @@ function woffTables(v: DataView): Tables | null {
   return tables;
 }
 
-function readTables(bytes: Uint8Array): Tables | null {
+/** The file's tables by name. Null for a kind of file this can't read; may throw on a damaged one. */
+export function readTables(bytes: Uint8Array): FontTables | null {
   if (bytes.byteLength < 12) return null;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const sig = tag(v, 0);
@@ -126,8 +128,8 @@ export function fontInfo(bytes: Uint8Array): FontInfo | null {
   }
 }
 
-/** Whether `cp` maps to a real glyph, for the best Unicode cmap subtable (format 12, else 4). */
-function cmapLookup(cmap: DataView): ((cp: number) => boolean) | null {
+/** Which glyph draws `cp`, from the best Unicode cmap subtable (format 12, else 4). 0 when none does. */
+export function glyphLookup(cmap: DataView): ((cp: number) => number) | null {
   const count = cmap.getUint16(2);
   let format4: number | null = null;
   let format12: number | null = null;
@@ -149,10 +151,10 @@ function cmapLookup(cmap: DataView): ((cp: number) => boolean) | null {
       for (let g = 0; g < groups; g++) {
         const rec = at + 16 + g * 12;
         if (cp >= cmap.getUint32(rec) && cp <= cmap.getUint32(rec + 4)) {
-          return cmap.getUint32(rec + 8) + (cp - cmap.getUint32(rec)) !== 0;
+          return cmap.getUint32(rec + 8) + (cp - cmap.getUint32(rec));
         }
       }
-      return false;
+      return 0;
     };
   }
   if (format4 !== null) {
@@ -163,20 +165,21 @@ function cmapLookup(cmap: DataView): ((cp: number) => boolean) | null {
     const deltas = starts + segCount * 2;
     const ranges = deltas + segCount * 2;
     return (cp) => {
-      if (cp > 0xffff) return false;
+      if (cp > 0xffff) return 0;
       for (let s = 0; s < segCount; s++) {
         if (cmap.getUint16(ends + s * 2) < cp) continue;
         const start = cmap.getUint16(starts + s * 2);
-        if (start > cp) return false;
+        if (start > cp) return 0;
         const delta = cmap.getUint16(deltas + s * 2);
         const rangeAt = ranges + s * 2;
         const rangeOffset = cmap.getUint16(rangeAt);
-        if (rangeOffset === 0) return ((cp + delta) & 0xffff) !== 0;
+        if (rangeOffset === 0) return (cp + delta) & 0xffff;
         const glyphAt = rangeAt + rangeOffset + (cp - start) * 2;
-        if (glyphAt + 2 > cmap.byteLength) return false;
-        return cmap.getUint16(glyphAt) !== 0;
+        if (glyphAt + 2 > cmap.byteLength) return 0;
+        const glyph = cmap.getUint16(glyphAt);
+        return glyph === 0 ? 0 : (glyph + delta) & 0xffff;
       }
-      return false;
+      return 0;
     };
   }
   return null;
@@ -190,13 +193,13 @@ export function missingCharacters(bytes: Uint8Array, text: string): string[] | n
   try {
     const cmap = readTables(bytes)?.get("cmap");
     if (!cmap) return null;
-    const has = cmapLookup(cmap);
-    if (!has) return null;
+    const glyphOf = glyphLookup(cmap);
+    if (!glyphOf) return null;
     const missing = new Set<string>();
     for (const ch of text) {
       const cp = ch.codePointAt(0)!;
       if (cp < 0x21 || (cp >= 0x7f && cp < 0xa0) || /\s/.test(ch)) continue;
-      if (!has(cp)) missing.add(ch);
+      if (glyphOf(cp) === 0) missing.add(ch);
     }
     return [...missing];
   } catch {

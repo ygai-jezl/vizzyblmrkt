@@ -35,13 +35,18 @@ describe("the website a founder types", () => {
     "https://wa.me/441632960000",
     "https://www.eventbrite.co.uk/o/fern-lane-1",
     "https://www.airbnb.fr/h/fernlane",
-    "ada.gumroad.com",
+    "https://gumroad.com/fernlane",
+    "https://www.fresha.com/a/fern-lane",
+    "https://www.carrd.co/fernlane",
+    "https://lnk.bio/fernlane",
+    "https://t.me/fernlane",
+    "https://www.threads.com/@fernlane",
   ])("says that %s isn't theirs alone", (typed) => {
     expect(websiteOf(typed)).toEqual({ error: "shared_website" });
   });
 
   // An address of their own, on a site that gives everybody one.
-  it.each(["fernlane.substack.com", "fernlane.myshopify.com", "fernlane.wixsite.com", "fernlane.carrd.co", "fernlane.github.io", "fernlane.lovable.app", "fernlane.notion.site"])("keeps %s, which is", (typed) => {
+  it.each(["fernlane.substack.com", "fernlane.gumroad.com", "fernlane.square.site", "fernlane.myshopify.com", "fernlane.wixsite.com", "fernlane.carrd.co", "fernlane.github.io", "fernlane.lovable.app", "fernlane.notion.site"])("keeps %s, which is", (typed) => {
     expect(websiteOf(typed)).toEqual({ host: typed });
   });
 

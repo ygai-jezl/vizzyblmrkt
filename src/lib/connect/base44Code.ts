@@ -34,14 +34,16 @@ const ORIGIN = "${p.origin}";
 // Base44 keeps times in UTC. YouGrow wants a timezone on each one.
 const utc = (t: string) => (/(Z|[+-]\\d\\d:?\\d\\d)$/.test(t) ? t : \`\${t}Z\`);
 
-// One person's state, as YouGrow keeps it.
-const stateOf = (user: { created_date: string; email: string; full_name?: string }) => ({
+// One person's state, as YouGrow keeps it. Read what else it needs from this app's data here.
+const stateOf = async (user: { created_date: string; email: string; full_name?: string }) => ({
   signedUpAt: utc(user.created_date),
   email: user.email,
   firstName: user.full_name?.split(" ")[0] || null,
   // Only if the app asks for marketing email: "consent" when they ticked it, "none" when they didn't, and left
   // out for anyone who was never asked, so YouGrow keeps an answer it already has.
   // consent: user.marketing_ok == null ? undefined : user.marketing_ok ? "consent" : "none",
+  // Only if they can turn it off later, from an answer of its own: a box left unticked at sign up is a "none" above.
+  // subscribed: user.marketing_off == null ? undefined : !user.marketing_off,
   updatedAt: new Date().toISOString(),
 });`;
 
@@ -63,7 +65,7 @@ export default async function (req: Request): Promise<Response> {
   if (!secret) return Response.json({ error: "${BASE44_SECRET} is not set" }, { status: 500 });
   const yg = new YouGrow({ keyId: KEY_ID, secret, origin: ORIGIN });
   try {
-    await yg.users.update(user.id, stateOf(user));
+    await yg.users.update(user.id, await stateOf(user));
   } catch (err) {
     // Never let YouGrow break sign up or sign in: log it. The next sign in sends it again.
     console.error("YouGrow", err instanceof Error ? err.message : err);
@@ -80,7 +82,7 @@ export function base44FetchCode(): string {
     authorization: \`Basic \${btoa(\`\${KEY_ID}:\${secret}\`)}\`,
     "content-type": "application/json",
   },
-  body: JSON.stringify(stateOf(user)),
+  body: JSON.stringify(await stateOf(user)),
 });
 if (!res.ok) console.error("YouGrow", res.status, await res.text());`;
 }
@@ -93,7 +95,8 @@ export function base44BackfillCode(p: Base44CodeInput): string {
   return `${head(p)}
 
 // Run once, by an admin, to send the people who signed up before the connection. First give stateOf all that
-// ${BASE44_FUNCTION} sends by now: a step left out here reads as not done.
+// ${BASE44_FUNCTION} sends by now: a step left out here reads as not done. The one signed in here is the admin, so
+// read each person's own records with base44.asServiceRole, filtered by their id.
 export default async function (req: Request): Promise<Response> {
   const base44 = createClientFromRequest(req);
   const me = await base44.auth.me().catch(() => null);
@@ -109,7 +112,8 @@ export default async function (req: Request): Promise<Response> {
     const users = await base44.asServiceRole.entities.User.list("created_date", 1000, skip);
     if (!users.length) break;
     // The SDK sends them 100 a call.
-    const result = await yg.users.batch(users.map((u) => ({ userId: u.id, ...stateOf(u) })));
+    const people = await Promise.all(users.map(async (u) => ({ userId: u.id, ...(await stateOf(u)) })));
+    const result = await yg.users.batch(people);
     sent += result.applied;
     failed += result.failed;
     if (users.length < 1000) break;
@@ -126,6 +130,7 @@ export default async function (req: Request): Promise<Response> {
 export function base44DeleteCode(): string {
   return `// Just before the app deletes the account in Base44. An erase can take longer than other calls.
 const yg = new YouGrow({ keyId: KEY_ID, secret, origin: ORIGIN, timeoutMs: 30_000 });
+// personId is whoever is being deleted: the one signed in, or the one an admin chose, never the admin.
 // If this throws, stop there: keep the account and ask them to try again, so no one stays in YouGrow by mistake.
-await yg.users.delete(user.id);`;
+await yg.users.delete(personId);`;
 }

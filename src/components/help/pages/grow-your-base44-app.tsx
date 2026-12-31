@@ -183,8 +183,9 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
 
       <H2 id="update">Update an app you&apos;ve already connected</H2>
       <P>
-        Your app keeps the code Base44&apos;s AI wrote when you connected it. Update it if your app doesn&apos;t ask people about
-        marketing email: an earlier prompt said it didn&apos;t need to, so they may be getting the welcome and nothing after it.
+        Your app keeps the code Base44&apos;s AI wrote when you connected it, and the first prompts got two things wrong. If your app
+        doesn&apos;t ask people about marketing email, they may be getting the welcome and nothing after it. If people can delete their
+        account in it, a call that failed could leave them in YouGrow. Update it if either is true of your app:
       </P>
       <Steps>
         <li>
@@ -194,8 +195,9 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </li>
         <li>When the AI asks whether to add a box for marketing email, say yes to send people more than the welcome.</li>
         <li>
-          When it asks about the people you already have, say yes if your app sends getting started steps, then run it once more. Sending
-          someone again is harmless, and tells YouGrow what they&apos;ve done.
+          When it asks about the people you already have, say yes if your app sends getting started steps, then run it once more. It adds
+          no one twice, and tells YouGrow what they&apos;ve done. If a live journey starts when something like a workspace is created, pause
+          it first.
         </li>
         <li>Publish the app in Base44, then sign in to it with a test account.</li>
       </Steps>

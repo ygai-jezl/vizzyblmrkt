@@ -35,7 +35,7 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
       : []),
     HOW_TO_FOLLOW,
     "",
-    `If this app already sends people to YouGrow, change the code that's there until it matches these steps. Don't build a second copy, and don't ask for the secret again when the Secrets page lists it.`,
+    `If this app already sends people to YouGrow, change the code that's there until it matches these steps. Don't build a second copy. Don't ask for the secret again when the code already uses the key id \`${p.keyId}\` and the Secrets page lists \`${BASE44_SECRET}\`: with any other key id, I need to give you a new one.`,
   );
 
   step(
@@ -70,7 +70,7 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
   step(
     "Consent",
     [
-      "Only if the app asks people whether they want marketing email: keep their answer on the user, in a field with no default, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`, and `subscribed: true` when they turn it back on: call the function as soon as they change it. Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.",
+      "Only if the app asks people whether they want marketing email: keep their answer on the user, in a field with no default, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, keep that in a field of its own and send `subscribed: false`, and `subscribed: true` when they turn it back on: call the function as soon as they change it. Never send `subscribed: false` for a box left unticked at sign up, which would stop the welcome too. Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.",
       "If the app never asks, leave both out and tell me, because people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes. **Ask me** whether to add an unticked box for it where people sign up. If this app uses Base44's own login page, which can't be changed, ask them once on the first screen after they sign in instead. If I say yes, add that and change nothing else there.",
     ],
     `a test account that said yes shows consent in ${lookUp}, by its user id, or I've said I don't want to ask people yet.`,
@@ -103,8 +103,9 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
     "People you already have",
     [
       `**Ask me** before this step. Write \`${BASE44_BACKFILL_FUNCTION}\`${p.docs ? " as the guide shows" : ""}, for me to run once as an admin. It sends everyone with their real sign up date, and with all that \`${BASE44_FUNCTION}\` sends by now${catalog.length ? ": without their steps, YouGrow would ask people to do what they've already done" : ""}. Sign up journeys only enrol people inside their window, so no one gets a late welcome.`,
+      ...(catalog.length ? ["Here the one signed in is me, the admin: read each person's own records with `base44.asServiceRole`, filtered by their id, never mine."] : []),
     ],
-    'it answers `{"sent": …, "failed": 0}`.',
+    `it answers \`{"sent": …, "failed": 0}\`, and someone who joined before shows in ${lookUp} with their email${catalog.length ? " and the steps they've done" : ""}.`,
   );
 
   step(

@@ -99,9 +99,10 @@ export default function Base44Docs() {
       <P>
         Only if the app asks people whether they want marketing email: keep the answer on the user, in a field with no default, and
         send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they didn&apos;t. When
-        someone turns marketing email off later, send <C>subscribed: false</C>, and <C>subscribed: true</C> when they turn it back on:
-        call the function as soon as they change it. Leave <C>consent</C> out for anyone who was never asked, such as people who
-        joined before the app asked: YouGrow keeps the answer it has.
+        someone turns marketing email off later, keep that in a field of its own and send <C>subscribed: false</C>, and{" "}
+        <C>subscribed: true</C> when they turn it back on: call the function as soon as they change it. Never send{" "}
+        <C>subscribed: false</C> for a box left unticked at sign up, which would stop the welcome too. Leave <C>consent</C> out for
+        anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.
       </P>
       <P>
         If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
@@ -136,7 +137,8 @@ export default function Base44Docs() {
       <P>
         Do this last. Its <C>stateOf</C> has to send all that <C>{BASE44_FUNCTION}</C> does by then, with the app&apos;s getting started
         steps and facts: YouGrow takes a step it was never sent as not done, and would ask people to do what they&apos;ve already done.
-        Running it again is harmless.
+        The one signed in here is the admin, so read each person&apos;s own records with <C>base44.asServiceRole</C>, filtered by their
+        id. Running it again adds no one twice. If a live journey starts when something like a workspace is created, pause it first.
       </P>
       <Code title={`${BASE44_BACKFILL_FUNCTION}/entry.ts`}>{base44BackfillCode(code)}</Code>
 

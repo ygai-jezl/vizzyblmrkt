@@ -72,7 +72,9 @@ describe("Grow your Base44 app", () => {
     expect(text).toContain("Someone who hasn't said yes to marketing email gets the welcome and nothing after it");
     const update = text.slice(text.indexOf("## Update an app you've already connected"), text.indexOf("## When your app sends"));
     expect(update).toContain(BASE44_WORDS.copyButton);
+    // Both reasons to: an app that already asks still deletes accounts in the old order.
     expect(update).toContain("they may be getting the welcome and nothing after it");
+    expect(update).toContain("a call that failed could leave them in YouGrow");
     expect(update).toContain("Publish the app in Base44");
     // Deleting an account needs the key, so the code comes out first.
     expect(text).toContain("it erases them in YouGrow first. If that doesn't work, their account stays");

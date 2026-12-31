@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Base44Docs from "@/app/developers/base44/page";
 import { GET as base44Markdown } from "@/app/developers/base44.md/route";
-import { base44BackfillCode, base44FunctionCode } from "@/lib/connect/base44Code";
+import { base44BackfillCode, base44DeleteCode, base44FunctionCode } from "@/lib/connect/base44Code";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { llmsTxt, pageMarkdown } from "./agentDocs";
@@ -82,6 +82,25 @@ describe("Apps built with Base44", () => {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+
+  it("says who gets only the welcome, and what to send for each answer, as the prompt does", () => {
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    const consent = md.slice(md.indexOf("## Consent and opt outs"), md.indexOf("## Deleting an account"));
+    expect(consent).not.toContain("need no consent");
+    expect(consent).toContain("People then get the welcome and nothing after it");
+    expect(consent).toContain("`subscribed: true` when they turn it back on");
+    expect(consent).toContain("Leave `consent` out for anyone who was never asked");
+    expect(consent).toContain("Base44's own login page can't be changed");
+  });
+
+  it("erases before the account goes, and sends the people it already has last", () => {
+    const md = pageMarkdown("base44", "https://app.example.com")!;
+    const deletion = md.slice(md.indexOf("## Deleting an account"), md.indexOf("## People you already have"));
+    expect(deletion).toContain("erase the person in YouGrow first, in the same backend function. If that fails, stop and ask them to try again");
+    for (const line of base44DeleteCode().split("\n")) expect(deletion).toContain(line);
+    expect(deletion).toContain("Before you revoke the product's key, take this code out of the app and publish.");
+    expect(md.slice(md.indexOf("## People you already have"))).toContain("YouGrow takes a step it was never sent as not done");
   });
 
   it("names the key check", () => {

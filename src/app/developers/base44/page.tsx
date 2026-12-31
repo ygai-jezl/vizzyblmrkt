@@ -97,21 +97,46 @@ export default function Base44Docs() {
 
       <H2 id="consent">Consent and opt outs</H2>
       <P>
-        Only if the app asks people whether they want marketing email: keep the answer on the user, and send{" "}
-        <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they didn&apos;t. When
-        someone turns marketing email off later, send <C>subscribed: false</C>. If the app never asks, leave both out: welcome and
-        getting started emails need no consent.
+        Only if the app asks people whether they want marketing email: keep the answer on the user, in a field with no default, and
+        send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they didn&apos;t. When
+        someone turns marketing email off later, send <C>subscribed: false</C>, and <C>subscribed: true</C> when they turn it back on:
+        call the function as soon as they change it. Leave <C>consent</C> out for anyone who was never asked, such as people who
+        joined before the app asked: YouGrow keeps the answer it has.
+      </P>
+      <P>
+        If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
+        starts you with are marketing, and need their yes. To send them the rest, ask with a box where they sign up, unticked to start
+        with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first screen after someone
+        signs in.
       </P>
 
       <H2 id="deletion">Deleting an account</H2>
-      <P>When the app deletes an account, erase the person in YouGrow too, in the same backend function:</P>
+      <P>
+        When the app deletes an account, erase the person in YouGrow first, in the same backend function. If that fails, stop and ask
+        them to try again, so no one stays in YouGrow by mistake. With <C>fetch</C>, an answer that isn&apos;t <C>ok</C> is a failure
+        too. The person is the one signed in, or one an admin of the app is deleting: check which in the function, never from the
+        request alone.
+      </P>
       <Code title="TypeScript">{base44DeleteCode()}</Code>
+      <P>
+        If the app&apos;s own delete then fails, they come back the next time they sign in, without the history YouGrow had. Someone you
+        remove by hand in Base44 stays in YouGrow: erase them there too, on the product&apos;s <strong>Users</strong> tab.
+      </P>
+      <P>
+        Before you revoke the product&apos;s key, take this code out of the app and publish. Without the key the erase fails, so no one
+        could delete their account.
+      </P>
 
       <H2 id="backfill">People you already have</H2>
       <P>
         Run <C>{BASE44_BACKFILL_FUNCTION}</C> once, as an admin, to send the people who signed up before you connected. It sends
         each with their real sign up date, so no one gets a late welcome: sign up journeys only enrol people inside their window.
         The SDK sends them {V2_LIMITS.maxBatch} a call.
+      </P>
+      <P>
+        Do this last. Its <C>stateOf</C> has to send all that <C>{BASE44_FUNCTION}</C> does by then, with the app&apos;s getting started
+        steps and facts: YouGrow takes a step it was never sent as not done, and would ask people to do what they&apos;ve already done.
+        Running it again is harmless.
       </P>
       <Code title={`${BASE44_BACKFILL_FUNCTION}/entry.ts`}>{base44BackfillCode(code)}</Code>
 
@@ -122,7 +147,8 @@ export default function Base44Docs() {
           <strong>Events</strong>, within a minute.
         </li>
         <li>
-          In YouGrow, <strong>Users → Look up</strong> finds it by its Base44 user id, with <C>signedUpAt</C> and <C>email</C>.
+          On the same product, <strong>Users → Look up</strong> finds it by its Base44 user id, with <C>signedUpAt</C> and{" "}
+          <C>email</C>.
         </li>
         <li>
           To check the key alone, a backend function can call <C>await yg.me()</C>. It answers with the product&apos;s name and

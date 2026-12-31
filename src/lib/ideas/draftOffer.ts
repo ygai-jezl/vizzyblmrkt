@@ -157,19 +157,22 @@ function ownPrice(sentence: string, text: string): string | null {
   return !own.length && text && sentence.includes(text) ? text : null;
 }
 
-const PLAIN_NUMBER = /^(?:\d+|\d{1,3}(?:[.,]\d{3})+)$/;
+/** A plain number as they wrote it, or null. */
+function numberOf(word: string): number | null {
+  const number = word.replace(/^[("'‘“]+/, "");
+  return /^(?:\d+|\d{1,3}(?:[.,]\d{3})+)$/.test(number) ? Number(number.replace(/[.,]/g, "")) : null;
+}
 
 /**
  * A yes only as they said it: a plain number, "1,200" but never "£1,200" or "2.5", and its words
  * straight after. `words` is what the sentence says of it, given even when its number can't be kept
  * ("50+", "thirty"), as it stays out of What it is all the same.
  */
-function ownYes(sentence: string, count: number, text: string): { yes: NonNullable<IdeaOffer["yes"]> | null; words: string | null } {
+function ownYes(sentence: string, count: number, answer: string): { yes: NonNullable<IdeaOffer["yes"]> | null; words: string | null } {
+  // The number may come with its words: "30 people order a box".
+  const text = numberOf(answer.split(" ")[0]!) === count ? answer.replace(/^\S+\s*/, "") : answer;
   const slices = count >= 1 ? ownSlices(sentence, text) : [];
-  const said = slices.find(({ before }) => {
-    const number = (before?.text ?? "").replace(/^[("'‘“]+/, "");
-    return PLAIN_NUMBER.test(number) && Number(number.replace(/[.,]/g, "")) === count;
-  });
+  const said = slices.find(({ before }) => numberOf(before?.text ?? "") === count);
   const words = trimmed(said?.text ?? "");
   if (words && words.length <= OFFER_LIMITS.yesWords && count <= OFFER_LIMITS.yesCount) return { yes: { count, words }, words };
   // One word on its own, after no number, may be any word of theirs.
@@ -188,14 +191,14 @@ const PART = /.+?(?:[.,;:!?]+\s+|[，。、；：！？]\s*|$)/gsu;
 function lessTheRest(line: string, yes: string | null, price: string | null): string {
   const parts = [...line.matchAll(PART)].map((m) => ({ text: m[0], from: m.index, to: m.index + m[0].length }));
   const small = line.toLowerCase();
-  const words = yes?.toLowerCase();
-  const saysYes = ({ from, to }: Said) => {
+  const says = (what: string | null, { from, to }: Said) => {
+    const words = what?.toLowerCase();
     for (let at = words ? small.indexOf(words) : -1; words && at >= 0; at = small.indexOf(words, at + 1)) if (from < at + words.length && to > at) return true;
     return false;
   };
   const priced = ` ${quoteKey(price ?? "")} `;
-  const left = parts.filter((p) => !saysYes(p));
-  const unpriced = left.filter(({ text }) => !quoteKey(text) || !priced.includes(` ${quoteKey(text)} `));
+  const left = parts.filter((p) => !says(yes, p));
+  const unpriced = left.filter((p) => !says(price, p) || !priced.includes(` ${quoteKey(p.text)} `));
   return (unpriced.length ? unpriced : left).map((p) => p.text).join("");
 }
 

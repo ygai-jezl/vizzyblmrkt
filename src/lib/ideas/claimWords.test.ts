@@ -117,6 +117,16 @@ describe("finding a word that needs proof", () => {
     ["sạch", "Rau sạch"],
     ["sûr", "Une veste sûre"],
     ["有机", "有机牛奶"],
+    ["certyfikowany", "Certyfikowana bawełna"],
+    ["tradycyjny", "Tradycyjne pierogi"],
+    ["świeży", "Świeże pieczywo"],
+    ["czysty", "Czysta woda"],
+    ["zdrowy", "W zdrowym stylu"],
+    ["эко", "Экологичная упаковка"],
+    ["био", "Биопродукты с фермы"],
+    // What was done to it.
+    ["certified", "With organic certification"],
+    ["recycled", "Recyclable cups"],
   ])("finds %s in: %s", (word, text) => {
     expect(claimsSaid(text, [word])).toEqual([word]);
   });
@@ -156,6 +166,13 @@ describe("finding a word that needs proof", () => {
     ["biodegradable", "Bio milk"],
     ["biotech", "Bio milk"],
     ["paleo", "A pale ale"],
+    ["registered", "Register your interest"],
+    ["imported", "The most important meal"],
+    ["trained", "Training starts in May"],
+    ["insured", "Insurance for your dog"],
+    ["supported", "Support your local farm"],
+    ["эко", "Экономия времени"],
+    ["tasty", "A taste of home"],
     ["bio", "Ci, którzy biorą udział. Biorę to"],
     ["bio", "De bioscoop om de hoek"],
     // Words that differ by an accent alone.
@@ -195,6 +212,11 @@ describe("finding a word that needs proof", () => {
     const proven = { proven: ["organic cotton"] };
     expect(claimsSaid("Shirts in organic cotton", ["organic"], proven)).toEqual([]);
     expect(claimsSaid("Organic-cotton shirts, organic dyes", ["organic"], proven)).toEqual(["organic"]);
+    // A word that EU law reads in any word it starts: the proof is for the one phrase all the same.
+    expect(claimsSaid("Hemden aus Bio-Baumwolle, mit Bio-Farben", ["bio"], { proven: ["Bio-Baumwolle"] })).toEqual(["bio"]);
+    expect(claimsSaid("Hemden aus Bio-Baumwolle", ["bio"], { proven: ["Bio-Baumwolle"] })).toEqual([]);
+    expect(claimsSaid("Eco paint in eco packaging", ["eco"], { proven: ["eco packaging"] })).toEqual(["eco"]);
+    expect(claimsSaid("Eco-friendly paint", ["eco-friendly"], { proven: ["eco"] })).toEqual(["eco-friendly"]);
     // The other way round: proof for the word says nothing of the longer claim.
     expect(claimsSaid("Certified organic oats", ["certified organic"], { proven: ["organic"] })).toEqual(["certified organic"]);
     expect(withoutClaims("Organic cotton shirts, organic dyes", ["organic"], proven)).toBe("Organic cotton shirts, dyes");
@@ -218,6 +240,7 @@ describe("taking the words out of a line our AI reads", () => {
     ["Milk, orgánica y fresca", ["orgánico"], "Milk, y fresca"],
     ["Eco-friendly paint", ["eco-friendly"], "paint"],
     ["Made in the US for us", ["US"], "Made in the for us"],
+    ["Oats in 12 organic 250 gram tins", ["organic"], "Oats in 12, 250 gram tins"],
     ["Σαπούνι βιολογικός καφές", ["βιολογικό"], "Σαπούνι καφές"],
   ])("%s, without %s", (line, words, left) => {
     expect(withoutClaims(line, words)).toBe(left);

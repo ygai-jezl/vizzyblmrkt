@@ -23,7 +23,7 @@ export async function askToRead(body: { sentence: string; name?: string }): Prom
 export async function askToRead(body: { lines: Partial<Record<"what" | "audience" | "price", string>>; name?: string }): Promise<{ claims: string[] } | { error: string }>;
 export async function askToRead(body: object): Promise<{ draft?: OfferDraft; claims?: string[] } | { error: string }> {
   const r = await api<{ draft?: OfferDraft; claims?: string[]; error?: string }>("/api/admin/ideas/draft", { method: "POST", body: JSON.stringify(body) });
-  return r.ok && (r.data.draft || r.data.claims) ? r.data : { error: readErrorText(r.data.error) };
+  return r.ok && (r.data.draft || r.data.claims) ? r.data : { error: readErrorText(r.data.error, "lines" in body) };
 }
 
 /**

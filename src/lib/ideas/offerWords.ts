@@ -92,6 +92,8 @@ export const OFFER_COPY = {
   readHint: "Vizzy sorts your words into five lines, and you change them. It never adds a price or a number you didn't give.",
   byHand: "Fill them in myself",
   notRead: "Vizzy couldn't read that just now. Fill in the lines yourself, or try again.",
+  notLooked: "Vizzy couldn't check these words just now. Try again in a minute.",
+  looksUsed: "Vizzy has read 30 for your brand today, the most in a day. Check them again tomorrow.",
   used: "Vizzy has read 30 for your brand today, the most in a day. Fill in the lines yourself, or try again tomorrow.",
   run: "Closest to",
   runNone: "None of these",
@@ -129,7 +131,9 @@ export function foundText(words: readonly string[]): string {
   return said.length > 1 ? `Saved. ${all} need proof before we write them.` : `Saved. ${all} needs proof before we write it.`;
 }
 
-/** Why Vizzy couldn't read, from the route's error. */
-export function readErrorText(error: unknown): string {
-  return error === "drafts_used" ? OFFER_COPY.used : OFFER_COPY.notRead;
+/** Why Vizzy couldn't read, from the route's error: a sentence to sort, or lines there already to check (`lines`). */
+export function readErrorText(error: unknown, lines = false): string {
+  const used = error === "drafts_used";
+  if (lines) return used ? OFFER_COPY.looksUsed : OFFER_COPY.notLooked;
+  return used ? OFFER_COPY.used : OFFER_COPY.notRead;
 }

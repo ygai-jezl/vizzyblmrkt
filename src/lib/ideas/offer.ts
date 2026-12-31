@@ -140,6 +140,12 @@ export function ideasRun(campaigns: ReadonlyArray<Pick<Campaign, "idea">>): Bran
   return [...said].find((run) => run !== null) ?? (said.size ? "none" : undefined);
 }
 
+/** Whether an idea has said it has no app, so nobody can be invited into one until something is connected. */
+export function hasNoApp(campaign: Pick<Campaign, "idea">): boolean {
+  const run = ideasRun([campaign]);
+  return run !== undefined && run !== "app";
+}
+
 /**
  * What whoever writes for the public is told of an idea's lines. What a yes is, and the steps after
  * the waitlist, are left out on purpose: they stay inside the team. Who it's for comes from

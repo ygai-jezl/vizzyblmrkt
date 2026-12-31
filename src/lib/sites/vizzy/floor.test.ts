@@ -495,6 +495,13 @@ describe("an idea's own lines (IDEA_OFFER_ENABLED)", () => {
     expect(JSON.stringify(r.draft.blocks)).not.toMatch(/organic/i);
   });
 
+  it("keeps two numbers apart where a claim stood between them", async () => {
+    const oats = { ...milk, offer: { ...offer, what: "Oats in 12 organic 250 gram tins" } };
+    const lede = async (text: string) => blockOf((await applyFloor({ ...input(model({ faq: [], proof: [], ...hero({ lede: text }) })), sources: oats, fallback: milkFallback }, null)).draft, "hero").lede;
+    expect(await lede("12 tins of oats, 250 gram each.")).toBe("12 tins of oats, 250 gram each.");
+    expect(await lede("Oats, in 12,250 gram tins.")).toBe("");
+  });
+
   it("doesn't know a number from a claim nothing proves", async () => {
     const soap = { ...milk, offer: { ...offer, what: "100% natural soap in boxes of 6", unproven: ["100% natural"] } };
     const lede = async (text: string, from: PageSources) => blockOf((await applyFloor({ ...input(model({ faq: [], proof: [], ...hero({ lede: text }) })), sources: from, fallback: milkFallback }, null)).draft, "hero").lede;

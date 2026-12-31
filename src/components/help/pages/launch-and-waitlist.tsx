@@ -695,6 +695,7 @@ export default function LaunchAndWaitlistHelp({
           ...(ideaOffer
             ? ([
                 [OFFER_COPY.notRead, "Press the same button again in a minute, or type the lines yourself. What you typed is still there."],
+                [OFFER_COPY.notLooked, "Press Check them now again in a minute. Until it works, make sure yourself that you can prove what the lines say."],
                 [OFFER_COPY.used, "Every admin of your brand shares the 30, and each save of new words uses one, as Vizzy looks for words that need proof. Past the 30 the lines still save, and the card says nobody has checked them."],
                 [OFFER_COPY.unchecked, "The lines or the name changed, and Vizzy hasn't looked at them since. Press Check them now on the Idea card. Until then, make sure yourself that you can prove what the lines say."],
                 [OFFER_COPY.proofBlank, "Type what proves the word, such as who certified you, then save the lines again."],

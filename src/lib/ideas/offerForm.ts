@@ -4,7 +4,7 @@ import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
 import { claimsSaid } from "./claimWords";
 import type { OfferDraft } from "./draftOffer";
 import type { OfferChange } from "./offer";
-import { oneLine } from "./offerWords";
+import { oneLine, startWords } from "./offerWords";
 import { saysAnything, stillSaid, wordsKey } from "./wordsKey";
 
 /**
@@ -76,8 +76,9 @@ export function withClaims(claims: readonly ClaimForm[], found: readonly string[
 
 /** What Vizzy read, put into the form. A line it found nothing for keeps what was typed there. */
 export function withDraft(form: OfferForm, draft: OfferDraft, name: string): OfferForm {
-  // What somebody picked stays, None of these too.
+  // What somebody picked stays, None of these too, and the steps to start with are that one's.
   const run = form.run !== undefined ? form.run : (draft.run ?? undefined);
+  const steps = form.run !== undefined ? startWords(form.run).steps : draft.then;
   const next: OfferForm = {
     ...(run !== undefined ? { run } : {}),
     what: draft.what ?? form.what,
@@ -85,7 +86,7 @@ export function withDraft(form: OfferForm, draft: OfferDraft, name: string): Off
     price: draft.price ?? form.price,
     yesCount: draft.yes ? String(draft.yes.count) : form.yesCount,
     yesWords: draft.yes?.words ?? form.yesWords,
-    then: form.then.some((s) => s.label.trim()) ? form.then : draft.then.map((label) => ({ label })),
+    then: form.then.some((s) => s.label.trim()) ? form.then : steps.map((label) => ({ label })),
     claims: withClaims(form.claims, draft.claims),
     looked: null,
   };

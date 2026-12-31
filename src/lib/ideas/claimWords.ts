@@ -97,6 +97,8 @@ const either = (...ways: string[]) => (ways.length > 1 ? `(?:${ways.join("|")})`
  */
 const ECO = `nom|s[iy]st|mmer|gra[fp]|cardi|l(?:es?|iers?|ieres?)${NOT_BEFORE}|ut|ul|ss[aeo]|ur[ti]|rc|pe`;
 const LAW: Record<string, string> = {
+  эко: "ном|сист",
+  био: "граф|лог(?!ич)|метр|хим|физ|пс|сфер|бак",
   bio: `gra(?:ph|f)|log(?:y|ie|ia|ist)|metr|tech|psy|nic|chem|sphere|hack|tin|pic|rhythm|r[iy]tm|r[ea]${NOT_BEFORE}|ra?c|sc[oi]|diversi|mecha|meca|med|marker`,
   eco: ECO,
   oko: ECO,
@@ -107,12 +109,13 @@ const ofLaw = (key: string) => `${key}(?!${LAW[key]})[${L}]*`;
 /** The one of those a claim makes by its first word: "eco" for eco-friendly, "bio" for biologique. */
 function lawIn(first: string): string | null {
   const key = first.slice(0, 3);
-  if (!LAW[key] || (key === "bio" && first !== "bio" && !/^biolog(?!ie|ia|y)/.test(first))) return null;
+  if (!LAW[key] || (key === "bio" && first !== "bio" && !/^biolog(?!ie|ia|y)/.test(first)) || (key === "био" && first !== "био")) return null;
   return new RegExp(`^${ofLaw(key)}$`, "u").test(first) ? key : null;
 }
 
 /** Polish and Czech: naturalny, naturalna. */
-const SLAVIC = /(?:czn|ln|nn|wn|ow)y$|[sc]k[iya]$/;
+const SLAVIC = /(?:czn|ln|nn|wn|ow|wan|yjn|zyst|iez)y$|[sc]k[iya]$/;
+const SLAVIC_ENDINGS = "(?:y|i|a|e|o|ie|i?ego|i?ej|[yi]ch|[yi]mi?)";
 /** The same word in Russian and Ukrainian: натуральный, натуральное, экологично. */
 const CYRILLIC = /^(\p{Script=Cyrillic}{3,}?)(?:[ыи]й|ой|ая|яя|[оеы]е|ие|[оеь]го|[оеь]му|[ыи]м|[ыи]х|ую|юю|[ыи]ми|ої|ою|ій|(?<=[нвк])[аеіоы])$/u;
 const CYRILLIC_ENDINGS = "(?:[ыи]й|ой|ая|яя|[оеы]е|ие|[оеь]го|[оеь]му|[ыи]м|[ыи]х|ую|юю|[ыи]ми|ої|ою|ій|[аеіоыу])";
@@ -138,7 +141,7 @@ function baresOf(raw: string): string[] {
       // French and Portuguese plurals.
       ...[/^(.{3,}a)(?:ux|is)$/.exec(word)?.[1], /^(.{3,}ve)is$/.exec(word)?.[1]].map((stem) => (stem ? `${stem}l` : null)),
       // Polish and Czech, back to the form SLAVIC reads.
-      /^.{2,}(?:czn|ln|nn|wn|ow|[sc]k)(?:a|e|i|ie|i?ego|i?ej|[yi]ch|[yi]m)$/.test(word) ? word.replace(/([sc]k)?(?:a|e|i|ie|i?ego|i?ej|[yi]ch|[yi]m)$/, (_, k?: string) => (k ? `${k}i` : "y")) : null,
+      new RegExp(`^.{2,}(?:czn|ln|nn|wn|ow|wan|yjn|zyst|iez|[sc]k)${SLAVIC_ENDINGS}$`).test(word) ? word.replace(new RegExp(`([sc]k)?${SLAVIC_ENDINGS}$`), (_, k?: string) => (k ? `${k}i` : "y")) : null,
     ];
     for (const bare of ways)
       if (bare && !found.has(bare)) {
@@ -167,7 +170,7 @@ function listed(raw: string): string {
   const ways: string[] = [];
   const cyrillic = CYRILLIC.exec(word);
   if (cyrillic) ways.push(`${cyrillic[1]}${CYRILLIC_ENDINGS}`);
-  else if (SLAVIC.test(word)) ways.push(`${base}(?:y|i|a|e|ie|ego|iego|ej|iej|ych|ich)`);
+  else if (SLAVIC.test(word)) ways.push(`${base}${SLAVIC_ENDINGS}`);
   else if (/[^aeiou]y$/.test(word)) ways.push(`${base}(?:y|ies|ier|iest|ily|iness)`);
   else if (/al$/.test(word)) ways.push(`${base}(?:l${plain}|ux|is)`);
   else if (/vel$/.test(word)) ways.push(`${base}(?:l|is)`);
@@ -190,6 +193,9 @@ function withForms(raw: string): string {
   if (able) return either(open(`${able[1]}i?l`), ...two);
   const stem = word.replace(/ically$/, "ic").replace(/ally$/, "al");
   if ([...stem].length <= 6 && !/^\p{Script=Greek}{5,}$/u.test(stem)) return `${listed(stem === word ? raw : stem)}${NOT_BEFORE}`;
+  // What was done to it, and never the verb: "registered" isn't "Register your interest", nor "imported" important.
+  const done = /^(.{5,})ed$/.exec(stem);
+  if (done) return either(`${done[1]}(?:ed(?:ly|ness)?|als?|c?ations?|ab(?:le|ly|ility))${NOT_BEFORE}`, ...two);
   const ways: string[] = [];
   const cyrillic = CYRILLIC.exec(stem);
   if (cyrillic) ways.push(`${cyrillic[1]}${CYRILLIC_ENDINGS}${NOT_BEFORE}`);
@@ -199,18 +205,22 @@ function withForms(raw: string): string {
   else if (/vel$/.test(stem)) ways.push(`${stem.slice(0, -1)}(?:l[${L}]*|is)`);
   else if (SLAVIC.test(stem)) ways.push(open(stem.slice(0, -1)));
   else if (/[^aeiou]y$/.test(stem)) ways.push(open(`${stem.slice(0, -1)}[yi]`));
-  else ways.push(open(stem.replace(/^(.{5,})ed$/, "$1").replace(/^(.{5,})[oae]$/, "$1").replace(/^(\p{Script=Greek}{4,}?)(?:οσ|ουσ|ησ|εσ|ων|οι|ου|ο|η|α|ε)$/u, "$1")));
+  else ways.push(open(stem.replace(/^(.{5,})[oae]$/, "$1").replace(/^(\p{Script=Greek}{4,}?)(?:οσ|ουσ|ησ|εσ|ων|οι|ου|ο|η|α|ε)$/u, "$1")));
   return either(...ways, ...two);
 }
 
-/** What finds a word in folded, small letters. Null for one with no letter or number in it. */
-function patternOf(claim: string): RegExp | null {
+/**
+ * What finds a word in folded, small letters. Null for one with no letter or number in it. A phrase
+ * with proof (`itself`) is found as that phrase and no more: proof for Bio-Baumwolle is none for
+ * every word that starts with bio.
+ */
+function patternOf(claim: string, itself = false): RegExp | null {
   const parts = claim.normalize("NFC").split(/[\s\p{Pd}]+/u).filter((part) => plainOf(part));
   const last = parts.at(-1);
   if (!last || !/[\p{L}\p{N}]/u.test(claim)) return null;
   const first = plainOf(parts[0]!);
   const whole = [...parts.slice(0, -1).map((part) => either(inEveryForm(part, listed), ...asTwo(plainOf(part)))), inEveryForm(last, withForms)].join(`${GAP}*`);
-  const law = lawIn(first);
+  const law = itself ? null : lawIn(first);
   return new RegExp(`${starts(first)}${law ? either(whole, ofLaw(law)) : whole}`, "gu");
 }
 
@@ -269,8 +279,9 @@ function placesOf(folded: Folded, word: string, { names = [], proven = [] }: Sta
     left = hide(left, new RegExp(`${starts(n.toLowerCase())}(?:${written})${ends(n.toLowerCase())}`, "gu"), folded.cased);
   }
   for (const phrase of proven) {
-    const whole = patternOf(phrase);
-    if (whole && plainOf(phrase) !== same && plainOf(phrase).match(pattern)) left = hide(left, whole);
+    const whole = patternOf(phrase, true);
+    // Nor does proof for "eco" say anything of "eco-friendly", which holds more than it.
+    if (whole && plainOf(phrase) !== same && plainOf(phrase).match(pattern) && !same.match(whole)) left = hide(left, whole);
   }
   // "CE" and "US" are claims, "ce" and "us" are words.
   const shouted = /^\p{Lu}{2}$/u.test(word.trim());
@@ -302,8 +313,9 @@ export function withoutClaims(text: string, words: readonly string[], stands: St
   let pos = 0;
   for (const [from, to] of cuts) {
     if (from > pos) left += whole.slice(pos, from);
-    left += " ";
     pos = Math.max(pos, to);
+    // Two numbers never become one: "12 organic 250 gram tins".
+    left += /\p{N}\s*$/u.test(left) && /^\s*\p{N}/u.test(whole.slice(pos)) ? ", " : " ";
   }
   return `${left}${whole.slice(pos)}`
     .replace(/\s+/g, " ")

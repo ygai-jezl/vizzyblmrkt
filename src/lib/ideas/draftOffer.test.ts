@@ -58,6 +58,8 @@ describe("what a founder's sentence gives", () => {
     // One whose number can't be kept stays out too.
     expect(what("Dog biscuits, worth it if 50+ people order a box", { yes_count: 50, yes_words: "people order a box" })).toBe("Dog biscuits");
     expect(what("Dog biscuits, worth it if thirty people order a box", { yes_count: 30, yes_words: "people order a box" })).toBe("Dog biscuits");
+    // Words that also sit in the price say what it is, where they aren't the price.
+    expect(what("Coffee, beans and cups, £5 a coffee", { price: "£5 a coffee" })).toBe("Coffee, beans and cups");
     // Said twice, a yes goes both times.
     expect(what("Dog biscuits. 30 people order a box. Yes, 30 people order a box!", { yes_count: 30, yes_words: "people order a box" })).toBe("Dog biscuits. Yes");
   });
@@ -86,6 +88,7 @@ describe("what a founder's sentence gives", () => {
     const words = { sentence: "Dog biscuits at £12 a box, worth it if 1,200 people order a box" };
     const yes = (yes_count: number, yes_words: string) => checkOfferDraft(said({ yes_count, yes_words }), words)!.yes;
     expect(yes(1200, "people order a box")).toEqual({ count: 1200, words: "people order a box" });
+    expect(yes(1200, "1,200 people order a box")).toEqual({ count: 1200, words: "people order a box" });
     expect(yes(30, "people order a box")).toBeNull();
     expect(yes(1200, "people buy it")).toBeNull();
     expect(yes(-1200, "people order a box")).toBeNull();

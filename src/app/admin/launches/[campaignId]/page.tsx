@@ -16,7 +16,7 @@ import { LaunchChecklist } from "@/components/admin/LaunchChecklist";
 import { IdeaCard } from "@/components/admin/ideas/IdeaCard";
 import { readIdeaAudience } from "@/lib/ideas/audience";
 import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { ideasRun } from "@/lib/ideas/offer";
+import { hasNoApp } from "@/lib/ideas/offer";
 import { standInLine } from "@/lib/ideas/words";
 import { loadHandoff } from "@/lib/ideas/handoff";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
@@ -125,8 +125,6 @@ async function loadChecklist(ctx: Awaited<ReturnType<typeof requireAdminContext>
     invitesOn ? loadInviteSetup(ctx, campaignId).catch(() => null) : null,
     invitesOn ? loadFunnel(ctx, { campaignId }).catch(() => null) : null,
   ]);
-  const run = campaign ? ideasRun([campaign]) : undefined;
-  const noApp = run !== undefined && run !== "app";
   return launchChecklist({
     campaignId,
     signups,
@@ -135,7 +133,7 @@ async function loadChecklist(ctx: Awaited<ReturnType<typeof requireAdminContext>
     spotsPerReferral: campaign?.spotsToMoveUponReferral ?? 0,
     newslettersSent: launchEmails(welcome, broadcasts).newsletters.sent,
     // Invites go to an app's own sign-up, so a shop or a festival isn't asked for them until it connects one (IDEA_OFFER_ENABLED).
-    invites: inviteSetup && !(noApp && inviteSetup.lock === "no_product" && !funnel?.invited)
+    invites: inviteSetup && !(campaign && hasNoApp(campaign) && inviteSetup.lock === "no_product" && !funnel?.invited)
       ? {
           lockText: inviteSetup.lock ? inviteLockText(inviteSetup.lock, isIdeaWordsEnabled()) : null,
           invited: funnel?.invited ?? 0,

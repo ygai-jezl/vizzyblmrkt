@@ -134,8 +134,9 @@ describe("what Vizzy read, in the form", () => {
   });
 
   it("keeps what somebody said it is closest to, None of these too", () => {
-    expect(withDraft(typed({ run: "app" }), DRAFT, "").run).toBe("app");
-    expect(withDraft(typed({ run: null }), DRAFT, "").run).toBeNull();
+    expect(withDraft(typed({ run: "app" }), DRAFT, "")).toMatchObject({ run: "app", then: [{ label: "Signed up" }, { label: "Activated" }] });
+    // A festival gets no steps, whatever Vizzy took it for.
+    expect(withDraft(typed({ run: null }), DRAFT, "")).toMatchObject({ run: null, then: [] });
   });
 
   it("an idea nobody has looked at since its words changed starts as not looked at", () => {

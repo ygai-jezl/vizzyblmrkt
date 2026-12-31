@@ -145,7 +145,11 @@ describe("on the idea's card", () => {
     expect(stored.offer).toMatchObject({ what: "Organic milkshakes" });
     expect(text()).toContain(OFFER_COPY.unchecked);
     await press(/Check them now/);
-    expect(text()).toContain(OFFER_COPY.notRead);
+    // The lines are there already, so it never says to fill them in.
+    expect(text()).toContain(OFFER_COPY.notLooked);
+    vizzy = () => Response.json({ error: "drafts_used" }, { status: 429 });
+    await press(/Check them now/);
+    expect(text()).toContain(OFFER_COPY.looksUsed);
     expect(isUnchecked(stored.offer, "Shakes")).toBe(true);
     vizzy = () => Response.json({ ok: true, claims: ["organic"] });
     await press(/Check them now/);

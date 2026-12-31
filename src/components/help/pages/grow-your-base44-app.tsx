@@ -93,7 +93,9 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </li>
         <li>
           <strong>{CW.publish.title}</strong>: publish the app in Base44, then sign in to it with a test account. Once the sign in
-          arrives, the step says <strong>{CW.publish.connectedTitle}</strong>. Press <strong>{CW.done}</strong>.
+          arrives, the step says <strong>{CW.publish.connectedTitle}</strong>. It can say so before you publish, when the function is
+          tried in Base44&apos;s editor. Publish all the same: your live app sends people only after that. Then press{" "}
+          <strong>{CW.done}</strong>.
         </li>
       </Steps>
       <Warning>
@@ -126,9 +128,14 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </li>
       </UL>
       <P>
-        A Base44 product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. Revoke stays on
-        Settings. The same prompt is on the guide whenever you need it again.
+        A Base44 product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. The same prompt is
+        on the guide whenever you need it again.
       </P>
+      <Warning>
+        <strong>Revoke connection</strong> stays on Settings. Before you press it, ask Base44&apos;s AI to take out the code that sends
+        your users to YouGrow and erases them there, then publish. Your app erases people here before it deletes their account, so without
+        the key no one could delete theirs.
+      </Warning>
       {setting ? (
         <P>
           Connected your app before YouGrow asked how it&apos;s built? On the product&apos;s <strong>Settings</strong> tab, choose{" "}
@@ -174,17 +181,48 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </>
       ) : null}
 
+      <H2 id="update">Update an app you&apos;ve already connected</H2>
+      <P>
+        Your app keeps the code Base44&apos;s AI wrote when you connected it, and the first prompts got two things wrong. If your app
+        doesn&apos;t ask people about marketing email, they may be getting the welcome and nothing after it. If people can delete their
+        account in it, a call that failed could leave them in YouGrow. Update it if either is true of your app:
+      </P>
+      <Steps>
+        <li>
+          On your product&apos;s <strong>Integration guide</strong>, press <strong>{W.copyButton}</strong>, and paste the prompt into your
+          app&apos;s AI chat in Base44. It tells the AI to change the code that&apos;s there, and not to build it twice. Your key and
+          secret stay the same.
+        </li>
+        <li>When the AI asks whether to add a box for marketing email, say yes to send people more than the welcome.</li>
+        <li>
+          When it asks about the people you already have, say yes if your app sends getting started steps, then run it once more. It adds
+          no one twice, and tells YouGrow what they&apos;ve done. If a live journey starts when something like a workspace is created, pause
+          it first.
+        </li>
+        <li>Publish the app in Base44, then sign in to it with a test account.</li>
+      </Steps>
+
       <H2 id="when">When your app sends</H2>
       <P>
         Your app calls the function right after someone signs up, and each time they sign in, on every Base44 plan. It only ever
         sends the person who is signed in, so no one can send someone else. Each sign in also catches up a send that failed.
+      </P>
+      <P>
+        Someone who hasn&apos;t said yes to marketing email gets the welcome and nothing after it: the other emails in the journey YouGrow
+        starts you with need that yes. If your app never asks for it, Base44&apos;s AI offers to add an unticked box where people sign up,
+        or on the first screen after they sign in if your app uses Base44&apos;s own login page.
+      </P>
+      <P>
+        When someone deletes their account in your app, it erases them in YouGrow first. If that doesn&apos;t work, their account stays and
+        your app asks them to try again. Someone you remove by hand in Base44 stays in YouGrow: press <strong>Erase</strong> beside them on
+        your product&apos;s <strong>Users</strong> tab.
       </P>
 
       <H2 id="existing">People your app already has</H2>
       <P>
         The prompt asks you before sending them. The AI writes <C>{BASE44_BACKFILL_FUNCTION}</C> for you to run once as an admin. It
         sends each person with their real sign up date, so no one gets a late welcome: sign up journeys only enrol people who signed
-        up inside their window.
+        up inside their window. The steps they&apos;ve already done go with them, so no one is asked to do those again.
       </P>
 
       {waitlist ? (

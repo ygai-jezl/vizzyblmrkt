@@ -1,6 +1,6 @@
 import { API_RULES, catalogLines, HOW_TO_FOLLOW, promptLines } from "./builders/promptParts";
 import type { BuilderPromptInput } from "./builders/types";
-import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET, base44FunctionCode } from "./base44Code";
+import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET, base44DeleteCode, base44FunctionCode } from "./base44Code";
 import { V2_PATHS } from "./v2/contract";
 
 /**
@@ -8,8 +8,9 @@ import { V2_PATHS } from "./v2/contract";
  * in place of the coding agent prompt. Base44's AI writes backend functions and workflows, not a
  * repo's code, so this one is shorter: the secret through a Set secrets request, one function
  * with its code in full, called from the app after sign up and at each sign in, consent, deletion,
- * the people the app already has, then the catalog's steps and facts. The function only ever sends
- * the signed in person, so no workflow or user id: see base44FunctionCode.
+ * the catalog's steps and facts, then the people the app already has, so those are sent with them.
+ * The function only ever sends the signed in person, so no workflow or user id: see base44FunctionCode.
+ * An app connected with an earlier prompt gets this one again, so it says to change what is there.
  *
  * Server side only, and no secrets: only the secret's name and the public key id. The checks are
  * ones the person can see in YouGrow (Events, Users → Look up), since Base44's AI can't call our API
@@ -21,6 +22,7 @@ export type Base44PromptInput = BuilderPromptInput;
 export function buildBase44Prompt(p: Base44PromptInput): string {
   const o = p.origin;
   const user = `${o}${V2_PATHS.user}`;
+  const lookUp = `YouGrow → Products → ${p.productName} → **Users** → Look up`;
   const { push, step, text } = promptLines();
 
   push(
@@ -32,6 +34,8 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
       ? [`Before you write code, read the guide for Base44 apps: ${o}/developers/base44.md. Every field YouGrow takes: ${o}/developers/users.md.`, ""]
       : []),
     HOW_TO_FOLLOW,
+    "",
+    `If this app already sends people to YouGrow, change the code that's there until it matches these steps. Don't build a second copy. Don't ask for the secret again when the code already uses the key id \`${p.keyId}\` and the Secrets page lists \`${BASE44_SECRET}\`: with any other key id, I need to give you a new one.`,
   );
 
   step(
@@ -66,22 +70,24 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
   step(
     "Consent",
     [
-      "Only if the app asks people whether they want marketing email: keep their answer on the user, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`.",
-      "If the app never asks, leave both out. Welcome and getting started emails need no consent.",
+      "Only if the app asks people whether they want marketing email: keep their answer on the user, in a field with no default, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, keep that in a field of its own and send `subscribed: false`, and `subscribed: true` when they turn it back on: call the function as soon as they change it. Never send `subscribed: false` for a box left unticked at sign up, which would stop the welcome too. Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.",
+      "If the app never asks, leave both out and tell me, because people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes. **Ask me** whether to add an unticked box for it where people sign up. If this app uses Base44's own login page, which can't be changed, ask them once on the first screen after they sign in instead. If I say yes, add that and change nothing else there.",
     ],
-    "a test account that said yes shows consent in YouGrow → Users → Look up, by its user id.",
+    `a test account that said yes shows consent in ${lookUp}, by its user id, or I've said I don't want to ask people yet.`,
   );
   step(
     "Deleting an account",
-    [`When the app deletes an account, call \`yg.users.delete(user.id)\` (\`DELETE ${user}\`) in the same backend function, after Base44 has deleted it.`],
-    "a deleted test account is gone from Users → Look up.",
-  );
-  step(
-    "People you already have",
     [
-      `**Ask me** before this step. Write \`${BASE44_BACKFILL_FUNCTION}\` as the guide shows, for me to run once as an admin. It sends everyone with their real sign up date. Sign up journeys only enrol people inside their window, so no one gets a late welcome.`,
+      `When the app deletes an account, erase the person in YouGrow first (\`DELETE ${user}\`), in the backend function that deletes it, with the key id, address and secret as in \`${BASE44_FUNCTION}\`. The person is the one signed in, or one an admin of the app is deleting: check which in the function, never from the request alone.`,
+      "",
+      "```ts",
+      base44DeleteCode(),
+      "```",
+      "",
+      "If it fails, don't delete the account: say it didn't work and to try again, so no one stays in YouGrow by mistake. With `fetch`, an answer that isn't `ok` is a failure too.",
+      "If nothing in this app deletes accounts, build nothing here.",
     ],
-    'it answers `{"sent": …, "failed": 0}`.',
+    `a deleted test account shows as erased in ${lookUp}, or you've told me the app has no account deletion.`,
   );
 
   const catalog = catalogLines(p);
@@ -89,14 +95,23 @@ export function buildBase44Prompt(p: Base44PromptInput): string {
     step(
       "Getting started steps and facts",
       [`Add these to what \`${BASE44_FUNCTION}\` sends, worked out from the app's data, and call it again where each one changes.`, ...catalog],
-      "a test account's steps and facts change in Users → Look up as it uses the app.",
+      `a test account's steps and facts change in ${lookUp} as it uses the app.`,
     );
   }
 
   step(
+    "People you already have",
+    [
+      `**Ask me** before this step. Write \`${BASE44_BACKFILL_FUNCTION}\`${p.docs ? " as the guide shows" : ""}, for me to run once as an admin. It sends everyone with their real sign up date, and with all that \`${BASE44_FUNCTION}\` sends by now${catalog.length ? ": without their steps, YouGrow would ask people to do what they've already done" : ""}. Sign up journeys only enrol people inside their window, so no one gets a late welcome.`,
+      ...(catalog.length ? ["Here the one signed in is me, the admin: read each person's own records with `base44.asServiceRole`, filtered by their id, never mine."] : []),
+    ],
+    `it answers \`{"sent": …, "failed": 0}\`, and someone who joined before shows in ${lookUp} with their email${catalog.length ? " and the steps they've done" : ""}.`,
+  );
+
+  step(
     "Hand off",
     [
-      "Reply with what you built and where, then stop. Tell me to check a test account in YouGrow → Users → Look up, by its user id.",
+      `Reply with what you built and where, then stop. Tell me to publish, since the live app has the secret and the new code only after that, then to sign in to it with a test account and check it in ${lookUp}, by its user id.`,
       "Journeys start in **test** mode, where only people on a journey's test list get email. **Ask me** to add our test accounts there.",
     ],
     "all of that is in your reply.",

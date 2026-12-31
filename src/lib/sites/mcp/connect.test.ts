@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProductConnection } from "@/lib/connect/adminApi";
 import { BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { __resetConnectionCaches } from "@/lib/connect/connectionAuth";
 import type { TenantContext } from "@/lib/tenant/types";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
@@ -132,6 +133,8 @@ describe("get_connect_kit", () => {
     expect(k.prompt).toContain(connection.keyId);
     expect(k.prompt).toContain(BASE44_FUNCTION);
     expect(k.guide).toMatch(/\/developers\/base44\.md$/);
+    // A lost one is made new where a Base44 product's button is, not under Rotate secret on Settings.
+    expect(k.secret).toContain(`with ${BASE44_WORDS.panel.secret.makeNew} on the product's Integration guide`);
     const all = JSON.stringify(k);
     expect(all).not.toContain(secret);
     expect(all).not.toContain(secret.slice(0, 12));

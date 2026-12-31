@@ -30,12 +30,15 @@ export function DashboardChat({ userName, intro = "full" }: { userName?: string;
   return (
     <div className="flex flex-1 flex-col">
       {hasMessages ? (
-        <MessageThread
-          exchange={chat.exchange}
-          isThinking={chat.isThinking}
-          currentThought={chat.currentThought}
-          toolStatus={chat.toolStatus}
-        />
+        // What the keyboard reaches in the chat stops above the box, which stays over it.
+        <div className="[&_*]:scroll-mb-40">
+          <MessageThread
+            exchange={chat.exchange}
+            isThinking={chat.isThinking}
+            currentThought={chat.currentThought}
+            toolStatus={chat.toolStatus}
+          />
+        </div>
       ) : intro === "compact" ? (
         <div className="flex flex-1 flex-col justify-end pb-2 text-center">
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
@@ -53,9 +56,9 @@ export function DashboardChat({ userName, intro = "full" }: { userName?: string;
         </div>
       )}
 
-      <div ref={bottomRef} />
-
-      <div className="sticky bottom-6 z-10 mx-auto w-full max-w-3xl pt-2">
+      {/* It stays over a long chat, so from the middle of the box down to the window's foot the chat is out of
+          sight: the words under the box can be read. The last 24px are a shadow, which never makes a page longer. */}
+      <div className="sticky bottom-6 z-10 mx-auto w-full max-w-3xl pt-2 before:absolute before:inset-x-0 before:bottom-0 before:top-8 before:-z-10 before:bg-shell-page before:shadow-[0_1.5rem_0_0_var(--yg-page)]">
         <ChatPill
           onSubmit={chat.sendMessage}
           isLoading={chat.isLoading}
@@ -66,6 +69,8 @@ export function DashboardChat({ userName, intro = "full" }: { userName?: string;
           Vizzy can make mistakes. Verify important actions before approving.
         </p>
       </div>
+      {/* Below the box, which stays at the foot of the window: an answer then ends above it, not behind it. */}
+      <div ref={bottomRef} className="scroll-mb-6" />
     </div>
   );
 }

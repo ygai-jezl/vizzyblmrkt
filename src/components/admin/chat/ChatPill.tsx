@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject } from "react";
 import { Plus, Mic, ArrowUp } from "lucide-react";
 import { ModelSelector } from "./ModelSelector";
 import { useAutoResizeTextarea } from "./useAutoResizeTextarea";
@@ -17,10 +17,15 @@ interface ChatPillProps {
   isLoading?: boolean;
   mode: ChatMode;
   onModeChange: (mode: ChatMode) => void;
+  /** Keeps the words typed and not sent while the box is away, for whoever takes it away and brings it back. */
+  unsent?: MutableRefObject<string>;
 }
 
-export function ChatPill({ onSubmit, isLoading, mode, onModeChange }: ChatPillProps) {
-  const [prompt, setPrompt] = useState("");
+export function ChatPill({ onSubmit, isLoading, mode, onModeChange, unsent }: ChatPillProps) {
+  const [prompt, setPrompt] = useState(() => unsent?.current ?? "");
+  useEffect(() => {
+    if (unsent) unsent.current = prompt;
+  }, [unsent, prompt]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { resetHeight } = useAutoResizeTextarea(textareaRef, {
     minHeight: 24,

@@ -174,6 +174,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   sitesCanvas?: boolean;
   /** The Ask Vizzy panel can be made wider: drag its edge, split screen, full screen (isVizzyPanelSizesEnabled()). */
   vizzySizes?: boolean;
+  /** The admin portal is laid out for a phone too: the menu, Vizzy and How to open over the page (isPhoneLayoutEnabled()). */
+  phoneLayout?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

@@ -78,3 +78,13 @@ export function isNavIdeasEnabled(): boolean {
 export function isVizzyPanelSizesEnabled(): boolean {
   return process.env.VIZZY_PANEL_SIZES_ENABLED === "true";
 }
+
+/**
+ * The admin portal on a phone: under 768px the page gets the whole width, the sidebar opens over it
+ * from a menu button, and Vizzy and How to open over it too. Needs nav v2. A server switch: the
+ * admin layout reads it and passes it down, so this is never called in the browser. Off, and on a
+ * wider window = as before.
+ */
+export function isPhoneLayoutEnabled(): boolean {
+  return isNavV2Enabled() && process.env.PHONE_LAYOUT_ENABLED === "true";
+}

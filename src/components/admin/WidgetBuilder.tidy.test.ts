@@ -80,6 +80,16 @@ describe("the tidier tab", () => {
     expect(text()).not.toContain("snippet below");
   });
 
+  it.each([true, undefined])("says how referral links work under a sign-up form's code, and never under Check your status, which has no form (tidy: %s)", async (tidy) => {
+    await mount({ tidy });
+    if (!tidy) await click("Full");
+    expect(text()).toContain("Waitlist URL in Settings to the page with this form, and referral links work by themselves");
+    expect(text()).toContain("data-vizzybl-ref");
+    await click("Check status");
+    expect(text()).not.toContain("referral links work");
+    expect(text()).not.toContain("data-vizzybl-ref");
+  });
+
   it("drops Hosted once the idea's page shows at its address, and keeps it before", async () => {
     await mount({ tidy: true, formLook: LOOK });
     expect(buttons()).not.toContain("Hosted");

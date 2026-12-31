@@ -1164,7 +1164,7 @@ export function EmailStyleCard({
         ) : null}
       </div>
 
-      <div className="space-y-2 lg:sticky lg:top-4 lg:self-start">
+      <div className="space-y-2 lg:sticky lg:top-16 lg:self-start">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-medium">Preview</h2>
           <span className={HINT}>
@@ -1182,7 +1182,8 @@ export function EmailStyleCard({
           title={about[shown].title}
           sandbox=""
           srcDoc={previewHtml}
-          className="h-[480px] w-full rounded-md border border-neutral-200 bg-white dark:border-neutral-800"
+          // It stays beside the settings, so in a short window it is short too, and its foot is in view.
+          className="h-[480px] w-full rounded-md border border-neutral-200 bg-white dark:border-neutral-800 lg:h-[clamp(15rem,calc(100vh-17rem),480px)]"
         />
         <p className={HINT}>{about[shown].caption}</p>
         {shown !== "welcome" && previewStyle?.headerImage ? (

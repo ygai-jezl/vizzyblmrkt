@@ -29,7 +29,7 @@ export default function DevelopersLayout({ children }: { children: ReactNode }) 
         </div>
       </header>
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 md:grid-cols-[12rem_1fr]">
-        <nav className="text-sm md:sticky md:top-6 md:self-start" aria-label="Developer docs">
+        <nav className="text-sm md:sticky md:top-6 md:max-h-[calc(100vh-3rem)] md:self-start md:overflow-y-auto" aria-label="Developer docs">
           <ul className="flex flex-wrap gap-x-4 gap-y-1 md:block md:space-y-1">
             {shownDocPages().map((n) => (
               <li key={n.path}>

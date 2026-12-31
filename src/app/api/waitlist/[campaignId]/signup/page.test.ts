@@ -18,7 +18,7 @@ const CAMPAIGN = {
   configurationStyleJson: {},
   hideCounts: false,
 };
-const TENANT = { id: "ten_A", tenantName: "Fernhill Plants", region: "us" };
+const TENANT = { id: "ten_A", tenantName: "Fernhill Plants", region: "us", allowedOrigins: ["https://shop.fernhill.test"] };
 const PAGE_CTX = { tenantId: "ten_A", region: "us", source: "api_key" };
 
 const m = vi.hoisted(() => ({
@@ -154,6 +154,11 @@ describe("a real sign-up from a page", () => {
     // The confirm link is on YouGrow, naming the brand.
     const email = m.sendEmail.mock.calls[0]![0] as { text: string };
     expect(email.text).toContain("https://app.yougrow.test/api/waitlist/spring/verify?token=tok123&t=ten_A");
+  });
+
+  it("keeps the site they came to the page from, never the page before it", async () => {
+    await POST(pageRequest("POST", { email: "maya@example.com", pageUrl: `${ORIGIN}/launch`, referrerUrl: `${ORIGIN}/account/maya@example.com?token=1` }), params);
+    expect(m.createSignup.mock.calls[0]![2]).toEqual({ email: "maya@example.com", referrerUrl: `${ORIGIN}/` });
   });
 
   it("keeps no page address that isn't on the page's own origin", async () => {

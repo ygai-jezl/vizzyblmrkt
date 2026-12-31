@@ -28,6 +28,8 @@ export interface Builder {
    * an app gives itself says nothing.
    */
   signInReturn?: string;
+  /** The site that address is on, which is the builder's alone: no app built there gets a name on it. */
+  signInSite?: string;
   words: BuilderWords;
 }
 

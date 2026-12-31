@@ -91,3 +91,9 @@ export function redirectHost(redirectUri: string): string {
 export function builderOfReturn(redirectUri: string): Builder | null {
   return BUILDER_LIST.find((b) => b.signInReturn !== undefined && b.signInReturn === redirectUri) ?? null;
 }
+
+/** The app builder whose site a return address is on, anywhere on it, or null. A builder that moves its address keeps its site. */
+export function builderSiteOfReturn(redirectUri: string): Builder | null {
+  const host = redirectHost(redirectUri);
+  return BUILDER_LIST.find((b) => b.signInSite !== undefined && (host === b.signInSite || host.endsWith(`.${b.signInSite}`))) ?? null;
+}

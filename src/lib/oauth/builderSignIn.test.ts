@@ -197,27 +197,43 @@ describe("the sign in that goes back to Lovable", () => {
     expect(live.map((k) => [k.id === old.id, keyPermissions(k), k.signIn!.builder])).toEqual([[false, products ? ["sites", "products"] : ["sites"], "lovable"]]);
   });
 
-  it("is an ordinary sign in while the switch is off, and a page left open from before is refused", async () => {
+  it.each(["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED"])("is refused for both servers while %s is off, however it names the server, and for a page left open", async (name) => {
     const before = await open();
-    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
-    expect((await open()).products).toBeNull();
-    expect(await allow(before, { products: true })).toEqual(REFUSED);
-    // The same page works once the tick isn't sent: the request wasn't used up.
-    expect((await allow(before)).ok).toBe(true);
-    const key = await only();
-    expect(keyPermissions(key)).toEqual(["sites"]);
-    expect(key.signIn).not.toHaveProperty("builder");
-    expect(lines.at(-1)).not.toHaveProperty("builder");
+    vi.stubEnv(name, "");
+    for (const server of ["sites", "work"] as const) {
+      for (const byScope of [false, true]) await expect(open({ server, byScope }), server).rejects.toThrow('"page":"builder_off"');
+    }
+    for (const over of [{ products: true }, { products: false }, {}]) expect(await allow(before, over)).toEqual({ ok: false, status: 400, error: "request_gone" });
+    expect(await connections()).toHaveLength(0);
+    // Nothing was used up: once it's on again, the same page works.
+    vi.stubEnv(name, "true");
+    expect((await allow(before, { products: true })).ok).toBe(true);
+    expect(keyPermissions(await only())).toEqual(["sites", "products"]);
   });
 
-  it("asks someone who connected while the switch was off as if for the first time, once it's on", async () => {
+  it("can still be cancelled from a page left open", async () => {
+    const before = await open();
     vi.stubEnv("LOVABLE_MCP_ENABLED", "");
-    await allow(await open());
-    vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
-    const page = await open();
-    expect([page.products, lumen(page)?.connected, lumen(page)?.products]).toEqual(["Lovable", [], null]);
-    await allow(page, { products: true });
-    expect((await connections()).map((k) => `${k.signIn!.builder ?? "any app"}: ${keyPermissions(k).join(", ")}`).sort()).toEqual(["any app: sites", "lovable: sites, products"]);
+    const r = await consent(ConsentBodySchema.parse({ request: before.request, deny: true }), { home: PEOPLE.nina, ctx: PEOPLE.nina, signedInAt: new Date(T0) }, ISSUER, deps());
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && new URL(r.redirect).searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("is refused while the switch is off from anywhere on Lovable's site, whichever app asks", async () => {
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    for (const [i, back] of ["https://lovable.dev/oauth/callback", "https://api.lovable.dev/another/callback"].entries()) {
+      const client = registered({ clientId: `ygc_movedabcdefghijklm2${i + 2}`, redirectUris: [back] });
+      await createRegisteredClient(client, w.control);
+      await expect(open({ client, back }), back).rejects.toThrow('"page":"builder_off"');
+    }
+  });
+
+  it("leaves every other app as it was while the switch is off", async () => {
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    const other = registered({ clientId: "ygc_otherabcdefghijklm23", redirectUris: [ELSEWHERE] });
+    await createRegisteredClient(other, w.control);
+    expect((await allow(await open({ client: other, back: ELSEWHERE }))).ok).toBe(true);
+    expect(keyPermissions(await only())).toEqual(["sites"]);
   });
 });
 

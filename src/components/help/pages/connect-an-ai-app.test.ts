@@ -4,7 +4,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpLlmsTxt } from "@/lib/help/agentFiles";
 import { helpPage, isHelpPageShown } from "@/lib/help/pages";
-import { ALLOW_WORDS, PAGE_REFUSAL_TITLE, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_WORDS, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
 import ConnectAnAiAppHelp from "./connect-an-ai-app";
 
@@ -62,6 +62,12 @@ describe("Connect Claude, ChatGPT or another AI app", () => {
     for (const line of [...SIGN_IN_CAN.sites.read, ...SIGN_IN_CAN.sites.write, SIGN_IN_CAN.sites.never, ...SIGN_IN_CAN.work.read, ...SIGN_IN_CAN.work.write, SIGN_IN_CAN.work.never]) expect(text, line).toContain(line);
     expect(text).toContain("30 days unused, and after 365 days at most");
     expect(text).toContain(`"${PAGE_REFUSAL_TITLE}"`);
+  });
+
+  it("explains a refused builder's sign in only while that builder's AI is off", () => {
+    const text = (lovableAi: boolean) => md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true, builders: { lovableAi } }));
+    expect(text(false)).toContain(PAGE_REFUSALS.builder_off);
+    expect(text(true)).not.toContain(PAGE_REFUSALS.builder_off);
   });
 
   it("names only Work while Sites' tools are off, as the Connected apps box does", () => {

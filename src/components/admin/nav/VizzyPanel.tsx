@@ -10,6 +10,7 @@ import { vizzySuggestions } from "@/lib/nav/vizzy";
 import { personInView } from "@/lib/audience/paths";
 import { ChatPill } from "../chat/ChatPill";
 import { MessageThread } from "../chat/MessageThread";
+import { followsLink, PHONE_COVER, useCloseOnLeave, useCover, usePhoneShell } from "./PhoneShell";
 import { useShell } from "./ShellProvider";
 import { clampWidth, panelCanShow, type VizzyMode, type VizzySize } from "./vizzyPanelSize";
 import { PanelEdge, SizeButtons, usePanelRoom } from "./VizzyPanelSizes";
@@ -39,6 +40,10 @@ const CLOSE = "grid h-7 w-7 shrink-0 place-items-center rounded-md text-shell-mu
  *
  * With VIZZY_PANEL_SIZES_ENABLED it can be made wider: drag its edge, Split screen, then Full
  * screen (Work task 38). Off, it is today's 380px panel.
+ *
+ * On a phone (PHONE_LAYOUT_ENABLED) there is no beside: it opens over the page, with no sizes, and
+ * following a link closes it so the page is in view. The conversation is still there next time, and
+ * so are the words you hadn't sent, since closing it is how you see the page.
  */
 export function VizzyPanel() {
   const shell = useShell();
@@ -48,10 +53,12 @@ export function VizzyPanel() {
   // Not on Home, nor under the welcome's full screen pages, where ⌘J would open it out of sight.
   const open = !!shell?.vizzyOpen && panelCanShow(pathname);
   const exchange = shell?.chat.exchange;
+  const phone = usePhoneShell();
+  const narrow = !!phone?.narrow;
   const sizes = !!shell?.vizzySizes;
   const size = shell?.vizzySize;
-  const mode: VizzyMode = sizes && size ? size.mode : "side";
-  const room = usePanelRoom(open && sizes && mode !== "full");
+  const mode: VizzyMode = sizes && size && !narrow ? size.mode : "side";
+  const room = usePanelRoom(open && sizes && !narrow && mode !== "full");
 
   // A size button swaps itself for the next ones, and the edge goes in full screen: when the
   // change came from inside the panel and took the focus with it, the focus goes to the size
@@ -73,8 +80,18 @@ export function VizzyPanel() {
     panel.querySelector<HTMLElement>("[data-yg-vizzy-size]")?.focus();
   }, [mode]);
 
+  const setVizzyOpen = shell?.setVizzyOpen;
+  const closeVizzy = useCallback(() => setVizzyOpen?.(false), [setVizzyOpen]);
+  useCover(open);
+  // Also when it is open but not shown (gone back to Home): it would come up over the next page and go again.
+  useCloseOnLeave(!!shell?.vizzyOpen, closeVizzy);
+  const unsent = useRef("");
+
+  // On a phone the chat box would bring the keyboard up over half of Vizzy: the focus goes to Close.
+  const focusOn = useRef("");
+  focusOn.current = narrow ? "[data-yg-vizzy-close]" : "[data-vizzy-input]";
   useEffect(() => {
-    if (open) panelRef.current?.querySelector<HTMLTextAreaElement>("[data-vizzy-input]")?.focus();
+    if (open) panelRef.current?.querySelector<HTMLElement>(focusOn.current)?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -95,7 +112,7 @@ export function VizzyPanel() {
   const wide = mode !== "side";
   const footer = (
     <>
-      <ChatPill onSubmit={chat.sendMessage} isLoading={chat.isLoading} mode={chat.mode} onModeChange={chat.setMode} />
+      <ChatPill onSubmit={chat.sendMessage} isLoading={chat.isLoading} mode={chat.mode} onModeChange={chat.setMode} unsent={phone ? unsent : undefined} />
       <p className="mt-2 text-center text-[11px] text-shell-faint">Vizzy saves drafts. Publishing stays with you.</p>
     </>
   );
@@ -105,7 +122,8 @@ export function VizzyPanel() {
       onClick={() => shell.setVizzyOpen(false)}
       aria-label="Close Vizzy"
       title="Close (⌘J)"
-      className={sizes ? CLOSE : `ml-auto ${CLOSE}`}
+      data-yg-vizzy-close={phone ? "" : undefined}
+      className={`${sizes ? CLOSE : `ml-auto ${CLOSE}`}${phone ? " max-md:h-10 max-md:w-10" : ""}`}
     >
       <X size={16} />
     </button>
@@ -115,11 +133,11 @@ export function VizzyPanel() {
     <aside
       ref={panelRef}
       aria-label="Ask Vizzy"
-      className={sizes ? SIZED[mode] : TODAY}
+      className={`${sizes ? SIZED[mode] : TODAY}${phone ? ` ${PHONE_COVER}` : ""}`}
       style={sizes && size && mode === "side" ? ({ "--yg-vizzy-w": `${clampWidth(size.width, room)}px` } as CSSProperties) : undefined}
       data-yg-vizzy-mode={sizes ? mode : undefined}
     >
-      {sizes && size && mode !== "full" ? <PanelEdge panelRef={panelRef} size={size} room={room} onSize={onSize} /> : null}
+      {sizes && size && !narrow && mode !== "full" ? <PanelEdge panelRef={panelRef} size={size} room={room} onSize={onSize} /> : null}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-shell-line px-4">
         <Sparkles size={16} aria-hidden className="shrink-0 text-shell-accent" />
         <span className="text-sm font-semibold">Vizzy</span>
@@ -131,7 +149,7 @@ export function VizzyPanel() {
         </span>
         {sizes && size ? (
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <SizeButtons size={size} onSize={onSize} />
+            {narrow ? null : <SizeButtons size={size} onSize={onSize} />}
             {close}
           </div>
         ) : (
@@ -139,7 +157,7 @@ export function VizzyPanel() {
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4" onClick={narrow ? (e) => followsLink(e) && closeVizzy() : undefined}>
         {chat.exchange.length ? (
           <MessageThread
             exchange={chat.exchange}

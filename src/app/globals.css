@@ -114,6 +114,36 @@ body {
   --yg-accent-soft: #15203a;
 }
 
+/* The admin portal on a phone (PHONE_LAYOUT_ENABLED). The header stays at the top, with the menu
+   and Vizzy in reach: overflow-x: hidden, above, makes body a scroll container of its own, where
+   nothing sticky stays, and clip doesn't. An open menu or dialog (Radix) hides body's overflow
+   too, while it is open. */
+@media not all and (min-width: 768px) {
+  html:has(.yg-shell[data-phone]),
+  body:has(.yg-shell[data-phone]) {
+    overflow-x: clip;
+  }
+  html body[data-scroll-locked]:has(.yg-shell[data-phone]) {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+  }
+  /* Whatever is scrolled to stops below the header. Not what is in it: the browser would take that
+     for hidden, and move the page each time the keyboard reached it. */
+  html:has(.yg-shell[data-phone]) {
+    scroll-padding-top: 3.5rem;
+  }
+  .yg-shell[data-phone] header.sticky * {
+    scroll-margin-top: -3.5rem;
+  }
+  /* An iPhone zooms in on any box whose text is under 16px, and stays zoomed in after it. Some
+     dialogs open outside the shell. A title with a small class too is small: Tailwind's text-sm
+     comes after its text-lg. */
+  body:has(.yg-shell[data-phone])
+    :is(input, select, textarea):not(:is(.text-lg, .text-xl, .text-2xl, .text-3xl):not(.text-xs, .text-sm)) {
+    font-size: 16px;
+  }
+}
+
 /* Getting to know you (/admin/welcome, ONBOARDING_ENABLED): the live dot, the End button, the
    lifted cards' shadow and the done note (green), in both themes. */
 .yg-shell {

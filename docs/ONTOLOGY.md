@@ -14,7 +14,7 @@ Spine step 1. A hypothesis, its site and its waitlist.
 
 ### Idea (`idea`)
 
-A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
+A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
 
 - Status: built
 - Home: the brand's region
@@ -30,7 +30,7 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Export: none. The brand's own settings, with no one's personal data.
 - Search: none. Found by name on the Launches screen; what it sends is searched as broadcasts and journey emails. Its hypothesis and outcome are not searched and have no agent path until piece C puts ideas on the brand index.
 - Numbers: gap. People counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool.
-- Made by: `translation`, `confirm_by_region` (see Learning)
+- Made by: `translation`, `confirm_by_region`, `idea_offer`, `idea_start_words` (see Learning)
 
 ### Site key (`site_key`)
 
@@ -2890,11 +2890,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-166 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 81 none.
+168 kinds: 21 learn, 0 fleet only, 27 own, 39 gap and 81 none.
 
-215 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 107 none.
+217 call sites: 24 learn, 0 fleet only, 37 own, 49 gap and 107 none.
 
-Not learning: 154 of 215 call sites, under gap and none lines.
+Not learning: 156 of 217 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3084,6 +3084,8 @@ No line says this yet.
   - `src/lib/signals/collect.ts`
 - `translation` (AI purpose, Translations), look again by 2027-06-23. A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.
   - `src/lib/i18n/translate.ts`
+- `idea_offer` (AI purpose, Reading what an idea is), look again by 2027-06-23. Each line is the founder's own words and they change it before it is saved, but what they changed is not kept beside what Vizzy read, so nothing learns from it yet.
+  - `src/app/api/admin/ideas/draft/route.ts`
 - `raise_write` (AI purpose, Writing decks), look again by 2027-06-23. Vizzy keeps its own draft of each slide beside the version a person saves, but a deck has no moment when the team says it is done, so nothing can tell a finished change from one made halfway.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
@@ -3120,6 +3122,8 @@ No line says this yet.
   - `src/lib/brandStrategy/checkRules.ts`
 - `work_ready` (rule, Ready to start), look again by 2027-06-24. With picks kept, Start keeps which of the ready tasks shown your team began and the order they were shown in, but that order never changes from those choices yet.
   - `src/lib/work/service.ts`
+- `idea_start_words` (rule, Words an idea's lines start with), look again by 2027-06-24. An app, a shop and a service each start with the same example words and two steps for every brand, and which of them founders keep or change is not counted yet.
+  - `src/lib/ideas/offerWords.ts`
 
 ### None
 

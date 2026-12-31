@@ -105,6 +105,24 @@ describe("2. the From line sent is the one shown", () => {
   });
 });
 
+describe("2b. a brand made with a sign-up link", () => {
+  it("says it comes through this copy, on the page and in every email, until its domain is verified", async () => {
+    const founders = { ...tenant, signupLink: { id: `sul_${"a".repeat(20)}` } } as Tenant;
+    expect(fromLine(founders, null)).toMatchObject({ name: "Acme via YouGrow", line: "Acme via YouGrow <hello@platform.example>", verified: false });
+    const { list } = await setUpList(ACME, "Acme", { db, now: NOW });
+    person("su_ann", list.id);
+    const u = await made();
+    const deps = { db, loadTenant: async () => founders };
+    expect((await sendUpdate(ACME, u.id, { baseVersion: 1, by: "usr_admin", hash: (await previewHash(ACME, u, deps))! }, deps)).ok).toBe(true);
+    const send = vi.fn(async () => ({ sent: true, provider: "mandrill" }) as never);
+    await processRaiseUpdateJob(ACME, { ...db.dump("email_jobs")[0]!, id: `raise_update:${u.id}:su_ann` } as unknown as EmailJob, db, { send });
+    const email = (send.mock.calls[0] as unknown[])[0] as { fromName: string; html: string };
+    expect(email.fromName).toBe("Acme via YouGrow");
+    // Its words and footer name the brand alone.
+    expect(email.html).not.toContain("via YouGrow");
+  });
+});
+
 describe("3. figures and 8. terms anywhere an update prints", () => {
   it("drops a model line with a figure of its own, and warns on one a person wrote", () => {
     const w = wordsFromAnswer({ title: "Acme, Nov", intro: "We grew to 41 customers.", wins: ["Shipped sharing.", "Signed 3 agencies."], hard: [], help: [] }, "F");

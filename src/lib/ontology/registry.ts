@@ -27,6 +27,7 @@ const ORG_CONNECTIONS = "src/lib/tenant/organisationConnections.ts";
 const WORK = "src/lib/tenant/work.ts";
 const WORK_REFS = "src/lib/tenant/workRefs.ts";
 const WORK_KEYS = "src/lib/tenant/workKeys.ts";
+const SIGNUP_LINKS = "src/lib/tenant/signupLinks.ts";
 const WORK_SESSIONS = "src/lib/tenant/workSessions.ts";
 const WORK_TRANSCRIPTS = "src/lib/tenant/workTranscripts.ts";
 const WORK_SHIP_PATHS = "src/lib/tenant/workShipPaths.ts";
@@ -2589,6 +2590,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
       control("tenants", CONTROL, "`ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased"),
       control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
+      control("tenants", "src/lib/tenant/signupBrand.ts", "makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, and when its owner agreed to which text of the Terms and Privacy Policy"),
       control("tenants", TENANT_LOOKUP, "the lookups by id, host and member"),
       control("tenants", "workers/knowledge-scraper/src/gitToken.ts", "the scraper reads the brand's repo connection"),
       control("tenants", ORGS, "the only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation, and of `workLeft`, the organisations it left whose Work for it is still to be looked through"),
@@ -2700,6 +2702,43 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
     export: { gap: "team member ids in `actor`, `from` and `to` stay as ids, with no export by team member" },
     search: { none: "a control plane change log with no brand content or people" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "signup_link",
+    name: "Sign-up link",
+    description:
+      "A link the people who run this copy send to a founder, who makes a brand of their own with it (SIGNUP_LINKS_ENABLED). It holds the name they gave it, how many places it has and how many are used, the day it ends, who made it and who ended it before that day. Its key is the second half of its address and is kept, so the link can be copied again; the app logs its id alone. It is never deleted. Beside it, one record for each founder's account says which brand it made, so an account makes one brand and gets back into that one alone; it goes when the brand is deleted. Not a kind of site key or invite, which let a brand's own audience in.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "control",
+    personal: "team",
+    stores: [
+      control(
+        "signup_links",
+        SIGNUP_LINKS,
+        "one document a link, with a random id; read by id, and newest first for the list; `createdBy` and `endedBy` are Firebase user ids",
+        "whoever opens a link has no brand yet, so no region either: the records sit in the control plane, in the United States",
+      ),
+      control(
+        "signup_places",
+        SIGNUP_LINKS,
+        "one document an account that made a brand with a link, with its Firebase user id as the document's: the brand's id and when; read by id at the sign-in door, and newest first for the list",
+        "read before anyone is let into a brand, so it sits in the control plane, in the United States",
+      ),
+    ],
+    links: [
+      { to: "brand", via: "signup_places.tenantId, the brand an account made", many: true },
+      { to: "member", via: "createdBy and endedBy, and the id of each place, as user ids", many: true },
+    ],
+    events: [],
+    erase: {
+      paths: [brandPath("deleteBrand", "src/lib/brands/delete.ts", "the place goes with the brand it was used for; the link keeps only how many are used")],
+      gaps: ["no path takes the user id of whoever made or ended a link off it"],
+    },
+    export: { gap: "team member ids in `createdBy` and `endedBy` stay as ids, with no export by team member" },
+    search: { none: "a control plane record with no brand content" },
     numbers: { none: NO_NUMBERS },
   },
   {

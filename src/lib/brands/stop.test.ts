@@ -191,6 +191,16 @@ describe("Stop", () => {
     await expect(whoIsIn({ id: "ten_harbour", region: "us" })).resolves.toEqual({ own: 1, visiting: 0 });
   });
 
+  it("signs a founder out who left before their sign-in was done, and counts the brand as their own", async () => {
+    Object.assign(brand(), { ownerId: "u_fern", signupLink: { id: "sul_1" } });
+    auth.users.push({ uid: "u_fern", customClaims: { google_id: "1001" } }, { uid: "u_else" });
+    db.seed("tenant_users", "ten_tidewell_u_fern", { userId: "u_fern", tenantId: "ten_tidewell", role: "admin", joinedAt: "2026-06-01T09:00:00.000Z" });
+    const check = await checkStop("ten_tidewell");
+    await expect(whoIsIn(check.ok ? check.brand : FERN_BRAND)).resolves.toEqual({ own: 3, visiting: 0 });
+    await stop();
+    expect(auth.ended).toEqual(["u_sam", "u_ana", "u_fern"]);
+  });
+
   it("a look first writes nothing", async () => {
     const before = JSON.stringify([db.dump("tenants"), db.dump("organisation_changes")]);
     await expect(checkStop("ten_tidewell")).resolves.toMatchObject({ ok: true, brand: { id: "ten_tidewell", status: "active" } });

@@ -203,6 +203,20 @@ describe("Delete a brand", () => {
     expect([...copy.control.cols.get("tenant_users")!.keys()].sort()).toEqual([`${HARBOUR.id}_u-ana`, `${HARBOUR.id}_u-kit`, `${QUAYSIDE.id}_u-quinn`]);
   });
 
+  it("takes a founder's account and their place, also when they left before their sign-in was done", async () => {
+    // As making a brand with a sign-up link leaves it, before the door has put the brand on the account.
+    Object.assign(copy.control.raw("tenants", TIDEWELL.id)!, { ownerId: "u-fern", signupLink: { id: "sul_1" } });
+    copy.accounts.set("u-fern", { email: "fern@people.test", claims: { google_id: "1001" } });
+    copy.control.seed("tenant_users", `${TIDEWELL.id}_u-fern`, { userId: "u-fern", tenantId: TIDEWELL.id, role: "admin", joinedAt: WHEN });
+    copy.control.seed("signup_places", "u-fern", { tenantId: TIDEWELL.id, at: WHEN });
+    // Sam and Fern go, Ana moves, and Kit only leaves.
+    expect((await look()).people).toEqual({ deleted: 2, moved: 1, leaving: 1, ownerless: [] });
+    await expect(remove()).resolves.toMatchObject({ ok: true, deleted: { [ACCOUNTS]: 2 } });
+    expect([...copy.accounts.keys()]).toEqual(["u-kit", "u-ana", "u-quinn"]);
+    expect(copy.control.raw("signup_places", "u-fern")).toBeUndefined();
+    expect(left()).toEqual([]);
+  });
+
   it("picks an open brand before a stopped one, the one joined first, and never one that is going too", async () => {
     copy.person("bo", TIDEWELL, [[HARBOUR, "member"], [QUAYSIDE, "admin"]]);
     copy.person("cy", TIDEWELL, [[MAIN, "member"], [HARBOUR, "member"]]);

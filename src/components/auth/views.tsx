@@ -1,7 +1,9 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, closedBrandWords, codeSentMessage, forAddressMessage, resendInMessage, sendLinkInMessage, type ClosedBrand } from "@/lib/auth/messages";
+import type { LegalHrefs } from "@/lib/legal/hrefs";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import {
   AuthCard,
   CodeField,
@@ -22,16 +24,10 @@ import {
  * work. Each form validates itself (noValidate) so people read our messages, not the browser's.
  */
 
-/** The deployment's legal pages, when it publishes them (src/lib/legal/pages.ts). */
-export interface LegalHrefs {
-  terms: string | null;
-  privacy: string | null;
-}
-
 /** Which action is running: the Google button, the screen's form, or none. Every button waits while one runs. */
 export type Busy = null | "google" | "form";
 
-function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
+export function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNode }) {
   return (
     <form
       noValidate
@@ -46,7 +42,7 @@ function Form({ onSubmit, children }: { onSubmit: () => void; children: ReactNod
   );
 }
 
-function Foot({ children }: { children: ReactNode }) {
+export function Foot({ children }: { children: ReactNode }) {
   return <div className="space-y-2 text-center text-sm text-neutral-500 dark:text-neutral-400">{children}</div>;
 }
 
@@ -99,14 +95,14 @@ export function SignInView(props: {
 }
 
 /** "By creating an account you agree to the Terms and Privacy Policy." with the pages this copy publishes. */
-function AgreeLine({ legal }: { legal: LegalHrefs }) {
+export function AgreeLine({ legal, prefix = AUTH_LABELS.agreePrefix }: { legal: LegalHrefs; prefix?: string }) {
   const links: Array<{ href: string; label: string }> = [];
   if (legal.terms) links.push({ href: legal.terms, label: AUTH_LABELS.terms });
   if (legal.privacy) links.push({ href: legal.privacy, label: AUTH_LABELS.privacy });
   if (links.length === 0) return null;
   return (
     <p className="text-xs">
-      {AUTH_LABELS.agreePrefix}{" "}
+      {prefix}{" "}
       {links.map((l, i) => (
         <Fragment key={l.href}>
           {i > 0 ? ` ${AUTH_LABELS.and} ` : null}
@@ -121,6 +117,55 @@ function AgreeLine({ legal }: { legal: LegalHrefs }) {
   );
 }
 
+/**
+ * What somebody with a sign-up link sees first (Work task 81): Google, or an account of their own.
+ * `googleOnly` where this copy offers no passwords.
+ */
+export function InviteView(props: {
+  googleOnly: boolean;
+  email: string;
+  onEmail: (v: string) => void;
+  password: string;
+  onPassword: (v: string) => void;
+  busy: Busy;
+  /** Every button waits: the page is still looking whether this browser is signed in. */
+  looking: boolean;
+  /** The screen before it is gone, and what had the focus with it: the first button takes it. */
+  back: boolean;
+  error: string | null;
+  onGoogle: () => void;
+  onSubmit: () => void;
+  onSignIn: () => void;
+}) {
+  const locked = props.busy !== null || props.looking;
+  return (
+    <AuthCard title={START_WORDS.title} lead={START_WORDS.lead}>
+      <GoogleButton onClick={props.onGoogle} busy={props.busy === "google"} disabled={locked} autoFocus={props.back} />
+      {props.googleOnly ? null : (
+        <>
+          <OrRule />
+          <Form onSubmit={props.onSubmit}>
+            <EmailField value={props.email} onChange={props.onEmail} disabled={locked} />
+            <PasswordField isNew value={props.password} onChange={props.onPassword} label={AUTH_LABELS.password} hint={AUTH_MESSAGES.passwordRule} disabled={locked} />
+            <PrimaryButton busy={props.busy === "form"} busyLabel={AUTH_LABELS.creatingAccount} label={AUTH_LABELS.createAccount} disabled={locked} />
+          </Form>
+        </>
+      )}
+      <Messages error={props.error} />
+      {props.googleOnly ? null : (
+        <Foot>
+          <p>
+            {AUTH_LABELS.haveAccount}{" "}
+            <LinkButton onClick={props.onSignIn} disabled={locked}>
+              {AUTH_LABELS.signIn}
+            </LinkButton>
+          </p>
+        </Foot>
+      )}
+    </AuthCard>
+  );
+}
+
 export function CreateView(props: {
   name: string;
   onName: (v: string) => void;
@@ -131,13 +176,15 @@ export function CreateView(props: {
   busy: Busy;
   error: string | null;
   selfServeSignup: boolean;
+  /** This copy has sign-up links: whoever was sent one makes their account on its own page. */
+  signupLinks?: boolean;
   legal: LegalHrefs;
   onSubmit: () => void;
   onSignIn: () => void;
 }) {
   const locked = props.busy !== null;
   return (
-    <AuthCard title={AUTH_LABELS.createTitle} lead={props.selfServeSignup ? undefined : AUTH_MESSAGES.createListedOnly}>
+    <AuthCard title={AUTH_LABELS.createTitle} lead={props.selfServeSignup ? undefined : props.signupLinks ? AUTH_MESSAGES.createListedOrLink : AUTH_MESSAGES.createListedOnly}>
       <Form onSubmit={props.onSubmit}>
         <TextField label={AUTH_LABELS.name} autoComplete="name" value={props.name} onChange={props.onName} disabled={locked} autoFocus />
         <EmailField value={props.email} onChange={props.onEmail} disabled={locked} />
@@ -160,6 +207,8 @@ export function CreateView(props: {
 
 export function CodeView(props: {
   email: string;
+  /** No code went to that address from here: the error says why, and the screen only whose it is. */
+  unsent?: boolean;
   code: string;
   onCode: (v: string) => void;
   busy: Busy;
@@ -168,6 +217,8 @@ export function CodeView(props: {
   /** Seconds until another code can be sent; 0 shows the Resend code button. */
   resendIn: number;
   selfServeSignup: boolean;
+  /** This copy has sign-up links, and a founder is sent their code only in the browser that knows theirs. */
+  signupLinks?: boolean;
   /**
    * The address had too many wrong codes today (code_locked): no code field and no Resend code,
    * only Email me a link instead. The error says why (AUTH_MESSAGES.codeLocked).
@@ -187,7 +238,7 @@ export function CodeView(props: {
   const locked = props.busy !== null;
   const linkOnly = props.codesLocked === true && props.onEmailLink !== undefined;
   return (
-    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly ? undefined : codeSentMessage(props.email)}>
+    <AuthCard title={AUTH_LABELS.codeTitle} lead={linkOnly ? undefined : props.unsent ? forAddressMessage(props.email) : codeSentMessage(props.email)}>
       {linkOnly ? (
         props.linkSent === true && props.resendIn > 0 ? (
           <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">{sendLinkInMessage(props.resendIn)}</p>
@@ -226,7 +277,7 @@ export function CodeView(props: {
             {AUTH_LABELS.startAgain}
           </LinkButton>
         </p>
-        <p className="text-xs">{props.selfServeSignup ? AUTH_MESSAGES.codeHelpOpen : AUTH_MESSAGES.codeHelp}</p>
+        <p className="text-xs">{props.selfServeSignup ? AUTH_MESSAGES.codeHelpOpen : props.signupLinks ? AUTH_MESSAGES.codeHelpLinks : AUTH_MESSAGES.codeHelp}</p>
       </Foot>
     </AuthCard>
   );

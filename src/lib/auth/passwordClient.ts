@@ -2,7 +2,8 @@
 
 import { initializeRecaptchaConfig, validatePassword, type Auth, type PasswordValidationStatus } from "firebase/auth";
 import { isNavV2Enabled } from "@/lib/nav/flags";
-import { safeNextPath } from "./clientSession";
+import { START_WORDS } from "@/lib/signupLinks/words";
+import { rememberedSignupLink, safeNextPath } from "./clientSession";
 import { getClientAuth } from "./firebaseClient";
 import { AUTH_MESSAGES, PASSWORD_MIN_LENGTH } from "./messages";
 
@@ -180,6 +181,8 @@ export type SendCodeResult =
   /** The address had too many wrong codes today: offer the link instead. */
   | { kind: "locked" }
   | { kind: "rate_limited" }
+  /** The sign-up link they came with couldn't be checked, so nothing was sent. */
+  | { kind: "signup_link_unreadable" }
   | { kind: "unavailable" }
   | { kind: "error" };
 
@@ -203,6 +206,8 @@ export type SendLinkResult =
   | { kind: "rate_limited" }
   /** This copy has no address to put in a link (no platform origin). */
   | { kind: "link_unavailable" }
+  /** The sign-up link they came with couldn't be checked, so nothing was sent. */
+  | { kind: "signup_link_unreadable" }
   | { kind: "unavailable" }
   | { kind: "error" };
 
@@ -230,17 +235,26 @@ async function callEmailCode(method: "POST" | "PUT", body: Record<string, string
   return { status: res.status, body: parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {} };
 }
 
+/** What a 503 says: their sign-up link couldn't be checked, or this copy can't do passwords just now. */
+const notNow = (body: Record<string, unknown>) => ({ kind: body.error === "signup_link_unreadable" ? ("signup_link_unreadable" as const) : ("unavailable" as const) });
+
+/** The sign-up link this browser came with, so the server knows a newcomer may be sent their code, and may be one of a room. */
+function signupLinkToo(): { signupLink?: string } {
+  const signupLink = rememberedSignupLink();
+  return signupLink ? { signupLink } : {};
+}
+
 /** Asks the server to email a 6-digit code to the signed-in password account. Never throws. */
 export async function requestEmailCode(idToken: string): Promise<SendCodeResult> {
   try {
-    const { status, body } = await callEmailCode("POST", { idToken });
+    const { status, body } = await callEmailCode("POST", { idToken, ...signupLinkToo() });
     if (status === 200 && body.ok === true) {
       if (body.alreadyVerified === true) return { kind: "already_verified" };
       const after = typeof body.resendAfter === "number" && body.resendAfter >= 0 ? body.resendAfter : DEFAULT_RESEND_AFTER;
       return { kind: "sent", resendAfter: after };
     }
     if (status === 429) return body.error === "code_locked" ? { kind: "locked" } : { kind: "rate_limited" };
-    if (status === 503) return { kind: "unavailable" };
+    if (status === 503) return notNow(body);
     return { kind: "error" };
   } catch {
     return { kind: "error" };
@@ -250,7 +264,7 @@ export async function requestEmailCode(idToken: string): Promise<SendCodeResult>
 /** Sends the typed code to the server to check. Never throws. */
 export async function checkEmailCode(idToken: string, code: string): Promise<CheckCodeResult> {
   try {
-    const { status, body } = await callEmailCode("PUT", { idToken, code });
+    const { status, body } = await callEmailCode("PUT", { idToken, code, ...signupLinkToo() });
     if (status === 200 && body.ok === true) return { kind: "ok" };
     if (status === 429) return { kind: "rate_limited" };
     if (status === 503) return { kind: "unavailable" };
@@ -277,10 +291,10 @@ export async function checkEmailCode(idToken: string, code: string): Promise<Che
 /** Asks the server to email a link that confirms the signed-in password account. Never throws. */
 export async function requestEmailLink(idToken: string): Promise<SendLinkResult> {
   try {
-    const { status, body } = await callEmailCode("POST", { idToken, via: "link" });
+    const { status, body } = await callEmailCode("POST", { idToken, via: "link", ...signupLinkToo() });
     if (status === 200 && body.ok === true) return body.alreadyVerified === true ? { kind: "already_verified" } : { kind: "sent" };
     if (status === 429) return { kind: "rate_limited" };
-    if (status === 503) return body.error === "link_unavailable" ? { kind: "link_unavailable" } : { kind: "unavailable" };
+    if (status === 503) return body.error === "link_unavailable" ? { kind: "link_unavailable" } : notNow(body);
     return { kind: "error" };
   } catch {
     return { kind: "error" };
@@ -290,7 +304,7 @@ export async function requestEmailLink(idToken: string): Promise<SendLinkResult>
 /** Sends an opened link's token to the server to confirm the signed-in account. Never throws. */
 export async function checkEmailLink(idToken: string, link: string): Promise<CheckLinkResult> {
   try {
-    const { status, body } = await callEmailCode("PUT", { idToken, link });
+    const { status, body } = await callEmailCode("PUT", { idToken, link, ...signupLinkToo() });
     if (status === 200 && body.ok === true) return { kind: "ok" };
     if (status === 401) return { kind: "sign_in" };
     if (status === 429) return { kind: "rate_limited" };
@@ -336,6 +350,8 @@ export function sendCodeMessage(result: SendCodeResult): string | null {
       return AUTH_MESSAGES.codeLocked;
     case "rate_limited":
       return AUTH_MESSAGES.codeRateLimited;
+    case "signup_link_unreadable":
+      return START_WORDS.linkUnreadable;
     case "unavailable":
       return AUTH_MESSAGES.passwordUnavailable;
     case "error":
@@ -377,6 +393,8 @@ export function sendLinkMessage(result: SendLinkResult): string | null {
       return AUTH_MESSAGES.linkRateLimited;
     case "link_unavailable":
       return AUTH_MESSAGES.linkUnavailable;
+    case "signup_link_unreadable":
+      return START_WORDS.linkUnreadable;
     case "unavailable":
       return AUTH_MESSAGES.passwordUnavailable;
     case "error":

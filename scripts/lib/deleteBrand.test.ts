@@ -102,6 +102,12 @@ describe("delete-brand", { timeout: 30_000 }, () => {
     expect(copy.audit).toEqual([]);
   });
 
+  it("says what somebody who moves to another brand needs, to sign in to that one", async () => {
+    expect((await run(...TENANT)).said).not.toContain("Whoever moves");
+    copy.person("ana", TIDEWELL, [[HARBOUR, "member"]]);
+    expect((await run(...TENANT)).said).toContain("1 moves to another brand they are in, and 1 person keeps a brand of their own and only leaves this one.\n[delete-brand] Whoever moves can sign in to that brand only while they are on the admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS).");
+  });
+
   it("says first where it would delete from and which brand is the main one, by name", async () => {
     vi.stubEnv("EMAIL_ASSET_BUCKET", "example-files");
     copy.stores.bucketsElsewhere = async () => [];

@@ -115,12 +115,13 @@ export async function createTenant(
  * src/lib/tenant/organisations.ts writes them, in the organisation's
  * transaction. And whether the brand is or was stopped, or is being deleted
  * (`status`, `stoppedAt`, `stops`, `deletingAt`): only setBrandStopped below and
- * ./brandDeletion.ts write those. Stamps `updatedAt`. Used by admin settings,
- * e.g. the per-tenant MailChimp / email-provider config.
+ * ./brandDeletion.ts write those. And how a founder's brand came to be
+ * (`signupLink`), which ./signupBrand.ts writes once. Stamps `updatedAt`. Used by
+ * admin settings, e.g. the per-tenant MailChimp / email-provider config.
  */
 export async function updateTenantConfig(
   id: string,
-  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt" | "stops" | "deletingAt">>,
+  patch: Partial<Omit<Tenant, "id" | "region" | "createdAt" | "organisationId" | "orgPlan" | "status" | "stoppedAt" | "stops" | "deletingAt" | "signupLink">>,
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<void> {
   const {
@@ -133,6 +134,7 @@ export async function updateTenantConfig(
     stoppedAt: _a,
     stops: _t,
     deletingAt: _d,
+    signupLink: _l,
     ...rest
   } = patch as Record<string, unknown>;
   await db

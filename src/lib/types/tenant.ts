@@ -791,6 +791,17 @@ export type WorkLeft = z.infer<typeof WorkLeftSchema>;
 export const BrandStopSchema = z.object({ from: z.string().max(40), to: z.string().max(40) });
 export type BrandStop = z.infer<typeof BrandStopSchema>;
 
+/**
+ * How a brand made with a sign-up link came to be (Work task 81, src/lib/tenant/signupBrand.ts): the
+ * link's id, and when its owner agreed to the copy's Terms and Privacy Policy. Which text each was is
+ * the SHA-256 of it (legalVersion, src/lib/legal/pages.ts). A copy that shows neither has no `agreed`.
+ */
+export const BrandSignupLinkSchema = z.object({
+  id: z.string().max(40),
+  agreed: z.object({ at: z.string().max(40), terms: z.string().max(64).optional(), privacy: z.string().max(64).optional() }).optional(),
+});
+export type BrandSignupLink = z.infer<typeof BrandSignupLinkSchema>;
+
 export const TenantSchema = z.object({
   id: z.string(),
   tenantName: z.string(),
@@ -844,6 +855,8 @@ export const TenantSchema = z.object({
   workLeft: WorkLeftSchema.optional().catch(undefined),
   /** Firebase Auth UID of the primary creator. */
   ownerId: z.string(),
+  /** Only on a brand a founder made with a sign-up link. Written once, as it is made. */
+  signupLink: BrandSignupLinkSchema.optional().catch(undefined),
   /** Per-tenant MailChimp / email-provider config + BYO feature gate. */
   mailchimpConfig: MailchimpTenantConfigSchema.optional(),
   /** Global custom-domain email sender identity + verified domains. */

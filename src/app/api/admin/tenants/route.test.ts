@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_NEW_BRAND_MESSAGE } from "@/lib/auth/allowlist";
 import { TenantIsolationError } from "@/lib/tenant/errors";
 
 // New brand: sign-in, a strict parse, then the brand, the creator's membership and (with
@@ -27,7 +28,7 @@ vi.mock("@/lib/connectors/organisation", () => orgConnections);
 const { POST } = await import("./route");
 
 // The caller sits in the bootstrap brand: a new brand must not join its organisation.
-const admin = { tenantId: "ten_home", region: "us", source: "idtoken", userId: "usr_creator", role: "admin" };
+const admin = { tenantId: "ten_home", region: "us", source: "idtoken", userId: "usr_creator", role: "admin", email: "nia@example.com", emailVerified: true };
 const body = { name: "Acme", rootDomain: "https://acme.test/", region: "us" };
 const req = (b: unknown = body) =>
   new Request("http://localhost/api/admin/tenants", {
@@ -41,6 +42,8 @@ beforeEach(() => {
   tenant.reusableOrganisationId.mockResolvedValue(null);
   vi.stubEnv("PLANS_ENABLED", "");
   vi.stubEnv("PLANS_NEW_ORGANISATION_PLAN", "");
+  vi.stubEnv("ADMIN_ALLOWED_EMAILS", "nia@example.com");
+  vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "");
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -54,6 +57,17 @@ describe("POST /api/admin/tenants", () => {
     expect((await POST(req({ ...body, region: "mars" }))).status).toBe(400);
     expect(tenant.createTenant).not.toHaveBeenCalled();
     expect(tenant.ensureBrandOrganisation).not.toHaveBeenCalled();
+  });
+
+  it("makes none for somebody on no admin list, such as a founder with a brand from a sign-up link", async () => {
+    session.getAdminContext.mockResolvedValue({ ...admin, tenantId: "ten_tidewell", userId: "usr_ada", email: "ada@example.org" });
+    const res = await POST(req());
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_on_admin_list", message: NO_NEW_BRAND_MESSAGE });
+    // Nor for an address nobody has verified, whatever it says.
+    session.getAdminContext.mockResolvedValue({ ...admin, emailVerified: false });
+    expect((await POST(req())).status).toBe(403);
+    for (const write of [tenant.createTenant, tenant.addTenantMember, tenant.ensureBrandOrganisation, session.setActiveTenantCookie]) expect(write).not.toHaveBeenCalled();
   });
 
   it("with plans off, makes the brand with no organisation, still writing the unread billingTier", async () => {

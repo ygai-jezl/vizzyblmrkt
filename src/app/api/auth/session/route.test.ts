@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // The door's answers map to status codes and bodies; sign out everywhere revokes, then clears.
 const session = vi.hoisted(() => ({
   ensureAdminAccess: vi.fn(),
-  createSession: vi.fn(async () => {}),
+  createSession: vi.fn(async () => ({ startedOver: false })),
   destroySession: vi.fn(async () => {}),
   getHomeAdminContext: vi.fn(),
   revokeAllSessions: vi.fn(async (_uid: string) => {}),
@@ -50,6 +50,8 @@ describe("POST /api/auth/session", () => {
     ["sign_in_again", 409, { error: "sign_in_again" }],
     ["address_updated", 409, { error: "address_updated" }],
     ["brand_unreadable", 503, { error: "brand_unreadable" }],
+    ["link_unreadable", 503, { error: "link_unreadable" }],
+    ["link_closed", 403, { error: "link_closed" }],
     ["needs_refresh", 200, { needsRefresh: true }],
   ])("answers %s with %i and no cookie", async (access, status, body) => {
     session.ensureAdminAccess.mockResolvedValue(access);
@@ -74,7 +76,7 @@ describe("POST /api/auth/session", () => {
     const res = await POST(post({ idToken: "t" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t");
+    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t", expect.any(Number), undefined);
     expect(session.createSession).toHaveBeenCalledWith("t");
   });
 
@@ -87,6 +89,21 @@ describe("POST /api/auth/session", () => {
     session.switchedBrandClosed.mockRejectedValueOnce(new Error("registry down"));
     const res = await POST(post({ idToken: "t" }));
     expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  });
+
+  it("says when there was nothing here to renew, for a page left open in another brand than their own", async () => {
+    session.ensureAdminAccess.mockResolvedValue("ready");
+    session.createSession.mockResolvedValueOnce({ startedOver: true });
+    expect(await (await POST(post({ idToken: "t" }))).json()).toEqual({ ok: true, startedOver: true });
+  });
+
+  it("asks a newcomer with a sign-up link for their brand's name, with no session yet", async () => {
+    session.ensureAdminAccess.mockResolvedValue("name_your_brand");
+    const res = await POST(post({ idToken: "t", signupLink: "their-link" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ nameYourBrand: true });
+    expect(session.ensureAdminAccess).toHaveBeenCalledWith("t", expect.any(Number), "their-link");
+    expect(session.createSession).not.toHaveBeenCalled();
   });
 
   it.each([

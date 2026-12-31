@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTH_LABELS, AUTH_MESSAGES, recoverDoneMessage, resetForMessage, resetSentMessage } from "@/lib/auth/messages";
+import { AUTH_LABELS, AUTH_MESSAGES, forAddressMessage, recoverDoneMessage, resetSentMessage } from "@/lib/auth/messages";
 import { ResetPasswordView, recoverCheckFailed, resetCheckFailed, resetLinkStop, takeResetLink, type ResetPhase } from "./ResetPassword";
 import ResetPasswordPage, { dynamic, metadata } from "@/app/auth/reset/page";
 
@@ -73,7 +73,7 @@ describe("the reset screens", () => {
   it("asks for a new password for the link's address", () => {
     const page = view({ kind: "form", email: "alex@example.com" });
     expect(page).toContain(AUTH_LABELS.resetTitle);
-    expect(page).toContain(resetForMessage("alex@example.com"));
+    expect(page).toContain(forAddressMessage("alex@example.com"));
     // A hidden username lets the password manager save the new password against the right account.
     expect(page).toMatch(/<input type="email" name="email" autoComplete="username" readonly="" hidden="" value="alex@example.com"\/>/);
     expect(page).toMatch(/<input[^>]*type="password"[^>]*autoComplete="new-password"/);

@@ -49,12 +49,13 @@ export function GoogleMark() {
   );
 }
 
-export function GoogleButton({ onClick, busy, disabled }: { onClick: () => void; busy: boolean; disabled: boolean }) {
+export function GoogleButton({ onClick, busy, disabled, autoFocus }: { onClick: () => void; busy: boolean; disabled: boolean; autoFocus?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      autoFocus={autoFocus}
       className="flex w-full items-center justify-center gap-3 rounded-md border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-900"
     >
       <GoogleMark />

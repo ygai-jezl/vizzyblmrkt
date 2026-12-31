@@ -7,7 +7,7 @@ import {
   revokeAllSessions,
   switchedBrandClosed,
 } from "@/lib/auth/session";
-import { WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
+import { doorRefusal } from "@/lib/auth/doorRefusal";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 
 export const runtime = "nodejs";
@@ -34,52 +34,45 @@ export const dynamic = "force-dynamic";
  *  - 403 { error: "brand_stopped", brand } if the account's own brand is stopped, with its name for
  *    the page that says so. Any session this browser still holds is cleared too
  *  - 503 { error: "brand_unreadable" } if that brand couldn't be read: no session, try again
+ *  - 200 { nameYourBrand: true } for a newcomer with a sign-up link that is open (`signupLink` in the
+ *    body, what the link's address ends with): no session until they have made their brand
+ *    (POST /api/start/brand)
+ *  - 403 { error: "link_closed" } when their link isn't open, and 503 { error: "link_unreadable" }
+ *    when that couldn't be checked: try again
  *  - 200 { needsRefresh: true } on first sign-in: claims were just minted; the
  *    client must force-refresh its ID token and POST again
  *  - 200 { ok: true } + Set-Cookie once the token carries the tenant/role claims. With
  *    `brandClosed: true` when the brand this browser had switched to was stopped or deleted: they are
- *    signed in, and /login says so and takes them to their own
+ *    signed in, and /login says so and takes them to their own. With `startedOver: true` when there
+ *    was no session to renew here and no brand chosen: they are in their own brand, so a page left
+ *    open in another has to open that again before it saves anything
  */
 export async function POST(req: Request) {
   const elsewhere = sameOriginGuard(req);
   if (elsewhere) return elsewhere;
-  const body = (await req.json().catch(() => null)) as { idToken?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { idToken?: unknown; signupLink?: unknown } | null;
   if (!body?.idToken || typeof body.idToken !== "string") {
     return NextResponse.json({ error: "missing_id_token" }, { status: 400 });
   }
   try {
-    const access = await ensureAdminAccess(body.idToken);
+    const access = await ensureAdminAccess(body.idToken, Date.now(), body.signupLink);
     if (typeof access === "object") {
       await destroySession();
       return NextResponse.json({ error: "brand_stopped", brand: access.stoppedBrand }, { status: 403 });
     }
     switch (access) {
-      case "forbidden":
-        return NextResponse.json({ error: "access_denied" }, { status: 403 });
-      case "not_set_up":
-        return NextResponse.json({ error: "workspace_not_set_up", message: WORKSPACE_NOT_SET_UP_MESSAGE }, { status: 403 });
-      case "email_not_verified":
-        return NextResponse.json({ error: "email_not_verified" }, { status: 403 });
-      case "google_only":
-        return NextResponse.json({ error: "google_only" }, { status: 403 });
-      case "sign_in_again":
-        return NextResponse.json({ error: "sign_in_again" }, { status: 409 });
-      case "address_updated":
-        return NextResponse.json({ error: "address_updated" }, { status: 409 });
-      case "brand_unreadable":
-        return NextResponse.json({ error: "brand_unreadable" }, { status: 503 });
+      case "name_your_brand":
+        return NextResponse.json({ nameYourBrand: true });
       case "needs_refresh":
         return NextResponse.json({ needsRefresh: true });
       case "ready": {
-        await createSession(body.idToken);
+        const { startedOver } = await createSession(body.idToken);
         // A page left open in a brand that closed asks here for a new session, and would ask for ever.
         const closed = await switchedBrandClosed().catch(() => false);
-        return NextResponse.json({ ok: true, ...(closed ? { brandClosed: true } : {}) });
+        return NextResponse.json({ ok: true, ...(closed ? { brandClosed: true } : {}), ...(startedOver ? { startedOver: true } : {}) });
       }
-      default: {
-        const unknown: never = access;
-        throw new Error(`unknown access ${String(unknown)}`);
-      }
+      default:
+        return doorRefusal(access);
     }
   } catch {
     return NextResponse.json({ error: "invalid_id_token" }, { status: 401 });

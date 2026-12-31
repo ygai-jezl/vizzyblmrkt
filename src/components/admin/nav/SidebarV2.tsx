@@ -80,6 +80,8 @@ function sectionsFor(people: boolean, ideas: boolean, work: boolean) {
 
 export interface SidebarV2Props {
   brands: BrandOption[];
+  /** They may add a brand (isOnAdminList(), worked out by the layout on the server). */
+  canAddBrand: boolean;
   launches: LaunchRef[];
   archivedLaunches: LaunchRef[];
   ctx: { tenantId: string; region: string; role: string };
@@ -200,7 +202,7 @@ const PHONE_MENU_SECTIONS = "max-md:[@media(max-height:600px)]:flex-[1_0_auto] m
  * On a phone (PHONE_LAYOUT_ENABLED) this same sidebar waits behind the header's menu button and
  * opens over the page. Following a link, a press beside it, Close menu or Escape closes it.
  */
-export function SidebarV2({ brands, launches, archivedLaunches, ctx, email, people = false, ideas = false, work = false, reveal }: SidebarV2Props) {
+export function SidebarV2({ brands, canAddBrand, launches, archivedLaunches, ctx, email, people = false, ideas = false, work = false, reveal }: SidebarV2Props) {
   const pathname = usePathname() ?? "/admin";
   const router = useRouter();
   const sections = useMemo(() => sectionsFor(people, ideas, work), [people, ideas, work]);
@@ -391,7 +393,7 @@ export function SidebarV2({ brands, launches, archivedLaunches, ctx, email, peop
     >
       {/* Brand switcher + collapse toggle */}
       <div className={`flex items-center justify-between gap-2 border-b border-shell-line px-3 py-3${phone ? ` ${PHONE_MENU_TOP}` : ""}`}>
-        <BrandSwitcher brands={brands} collapsed={collapsed} onAdd={closeMenu} />
+        <BrandSwitcher brands={brands} canAddBrand={canAddBrand} collapsed={collapsed} onAdd={closeMenu} />
         {!collapsed && (
           <button
             onClick={() => setFolded(true)}

@@ -106,6 +106,16 @@ describe("the How to drawer's help bodies", () => {
     expect(renderToStaticMarkup(createElement(Review, drawerBodyProps(null)))).not.toContain("Pasted lists");
   });
 
+  it("passes on sign-up links from the shell, so Sign in and passwords says a founder can use one too", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ signupLinks: false });
+    const Passwords = (await import("./pages/sign-in-and-passwords")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(Passwords, drawerBodyProps({ signupLinks: true } as never)))).toContain("/help/start-your-brand");
+    expect(renderToStaticMarkup(createElement(Passwords, drawerBodyProps(null)))).not.toContain("sign-up link");
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("signupLinks={isSignupLinksEnabled()}");
+  });
+
   it("passes on ideas and their words from the shell", async () => {
     const { drawerBodyProps } = await import("./HowToDrawer");
     expect(drawerBodyProps(null)).toMatchObject({ ideas: false, ideaWords: false });

@@ -48,7 +48,7 @@ export default function GetSetUpHelp({
         Everything in YouGrow belongs to a brand. Make one from the brand switcher at the top of the sidebar with{" "}
         <strong>Add Brand</strong>, or <Open href="/admin/brands/new">here</Open>. You need its name, your website (such as
         yourbrand.com) and a <strong>Data region</strong>. The region is where its data lives, and it can&apos;t be changed
-        later.
+        later. <strong>Add Brand</strong> shows for the people on your YouGrow&apos;s admin list.
       </P>
 
       {onboarding ? (

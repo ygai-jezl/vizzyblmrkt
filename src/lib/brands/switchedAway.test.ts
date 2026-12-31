@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { seedBrand } from "@/lib/tenant/testing/brand";
+import { seedBrand, setStopped } from "@/lib/tenant/testing/brand";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
 /**
@@ -34,13 +34,14 @@ const by = { actor: "script:sam", sleep: async () => {} };
 
 beforeEach(async () => {
   vi.stubEnv("ADMIN_BOOTSTRAP_TENANT_ID", "ten_main");
+  vi.stubEnv("ADMIN_ALLOWED_EMAILS", "sam@mainstay.test");
   for (const name of ["AUDIENCE_ADD_PERSON_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_PERSON_LINKS_ENABLED"]) vi.stubEnv(name, "true");
   db = new FakeFirestore();
   store.db = db;
   seedBrand(db, "ten_main", { tenantName: "Mainstay Tools" });
   jar.clear();
   jar.set("__session", "s");
-  auth.verifySessionCookie.mockResolvedValue({ uid: "uid_sam", tenant_id: "ten_main", region: "us", role: "admin" });
+  auth.verifySessionCookie.mockResolvedValue({ uid: "uid_sam", email: "sam@mainstay.test", email_verified: true, tenant_id: "ten_main", region: "us", role: "admin" });
   auth.listUsers.mockResolvedValue({ users: [{ uid: "uid_sam", customClaims: { tenant_id: "ten_main" } }] });
   // Sam makes a brand in the app, and is switched into it.
   expect((await makeBrand(post("/api/admin/tenants", { name: "Tidewell Bikes", rootDomain: "tidewell.test", region: "us" }))).status).toBe(201);
@@ -63,13 +64,21 @@ describe("a page left open in a brand they had switched to", () => {
   });
 
   it("can't be switched to again while it is closed, nor by anyone who isn't on its team", async () => {
-    const into = async (tenantId: string) => (await switchTo(post("/api/admin/tenants/switch", { tenantId }))).status;
+    const ask = (tenantId: string) => switchTo(post("/api/admin/tenants/switch", { tenantId }));
+    const into = async (tenantId: string) => (await ask(tenantId)).status;
     await stopBrand("ten_tidewell-bikes", by);
-    expect(await into("ten_tidewell-bikes")).toBe(409);
+    // They are on its team, so they are told which it is.
+    const closed = await ask("ten_tidewell-bikes");
+    expect([closed.status, await closed.json()]).toEqual([409, { error: "tenant_unavailable", brand: "Tidewell Bikes" }]);
     await startBrand("ten_tidewell-bikes", by);
     expect(await into("ten_tidewell-bikes")).toBe(200);
-    seedBrand(db, "ten_harbour");
-    expect(await into("ten_harbour")).toBe(403);
+    // A brand that isn't theirs reads the same as one that isn't there, stopped or not.
+    seedBrand(db, "ten_harbour", { tenantName: "Harbour Teas" });
+    setStopped(db, "ten_harbour", true);
+    for (const id of ["ten_harbour", "ten_nobody"]) {
+      const no = await ask(id);
+      expect([no.status, await no.json()], id).toEqual([403, { error: "forbidden" }]);
+    }
     db.cols.get("tenants")!.delete("ten_tidewell-bikes");
     expect(await into("ten_tidewell-bikes")).toBe(409);
   });

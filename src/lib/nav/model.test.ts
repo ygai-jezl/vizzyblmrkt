@@ -263,6 +263,7 @@ describe("phase 3", () => {
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "History"]);
     expect(breadcrumbsFor("/admin/account/history", names, { phase3: false }).map((c) => c.label)).toEqual(["Settings", "History"]);
     expect(breadcrumbsFor("/admin/account/page-reports", names, { phase3: true }).map((c) => c.label)).toEqual(["Settings", "Page reports"]);
+    for (const phase3 of [true, false]) expect(breadcrumbsFor("/admin/account/signup-links", names, { phase3 }).map((c) => c.label)).toEqual(["Settings", "Sign-up links"]);
   });
 
   it("names the billing tab Plan and usage only with plans on", () => {

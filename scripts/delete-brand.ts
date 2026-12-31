@@ -89,6 +89,7 @@ async function main() {
   }
   if (brand) {
     say(`Its people: ${count(people.deleted, "account goes", "accounts go")} with it, ${people.moved.toLocaleString("en-US")} ${people.moved === 1 ? "moves" : "move"} to another brand they are in, and ${count(people.leaving, "person keeps", "people keep")} a brand of their own and only ${people.leaving === 1 ? "leaves" : "leave"} this one.`);
+    if (people.moved) say(`Whoever moves can sign in to that brand only while they are on the admin list (ADMIN_ALLOWED_EMAILS or ADMIN_ALLOWED_DOMAINS).`);
     for (const id of people.ownerless) say(`Nobody will own ${id} any more: the accounts of all its owners go. Give it another first, with scripts/set-plan.ts --organisation ${id} --add-owner <user id>.`);
     if (look.shared) say(`It shares ${look.shared.organisationId} with other brands. It leaves that first and takes its ${count(look.shared.tasks, "task")} along. The rest stays with them, and their history still says by its id that it was there.`);
     for (const { organisationId, brand: other, to, n } of look.leftBehind) {

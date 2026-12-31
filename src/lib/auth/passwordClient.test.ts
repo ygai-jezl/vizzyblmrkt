@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Auth, PasswordValidationStatus } from "firebase/auth";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import {
   AUTH_LABELS,
   AUTH_MESSAGES,
@@ -8,7 +9,7 @@ import {
   EMAIL_LINK_EMAIL,
   linkSentMessage,
   resendInMessage,
-  resetForMessage,
+  forAddressMessage,
   resetSentMessage,
 } from "./messages";
 import {
@@ -196,6 +197,8 @@ describe("the email code route", () => {
     await expect(requestEmailCode("t")).resolves.toEqual({ kind: "locked" });
     respond(503, { error: "password_signin_disabled" });
     await expect(requestEmailCode("t")).resolves.toEqual({ kind: "unavailable" });
+    respond(503, { error: "signup_link_unreadable" });
+    await expect(requestEmailCode("t")).resolves.toEqual({ kind: "signup_link_unreadable" });
     respond(400, { error: "not_a_password_account" });
     await expect(requestEmailCode("t")).resolves.toEqual({ kind: "error" });
     respond(500, "not json");
@@ -261,6 +264,8 @@ describe("the email code route", () => {
     expect(sendCodeMessage({ kind: "sent", resendAfter: 30 })).toBeNull();
     expect(sendCodeMessage({ kind: "rate_limited" })).toBe(AUTH_MESSAGES.codeRateLimited);
     expect(sendCodeMessage({ kind: "unavailable" })).toBe(AUTH_MESSAGES.passwordUnavailable);
+    // Not this copy's passwords, which work: their link.
+    expect(sendCodeMessage({ kind: "signup_link_unreadable" })).toBe(START_WORDS.linkUnreadable);
     expect(sendCodeMessage({ kind: "error" })).toBe(AUTH_MESSAGES.somethingWentWrong);
     expect(checkCodeMessage({ kind: "ok" })).toBeNull();
     expect(checkCodeMessage({ kind: "wrong", attemptsLeft: 2 })).toBe(AUTH_MESSAGES.codeWrong);
@@ -301,6 +306,8 @@ describe("the email link", () => {
     await expect(requestEmailLink("t")).resolves.toEqual({ kind: "link_unavailable" });
     respond(503, { error: "password_signin_disabled" });
     await expect(requestEmailLink("t")).resolves.toEqual({ kind: "unavailable" });
+    respond(503, { error: "signup_link_unreadable" });
+    await expect(requestEmailLink("t")).resolves.toEqual({ kind: "signup_link_unreadable" });
     respond(500, "not json");
     await expect(requestEmailLink("t")).resolves.toEqual({ kind: "error" });
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
@@ -340,6 +347,7 @@ describe("the email link", () => {
     expect(sendLinkMessage({ kind: "rate_limited" })).toBe(AUTH_MESSAGES.linkRateLimited);
     expect(sendLinkMessage({ kind: "link_unavailable" })).toBe(AUTH_MESSAGES.linkUnavailable);
     expect(sendLinkMessage({ kind: "unavailable" })).toBe(AUTH_MESSAGES.passwordUnavailable);
+    expect(sendLinkMessage({ kind: "signup_link_unreadable" })).toBe(START_WORDS.linkUnreadable);
     expect(sendLinkMessage({ kind: "error" })).toBe(AUTH_MESSAGES.somethingWentWrong);
   });
 
@@ -394,7 +402,7 @@ describe("sign-in copy", () => {
     ...Object.values(AUTH_LABELS),
     codeSentMessage("alex@example.com"),
     resetSentMessage("alex@example.com"),
-    resetForMessage("alex@example.com"),
+    forAddressMessage("alex@example.com"),
     resendInMessage(28),
     linkSentMessage("alex@example.com"),
     ...Object.values(EMAIL_LINK_EMAIL).map((v) => (typeof v === "function" ? v(30) : v)),

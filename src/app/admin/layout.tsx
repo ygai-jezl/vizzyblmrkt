@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { isOnAdminList } from "@/lib/auth/allowlist";
+import { isSignupLinksEnabled } from "@/lib/auth/flags";
 import { getAdminContextWithHome } from "@/lib/auth/session";
 import {
   forTenant,
@@ -159,6 +161,10 @@ export default async function AdminLayout({
     region: ctx.region,
     role: ctx.role ?? "member",
   };
+  // Somebody who made their brand with a sign-up link has that one: Add Brand isn't shown to them.
+  const canAddBrand = isOnAdminList(ctx);
+  // A brand made with a sign-up link is a founder's, who is on no list, links on or not.
+  const keeper = <SessionKeeper brandId={ctx.tenantId} founder={tenant?.signupLink !== undefined} />;
   // Screens link to /developers only where this YouGrow publishes it.
   const docs = isDevelopersDocsEnabled();
 
@@ -196,11 +202,12 @@ export default async function AdminLayout({
     const brandResult = isBrandResultEnabled();
     const shell = (
       <>
-        <SessionKeeper />
+        {keeper}
         {/* The microphone stays on the welcome's own page load (next.config.ts). */}
         <LeaveWelcomeByLoad />
         <SidebarV2
           brands={brands}
+          canAddBrand={canAddBrand}
           launches={launches}
           archivedLaunches={archivedLaunches}
           ctx={sidebarCtx}
@@ -329,6 +336,7 @@ export default async function AdminLayout({
               mcpSignIn={isMcpSignInEnabled()}
               sitesHosting={isSitesHostingEnabled()}
               builders={buildersHelp()}
+              signupLinks={isSignupLinksEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}
@@ -371,10 +379,11 @@ export default async function AdminLayout({
   return (
     <ToastProvider>
       <div className="flex min-h-screen">
-        <SessionKeeper />
+        {keeper}
         <LeaveWelcomeByLoad />
         <AdminSidebar
           brands={brands}
+          canAddBrand={canAddBrand}
           launches={launches}
           archivedLaunches={archivedLaunches}
           ctx={sidebarCtx}

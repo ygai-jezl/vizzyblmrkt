@@ -40,6 +40,7 @@ beforeEach(() => {
   process.env.LIFECYCLE_MODE_CEILING = "live";
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   delete process.env.EMAIL_LINK_ORIGIN;
   delete process.env.LIFECYCLE_MODE_CEILING;
 });
@@ -150,6 +151,17 @@ describe("lifecycle runner", () => {
     const events = await forTenant(system, w.db).emailEvents.find();
     // It is a test's, and says whether a click in it would be known.
     expect(events).toMatchObject([{ type: "send", variantId: "w", recipientKind: "product_user", campaignId: "", test: true, clicksTracked: false }]);
+  });
+
+  it("says a founder's brand comes through this copy until its domain is verified, and nowhere in the email itself", async () => {
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@copy.example>");
+    const w = await world();
+    const brand = w.db.raw("tenants", "ten_life") as { emailSenderConfig: Record<string, unknown> };
+    // Made with a sign-up link (Work task 81), and its domain is no longer verified.
+    w.db.seed("tenants", "ten_life", { ...brand, signupLink: { id: `sul_${"a".repeat(20)}` }, emailSenderConfig: { ...brand.emailSenderConfig, domains: [{ domain: "sandbox.test", status: "pending", addedAt: iso(T0) }] } });
+    await throughWelcome(w);
+    expect(w.sent[0]).toMatchObject({ fromEmail: undefined, fromName: "Jez at Sandbox via YouGrow" });
+    expect(`${w.sent[0]!.html}${w.sent[0]!.text}`).not.toContain("via YouGrow");
   });
 
   it("switches to education once onboarding is complete, with the product's insight", async () => {

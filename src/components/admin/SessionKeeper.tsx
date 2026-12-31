@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { signInWithPopup, signOut } from "firebase/auth";
+import { signInWithPopup } from "firebase/auth";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
 import { AUTH_MESSAGES } from "@/lib/auth/messages";
@@ -9,12 +9,12 @@ import { authErrorCode } from "@/lib/auth/passwordClient";
 import {
   goToStoppedPage,
   installSessionFetchInterceptor,
-  mintSession,
   msSinceSessionMint,
-  mustSignOut,
   refreshSession,
   REMINT_AFTER_MS,
   SESSION_EXPIRED_EVENT,
+  setPageBrand,
+  signBackInTo,
 } from "@/lib/auth/clientSession";
 
 /** How often the proactive timer re-checks the mint age. */
@@ -27,11 +27,21 @@ const REFRESH_CHECK_MS = 10 * 60 * 1000;
  * installs the 401 fetch interceptor. Only when silent recovery is impossible
  * does it overlay a re-auth prompt — in place, so a canvas full of unsaved
  * work survives the sign-in and the operator can simply retry their action.
+ * `brandId`: the brand the page was opened in, which has to be open again
+ * before its work can be saved. `founder`: that brand was made with a sign-up
+ * link, so whoever has it open is on no list, and any Google account of theirs
+ * can be picked.
  */
-export function SessionKeeper() {
+export function SessionKeeper({ brandId, founder }: { brandId: string; founder: boolean }) {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // First, so the check below knows it.
+  useEffect(() => {
+    setPageBrand(brandId);
+    return () => setPageBrand(null);
+  }, [brandId]);
 
   useEffect(() => {
     installSessionFetchInterceptor();
@@ -63,20 +73,18 @@ export function SessionKeeper() {
     setBusy(true);
     setError(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider());
-      const result = await mintSession(cred.user);
-      if (result === "ok") {
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founder }));
+      const result = await signBackInTo(brandId, cred.user);
+      if (result === "ok" || result === "brand_stopped") {
+        // Before the page leaves too: whoever stays for their unsaved words has to get at them.
         setExpired(false);
         setBusy(false);
+        if (result === "brand_stopped") goToStoppedPage();
         return;
       }
-      if (result === "brand_stopped") return goToStoppedPage();
-      // The door removed an account it couldn't trust, or moved a renamed Google address (which
-      // revoked this sign-in): drop the sign-in so the next try starts fresh.
-      if (mustSignOut(result)) await signOut(getClientAuth()).catch(() => undefined);
       setError(
         result === "forbidden"
-          ? accessDeniedMessage()
+          ? accessDeniedMessage(founder ? "some" : "none")
           : result === "not_set_up"
             ? WORKSPACE_NOT_SET_UP_MESSAGE
             : result === "sign_in_again"
@@ -85,7 +93,9 @@ export function SessionKeeper() {
                 ? AUTH_MESSAGES.googleAddressChanged
                 : result === "brand_unreadable"
                   ? AUTH_MESSAGES.brandUnreadable
-                  : "Sign-in failed. Please try again.",
+                  : result === "other_brand"
+                    ? AUTH_MESSAGES.otherBrand
+                    : "Sign-in failed. Please try again.",
       );
     } catch (err) {
       // A password account's address: Google can't sign it in here, the sign-in page can.
@@ -107,7 +117,7 @@ export function SessionKeeper() {
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">Your session has expired</h2>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Sign back in to continue — your unsaved work stays right here.
+            Sign back in to continue. Your unsaved work stays right here.
           </p>
         </div>
         <button

@@ -302,6 +302,23 @@ describe("journey detail: the brand's one newsletter (Work task 57)", () => {
   });
 });
 
+describe("journey detail: the name people see", () => {
+  it("says via for a brand made with a sign-up link until a domain of theirs is verified, in both kinds of journey", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db);
+    const ids = [(await publishOnboarding(db)).journey.id, (await publishWaitlist(db)).journey.id];
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@example.com>");
+    const names = async () => Promise.all(ids.map(async (id) => ((await getJourneyDetail(ctx, id, db)).body as { sender: { fromName: string | null } }).sender.fromName));
+    const brand = db.raw("tenants", TENANT_ID)!;
+    expect(await names()).toEqual(["Jez at Sandbox", "Jez at Sandbox"]);
+    db.seed("tenants", TENANT_ID, { ...brand, signupLink: { id: `sul_${"a".repeat(20)}` } });
+    expect(await names()).toEqual(["Jez at Sandbox", "Jez at Sandbox"]);
+    db.seed("tenants", TENANT_ID, { ...brand, signupLink: { id: `sul_${"a".repeat(20)}` }, emailSenderConfig: { senderName: "Jez at Sandbox" } });
+    expect(await names()).toEqual(["Jez at Sandbox via YouGrow", "Jez at Sandbox via YouGrow"]);
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("journey detail: the journey's own Email style section", () => {
   const STYLE = { logo: null, companyName: null, headerColor: "#0b1f3a", accentColor: "#1d4ed8" };
   const PALETTE = [{ hex: "#0B1F3A", name: "Navy" }, { hex: "#ff6b35" }];

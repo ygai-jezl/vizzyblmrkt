@@ -6,6 +6,7 @@ import { forTenant } from "./repository";
 import { TenantValidationError } from "./errors";
 import { createDataConnection, DATA_CONNECTIONS, type NewDataConnection } from "./dataConnections";
 import {
+  brandRegions,
   changeOrganisationConnection,
   changePart,
   createOrganisationConnection,
@@ -208,6 +209,20 @@ describe("organisation connections: kept where connected, found in every region"
     );
     expect(r.ok).toBe(true);
     expect(eu.raw(ORGANISATION_CONNECTIONS, OCN)).toMatchObject({ organisationId: ORG, region: "eu", label: "Renamed", updatedAt: T1 });
+  });
+});
+
+describe("the regions a new brand's data can live in", () => {
+  const regions = (own: Partial<Record<Region, FakeFirestore>>) => brandRegions({ regionDb: (r) => own[r] ?? new FakeFirestore() });
+
+  it("are those this copy has a database in, also an empty one, and never one it hasn't", async () => {
+    expect(await regions({})).toEqual(["us", "eu", "asia"]);
+    expect(await regions({ asia: missingFirestore() })).toEqual(["us", "eu"]);
+    expect(await regions({ eu: missingFirestore(), asia: missingFirestore() })).toEqual(["us"]);
+  });
+
+  it("aren't guessed when a region doesn't answer", async () => {
+    await expect(regions({ eu: failingFirestore(new FakeFirestore(), { collections: ["signups"] }) })).rejects.toThrow();
   });
 });
 

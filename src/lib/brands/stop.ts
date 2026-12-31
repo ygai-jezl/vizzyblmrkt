@@ -1,4 +1,4 @@
-import { accountsOfBrand, signOutAccounts } from "@/lib/auth/brandAccounts";
+import { accountsOfBrand, signOutAccounts, type BrandOfAccounts } from "@/lib/auth/brandAccounts";
 import { mainBrandId } from "@/lib/platform/mainBrand";
 import { clockGap, forTenant, getTenantById, hasLivePages, isStoppedBrand, keepAddress, livePageStoreOf, setBrandStopped } from "@/lib/tenant";
 import type { LivePageStores, TenantContext } from "@/lib/tenant";
@@ -68,8 +68,8 @@ export async function checkStop(tenantId: string): Promise<StopCheck> {
 }
 
 /** Who a brand's closing reaches: how many have it as their own, and how many more work in it from another. */
-export async function whoIsIn(brand: Pick<Tenant, "id" | "region">): Promise<{ own: number; visiting: number }> {
-  const own = await accountsOfBrand(brand.id);
+export async function whoIsIn(brand: Pick<Tenant, "region"> & BrandOfAccounts): Promise<{ own: number; visiting: number }> {
+  const own = await accountsOfBrand(brand);
   const team = await forTenant(contextOf(brand)).members.find();
   return { own: own.length, visiting: team.filter((m) => !own.includes(m.userId)).length };
 }
@@ -133,7 +133,7 @@ export async function stopBrand(
   await (opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(SETTLE_MS + check.behindMs);
   let people: string[];
   try {
-    people = await accountsOfBrand(tenantId);
+    people = await accountsOfBrand(check.brand);
   } catch (err) {
     const code = (err as { code?: unknown } | null)?.code;
     return { ...done, pages: await pages, signedOut: 0, left: null, code: typeof code === "string" ? code : "unknown" };

@@ -69,6 +69,13 @@ describe("judgeSignIn", () => {
     ["the marker must be exactly true", token({ provider: "password" }), account({ providerData: passwordOnly, customClaims: { email_code: "true" } }), removed("unexplained", "password")],
     ["a Google sign-in Google just created but touched is removed", token(), account({ tokensValidAfterTime: utc(CREATED + 10_000) }), removed("touched")],
     ["an account with no creation time is removed on a first sign-in", token(), account({ metadata: { creationTime: null } }), removed("touched")],
+    // Rule 4, a founder who stopped at Name your brand: the door recorded the Google account it passed.
+    ["a later Google sign-in by the recorded Google account passes", token({ auth_time: (CREATED + 86_400_000) / 1000, googleId: GID }), account({ customClaims: { [GOOGLE_ID_CLAIM]: GID } }), pass("google.com", true)],
+    ["a later Google sign-in by another Google account is removed", token({ auth_time: (CREATED + 86_400_000) / 1000, googleId: OTHER_GID }), account({ customClaims: { [GOOGLE_ID_CLAIM]: GID } }), removed("unexplained")],
+    ["a later Google sign-in that names no Google account is removed", token({ auth_time: (CREATED + 86_400_000) / 1000 }), account({ customClaims: { [GOOGLE_ID_CLAIM]: GID } }), removed("unexplained")],
+    ["a recorded id that isn't one explains nothing", token({ auth_time: (CREATED + 86_400_000) / 1000, googleId: "" }), account({ customClaims: { [GOOGLE_ID_CLAIM]: "" } }), removed("unexplained")],
+    ["the recorded Google account doesn't explain a password sign-in", token({ provider: "password", auth_time: (CREATED + 86_400_000) / 1000, googleId: GID }), account({ providerData: [...passwordOnly, { providerId: "google.com", email: EMAIL }], customClaims: { [GOOGLE_ID_CLAIM]: GID } }), removed("unexplained", "password")],
+    ["the recorded Google account doesn't excuse a password reset since", token({ auth_time: (CREATED + 86_400_000) / 1000, googleId: GID }), account({ tokensValidAfterTime: utc(CREATED + 10_000), customClaims: { [GOOGLE_ID_CLAIM]: GID } }), removed("touched")],
     ["a Google sign-in on a code-confirmed account passes", token({ auth_time: (CREATED + 3_600_000) / 1000 }), account({ providerData: [...passwordOnly, { providerId: "google.com", email: EMAIL }], customClaims: { email_code: true } }), pass("google.com", true)],
     // Rule 2: trojans.
     ["a trojan on a first sign-in is removed", token(), account({ providerData: [...passwordOnly, { providerId: "google.com", email: "someone@example.test" }] }), removed("trojan")],
@@ -143,6 +150,18 @@ describe("judgeSignIn", () => {
     for (const a of badAccounts) {
       expect(judge(token({ auth_time: (CREATED + 3_600_000) / 1000 }), a).kind).not.toBe("remove");
     }
+  });
+});
+
+describe("judgeSignIn on an account that made a brand with a sign-up link", () => {
+  const judged = (t: SignInClaims, a: AccountFacts) => judgeSignIn({ token: t, account: a, madeBrand: true, now: NOW });
+  it.each<[string, SignInClaims, AccountFacts, Want]>([
+    ["a sign-in that would be unexplained passes: it passed when the brand was made", token({ auth_time: (CREATED + 86_400_000) / 1000 }), account(), pass("google.com", false)],
+    ["so does one after a password reset, as on any account with a brand", token({ provider: "password" }), account({ providerData: passwordOnly, tokensValidAfterTime: utc(CREATED + 600_000), customClaims: { email_code: true } }), pass("password", false)],
+    ["a trojan is refused, and never removed", token(), account({ providerData: [{ providerId: "google.com", email: EMAIL }, { providerId: "password", email: "someone@example.test" }] }), refused("trojan")],
+    ["an unconfirmed address is refused", token(), account({ emailVerified: false }), refused("email_not_verified")],
+  ])("%s", (_what, t, a, want) => {
+    expect(judged(t, a)).toMatchObject(want);
   });
 });
 

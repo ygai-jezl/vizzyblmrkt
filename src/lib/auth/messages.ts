@@ -21,10 +21,13 @@ export const AUTH_MESSAGES = {
   googleOnly: "Your team signs in with Google. Use Sign in with Google.",
   emailNotConfirmed: "Confirm your email first. We've sent you a code.",
   codeHelp: "The code works for 10 minutes. Not getting one? Ask your admin to add this address.",
+  /** The same where this copy has sign-up links: it may be a founder, whose link another browser knows. */
+  codeHelpLinks: "The code works for 10 minutes. Not getting one? If you were sent a sign-up link, open it again. If not, ask your admin to add this address.",
   codeWrong: "That code isn't right. Check the email and try again.",
   codeExpired: "That code has expired. Send a new one.",
   codeTooMany: "Too many wrong codes. Send a new one.",
-  codeRateLimited: "You've asked for a lot of codes. Wait a few minutes, then try again.",
+  /** Theirs or other people's on the same network: the answer doesn't say which. */
+  codeRateLimited: "Too many codes were asked for in a short time. Wait a few minutes, then try again.",
   resetLinkBad: "This reset link has expired or was already used. Ask for a new one.",
   resetLinkWrongMode: "YouGrow doesn't use this kind of link. Ask for a new password reset instead.",
   resetDone: "Your password is saved. Sign in with it now.",
@@ -43,6 +46,7 @@ export const AUTH_MESSAGES = {
   codeIncomplete: "Enter all 6 digits from the email.",
   codeHelpOpen: "The code works for 10 minutes. Not getting one? Check your spam folder, or send a new one.",
   createListedOnly: "You can create an account once your admin has added your address.",
+  createListedOrLink: "You can create an account once your admin has added your address. Were you sent a sign-up link? Open it instead.",
   resetLinkOnce: "This link works once and expires after an hour.",
   passwordSigninOff: "Password sign-in is off in this copy of YouGrow. Sign in with Google instead.",
   passwordMissing: "Enter your password.",
@@ -58,12 +62,14 @@ export const AUTH_MESSAGES = {
     "This link has expired, was already used, or is for another account. Sign in with the address it was sent to, or ask for a new link.",
   linkUnavailable: "This copy of YouGrow can't send links yet. Ask your admin for help, or try a code again tomorrow.",
   confirmSignIn: "Sign in to finish confirming your email.",
-  linkRateLimited: "You've asked for a lot of emails. Wait a few minutes, then try again.",
+  linkRateLimited: "Too many emails were asked for in a short time. Wait a few minutes, then try again.",
   linkReopen: "Open the link from your email again to finish confirming your email.",
   googleAddressChanged:
     "Your Google address changed, so we moved your YouGrow account to the new one. Sign in with Google again to get in.",
   brandStopped: "Its pages are closed and nothing is being sent. Your work is kept. To open it again, ask whoever runs your YouGrow.",
   brandUnreadable: "We couldn't check your brand just now. Try again in a minute.",
+  /** Over a page left open. The server doesn't say which it is: that would tell anybody which brands there are. */
+  otherBrand: "That account can't open this page's brand. To keep your work, sign in with the one you used here. If that is the one you used, the brand was deleted or you're no longer on its team.",
   brandGoneTitle: "That brand isn't here any more",
   brandGone: "It was deleted. Your own brand is as you left it.",
 } as const;
@@ -123,8 +129,8 @@ export function recoverDoneMessage(email: string): string {
   return `Your sign-in email is back to ${email}.`;
 }
 
-/** "For alex@example.com" under "Choose a new password", once the reset link checks out. */
-export function resetForMessage(email: string): string {
+/** "For alex@example.com": whose new password it is, once the reset link checks out, or whose code when none could be sent. */
+export function forAddressMessage(email: string): string {
   return `For ${email}`;
 }
 

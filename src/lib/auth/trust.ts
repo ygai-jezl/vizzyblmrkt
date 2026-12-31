@@ -11,8 +11,10 @@
  *    or password for the account's own address.
  *  - Rule 4: on a first sign-in (no `tenant_id` claim yet, so the account holds nothing of ours)
  *    the account must be untouched (its tokens not revoked since it was created) and explained:
- *    confirmed by the emailed code (the `email_code` claim), or created by Google in this same
- *    sign-in. Anything else is removed, and the person signs in again.
+ *    confirmed by the emailed code (the `email_code` claim), created by Google in this same
+ *    sign-in, or signed in by the Google account the door recorded when it passed this before (the
+ *    `google_id` claim: a founder who stopped at Name your brand and came back). Anything else is
+ *    removed, and the person signs in again.
  *  - A renamed Google address: the door remembers each account's Google account id (the
  *    `google_id` claim, Google's permanent id for the account, which a rename keeps). On an
  *    established account, a Google sign-in whose only mismatch is that its linked Google sign-in
@@ -96,12 +98,14 @@ export type TrustVerdict =
 export interface SignInFacts {
   token: SignInClaims;
   account: AccountFacts;
+  /** The account made a brand with a sign-up link, so it has passed here before, even if its claims don't say so yet. */
+  madeBrand?: boolean;
   /** The time now, in milliseconds since the epoch. Only used to say how old a removed account was. */
   now: number;
 }
 
 /** Judge one sign-in. Rules run in this order: provider, trojan, verified email, first sign-in. */
-export function judgeSignIn({ token, account, now }: SignInFacts): TrustVerdict {
+export function judgeSignIn({ token, account, madeBrand = false, now }: SignInFacts): TrustVerdict {
   const provider = token.firebase?.sign_in_provider ?? "";
   if (!isTrustedProvider(provider)) return { kind: "refuse", reason: "provider_not_allowed", provider };
 
@@ -109,7 +113,7 @@ export function judgeSignIn({ token, account, now }: SignInFacts): TrustVerdict 
   if (!accountEmail) return { kind: "refuse", reason: "no_email", provider };
 
   // Established: the account already has a brand from us. Never remove it here.
-  const firstSignIn = !hasClaim(account.customClaims?.tenant_id) && !hasClaim(token.tenant_id);
+  const firstSignIn = !madeBrand && !hasClaim(account.customClaims?.tenant_id) && !hasClaim(token.tenant_id);
   const created = parseTime(account.metadata.creationTime);
   const accountAgeSeconds = created === null ? null : Math.max(0, Math.round((now - created) / 1000));
 
@@ -259,10 +263,12 @@ function isUntouched(account: AccountFacts, created: number | null): boolean {
   return validAfter !== null && Math.abs(validAfter - created) <= UNTOUCHED_WINDOW_MS;
 }
 
-/** Confirmed by the emailed code, or created by Google in this same sign-in. */
+/** Confirmed by the emailed code, created by Google in this same sign-in, or the Google account the door passed before. */
 function isExplained(token: SignInClaims, account: AccountFacts, provider: TrustedProvider, created: number | null): boolean {
   if (account.customClaims?.email_code === true) return true;
   if (provider !== "google.com" || created === null) return false;
+  const recorded = recordedGoogleId(account);
+  if (recorded !== null && recorded === tokenGoogleId(token)) return true;
   const authTime = token.auth_time;
   if (typeof authTime !== "number" || !Number.isFinite(authTime)) return false;
   return Math.abs(created - authTime * 1000) <= GOOGLE_CREATED_WINDOW_MS;

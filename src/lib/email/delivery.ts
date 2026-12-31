@@ -8,7 +8,7 @@ import type { EmailJob, EmailJobType } from "@/lib/types/emailJob";
 import type { Journey, JourneyGraph, JourneyNode } from "@/lib/types/journey";
 import { takeSecondLooks } from "@/lib/domains/look";
 import { sendEmail } from "@/lib/email";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { countSendUnrecorded, sendMetadata, transactionalTag } from "@/lib/email/sends";
 import { resolveEmailStyle, resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
 import {
@@ -805,7 +805,7 @@ async function processLifecycleJob(
   const res = await sendEmail({
     ...message,
     fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
+    fromName: inboxName(tenant, sender),
     replyTo: sender.replyTo,
     ...transactionalTag(ctx.tenantId),
   });
@@ -1004,7 +1004,7 @@ async function processJourneyStepJob(
       html: compiled.html,
       text: compiled.text,
       fromEmail: sender.fromEmail,
-      fromName: sender.fromName,
+      fromName: inboxName(tenant, sender),
       replyTo: sender.replyTo,
       // One-click unsubscribe (RFC 8058) — the inbox "Unsubscribe" button posts
       // to our API route. Only set when we minted a real URL (else omit, don't break).

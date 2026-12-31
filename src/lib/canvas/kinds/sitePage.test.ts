@@ -30,7 +30,7 @@ const knowledge = [
   { text: 'A tester said: "The care notes meant my calathea finally stopped dying." Sam, Leeds', title: "Tester calls, March" },
   { text: "Damaged plants are replaced free within 14 days.", title: "Delivery" },
 ];
-const brandMap = { identity: { name: "Fernhill", category: "Plant shop", statement: "", isNot: [], avoid: [] }, subjects: [{ id: "sub_1", name: "Delivery", questions: [{ id: "q_1", text: "What if damaged plants arrive?" }] }] };
+const brandMap = { names: [], identity: { name: "Fernhill", category: "Plant shop", statement: "", isNot: [], avoid: [] }, subjects: [{ id: "sub_1", name: "Delivery", questions: [{ id: "q_1", text: "What if damaged plants arrive?" }] }] };
 const answer = {
   hero: { eyebrow: "Fernhill Plants", heading: "One rare plant a month", lede: "Each plant comes with care notes, so it lives.", button: "Join the list" },
   waitlist: { heading: "Get the first box", line: "Join and we'll write when boxes open." },
@@ -214,6 +214,26 @@ describe("site_page canvas kind", () => {
     expect(await call(A, { mode: "write", look: "paper", replace: true, scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "rewritten" });
     const after = (await getSitePage(A, "box", { db }))!.draft.blocks.find((b) => b.kind === "faq")!;
     expect(after).toMatchObject({ id: faq.id, hidden: true, items: [{ answer: "We replace it free within 14 days." }] });
+  });
+
+  it("says which claims nothing proves were left out, and where to prove them (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const claims = [{ word: "organic", proof: null }];
+    await db.collection("campaigns").doc("box").set({ idea: { status: "testing", offer: { what: "A rare plant each month", claims } } }, { merge: true });
+    const says = "Vizzy left “organic” out of its words, as nothing proves it yet. Say what proves it on the idea's Overview, then ask again.";
+    const drafted = await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } });
+    expect(drafted.ok && drafted.summary).toContain(says);
+    generate.mockResolvedValue(JSON.stringify({ heading: "Be first", line: "We'll write when boxes open." }));
+    const block = { mode: "change", block: "waitlist", scope: { campaignId: "box" } };
+    const asked = await call(A, { ...block, ask: "say they're organic" });
+    expect(asked.ok && asked.summary).toContain(says);
+    const same = await call(A, { ...block, ask: "say they're organic" });
+    expect(same.ok && same.summary).toMatch(/^The Waitlist stays as it was.*Vizzy left “organic” out/);
+    // An ask that makes no claim says nothing of one.
+    generate.mockResolvedValue(JSON.stringify({ heading: "Be the first", line: "We'll write when boxes open." }));
+    const plain = await call(A, { ...block, ask: "shorter" });
+    expect(plain.ok && plain.summary).not.toContain("organic");
   });
 
   it("passes a failed write through, saving and counting nothing", async () => {

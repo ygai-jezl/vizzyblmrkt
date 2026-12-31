@@ -4,7 +4,7 @@ import type { ThemeInput } from "@/lib/raise/docs/theme";
 import type { Campaign } from "@/lib/types/campaign";
 import type { SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { answerableQuestions, businessKind, dealLooks, findQuotes, lookReadable, planPage } from "./plan";
+import { answerableQuestions, businessKind, dealLooks, findQuotes, lookReadable, planPage, quotesToOffer } from "./plan";
 import type { PageSources, Passage } from "./sources";
 import { PLAN_WORDS } from "./words";
 
@@ -19,6 +19,7 @@ function sources(over: Partial<PageSources> = {}): PageSources {
     tenant: { id: "ten_fern", tenantName: "Fernhill Plants", look: { key: "paper" } } as unknown as Tenant,
     locale: "en",
     idea: { name: "Rare plant box", product: "", hypothesis: "Plant lovers in flats will pay monthly for one rare plant, delivered with care notes.", joinWords: "Join the list", hideCounts: false },
+    offer: null,
     brand: {
       name: "Fernhill Plants",
       category: "Plant shop",
@@ -289,5 +290,30 @@ describe("planPage", () => {
     // With counts shown, a hidden Count is hidden on the page, so it stays hidden.
     const showing = planPage(sources(), page, theme, allRead).blocks.find((b) => b.kind === "count");
     expect(showing).toMatchObject({ shown: false, kept: true, says: PLAN_WORDS.keptHidden });
+  });
+});
+
+describe("a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
+  const offer = { what: "Peat free plant pots", price: null, proven: [], unproven: ["peat free"], audience: null, tone: "", toneNotes: "" };
+  const knowledge = [
+    passage("K1", '"I only buy peat-free plants now, and these are the best." Ola, Bristol. "Two years in and every plant is still thriving." Sam, Leeds. "Arrived in perfect shape, wrapped like treasure." Priya'),
+    passage("K2", "Plants are delivered safely in recycled boxes. Our compost is peat free compost."),
+  ];
+  const brand = { ...sources().brand, questions: ["Is your compost peat free compost?", "Are plants delivered safely?"] };
+
+  it("keeps quotes and questions that make it off the plan, and only those", () => {
+    const s = sources({ knowledge, brand, offer });
+    expect(quotesToOffer(s).map((q) => q.name)).toEqual(["Sam, Leeds", "Priya"]);
+    expect(answerableQuestions(s)).toEqual(["Are plants delivered safely?"]);
+    const plan = planPage(s, null, theme, allRead);
+    expect([plan.quotes.length, plan.questions.length]).toEqual([2, 1]);
+  });
+
+  it("offers them all once it is proved, or with the switch off", () => {
+    for (const o of [null, { ...offer, proven: [{ word: "peat free", proof: "The label says so." }], unproven: [] }]) {
+      const s = sources({ knowledge, brand, offer: o });
+      expect(quotesToOffer(s)).toEqual(findQuotes(knowledge));
+      expect(answerableQuestions(s)).toHaveLength(2);
+    }
   });
 });

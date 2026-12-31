@@ -19,7 +19,7 @@ import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, makeSitePage, saveSitePageDraft, type ServiceResult } from "../pages/service";
 import { applyFloor, fillDraft, type FloorResult, type ModelPage } from "./floor";
 import { planPage, type PagePlan } from "./plan";
-import { avoidText, askText, brandFacts, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, voiceText, WRITE_PROMPT, WRITE_TIMEOUT_MS } from "./prompt";
+import { avoidText, askText, brandFacts, claimRule, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, voiceText, WRITE_PROMPT, WRITE_TIMEOUT_MS } from "./prompt";
 import { gatherPageSources, type PageSources, type SourceDeps } from "./sources";
 
 /**
@@ -57,6 +57,8 @@ export interface Written {
   created: boolean;
   checks: PageCheck[];
   floor: Pick<FloorResult, "rewritten" | "fellBack" | "droppedQuotes">;
+  /** Words with no proof yet, which the page was written without (IDEA_OFFER_ENABLED). */
+  leftOut: string[];
 }
 
 const Str = z.string().catch("");
@@ -102,6 +104,7 @@ export function writePrompt(sources: PageSources, plan: PagePlan, ask: string | 
       brand_name: fenced(sources.brand.name) || "the brand",
       no_dashes: NO_DASHES,
       avoid: avoidText(sources),
+      claim_rule: claimRule(sources, "8."),
       join_words: fenced(sources.idea.joinWords) || "Join the list",
       idea_facts: ideaFacts(sources),
       brand_facts: brandFacts(sources),
@@ -163,5 +166,5 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
   const now = new Date(deps.nowMs ?? Date.now());
   const made = (await learnedFor(ctx, "site_write", { promptId: WRITE_PROMPT.id, by: "vizzy" }, { now }).catch(() => null))?.stamp ?? null;
   if (made) await countMade(ctx, "site_write", made, { type: "site_page", db: deps.db, now }).catch(() => undefined);
-  return { ok: true, value: { page: saved, idea: sources.idea.name, created: !page, checks, floor: { rewritten: floor.rewritten, fellBack: floor.fellBack, droppedQuotes: floor.droppedQuotes } } };
+  return { ok: true, value: { page: saved, idea: sources.idea.name, created: !page, checks, floor: { rewritten: floor.rewritten, fellBack: floor.fellBack, droppedQuotes: floor.droppedQuotes }, leftOut: sources.offer?.unproven ?? [] } };
 }

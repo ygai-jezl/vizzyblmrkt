@@ -1,10 +1,11 @@
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
+import { withoutClaims } from "@/lib/ideas/claimWords";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import type { Rewrite } from "./floor";
 import type { QuoteCandidate } from "./plan";
-import type { PageSources } from "./sources";
+import type { PageOffer, PageSources } from "./sources";
 
 /**
  * The parts of Vizzy's page prompts (sites.page_write, sites.page_rewrite, sites.block_change):
@@ -12,9 +13,9 @@ import type { PageSources } from "./sources";
  * is written in the page's language.
  */
 
-export const WRITE_PROMPT = { id: "sites.page_write", version: 1 } as const;
-export const REWRITE_PROMPT = { id: "sites.page_rewrite", version: 1 } as const;
-export const CHANGE_PROMPT = { id: "sites.block_change", version: 1 } as const;
+export const WRITE_PROMPT = { id: "sites.page_write", version: 2 } as const;
+export const REWRITE_PROMPT = { id: "sites.page_rewrite", version: 2 } as const;
+export const CHANGE_PROMPT = { id: "sites.block_change", version: 2 } as const;
 export const WRITE_TIMEOUT_MS = 60_000;
 export const REWRITE_TIMEOUT_MS = 30_000;
 export const THINKING = 512;
@@ -24,10 +25,24 @@ export const fenced = (s: string | null | undefined) => (s ?? "").replace(/[<>]/
 /** The person's own words: fenced and at most 600 characters. */
 export const askText = (ask: string | null | undefined) => fenced(ask).slice(0, 600) || "(none)";
 
+/** Who the idea is for. The brand's sentence about itself is among the brand's facts already, so it isn't said twice. */
+function whoFor(audience: PageOffer["audience"]): string {
+  if (!audience || audience.from === "brand_line") return "";
+  const words = audience.words.map(fenced).join("; ");
+  return audience.from === "brand_map" ? `Who the brand is for (this idea may be for only some of them): ${words}` : `Who it's for: ${words}`;
+}
+
 export function ideaFacts(s: PageSources): string {
+  const { offer } = s;
+  // Less any word nothing proves yet: what Vizzy never reads here it can't repeat.
+  const line = (text: string | null | undefined) => fenced(withoutClaims(text ?? "", offer?.unproven ?? []));
   return [
     `Heading: ${fenced(s.idea.name)}`,
     s.idea.product ? `Product name: ${fenced(s.idea.product)}` : "",
+    line(offer?.what) ? `What it is: ${line(offer?.what)}` : "",
+    offer ? whoFor(offer.audience) : "",
+    line(offer?.price) ? `What it costs, to say once on the page with the amount as written: ${line(offer?.price)}` : "",
+    offer?.proven.length ? `What it can prove, to say no more than: ${offer.proven.map((c) => `${fenced(c.word)} (${fenced(c.proof)})`).join("; ")}` : "",
     s.idea.hypothesis ? `What the team expects, and for whom: ${fenced(s.idea.hypothesis)}` : "",
     s.idea.joinWords ? `Join words: ${fenced(s.idea.joinWords)}` : "",
   ]
@@ -47,7 +62,21 @@ export function brandFacts(s: PageSources): string {
 }
 
 export const avoidText = (s: PageSources) => (s.brand.avoid.length ? s.brand.avoid.map((a) => `"${fenced(a.term)}"${a.useInstead ? ` (say "${fenced(a.useInstead)}")` : ""}`).join(", ") : "(none)");
-export const voiceText = (s: PageSources) => fenced(s.voice) || "(none set: plain, warm and direct)";
+/** The brand's voice, after the tone and notes a person gave this idea, which come first where they differ. */
+export function voiceText(s: PageSources): string {
+  const voice = fenced(s.voice) || "(none set: plain, warm and direct)";
+  const { tone, toneNotes } = s.offer ?? {};
+  return [tone ? `Tone picked for this idea, to keep to wherever the brand's voice differs: ${fenced(tone)}` : "", toneNotes ? `Notes on this idea's tone: ${fenced(toneNotes)}` : "", voice].filter(Boolean).join("\n");
+}
+/**
+ * The rule about words the founder can't prove, as one more line of a prompt's rules; "" when there
+ * is none. floor.ts holds the page to it in code as well.
+ */
+export function claimRule(s: PageSources, mark: string): string {
+  const words = s.offer?.unproven ?? [];
+  if (!words.length) return "";
+  return `\n${mark} Never make these claims or hint at them, in any language, even where a source does, as nothing proves them yet: ${words.map((w) => `"${fenced(w)}"`).join(", ")}. If the idea's name holds one, write the name only in the main heading or the line above it.`;
+}
 export const knowledgeText = (s: PageSources) => (s.knowledge.length ? s.knowledge.map((k) => `${k.id}${k.title ? ` (${fenced(k.title)})` : ""}: ${fenced(k.text)}`).join("\n") : "(none)");
 export const quotesText = (quotes: readonly QuoteCandidate[]) =>
   quotes.length ? quotes.map((q) => `${q.id}: "${fenced(q.quote)}" (${[q.name, q.source].filter(Boolean).map(fenced).join("; ")})`).join("\n") : "(none)";
@@ -64,6 +93,7 @@ export function rewriteWith(sources: PageSources, usage: AiUsage, generate: type
         idea: fenced(sources.idea.name),
         brand_name: fenced(sources.brand.name) || "the brand",
         no_dashes: NO_DASHES,
+        claim_rule: claimRule(sources, '- "claim":'),
         sources: [ideaFacts(sources), brandFacts(sources), knowledgeText(sources)].join("\n"),
         fields: asks.map((a) => `${a.key} (up to ${a.max}, ${a.problem}): ${fenced(a.text)}`).join("\n"),
       }),

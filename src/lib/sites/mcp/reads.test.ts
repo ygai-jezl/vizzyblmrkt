@@ -207,6 +207,48 @@ describe("list_ideas and get_idea", () => {
     for (const answer of answers.slice(-4)) expect(answer).not.toMatch(/\b[A-Z]+(?:_[A-Z]+)+\b|developer/);
   });
 
+  it("gives an idea's own lines, with the claims nothing proves apart and its yes as the target (IDEA_OFFER_ENABLED)", async () => {
+    const offer = {
+      what: "Organic notebooks",
+      audience: "Writers who travel",
+      price: "£9 each",
+      yes: { count: 30, words: "people order one" },
+      then: [{ id: "st_abcdefgh", label: "Ordered again" }],
+      claims: [{ word: "organic", proof: null, by: NINA, at: T0 }, { word: "recycled", proof: "On the label.", by: NINA, at: T0 }],
+    };
+    const strategy = { campaignGoal: "PRE_LAUNCH_WAITLIST", targetCount: 10000, targetAudience: "DEVELOPERS_TECHNICAL_FOUNDERS", brandTone: "TECHNICAL_PEER" };
+    const seed = (more: object = {}) => w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { strategy, idea: { status: "testing", offer, ...more } }));
+    const read = async () => await tool(lumen, "get_idea", { idea: "spring" });
+    seed();
+    const off = await read();
+    expect(off).not.toHaveProperty("lines");
+    expect(off.plan).toMatchObject({ target: 10000 });
+    expect(off.plan).not.toHaveProperty("targetUse");
+
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    const i = await read();
+    expect(i.lines).toEqual({
+      what: "Organic notebooks",
+      price: "£9 each",
+      proven: [{ word: "recycled", proof: "On the label." }],
+      notProven: ["organic"],
+      use: SITES_READ_WORDS.linesUse,
+      notProvenUse: SITES_READ_WORDS.notProvenUse,
+    });
+    expect(i.plan).toMatchObject({ target: 30, targetUse: SITES_READ_WORDS.targetUse, audience: "Writers who travel", audienceFrom: SITES_AUDIENCE_FROM.idea_line });
+    // Who answered for a claim, what a yes is and the steps after it stay inside the team.
+    expect(JSON.stringify(i)).not.toMatch(/people order one|Ordered again/);
+    expect(JSON.stringify(i)).not.toContain(NINA);
+    // Nobody has said how many: no target, not the one nobody typed. A plain list keeps its own.
+    seed({ offer: { what: "Notebooks" } });
+    expect((await read()).plan).toMatchObject({ target: null });
+    seed({ justAList: true });
+    const list = await read();
+    expect(list).not.toHaveProperty("lines");
+    expect(list.plan).toMatchObject({ target: 10000 });
+  });
+
   describe("the idea's page made from blocks (SITES_BLOCKS_ENABLED)", () => {
     const blocks = () => {
       for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");

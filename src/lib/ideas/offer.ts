@@ -112,3 +112,31 @@ export function offerOf(campaign: Pick<Campaign, "idea">): IdeaOffer | null {
   const { what, audience, price, yes, then, claims } = idea.offer;
   return what || audience || price || yes || then?.length || claims?.length ? idea.offer : null;
 }
+
+/**
+ * What whoever writes for the public is told of an idea's lines. What a yes is, and the steps after
+ * the waitlist, are left out on purpose: they stay inside the team. Who it's for comes from
+ * `ideaAudience` (audience.ts), which knows what stands in for it.
+ */
+export interface OfferToTell {
+  what: string | null;
+  price: string | null;
+  /** Words that need proof and have it. */
+  proven: Array<{ word: string; proof: string }>;
+  /** Words with no proof yet: never said, and never hinted at. */
+  unproven: string[];
+}
+
+/** The lines for a writer, or null when there is nothing to tell. */
+export function offerToTell(campaign: Pick<Campaign, "idea">): OfferToTell | null {
+  const offer = offerOf(campaign);
+  if (!offer) return null;
+  const claims = offer.claims ?? [];
+  const told: OfferToTell = {
+    what: offer.what ?? null,
+    price: offer.price ?? null,
+    proven: claims.flatMap((c) => (c.proof ? [{ word: c.word, proof: c.proof }] : [])),
+    unproven: claims.filter((c) => !c.proof).map((c) => c.word),
+  };
+  return told.what || told.price || claims.length ? told : null;
+}

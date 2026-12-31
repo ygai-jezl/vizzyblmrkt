@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getMessage } from "@/lib/i18n/messages";
 import { firstDraft } from "./firstDraft";
 import { fit, STARTING_WORD_KEYS, startingBlock } from "./starting";
@@ -29,6 +29,25 @@ describe("firstDraft", () => {
     expect(lede({})).toBe("");
     expect(lede({ fromSignup: true }, brand)).toBe("");
     expect(lede({ fromSignup: true }, null)).toBe("");
+  });
+
+  it("says what the idea is under its name, once ideas say so, and never a claim nothing proves yet", () => {
+    const founded = { ...brand, signupLink: { making: "Organic suppers, delivered every Friday." } };
+    const claim = (proof: string | null) => ({ word: "organic", proof, by: null, at: "2026-12-31T10:00:00.000Z" });
+    const lede = (offer: object, over: object = {}) => blockOf(firstDraft({ ...idea, ...over, idea: { status: "testing", offer } } as Parameters<typeof firstDraft>[0], founded, "en"), "hero").lede;
+    expect(lede({ what: "A sensor for thirsty plants" })).toBe("");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    try {
+      expect(lede({ what: "A sensor for thirsty plants" })).toBe("A sensor for thirsty plants");
+      expect(lede({ what: "Organic suppers", claims: [claim("Certified by our farm's own certifier.")] })).toBe("Organic suppers");
+      expect(lede({ what: "Organic suppers", claims: [claim(null)] })).toBe("");
+      // The sentence they joined with is held to the same rule.
+      expect(lede({ price: "£12" }, { fromSignup: true })).toBe("Organic suppers, delivered every Friday.");
+      expect(lede({ what: "Suppers from an organic farm", claims: [claim(null)] }, { fromSignup: true })).toBe("");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("takes the page language's default words for the Waitlist and Count", () => {

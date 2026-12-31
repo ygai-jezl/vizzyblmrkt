@@ -146,3 +146,27 @@ describe("changeIdeaPage", () => {
     expect(counts.countMade).not.toHaveBeenCalled();
   });
 });
+
+describe("asked for a claim nothing proves yet (IDEA_OFFER_ENABLED)", () => {
+  it("keeps the words before, and says which word it left out", async () => {
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    try {
+      const fake = new FakeFirestore();
+      const claims = [{ word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" }];
+      fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z", idea: { status: "testing", offer: { what: "One rare plant a month", claims } } });
+      const db = fake as unknown as FirestoreLike;
+      await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
+      const before = blockOf((await getSitePage(A, "box", { db }))!.draft, "waitlist");
+      const generate = gen({ heading: before.heading, line: "Our organic plants, first." });
+      const r = await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "say they're organically grown" }, deps(db, generate));
+      expect(r).toMatchObject({ ok: true, value: { changed: false, leftOut: ["organic"] } });
+      expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "waitlist")).toEqual(before);
+      expect(generate.mock.calls[0]![0]).toMatch(/they clear on the page\.\n9\. Never make these claims[^\n]*"organic"/);
+      // Asked for something else, nothing was left out.
+      expect(await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "shorter" }, deps(db, gen({ heading: "Be first", line: "We'll write." })))).toMatchObject({ ok: true, value: { changed: true, leftOut: [] } });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

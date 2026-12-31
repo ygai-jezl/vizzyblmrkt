@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { IdeaSchema, OFFER_LIMITS, type Campaign, type IdeaOffer } from "@/lib/types/campaign";
-import { mergeOffer, OfferChangeSchema, offerOf, type OfferChange } from "./offer";
+import { mergeOffer, OfferChangeSchema, offerOf, offerToTell, type OfferChange } from "./offer";
 import { startWords, thenLine, yesLine } from "./offerWords";
 import { IdeaChangeSchema, setIdea } from "./service";
 import { madeUp, SEVEN_IDEAS } from "./testing/sevenIdeas";
@@ -171,5 +171,35 @@ describe("who reads the lines", () => {
     ]);
     expect(startWords(null).steps).toEqual([]);
     expect(yesLine({ count: 1200, words: "people say they'll come" })).toBe("1,200 people say they'll come");
+  });
+});
+
+describe("what a writer is told of the lines", () => {
+  const stored = (offer: OfferChange, more: object = {}) => ({ idea: { status: "testing", offer: mergeOffer(undefined, offer, who), ...more } }) as unknown as Campaign;
+
+  it.each(SEVEN_IDEAS)("is what the $key is, its price and its claims, never what a yes is or the steps after", ({ offer }) => {
+    const told = offerToTell(stored(offer))!;
+    expect(Object.keys(told).sort()).toEqual(["price", "proven", "unproven", "what"]);
+    expect(told).toMatchObject({ what: offer.what, price: offer.price });
+    const text = JSON.stringify(told);
+    expect(text).not.toContain(offer.yes!.words);
+    for (const step of offer.then!) expect(text).not.toContain(step.label);
+  });
+
+  it("keeps the words with proof apart from the words with none", () => {
+    expect(offerToTell(stored({ what: "Biscuits", claims: [{ word: "vegan", proof: "Every ingredient is a plant." }, { word: "organic", proof: null }] }))).toEqual({
+      what: "Biscuits",
+      price: null,
+      proven: [{ word: "vegan", proof: "Every ingredient is a plant." }],
+      unproven: ["organic"],
+    });
+  });
+
+  it("is nothing for an idea that says nothing a writer needs, a plain list, or with the switch off", () => {
+    expect(offerToTell({} as Campaign)).toBeNull();
+    expect(offerToTell(stored({ audience: "Cafés", yes: { count: 5, words: "cafés take a crate" } }))).toBeNull();
+    expect(offerToTell(stored(madeUp("milkshakes").offer, { justAList: true }))).toBeNull();
+    vi.stubEnv("IDEA_OFFER_ENABLED", "");
+    expect(offerToTell(stored(madeUp("milkshakes").offer))).toBeNull();
   });
 });

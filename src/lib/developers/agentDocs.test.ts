@@ -49,6 +49,9 @@ vi.hoisted(() => {
   process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
+  // YouGrow inside Lovable's AI, which signs in (Work task 85).
+  process.env.LOVABLE_MCP_ENABLED = "true";
+  process.env.MCP_SIGN_IN_ENABLED = "true";
   // Page addresses proven by a tag, in the Base44 guide and Page components.
   process.env.SITES_TAG_VERIFY_ENABLED = "true";
   for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "LISTS_ENABLED", "LISTS_API_ENABLED"]) process.env[k] = "true";

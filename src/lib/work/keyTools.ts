@@ -6,6 +6,7 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { aiBuilderOf } from "@/lib/connect/builders/on";
 import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
 import { quotedFrom } from "./agentGuide";
 import type { Tenant } from "@/lib/types/tenant";
@@ -249,8 +250,9 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     key: isSignInConnection(key)
       ? { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], signedIn: SIGNED_IN_LINE, expires: dayOf(key.expiresAt, tz, true) }
       : { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz, true) },
-    // What the key opens, only while keys may open Sites; until then every key opens Work alone.
-    ...(isSitesMcpEnabled() ? { opens: keyOpensLine(keyPermissions(key)) } : {}),
+    // What the key opens, only while keys may open Sites; until then every key opens Work alone. Products
+    // only while its builder's AI may work here: the record keeps the tick while that switch is off.
+    ...(isSitesMcpEnabled() ? { opens: keyOpensLine(keyPermissions(key).filter((p) => p !== "products" || aiBuilderOf(key) !== null)) } : {}),
     person: n.names[key.userId] ?? "A former team member",
     organisation: workNameOf(scope),
     brand: brand.tenantName,

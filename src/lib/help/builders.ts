@@ -1,5 +1,5 @@
 import { builderFlags } from "@/lib/connect/builders/on";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import type { BuildersHelp } from "./pages";
 
@@ -14,5 +14,6 @@ export function buildersHelp(): Required<BuildersHelp> {
     anyPage: isSitesPanelEnabled(),
     tagAddresses: isSitesTagVerifyEnabled(),
     base44Ai: isBase44McpEnabled(),
+    lovableAi: isLovableMcpEnabled(),
   };
 }

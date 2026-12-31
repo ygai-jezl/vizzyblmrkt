@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isBase44ConnectEnabled, isBase44McpEnabled } from "./flags";
+import { isBase44ConnectEnabled, isBase44McpEnabled, isLovableConnectEnabled, isLovableMcpEnabled } from "./flags";
 
-// Built with Base44 and YouGrow inside Base44's AI: each on only at exactly "true", with what it needs.
+// Built with Base44 or Lovable, and YouGrow inside each one's AI: each on only at exactly "true", with what it needs.
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -34,5 +34,39 @@ describe("BASE44_MCP_ENABLED", () => {
     allOn();
     vi.stubEnv("BASE44_MCP_ENABLED", "");
     expect(isBase44ConnectEnabled()).toBe(true);
+  });
+});
+
+describe("LOVABLE_MCP_ENABLED", () => {
+  const NEEDS = ["API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED"];
+  const on = () => [...NEEDS, "LOVABLE_MCP_ENABLED"].forEach((v) => vi.stubEnv(v, "true"));
+
+  it("is on only at exactly true, with Built with Lovable, the Sites server and apps signing in on", () => {
+    on();
+    expect(isLovableMcpEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("LOVABLE_MCP_ENABLED", v);
+      expect(isLovableMcpEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("is off when anything it needs is off, and is no part of Base44's", () => {
+    for (const need of NEEDS) {
+      on();
+      vi.stubEnv(need, "");
+      expect(isLovableMcpEnabled(), need).toBe(false);
+      vi.unstubAllEnvs();
+    }
+    on();
+    expect(isBase44McpEnabled()).toBe(false);
+    vi.unstubAllEnvs();
+    allOn();
+    expect(isLovableMcpEnabled()).toBe(false);
+  });
+
+  it("leaves Built with Lovable alone", () => {
+    on();
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    expect(isLovableConnectEnabled()).toBe(true);
   });
 });

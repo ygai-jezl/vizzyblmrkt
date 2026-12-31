@@ -127,7 +127,7 @@ export async function getRepos(ctx: TenantContext, connectionId: string, deps: A
   const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
   const app = appRepos(tenant);
   if (!app) return { status: 200, body: { connection: tenant?.gitConnections?.github ? "classic" : "none", repos: [], suggested: [] } };
-  // The repositories the latest map learned from code read (never a proposal from Base44's AI).
+  // The repositories the latest map learned from code read (never a proposal from an app builder's AI).
   const lastRead = await latestUsableMap(ctx, connectionId, deps.db).catch(() => null);
   const onInstall = new Set(app.repos.map((r) => r.fullPath.toLowerCase()));
   const suggested = [

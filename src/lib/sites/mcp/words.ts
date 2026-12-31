@@ -6,6 +6,9 @@
  */
 
 import { BASE44_SECRET } from "@/lib/connect/base44Code";
+import { SECRET_ROW_WORDS } from "@/lib/connect/builders/words";
+import { LOVABLE_FILES, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET, LOVABLE_STEPS_TITLE } from "@/lib/connect/lovableNames";
+import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { PAGE_ADDRESS_WORDS } from "../words";
 
 /** What the server tells an AI editor when it connects. */
@@ -64,6 +67,9 @@ export const SITES_WRITE_WORDS = {
   base44Kit: "A Base44 app is React: the script goes in index.html once, next to Base44's own scripts, and the waitlist part goes in any page or component.",
   base44Tag: `A base44.app address can't take DNS records, so a tag proves it. An admin adds the address on the idea's Page & widget tab, under ${PAGE_ADDRESS_WORDS.title}. Put its tag in the head of index.html, publish, then the admin presses ${PAGE_ADDRESS_WORDS.check}. Leave the tag in place: it's checked once a week.`,
   base44Domain: "A base44.app address can't take DNS records, so the waitlist takes sign ups only on a domain of the app's own: connect one in Base44, then verify it in YouGrow.",
+  lovableKit: `A Lovable app is React: the script goes in the head of every page once, and the waitlist part goes in any page or component. If package.json lists ${LOVABLE_NEWER_PACKAGE}, it's a newer app, with no index.html: its head is in ${LOVABLE_FILES.head.newer}.`,
+  lovableTag: `A lovable.app address can't take DNS records, so a tag proves it. An admin adds the address on the idea's Page & widget tab, under ${PAGE_ADDRESS_WORDS.title}. Put its tag in the head: in index.html in an older app, or as an entry in the root route's head() meta in a newer one. Publish, then the admin presses ${PAGE_ADDRESS_WORDS.check}. Leave the tag in place: it's checked once a week.`,
+  lovableDomain: "A lovable.app address can't take DNS records, so the waitlist takes sign ups only on a domain of the app's own: connect one in Lovable, then verify it in YouGrow.",
   rules: [
     "Put the waitlist on the page with these parts only: never build a sign up form of your own, and never post to YouGrow yourself.",
     "Never put an email address, a phone number or anyone's name in the page.",
@@ -99,6 +105,53 @@ export const PRODUCTS_WORDS = {
   learning: "YouGrow is learning this app from its code right now. Propose again once that's done.",
   codeMapWaiting: "A map YouGrow learned from this app's code is waiting for review on the product's Learn from repo tab. Ask the person to review it first, then propose again.",
 } as const;
+
+export type ProductsWords = Readonly<Record<keyof typeof PRODUCTS_WORDS, string>> & {
+  /** In place of the two about sign ups, when the latest call used another secret (connectStatus). Without it, those two stay. */
+  readonly wrongSecret?: string;
+  /** To an AI that may only read: why it can't propose, and what the person can do. It ends its instructions too. Without it, the line about Work keys. */
+  readonly readOnly?: string;
+};
+
+/** The day's limit once more than one builder's AI is on: it is the brand's, so they share it. */
+export const SHARED_DAILY_CAP = "This brand has had 5 proposals from an app builder's AI today, the most YouGrow takes in a day. Propose again tomorrow.";
+
+/** The same for Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED), which signs in, so it holds a connection and no key. */
+export const LOVABLE_PRODUCTS_INSTRUCTIONS =
+  "This connection also opens Products, for the brand's app built with Lovable: get_connect_kit gives the server code that sends the app's sign ups to YouGrow, and the name of the secret it needs, and check_connection says whether they arrive. " +
+  `If the app has no ${LOVABLE_SECRET} yet, ask the person for it with your secret form, never in the chat. Never put it in page code, a log or a reply.`;
+
+/**
+ * What the Products tools say to Lovable's AI: Base44's lines, but for the ones that name Base44, a key or where its
+ * secret goes, and the ones about sign ups, steps and a page for someone who can't connect one. Lovable's AI tries the
+ * function in the preview, so a sign up can arrive before the live app sends anyone, and the function sends no one at
+ * example.com. The app's steps come after its function, so it is told to send them. That is a second call for the kit,
+ * when the app has its secret already.
+ */
+export const LOVABLE_PRODUCTS_WORDS = {
+  ...PRODUCTS_WORDS,
+  noProducts: "This connection doesn't open Products. Ask the person to connect YouGrow in Lovable again, and to make sure Products is ticked when YouGrow asks them to Allow it.",
+  noApp: "This brand has no product built with Lovable yet. An admin connects the app in Connect a product and picks Lovable, or picks it under Built with on the Settings tab of a product that's already connected.",
+  whichApp: "This brand has more than one app built with Lovable. Ask the person which one, then call again with its id. Its apps:",
+  appMissing: "This brand has no app built with Lovable by that name or id. Its apps:",
+  secret: `The secret is never sent here. If the app has no ${LOVABLE_SECRET} yet, ask the person for it with your secret form, and never in the chat. YouGrow showed it once, when the product was connected; if it's lost, an admin makes a new one with ${SECRET_ROW_WORDS.makeNew} on the product's Integration guide, then the person enters the new one and publishes the app.`,
+  noSignUp: "No sign up has reached YouGrow from this app yet. Ask the person to publish the app, then sign in with a test account that has an email address of theirs: one at example.com isn't sent. Then check again in a minute.",
+  signUpSeen: "A sign up has reached YouGrow from this app. The live app sends people only once it's published, so if the function was added since the last publish, ask the person to publish it.",
+  wrongSecret: `The latest call with this app's key id used a different secret, so YouGrow refused it. If it came from this app, ask the person for ${LOVABLE_SECRET} again with your secret form, never in the chat, then to publish the app and sign in to it again. If they don't have the secret, an admin makes a new one with ${SECRET_ROW_WORDS.makeNew} on the product's Integration guide.`,
+  readOnly:
+    "This connection only reads, so it can't propose. An admin can add the app's steps on the product's Catalog tab. Or, on a plan that lets apps make changes, an admin takes YouGrow out of Lovable's Connectors, then adds it again with Read and make changes.",
+  waitlistNotYet: "The waitlist isn't on a live page yet. Once the page is published, connect it with connect_page, or ask an admin to connect it on the idea's Page & widget tab.",
+  proposed: `Proposed. Nothing changes until a person reviews it on the product's Learn from repo tab and adds what they keep to the catalog. Once they have, call get_connect_kit again and build its ${LOVABLE_STEPS_TITLE} part: until the app sends them, YouGrow takes every step as not done.`,
+  replaced: "This proposal takes the place of the one that was waiting, which no one had reviewed.",
+  adminPropose: "Only an admin can propose the catalog. Ask an admin to connect YouGrow in Lovable themselves, or to add the steps on the product's Catalog tab.",
+  dailyCap: SHARED_DAILY_CAP,
+} as const satisfies ProductsWords;
+
+/** What each app builder's AI is told and answered. A builder with no entry has no Products tools. */
+export const PRODUCTS_FOR: Readonly<Partial<Record<BuiltWithPlatform, { instructions: string; words: ProductsWords }>>> = {
+  base44: { instructions: PRODUCTS_INSTRUCTIONS, words: PRODUCTS_WORDS },
+  lovable: { instructions: LOVABLE_PRODUCTS_INSTRUCTIONS, words: LOVABLE_PRODUCTS_WORDS },
+};
 
 /** What any Sites tool can answer when the call itself goes wrong. */
 export const SITES_CALL_WORDS = {

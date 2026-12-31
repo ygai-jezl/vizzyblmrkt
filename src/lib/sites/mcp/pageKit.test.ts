@@ -99,6 +99,8 @@ describe("the kit's code", () => {
       expect(JSON.stringify(kitFiles(stack, o)), stack).not.toContain("look.css");
       expect(JSON.stringify(kitFiles(stack, { ...o, lookCss: "https://x.test/looks/a/look.css" })), stack).toContain("look.css");
     }
+    // A Lovable app has one head or the other, by its age, so each brings the look itself.
+    for (const head of kitFiles("lovable", { ...o, lookCss: "https://x.test/looks/a/look.css" }).slice(0, 2)) expect(head.code, head.where).toContain("look.css");
   });
 });
 

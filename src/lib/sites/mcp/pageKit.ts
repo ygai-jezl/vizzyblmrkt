@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { brandLookKey } from "@/lib/looks/looks";
 import { lookLinks } from "@/lib/looks/view";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
+import { lovableHeadCode } from "@/lib/connect/lovableCode";
+import { LOVABLE_FILES } from "@/lib/connect/lovableNames";
 import { platformOrigin } from "@/lib/platform/origin";
 import { parsePageTagClaims } from "@/lib/types/pageTag";
 import { isSitesComponentsEnabled, isSitesLooksEnabled, isSitesPageKeysEnabled, isSitesPagesEnabled, isSitesTagVerifyEnabled } from "../flags";
@@ -24,9 +26,15 @@ import { brandPageAddresses } from "../tagVerify";
  * and connecting a page.
  */
 
-/** base44 is a Base44 app: React, with its own scripts in index.html (BASE44_MCP_ENABLED). */
-export const PAGE_STACKS = ["html", "react", "next", "astro", "base44"] as const;
+/**
+ * base44 is a Base44 app: React, with its own scripts in index.html (BASE44_MCP_ENABLED). lovable is a
+ * Lovable app, on either of Lovable's stacks (LOVABLE_MCP_ENABLED).
+ */
+export const PAGE_STACKS = ["html", "react", "next", "astro", "base44", "lovable"] as const;
 export type PageStack = (typeof PAGE_STACKS)[number];
+
+/** The stacks get_page_kit takes here: lovable only while YouGrow works inside Lovable's AI. */
+export const pageStacks = (): PageStack[] => PAGE_STACKS.filter((s) => s !== "lovable" || isLovableMcpEnabled());
 
 const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
 const dbOf = (call: SitesCall) => call.deps.regionDb?.(call.ctx.region);
@@ -92,18 +100,32 @@ export function kitFiles(stack: PageStack, o: { script: string; pageKey: string;
         { where: "In index.html's <body>, once, next to Base44's own scripts", code: `<script src="${o.script}" defer></script>` },
         { where: "Where the waitlist goes, in a page or component", code: `<yg-waitlist page-key="${o.pageKey}"></yg-waitlist>` },
       ];
+    case "lovable":
+      return [
+        { where: `A newer app: in ${LOVABLE_FILES.head.newer}, once`, code: lovableHeadCode("newer", { script: o.script, css: o.lookCss }) },
+        { where: `An older app: in ${LOVABLE_FILES.head.older}'s <head>, once`, code: lovableHeadCode("older", { script: o.script, css: o.lookCss }) },
+        { where: "Where the waitlist goes, in a page or component", code: `<yg-waitlist page-key="${o.pageKey}"></yg-waitlist>` },
+        { where: "For TypeScript, in a .d.ts file in src", code: JSX_TYPES },
+      ];
   }
 }
 
 /**
- * For a Base44 app: its page addresses and their tags when tags prove addresses, since a base44.app
- * address can't take DNS records, else the line to use a domain of its own. Read from the brand as
- * the key gate read it, so no second read; the tag is no secret, it goes on a public page.
+ * For an app builder's app: the brand's page addresses and their tags when tags prove addresses, since
+ * the builder's own address can't take DNS records, else the line to use a domain of its own. Read from
+ * the brand as the key gate read it, so no second read; the tag is no secret, it goes on a public page.
  */
-function base44Addresses(call: SitesCall): Record<string, unknown> {
-  if (!isSitesTagVerifyEnabled()) return { addresses: W.base44Domain };
+function addressesFor(call: SitesCall, says: { tag: string; domain: string }): Record<string, unknown> {
+  if (!isSitesTagVerifyEnabled()) return { addresses: says.domain };
   const claims = parsePageTagClaims(call.brand.pageTagClaims).map(pageAddressView);
-  return { pageAddresses: claims.map((v) => ({ origin: v.origin, state: v.state, tag: v.tag })), addresses: W.base44Tag };
+  return { pageAddresses: claims.map((v) => ({ origin: v.origin, state: v.state, tag: v.tag })), addresses: says.tag };
+}
+
+/** What a builder's app is told past the files: how its pages are made, and how its address takes sign ups. */
+function builderKit(call: SitesCall, stack: PageStack): Record<string, unknown> {
+  if (stack === "base44") return { base44: W.base44Kit, ...addressesFor(call, { tag: W.base44Tag, domain: W.base44Domain }) };
+  if (stack === "lovable") return { lovable: W.lovableKit, ...addressesFor(call, { tag: W.lovableTag, domain: W.lovableDomain }) };
+  return {};
 }
 
 // get_page_kit ----------------------------------------------------------------------------------
@@ -111,15 +133,20 @@ function base44Addresses(call: SitesCall): Record<string, unknown> {
 const getPageKit = sitesTool({
   name: "get_page_kit",
   title: "Get the waitlist kit for a page",
-  description:
-    "The code that puts an idea's waitlist on a page in this project, for plain HTML, React, Next.js, Astro or a Base44 app: the script, the waitlist part with the idea's page key, and the brand's look when one is picked. Makes the idea's page key when it has none (an admin's key only).",
+  // Read at each call, so Lovable is named only while its switch is on.
+  get description() {
+    return `The code that puts an idea's waitlist on a page in this project, for plain HTML, React, Next.js, ${isLovableMcpEnabled() ? "Astro, a Base44 app or a Lovable app" : "Astro or a Base44 app"}: the script, the waitlist part with the idea's page key, and the brand's look when one is picked. Makes the idea's page key when it has none (an admin's key only).`;
+  },
   kind: "write",
-  input: z
-    .object({
-      idea: IdeaId.describe("The idea's id, from list_ideas."),
-      stack: z.enum(PAGE_STACKS).default("html").describe("html, react, next, astro or base44."),
-    })
-    .strict(),
+  get input() {
+    const stacks = pageStacks();
+    return z
+      .object({
+        idea: IdeaId.describe("The idea's id, from list_ideas."),
+        stack: z.enum(stacks).default("html").describe(`${stacks.slice(0, -1).join(", ")} or ${stacks.at(-1)}.`),
+      })
+      .strict();
+  },
   run: async (call, args) => {
     if (!isSitesComponentsEnabled()) return sitesRefuse(409, "components_off", W.componentsOff);
     if (!isSitesPageKeysEnabled()) return sitesRefuse(409, "page_keys_off", W.pageKeysOff);
@@ -149,8 +176,8 @@ const getPageKit = sitesTool({
       ...(made ? { made: W.madeKey } : {}),
       script,
       files: kitFiles(args.stack, { script, pageKey: key.keyId, lookCss: look?.css ?? null }),
-      ...(args.stack === "react" || args.stack === "next" || args.stack === "base44" ? { reactKey: W.reactKey } : {}),
-      ...(args.stack === "base44" ? { base44: W.base44Kit, ...base44Addresses(call) } : {}),
+      ...(args.stack === "html" || args.stack === "astro" ? {} : { reactKey: W.reactKey }),
+      ...builderKit(call, args.stack),
       parts: KIT_PARTS,
       look: look ? { css: look.css, tokens: look.tokens } : null,
       sites,

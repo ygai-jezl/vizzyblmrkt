@@ -30,6 +30,7 @@ from root_agent_pkg.tools.content_strategy import get_content_strategy  # noqa: 
 from root_agent_pkg.tools.usage import get_usage  # noqa: E402
 from root_agent_pkg.tools.newsletter import get_newsletter  # noqa: E402
 from root_agent_pkg.tools.brand_figures import get_brand_figures  # noqa: E402
+from root_agent_pkg.tools.ideas import get_ideas  # noqa: E402
 from root_agent_pkg.tools.learning import get_learning  # noqa: E402
 from root_agent_pkg.tools.retro import get_retro  # noqa: E402
 from root_agent_pkg.tools.settings_history import get_settings_history  # noqa: E402
@@ -90,6 +91,7 @@ TOOLS = [
     get_usage,
     get_newsletter,
     get_brand_figures,
+    get_ideas,
     get_learning,
     get_retro,
     get_settings_history,

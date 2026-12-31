@@ -24,7 +24,7 @@ const LARGEST = { width: 900, height: 400 };
 /** The least contrast at which a shape can be made out. */
 const SHOWS = 2;
 /** How much of a logo has to show. Less, and what doesn't may be the brand's name beside a large shape. */
-const ENOUGH = 0.95;
+const ENOUGH = 0.97;
 /** How much of one has to be about the same colour for it to be redrawn in another. A thin white letter on a black tile is a thirtieth of it. */
 const ONE_COLOR = 0.99;
 /** Colours no further apart than this, of 255, are one colour. */

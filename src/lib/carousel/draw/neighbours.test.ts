@@ -107,10 +107,10 @@ describe("rules that are broken, or would take minutes to read", () => {
   ])("draws the line without them: %s", (_name, neighbours) => {
     expect(drawn(open({ GPOS: right }), "AB")).toBe("A0 B70");
     const font = open(neighbours);
-    const started = Date.now();
+    const started = process.cpuUsage();
     for (let n = 0; n < 20; n++) expect(drawn(font, "ABAC fi")).toBe("A0 B100 A200 C300 f500 i600");
     expect(font.width("ABAC fi", UNITS)).toBeCloseTo(700, 6);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(process.cpuUsage(started).user).toBeLessThan(1_000_000);
   });
 
   it("adds up everything it is asked for as long as the font is open", () => {
@@ -118,9 +118,9 @@ describe("rules that are broken, or would take minutes to read", () => {
     const joins = [...Array.from({ length: 8000 }, () => ({ then: [900], make: 900 })), { then: [i!], make: plus! }];
     const font = open({ GSUB: rules({ latn: { liga: [0] } }, [{ type: 4, parts: [join(letters(f!), [joins])] }]) });
     expect(drawn(font, "fi")).toBe("+0");
-    const started = Date.now();
+    const started = process.cpuUsage();
     for (let n = 0; n < 400; n++) font.width("f".repeat(50), UNITS);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(process.cpuUsage(started).user).toBeLessThan(2_000_000);
     expect(drawn(font, "fi")).toBe("f0 i100");
   });
 

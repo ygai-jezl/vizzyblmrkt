@@ -66,6 +66,7 @@ describe("a logo on a slide", () => {
   it("stands on a plate when a small part of it wouldn't show, such as the name beside a large shape", async () => {
     const disc = `<circle cx="100" cy="100" r="90" fill="#e4572e"/>`;
     expect((await logoOn(await png(`${disc}<rect x="220" y="90" width="150" height="14" fill="#101014"/>`), dark))!.plate).toBe("#ffffff");
+    expect((await logoOn(await png(`${disc}<rect x="220" y="90" width="75" height="14" fill="#101014"/>`), dark))!.plate).toBe("#ffffff");
     // A speck of black in it is no name.
     expect((await logoOn(await png(`${disc}<rect x="220" y="90" width="30" height="14" fill="#101014"/>`), dark))!.plate).toBeUndefined();
   });

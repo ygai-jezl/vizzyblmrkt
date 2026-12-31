@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { openImage } from "./images";
@@ -32,6 +32,23 @@ const webp = (file: Buffer, [width, height]: Size) => {
   return out;
 };
 const turned = (progressive: boolean) => small().withMetadata({ orientation: 6 }).jpeg({ progressive }).toBuffer();
+/** The same photo as an Android phone keeps it for bright screens: a second, small picture after it, and notes in both that say so. */
+const hdr = async (photo: Promise<Buffer>) => {
+  const [first, second] = await Promise.all([photo, small().resize(16).jpeg().toBuffer()]);
+  const [says, lists, how] = [
+    "ffe2002275726e3a69736f3a7374643a69736f3a74733a32313439363a2d310000000000",
+    "ffe200584d5046004d4d002a000000080003b00000070000000430313030b00100040000000100000002b0020007000000200000003200000000000300000005319c0000000000000000000000000000975f00052be700000000",
+    "ffe2005b75726e3a69736f3a7374643a69736f3a74733a32313439363a2d3100000000004000000000000000010059f5410010000000000000000000010059f54100100000000000010000000100000000000000010000000000000001",
+  ].map((note) => Buffer.from(note, "hex"));
+  return Buffer.concat([first.subarray(0, 2), says!, lists!, first.subarray(2), second.subarray(0, 2), how!, second.subarray(2)]);
+};
+/** A PNG with one more part before its picture. */
+const withPart = (file: Buffer, name: string, content: Buffer) => {
+  const part = Buffer.concat([Buffer.alloc(4), Buffer.from(name, "latin1"), content, Buffer.alloc(4)]);
+  part.writeUInt32BE(content.length, 0);
+  part.writeUInt32BE(crc32(part.subarray(4, -4)), part.length - 4);
+  return Buffer.concat([file.subarray(0, 33), part, file.subarray(33)]);
+};
 
 describe("a picture somebody uploaded", () => {
   const most: Size = [7000, 7000]; // 49 million pixels
@@ -46,6 +63,11 @@ describe("a picture somebody uploaded", () => {
     ["one that keeps every pixel's colour", small().jpeg({ progressive: true, chromaSubsampling: "4:4:4" }).toBuffer(), jpeg, [4000, 4100], [4100, 4100]],
     ["a photo to turn the right way up", turned(false), jpeg, [5700, 5800], [5800, 5800]],
     ["one to turn that sharpens as it loads", turned(true), jpeg, [4000, 4100], [4100, 4100]],
+    ["a photo that is upside down", small().withMetadata({ orientation: 3 }).jpeg().toBuffer(), jpeg, [5700, 5800], [5800, 5800]],
+    ["a photo that is the other way round, as in a mirror", small().withMetadata({ orientation: 2 }).jpeg().toBuffer(), jpeg, most, past],
+    ["a PNG to turn", small().withMetadata({ orientation: 6 }).png().toBuffer(), png, [5700, 5800], [5800, 5800]],
+    ["one to turn with 16 bits a colour", small().toColourspace("rgb16").withMetadata({ orientation: 6 }).png().toBuffer(), png, [4000, 4100], [4100, 4100]],
+    ["an Android phone's photo for bright screens", hdr(small().jpeg({ progressive: true, chromaSubsampling: "4:4:4" }).toBuffer()), jpeg, [4000, 4100], [4100, 4100]],
     ["a WebP", small().webp().toBuffer(), webp, [2850, 2900], [2900, 2900]],
   ] as [string, Promise<Buffer>, (file: Buffer, size: Size) => Buffer, Size, Size][])("opens, unless it would take too much memory: %s", async (_name, file, saying, fits, tooLarge) => {
     const about = await (await openImage(saying(await file, fits))).metadata();
@@ -53,10 +75,31 @@ describe("a picture somebody uploaded", () => {
     await expect(openImage(saying(await file, tooLarge))).rejects.toThrow(tooLarge === past ? "pixel limit" : "too large");
   });
 
-  it("comes out as it went in", async () => {
-    const file = await small(4).png({ progressive: true }).toBuffer();
-    const { data, info } = await (await openImage(file)).raw().toBuffer({ resolveWithObject: true });
+  it.each([
+    ["every pixel's own colour", { progressive: true }],
+    ["a list of its colours, and how solid each is", { palette: true }],
+  ])("comes out as it went in: a PNG with %s", async (_name, how) => {
+    const { data, info } = await (await openImage(await small(4).png(how).toBuffer())).raw().toBuffer({ resolveWithObject: true });
     expect([info.width, info.height, ...data.subarray(0, 4)]).toEqual([64, 64, 200, 80, 40, 128]);
+  });
+
+  it("is opened without the notes in a PNG, which can be packed so tight that they fill the server's memory", async () => {
+    const plain = await small(4).withMetadata({ orientation: 6, icc: "p3" }).png().toBuffer();
+    const note = Buffer.concat([Buffer.from("Comment\0\0"), deflateSync(Buffer.alloc(1_000_000, "a"))]);
+    const noted = withPart(withPart(plain, "zTXt", note), "tEXt", Buffer.from("Author\0Acme"));
+    expect((await sharp(noted).metadata()).comments).toHaveLength(2);
+    const { comments, orientation, icc } = await (await openImage(noted)).metadata();
+    expect([comments, orientation, !!icc]).toEqual([undefined, 6, true]);
+    const seen = async (file: Buffer) => (await openImage(file)).raw().toBuffer();
+    expect((await seen(noted)).equals(await seen(plain))).toBe(true);
+    await expect(openImage(noted.subarray(0, 60))).rejects.toThrow();
+  });
+
+  it("isn't opened when it's a JPEG that draws itself again thousands of times", async () => {
+    const file = await small().jpeg({ progressive: true }).toBuffer();
+    const again = (times: number) => Buffer.concat([file, Buffer.alloc(times * 2, Buffer.from([0xff, 0xda]))]);
+    await expect(openImage(again(480))).resolves.toBeDefined();
+    await expect(openImage(again(501))).rejects.toThrow("too long");
   });
 
   it("is a PNG, a JPEG or a WebP and nothing else", async () => {

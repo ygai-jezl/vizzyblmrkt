@@ -63,9 +63,9 @@ describe("sfntInfo", () => {
     for (let i = 0; i < 1_000_000; i++) for (const [k, n] of [i, i, i + 7].entries()) groups.writeUInt32BE(n, i * 12 + k * 4);
     const glyph = glyphLookup(table(Buffer.concat([u16(12, 0, 183, 6928, 0, 0, 15, 16960), groups])))!;
     const last = Array.from({ length: 2000 }, (_, i) => 998_001 + i);
-    const started = Date.now();
+    const started = process.cpuUsage();
     expect(last.map(glyph)).toEqual([...last.slice(0, -1).map((cp) => cp + 7), 0]);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(process.cpuUsage(started).user).toBeLessThan(1_000_000);
   });
 
   it("won't unpack a small WOFF that holds a great deal", () => {

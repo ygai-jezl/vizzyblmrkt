@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openFont, type SlideFont } from "./draw/fonts";
 import { ruler } from "./measure";
 
@@ -63,6 +63,10 @@ describe("measuring words for a slide", () => {
     ["受付は2026/12/31まで…", "受付は | 2026/12/31まで…"],
     ["はい、そうです。", "はい、 | そうです。"],
     ["¥12.50起，满100元", "¥12.50起， | 满 | 100元"],
+    ["19時〜21時に開催", "19時〜 | 21時に | 開催"],
+    ["第3回 #パン祭り @焼きたて", "第3回 | #パン | 祭り | @焼きたて"],
+    ["人気★約30%増", "人気 | ★約30% | 増"],
+    ["何度でも予約フォーム", "何度でも | 予約 | フォーム"],
     ["Every loaf 焼きたて", "Every | loaf | 焼きたて"],
     ["mother-in-law's 10\u00a0km", "mother-in-law's | 10\u00a0km"],
   ])("knows where a line may end in %s", (text, pieces) => {
@@ -78,6 +82,25 @@ describe("measuring words for a slide", () => {
       }
       expect(left).toEqual([]);
     }
+  });
+
+  it("lets a long run of endings go on to the next line in the end", () => {
+    // More than eight in a row aren't endings any more.
+    const run = "焼いてくださいますようにとのことでした";
+    expect(ruler(even).words(run).length).toBeGreaterThan(1);
+    expect(ruler(even).words(run).every((word) => word.length <= 9)).toBe(true);
+    expect(ruler(even).words(run).join("")).toBe(run);
+  });
+
+  it("asks the dictionary once for a text, however many sizes are tried", () => {
+    const { lines: at, widestWord } = ruler(even);
+    const asked = vi.spyOn(Intl.Segmenter.prototype, "segment");
+    for (const size of [20, 19, 18]) {
+      at("毎朝四時に起きて", size, 100);
+      widestWord("毎朝四時に起きて", size);
+    }
+    expect(asked).toHaveBeenCalledTimes(1);
+    asked.mockRestore();
   });
 
   it("puts a space between two lines' words only where the text has one", () => {

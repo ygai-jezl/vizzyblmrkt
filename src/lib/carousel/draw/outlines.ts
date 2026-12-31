@@ -47,6 +47,7 @@ export function outlineReader(tables: FontTables): OutlineReader | null {
   const read = trueTypeReader(tables, did) ?? cffReader(tables, did);
   if (!read) return null;
   return (glyph) => {
+    did(0); // past the limit no other letter is even begun
     const segments = read(glyph);
     if (segments.length > MAX_SEGMENTS) throw new Error("A letter in this font is too detailed to draw.");
     return segments;
@@ -60,6 +61,15 @@ interface Point {
   y: number;
   /** On the outline, or a control point that bends it. */
   on: boolean;
+}
+
+/** A point by its number, counted through all the outlines. */
+function pointAt(contours: Point[][], number: number): Point | undefined {
+  for (const points of contours) {
+    if (number < points.length) return points[number];
+    number -= points.length;
+  }
+  return undefined;
 }
 
 /** What is left of what one letter may ask for. */
@@ -123,7 +133,7 @@ function trueTypeReader(tables: FontTables, did: Did): OutlineReader | null {
       let [dx, dy] = [first, second];
       if (!offsets) {
         // Two point numbers instead of a distance: the part moves until they meet.
-        const [to, from] = [contours.flat()[first], part.flat()[second]];
+        const [to, from] = [pointAt(contours, first), pointAt(part, second)];
         if (!to || !from) throw new Error("A letter in this font joins at a point it doesn't have.");
         [dx, dy] = [to.x - from.x, to.y - from.y];
       }

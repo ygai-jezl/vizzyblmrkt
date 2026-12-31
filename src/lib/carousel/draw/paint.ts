@@ -62,11 +62,6 @@ interface Picture {
 /** The most a slide's words may take, written out as shapes. The fullest slide takes about 600,000 characters, and 2 million with a headline that looks like chalk. */
 const MAX_SHAPES = 8_000_000;
 
-// The server has about one core, shared with everyone it is answering: one thread a picture, and
-// nothing kept from one picture to the next.
-sharp.concurrency(1);
-sharp.cache(false);
-
 /** The slide as a PNG, at twice its size unless `scale` says otherwise. */
 export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>, scale = 2): Promise<Buffer> {
   const layers: OverlayOptions[] = [];

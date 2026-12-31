@@ -22,7 +22,7 @@ export interface Neighbours {
 /** Swaps a font needs to look as it was drawn, then joins that are on unless someone turns them off. */
 const ALWAYS = ["rvrn", "rclt", "rlig"];
 const UNSPACED = ["liga", "clig"];
-/** Of the 200 fonts we tried, the longest carousel took 8 million in the one with the most rules. */
+/** Of the 200 fonts we tried, the longest carousel took 13 million in the one with the most rules. */
 const MAX_READS = 25_000_000;
 /** The same fonts keep 28 thousand at most. */
 const MAX_KEPT = 100_000;

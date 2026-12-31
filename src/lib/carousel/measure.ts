@@ -30,9 +30,9 @@ const DICTIONARY = new Intl.Segmenter("ja", { granularity: "word" });
 /** The same scripts with their punctuation and wide letters. */
 const EAST_ASIAN = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f\\uff00-\\uffef";
 /** What stays on the line of the letter before it: punctuation that ends something, and the small letters that lengthen a sound. */
-const HOLDS_BACK = /^[\p{Pe}\p{Pf}!%,.:;?、。，．・：；？！％‥…ー々ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ~～/／-]/u;
-/** What stays with the letter after it: an opening bracket, a currency, a number and what it counts, and the お of politeness. */
-const HOLDS_ON = /[\p{Ps}\p{Pi}\p{Sc}\d０-９〇一二三四五六七八九十百千万億][かヶ]?$|^[おご]$/u;
+const HOLDS_BACK = /^[\p{Pe}\p{Pf}!%,.:;?、。，．・：；？！％‥…ー々ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ~〜～/／-]/u;
+/** What stays with the letter after it: an opening bracket, a currency, a number and what it counts, a sign that starts something, an about, and the お of politeness. */
+const HOLDS_ON = /[第#＃@＠※〒●■◆★✓✔\p{Ps}\p{Pi}\p{Sc}\d０-９〇一二三四五六七八九十百千万億][かヶ]?$|^[おご]$|(?:^|\P{Script=Han})[約约何]$/u;
 /** Two words of any other script with no space between them, as in an address. */
 const ONE_WORD = new RegExp(`^[^${EAST_ASIAN}]{2}$`, "u");
 /** Japanese endings and particles belong to the word before them: up to so many letters, and never past a pause. */
@@ -71,6 +71,14 @@ export function ruler(font: SlideFont, tracking = 0): Ruler {
     return one * size;
   };
 
+  // The dictionary takes its time, and the same text is tried at many sizes.
+  const split = new Map<string, Word[]>();
+  const wordsIn = (text: string): Word[] => {
+    let found = split.get(text);
+    if (!found) split.set(text, (found = wordsOf(text)));
+    return found;
+  };
+
   /** A word in parts that fit. The last one may have room for the next word. */
   const parts = (word: string, size: number, max: number): string[] => {
     const out: string[] = [];
@@ -86,13 +94,13 @@ export function ruler(font: SlideFont, tracking = 0): Ruler {
     return [...out, rest.join("")];
   };
 
-  const widestWord = (text: string, size: number) => Math.max(0, ...wordsOf(text).map((word) => width(word.text, size)));
+  const widestWord = (text: string, size: number) => Math.max(0, ...wordsIn(text).map((word) => width(word.text, size)));
 
   const lines = (text: string, size: number, max: number): string[] =>
     text.split("\n").flatMap((paragraph) => {
       const out: string[] = [];
       let line = "";
-      for (const { text: word, spaced } of wordsOf(paragraph)) {
+      for (const { text: word, spaced } of wordsIn(paragraph)) {
         const longer = line + (line && spaced ? " " : "") + word;
         if (width(longer, size) <= max) {
           line = longer;
@@ -118,5 +126,5 @@ export function ruler(font: SlideFont, tracking = 0): Ruler {
     return lines(text, size, wide);
   };
 
-  return { font, tracking, width, lines, evenLines, words: (text) => wordsOf(text).map((word) => word.text), widestWord };
+  return { font, tracking, width, lines, evenLines, words: (text) => wordsIn(text).map((word) => word.text), widestWord };
 }

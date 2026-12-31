@@ -418,7 +418,7 @@ function figureGrid(figures: Numbers["figures"], top: number, scale: number, { l
 /** A bar chart from `top` to `bottom`: its title, each bar with its number above it, and its label below. */
 function bars(chart: NonNullable<Numbers["chart"]>, top: number, bottom: number, { look, language, type }: Page): Mark[] {
   const slot = COLUMN / chart.bars.length;
-  const said = chart.bars.map((bar) => `${bar.display || bar.value.toLocaleString(language)}${bar.partial ? "*" : ""}`);
+  const said = chart.bars.map((bar) => `${bar.display || bar.value.toLocaleString(`${language}-u-nu-latn`)}${bar.partial ? "*" : ""}`);
   const labels = chart.bars.map((bar) => capitals(bar.label, language));
   /** The size at which each of them fits its slot. */
   const shared = (style: Style, texts: string[], size: number) => Math.min(...texts.map((text) => type.oneLineSize(style, text, size, slot - 10)));

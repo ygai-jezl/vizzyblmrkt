@@ -131,6 +131,11 @@ describe("TrueType letters", () => {
     expect(path("b")).toBe("M0 0L0 -100L100 -100L100 0L0 0ZM10 -200L10 -300L110 -300L110 -200L10 -200Z");
   });
 
+  it("counts the points where parts meet through every outline before", () => {
+    const { path } = draw(square, composite([{ letter: 1, x: 0, y: 0 }, { letter: 1, x: 10, y: 200 }, { letter: 1, x: 4, y: 1, meet: true }]));
+    expect(path("b")).toBe("M0 0L0 -100L100 -100L100 0L0 0ZM10 -200L10 -300L110 -300L110 -200L10 -200ZM10 -100L10 -200L110 -200L110 -100L10 -100Z");
+  });
+
   it.each([
     ["at one scale", { x: 10, y: 20, scale: [0.5] }, "M10 -20L10 -70L60 -70L60 -20L10 -20Z"],
     ["at a scale each way", { x: 0, y: 0, scale: [1.5, 0.5] }, "M0 0L0 -50L150 -50L150 0L0 0Z"],
@@ -252,9 +257,9 @@ describe("CFF letters", () => {
     expect(draw(program(-107, "callsubr"), { local: [program(-107, "callsubr")] })).toBe("can't");
     // Each piece calls the next one thirty times: about 800 million steps, if it were let run.
     const calls = (piece: number) => program(...Array.from({ length: 30 }, () => [piece - 107, "callsubr"] as const).flat(), "return");
-    const started = Date.now();
+    const started = process.cpuUsage();
     expect(draw(program(-107, "callsubr", "endchar"), { local: [calls(1), calls(2), calls(3), calls(4), calls(5), calls(6), program("return")] })).toBe("can't");
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(process.cpuUsage(started).user).toBeLessThan(2_000_000);
     expect(draw(program({ bytes: [15] }))).toBe("can't");
   });
 
@@ -273,6 +278,17 @@ describe("CFF letters", () => {
     expect(() => {
       for (let n = 0; n < 300; n++) font.paths([all[0]!], UNITS, 0, 0);
     }).toThrow("too long to read");
+    // From then on no letter is begun, so asking for thousands more takes no time.
+    const started = process.cpuUsage();
+    expect(() => {
+      for (let n = 0; n < 2000; n++) {
+        try {
+          font.paths([all[0]!], UNITS, 0, 0);
+        } catch {}
+      }
+      font.paths([all[0]!], UNITS, 0, 0);
+    }).toThrow("too long to read");
+    expect(process.cpuUsage(started).user).toBeLessThan(500_000);
   }, 20_000);
 
   it("gives up on a letter with thousands of lines, and one put together the way old fonts did it", () => {

@@ -385,6 +385,8 @@ describe("a slide of numbers", () => {
     expect(written("de", "Straße")).toEqual(expect.arrayContaining(["STRASSE", "1.200"]));
     expect(written("tr", "istanbul")).toContain("İSTANBUL");
     expect(written("en", "istanbul")).toContain("ISTANBUL");
+    // Bengali and Marathi have digits of their own, and hardly a brand's font draws them.
+    for (const language of ["bn", "mr"]) expect(written(language, "Day")).toContain("1,200");
     // Georgian has capitals, but hardly a font draws them.
     expect(written("en", "Day მარტი 1")).toContain("DAY მარტი 1");
   });

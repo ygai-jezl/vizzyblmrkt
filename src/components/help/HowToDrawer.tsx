@@ -45,6 +45,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>, phoneLayout 
     consentWording: shell?.consentWording ?? false,
     linkTags: shell?.linkTags ?? false,
     brandResult: shell?.brandResult ?? false,
+    siteActions: shell?.siteActions ?? false,
     deckLooks: shell?.deckLooks ?? false,
     lookResults: shell?.lookResults ?? false,
     roomChat: shell?.roomChat ?? false,

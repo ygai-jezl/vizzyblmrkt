@@ -1,5 +1,5 @@
 import type { WeekTrace } from "@/lib/results/cameFrom";
-import type { WeekMissing } from "@/lib/results/count";
+import type { WeekCount, WeekMissing } from "@/lib/results/count";
 import type { ResultNumber } from "./brandResult";
 
 /**
@@ -22,6 +22,11 @@ export interface ResultWeekDoc extends WeekTrace {
   number: ResultNumber;
   name: string;
   source: string;
+  /**
+   * For a number from a tool: which of the accounts its connection has read this is from
+   * (CollectState.gen), so that Change property deletes the weeks of the one before.
+   */
+  gen?: number;
   /** `waiting` until it is counted, or its tool has had its chances. `kept` is for good: it never changes again. */
   state: "waiting" | "kept";
   /** How many times it has waited a day for its tool. */
@@ -30,12 +35,21 @@ export interface ResultWeekDoc extends WeekTrace {
   retryAt: string | null;
   /** Null while it waits, and for good when its tool couldn't be read. */
   value: number | null;
+  /**
+   * The number as its tool gave it, on a row that waits only for what brought it: what is kept if the
+   * tool can't be read again. Null once it is kept.
+   */
+  held?: Omit<Extract<WeekCount, { state: "counted" }>, "state"> | null;
   /** For money. */
   currency?: string;
   /** The day counting could start, when that is part way through the week. */
   countedFrom?: string;
   /** The time zone of the tool's days, when they start at other moments than the brand's. */
   toolZone?: string;
+  /** The tool says its own number isn't exact. */
+  inexact?: true;
+  /** For an action with none in the week: the day of the last one before it, or null for none in the 3 months before. */
+  lastOn?: string | null;
   /** The tool that couldn't be read, and when it was looked at. Null on a row that only waits for YouGrow itself. */
   missing: (WeekMissing & { at: string }) | null;
   createdAt: string;

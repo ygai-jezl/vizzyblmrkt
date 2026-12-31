@@ -1,3 +1,4 @@
+import { SITE_CONNECTION } from "@/lib/connectors/testing/siteActions";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
@@ -9,6 +10,8 @@ export const KILN: TenantContext = { tenantId: "ten_kiln", region: "eu", source:
 export const OTHER: TenantContext = { ...KILN, tenantId: "ten_other", userId: "usr_other" };
 export const CLUB = "pcn_club";
 export const BOOKINGS = { number: { kind: "event" as const, connectionId: CLUB, event: "workshop.booked" }, name: "Workshop bookings", source: "Kiln Club" };
+/** Orders in the shop on its own site, as Google Analytics sees them. */
+export const ORDERS = { number: { kind: "action" as const, connectionId: SITE_CONNECTION, action: "order_placed" }, name: "Order placed", source: "Google Analytics 4" };
 
 export function seedKiln(db: FakeFirestore, over: Record<string, unknown> = {}, id = "ten_kiln"): void {
   db.seed("tenants", id, {

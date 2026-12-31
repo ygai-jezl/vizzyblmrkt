@@ -12,7 +12,9 @@ export const RESULT_HREF = "/admin/analytics";
 function hintOf({ week, next, change, timeZone }: ResultView): string {
   if (!week) return next ? nextInWords(next, timeZone) : "";
   // Counted from part way through, it is set beside no other week, and is lower for that: both are said by its first day.
-  const about = week.missing ? missingInWords(week.missing, timeZone) : change === null ? countedFromInWords(week) : changeInWords(change, week.currency);
+  // Nor is one that isn't exact, which says so.
+  const alone = countedFromInWords(week) ?? (week.inexact ? W.inexact(week.source) : null);
+  const about = week.missing ? missingInWords(week.missing, timeZone) : change === null ? alone : changeInWords(change, week.currency);
   return [weekInWords(week), about].filter(Boolean).join(". ");
 }
 

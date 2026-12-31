@@ -131,6 +131,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   linkTags?: boolean;
   /** A brand picks one number, and Insights says each week how it moved and what came from what (isBrandResultEnabled()). */
   brandResult?: boolean;
+  /** That number can be something done on the brand's site, from Google Analytics (isGa4ActionsEnabled()). */
+  siteActions?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */

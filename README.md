@@ -97,6 +97,7 @@ Please report vulnerabilities privately, not in public issues. See
 - The app is licensed under [AGPL-3.0](LICENSE).
 - Enterprise code in [src/ee](src/ee) is under its own licence,
   [src/ee/LICENSE](src/ee/LICENSE) (a draft under legal review).
-- The Node SDK in [sdk/node](sdk/node) is licensed under [MIT](sdk/node/LICENSE).
+- The Node SDK in [sdk/node](sdk/node) is licensed under [MIT](sdk/node/LICENSE), and so is the n8n
+  node in [sdk/n8n](sdk/n8n/LICENSE).
 - [LICENSING.md](LICENSING.md) maps every part to its licence. Contributions need a
   contributor licence agreement: see [CONTRIBUTING.md](CONTRIBUTING.md).

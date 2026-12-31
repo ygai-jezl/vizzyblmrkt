@@ -6,8 +6,8 @@ Licensor: YouGrow.AI Limited
 
 YouGrow is open core. Most of this repository is free software under the GNU Affero General
 Public License version 3 (AGPL-3.0), in [LICENSE](LICENSE). The Enterprise code in `src/ee`
-has its own licence, the Node SDK is MIT, and a few files keep the licence of the project
-they came from. This page says which licence covers each part. The `license` field in
+has its own licence, the Node SDK and the n8n node are MIT, and a few files keep the licence of
+the project they came from. This page says which licence covers each part. The `license` field in
 `package.json` points here.
 
 > The YouGrow Enterprise Licence and the additional permission below are drafts under legal
@@ -21,6 +21,7 @@ they came from. This page says which licence covers each part. The `license` fie
 | Everything not listed below | AGPL-3.0-only | [LICENSE](LICENSE) |
 | `src/ee/**` | YouGrow Enterprise Licence, version 1 (draft) | [src/ee/LICENSE](src/ee/LICENSE) |
 | `sdk/node/**` | MIT | [sdk/node/LICENSE](sdk/node/LICENSE) |
+| `sdk/n8n/**` | MIT | [sdk/n8n/LICENSE](sdk/n8n/LICENSE) |
 | The font files listed under Fonts | SIL Open Font Licence 1.1 | the notice beside each font |
 | `src/lib/brandMap/packSiblings.ts` | ISC (adapted from d3-hierarchy) | the notice in the file |
 | `public/marks/**`, and the brand marks drawn in `src/components/site/BrandIcons.tsx` | None from YouGrow: trademarks of their owners | [public/marks/NOTICE.md](public/marks/NOTICE.md) |

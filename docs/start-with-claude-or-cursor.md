@@ -200,7 +200,7 @@ approve it, especially anything with `deploy`, `selfhost` or `--apply`.
 | --- | --- |
 | [AGENTS.md](../AGENTS.md) | The guide every agent reads first: commands, the code map, rules and known traps |
 | `CLAUDE.md` | Loads AGENTS.md into Claude Code (Cursor reads both) |
-| `agents/root_agent/AGENTS.md`, `workers/knowledge-scraper/AGENTS.md`, `infra/AGENTS.md`, `sdk/node/AGENTS.md` | Extra notes for those folders |
+| `agents/root_agent/AGENTS.md`, `workers/knowledge-scraper/AGENTS.md`, `infra/AGENTS.md`, `sdk/node/AGENTS.md`, `sdk/n8n/AGENTS.md` | Extra notes for those folders |
 | `.claude/skills/` | The seven skills: `run-locally`, `deploy-your-own`, `add-a-switch`, `build-a-feature`, `add-a-connector`, `check-my-change`, `work-a-task` |
 | `.claude/settings.json` | What the agent may do freely, what it asks first, what it can't read, and the start and deploy hooks |
 | `.mcp.json`, `.cursor/mcp.json` | The optional Firebase MCP server (Google docs search, rollout logs) |

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UseDeps } from "@/lib/connectors/byUse";
+import { seedSite, siteCatalog, siteLive } from "@/lib/connectors/testing/siteActions";
 import { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { CountDeps } from "./count";
 import { lastWeekInWords } from "./lastWeek";
 import type { ResultOption } from "./options";
-import { BOOKINGS, KILN, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, KILN, ORDERS, seedApp, seedKiln } from "./testing/kiln";
 import { seedBooking, seedSignup } from "./testing/week";
 
 // Monday 16 November: the week of 9 to 15 November ended an hour ago, and isn't ready to be kept until the Wednesday.
@@ -72,6 +73,20 @@ describe("what a number came to last week", () => {
     // From the Wednesday, when a week is counted, a day that isn't there is one the tool left out.
     expect(await auckland(without("2026-11-12", "2026-11-17T10:30:00.000Z"))).toBe("Last week isn't all in yet");
     expect(await auckland(without("2026-11-12", "2026-11-17T11:30:00.000Z"))).toBe("Stripe answered, but not with every day of the week.");
+  });
+
+  it("is what there is so far for something done on the site, until the week is ready", async () => {
+    await seedSite(KILN, db);
+    const orders = (iso: string) => {
+      const now = new Date(iso);
+      return said(ORDERS, { now, catalog: siteCatalog, live: siteLive([{ action: "order_placed", on: "2026-11-12", times: 14 }], { now }) });
+    };
+    // Google Analytics goes on adding to a day for up to two after it.
+    expect(await orders("2026-11-17T23:59:00.000Z")).toBe("14 last week so far");
+    expect(await orders("2026-11-18T00:00:00.000Z")).toBe("14 last week");
+    // Nothing else is counted that way: what YouGrow holds is all there.
+    seedSignup(db, "ana");
+    expect(await said(SIGNUPS)).toBe("1 last week");
   });
 
   it("is why there is none for an action the app has never sent, and nothing for one it first sent since", async () => {

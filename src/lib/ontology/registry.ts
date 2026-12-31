@@ -761,7 +761,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "result_week",
     name: "Weeks of the one number",
     description:
-      "The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.",
+      "The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took, or something people do in its app or on its site, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.",
     place: "signals",
     status: "built",
     madeBy: [],
@@ -773,18 +773,18 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "broadcast", via: "the newsletters sent that week, by id", many: true },
       { to: "content_plan", via: "the articles that went live that week or brought some of the number, by id", many: true },
       { to: "lifecycle_journey", via: "the journeys whose emails went out that week, by id", many: true },
-      { to: "data_connection", via: "number.connectionId, when the number is payments", many: false },
+      { to: "data_connection", via: "number.connectionId, when the number is payments or an action on the brand's site", many: false },
       { to: "product", via: "number.connectionId, when the number is something an app does", many: false },
     ],
     events: [],
     erase: {
       paths: [
-        brandPath("eraseResultWeeks", "src/lib/tenant/resultWeeks.ts", "Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand"),
+        brandPath("eraseResultWeeks", "src/lib/tenant/resultWeeks.ts", "Disconnect deletes the weeks counted from that tool, and Change property those of the account it read before, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand"),
       ],
     },
     export: { none: NOT_PERSONAL },
     search: { none: "numbers; the posts, newsletters and articles are searched as themselves" },
-    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
+    numbers: { meanings: ["waitlistSignups", "paymentsTaken", "conversions", "ga4Actions", "cameFromIt", "notTraced"], tool: "get_insights_summary" },
   },
   {
     id: "trending_topic",

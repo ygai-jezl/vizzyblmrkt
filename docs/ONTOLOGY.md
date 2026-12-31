@@ -430,19 +430,19 @@ How each published post did: impressions, reactions, comments, shares and clicks
 
 ### Weeks of the one number (`result_week`)
 
-The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
+The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took, or something people do in its app or on its site, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes. Goes with its brand.
-- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments; `product` through number.connectionId, when the number is something an app does
+- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments or an action on the brand's site; `product` through number.connectionId, when the number is something an app does
 - Erase:
-  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
+  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, and Change property those of the account it read before, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Numbers; the posts, newsletters and articles are searched as themselves.
-- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
+- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `ga4Actions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
 
 ### Trending topics (`trending_topic`)
 

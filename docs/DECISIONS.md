@@ -28,6 +28,26 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0064 · What people do on a brand's own site can be its number, by its name in Google Analytics (2026-12-31)
+
+**Context.** A shop, a studio or a clinic takes its orders and bookings on its own site. It has no waitlist, often no payment tool YouGrow reads, and no app that sends us anything, so ADR-0063 left it with nothing to pick. Most of them count these things in Google Analytics already, which lets a site mark the events that matter to it as key events. YouGrow read only the total of those, and that adds somebody who joined a newsletter to somebody who placed an order. Work task 82.
+
+**What Google answers.** The plan was to ask Google with a test call first, as its guide seemed not to say. It does: the guide to reports shows how often one event happened on each date, with `eventCount` held to one `eventName`, and the Admin API lists the events a property marks (`keyEvents.list`). Both need only the permission a connection already has, so nobody signs in again. What the guide shows no example of is the visit's own tag and first page (`sessionManualAdContent`, `landingPage`) beside the count of one event. If Google turns that one down, a week keeps its number and says that what brought it couldn't be read.
+
+**Decision.**
+- The Google Analytics connector has a second stream, `site_actions`, with a switch of its own, `CONNECTOR_GA4_ACTIONS_ENABLED`. While it is off the stream isn't offered, and neither is the line on the connection's page that says what it reads. A manifest can now name such a switch for any stream, and must have a line for it.
+- Only what the site marks as a key event can be picked. A site sends dozens of events, and marking is how its owner says which ones matter.
+- How often is every time the event happened, and not Google's own count of key events. That one starts on the day somebody marks it, and a brand that marks its bookings today should still see last week's.
+- Google is asked live: when an admin picks, and then once a week for the number and for what brought it. The plan was to collect it each day beside the totals. A week is counted once, from the Wednesday, when Google has finished with its days, so a daily copy would keep every action and page of a site for 90 days and tell nobody anything more.
+- What brought it is the tag on the link its visit is put down to, else the article that visit began on. Google puts a visit straight to a site down to the link before it, for up to 90 days, so somebody who comes back by typing the address still counts for that link. An email's tag counts as a post's does here, as a newsletter's readers and a journey's people place orders too. A post whose links open only pages YouGrow serves gets no count, as the brand's Google Analytics isn't on them. While Google can't say, the week waits as it does for the number, twice at most, and is then kept with its number alone.
+- A week with none is a 0, and says when the last one before it was, in the three months a read goes back: a site that stopped sending an action looks like a quiet week. It speaks only of the days it looked at, as the card stays up while more happens. A none that Google says isn't exact is no number: what it held back may be all there were. Nor is a week that isn't exact set beside another.
+- Change property deletes the weeks counted from the property before, as Disconnect deletes them all, so two sites' weeks never stand side by side.
+- Vizzy's own reads of a connection leave this stream out, as they have no way to name an action. Vizzy gets the weeks that were kept, like the card.
+
+**Consequences.** It is what Google Analytics saw. Somebody who turns its cookies down may not be in it, so it can be lower than the orders in the shop's own list. With the brand's app in the same property, what people do there counts too, as an event is asked for by its name alone. The seven days are the property's own, as a payment tool's are. Google gives the first page of a visit as a path with no site in front of it, so when two of a brand's articles have the same path on two sites, neither gets the count.
+
+---
+
 ## ADR-0063 · One number, one week: a brand picks one number, and each week keeps how it moved beside what went out (2026-12-28)
 
 **Context.** A founder with little time can't tell which of the things they do brings people in. Insights shows many counts and none of them says what was sent that week. The quarter's goal takes any words for how they'll know, and nothing ever counts them. Work task 82.

@@ -104,6 +104,8 @@ describe("Connect your Base44 app", () => {
     expect(text(render("waiting"))).toContain(C.publish.waiting);
     const connected = text(render("connected"));
     expect(connected).toContain(C.publish.connectedTitle);
+    // A test in Base44's editor gets here too, before the live app sends anyone.
+    expect(connected).toContain("Not published yet? Publish now: your live app sends people only after that.");
     expect(connected).not.toContain(C.publish.copyAgain);
     const wrong = text(render("wrong_secret"));
     expect(wrong).toContain(C.publish.wrongTitle);

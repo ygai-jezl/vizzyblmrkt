@@ -142,8 +142,8 @@ describe("Revoke connection", () => {
     await showSettings(builtWith);
     await click(button("Revoke connection"));
     const first = builtWith ? BUILDERS[builtWith].words.panel.revoke : undefined;
-    // A Lovable app erases people here before it deletes their account: with the key gone, no one could.
-    expect(Boolean(first)).toBe(builtWith === "lovable");
+    // An app one of these builders' AI wrote erases people here before it deletes their account: with the key gone, no one could.
+    expect(Boolean(first)).toBe(builtWith !== null);
     expect(confirm.mock.calls).toEqual([[`Revoke “Fernhill Plant Care”? Its key stops working immediately. This can't be undone.${first ? ` ${first}` : ""}`]]);
     expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
   });

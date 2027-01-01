@@ -128,6 +128,17 @@ export function fontInfo(bytes: Uint8Array): FontInfo | null {
   }
 }
 
+/** The first of `count` entries that `reaches` far enough, by halves: a character table keeps them in order. `count` when none does. */
+function firstThat(count: number, reaches: (i: number) => boolean): number {
+  let [low, high] = [0, count];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (reaches(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 /** Which glyph draws `cp`, from the best Unicode cmap subtable (format 12, else 4). 0 when none does. */
 export function glyphLookup(cmap: DataView): ((cp: number) => number) | null {
   const count = cmap.getUint16(2);
@@ -148,38 +159,33 @@ export function glyphLookup(cmap: DataView): ((cp: number) => number) | null {
     const at = format12;
     const groups = cmap.getUint32(at + 12);
     return (cp) => {
-      for (let g = 0; g < groups; g++) {
-        const rec = at + 16 + g * 12;
-        if (cp >= cmap.getUint32(rec) && cp <= cmap.getUint32(rec + 4)) {
-          return cmap.getUint32(rec + 8) + (cp - cmap.getUint32(rec));
-        }
-      }
-      return 0;
+      const g = firstThat(groups, (i) => cmap.getUint32(at + 16 + i * 12 + 4) >= cp);
+      const rec = at + 16 + g * 12;
+      const start = g < groups ? cmap.getUint32(rec) : Infinity;
+      return start <= cp ? cmap.getUint32(rec + 8) + (cp - start) : 0;
     };
   }
   if (format4 !== null) {
     const at = format4;
-    const segCount = cmap.getUint16(at + 6) / 2;
+    const segCount = cmap.getUint16(at + 6) >> 1;
     const ends = at + 14;
     const starts = ends + segCount * 2 + 2;
     const deltas = starts + segCount * 2;
     const ranges = deltas + segCount * 2;
     return (cp) => {
       if (cp > 0xffff) return 0;
-      for (let s = 0; s < segCount; s++) {
-        if (cmap.getUint16(ends + s * 2) < cp) continue;
-        const start = cmap.getUint16(starts + s * 2);
-        if (start > cp) return 0;
-        const delta = cmap.getUint16(deltas + s * 2);
-        const rangeAt = ranges + s * 2;
-        const rangeOffset = cmap.getUint16(rangeAt);
-        if (rangeOffset === 0) return (cp + delta) & 0xffff;
-        const glyphAt = rangeAt + rangeOffset + (cp - start) * 2;
-        if (glyphAt + 2 > cmap.byteLength) return 0;
-        const glyph = cmap.getUint16(glyphAt);
-        return glyph === 0 ? 0 : (glyph + delta) & 0xffff;
-      }
-      return 0;
+      const s = firstThat(segCount, (i) => cmap.getUint16(ends + i * 2) >= cp);
+      if (s === segCount) return 0;
+      const start = cmap.getUint16(starts + s * 2);
+      if (start > cp) return 0;
+      const delta = cmap.getUint16(deltas + s * 2);
+      const rangeAt = ranges + s * 2;
+      const rangeOffset = cmap.getUint16(rangeAt);
+      if (rangeOffset === 0) return (cp + delta) & 0xffff;
+      const glyphAt = rangeAt + rangeOffset + (cp - start) * 2;
+      if (glyphAt + 2 > cmap.byteLength) return 0;
+      const glyph = cmap.getUint16(glyphAt);
+      return glyph === 0 ? 0 : (glyph + delta) & 0xffff;
     };
   }
   return null;

@@ -1399,6 +1399,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       side("content_plans", WORKSPACE_CONTENT, { path: "workspaces/{workspaceId}/content_plans" }),
       regional("translations", "an article in other languages, with its draft, approved words, address and live check"),
+      gcs("workspace/{tenantId}/{workspaceId}/{file}", "src/lib/carousel/files.ts", "a LinkedIn carousel as a PDF, and each of its slides as a picture, private (CAROUSELS_ENABLED)"),
     ],
     links: [
       { to: "workspace", via: "workspaceId", many: false },

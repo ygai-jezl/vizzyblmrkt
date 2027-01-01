@@ -4,8 +4,8 @@
  */
 
 const u8 = (...n: number[]) => Buffer.from(n.map((x) => x & 0xff));
-const u16 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >> 8) & 0xff, x & 0xff]));
-const u32 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >>> 24) & 0xff, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff]));
+export const u16 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >> 8) & 0xff, x & 0xff]));
+export const u32 = (...n: number[]) => Buffer.from(n.flatMap((x) => [(x >>> 24) & 0xff, (x >>> 16) & 0xff, (x >>> 8) & 0xff, x & 0xff]));
 
 export interface TestLetter {
   character: string;
@@ -31,6 +31,8 @@ export interface TestFile {
   /** Widths are written for this many letters. The last one stands for the rest, which have only their bearing, or nothing when the file is `cut`. */
   widths?: number;
   cut?: boolean;
+  /** Rules about letters next to each other: tables from fontRules.ts, or broken ones. */
+  neighbours?: { GSUB?: Buffer; GPOS?: Buffer; kern?: Buffer };
 }
 
 export const UNITS = 1000;
@@ -56,7 +58,7 @@ export function fontFile(kind: "TrueType" | "CFF", letters: TestLetter[], more: 
     u32(16 + groups.length * 12, 0, groups.length),
     ...groups.map((g) => u32(g.code, g.code, g.glyph)),
   ]);
-  const tables: Record<string, Buffer> = { head, hhea, hmtx, cmap };
+  const tables: Record<string, Buffer> = { head, hhea, hmtx, cmap, ...more.neighbours };
   if (more.windows) {
     tables["OS/2"] = Buffer.alloc(96);
     more.windows.forEach((n, i) => tables["OS/2"]!.writeInt16BE(n, 68 + i * 2));

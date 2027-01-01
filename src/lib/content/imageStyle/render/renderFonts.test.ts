@@ -52,6 +52,7 @@ describe("fontsForRender", () => {
     expect(plan.fonts.find((f) => f.name === "Brand heading")).toMatchObject({ data: LORA, weight: 700 });
     expect(plan.bundledOnly).toBe(false);
     expect(google.googleFontTtf).not.toHaveBeenCalled();
+    expect(store.readBrandFont.mock.calls).toEqual([["ten_A", "a.woff"]]); // one file, read once
   });
 
   it("an upload that can't draw the text is passed over", async () => {

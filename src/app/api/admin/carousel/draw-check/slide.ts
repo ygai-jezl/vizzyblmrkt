@@ -93,8 +93,8 @@ export function checkSlide(brand: CheckBrand, fonts: CheckFonts, screen: Uint8Ar
       ...["Every post, and the people it brought.", "No spreadsheet, and nothing to set up."].map(
         (words, i): Mark => ({ kind: "words", font: "body", size: 31, x: margin, baseline: 380 + i * 43, pieces: [{ text: words, color: brand.soft }] }),
       ),
-      { kind: "picture", image: screen, cut: cut(shows), x: margin, y: 480, width: inside, height: shows.height * zoom, radius: 22, shadow: true },
-      { kind: "picture", image: screen, cut: cut(second), x: 400, y: 1040, width: 608, height: 1080, radius: 22, shadow: true, fade: true },
+      { kind: "picture", image: screen, cut: cut(shows), x: margin, y: 480, width: inside, height: shows.height * zoom, radius: 22, shadow: 0.55 },
+      { kind: "picture", image: screen, cut: cut(second), x: 400, y: 1040, width: 608, height: 1080, radius: 22, shadow: 0.55, fade: true },
       { kind: "ring", x: margin + 360 * zoom, y: 480 + 72 * zoom, width: 300 * zoom, height: 72 * zoom, color: brand.accent },
     ],
   };

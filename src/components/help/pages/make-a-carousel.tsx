@@ -81,6 +81,10 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>
           Press <strong>{ASK_WORDS.suggest}</strong> beside a screenshot to have Vizzy pick the part that shows what the slide says.
         </li>
+        <li>
+          When no part of a screenshot shows what a slide says, Vizzy leaves the picture out and tells you which slide. It doesn&apos;t pick a part
+          that is mostly people&apos;s names or details. If those are made up, tick <strong>{SCREENSHOT_WORDS.madeUp}</strong> on the screenshot, and ask again.
+        </li>
         <li>Vizzy can&apos;t see everything a person can. Look at each slide for a name, an email or a private number before you use it.</li>
       </UL>
       <P>

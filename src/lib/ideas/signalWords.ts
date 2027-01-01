@@ -4,6 +4,9 @@
  * a help page can quote them. Pure and client safe.
  */
 
+import type { IdeaCount } from "@/lib/types/campaign";
+import { ideaDay, whoDid } from "./words";
+
 const num = (n: number) => n.toLocaleString("en-GB");
 const people = (n: number) => `${num(n)} ${n === 1 ? "person" : "people"}`;
 
@@ -83,7 +86,9 @@ export const PROGRESS_WORDS = {
   counting: "Counting…",
   /** More have joined than we look through, so nobody can be told apart. */
   listUnknown: "More than 10,000 people have joined, so we can't tell who is from your waitlist.",
-  notPicked: "Nobody has picked what this counts yet. An admin can, with Change the lines above.",
+  notPicked: "Nobody has picked what this counts yet.",
+  /** After it, on the idea's own Overview. */
+  pickAbove: "An admin can, with Change the lines above.",
   unread: "We couldn't count this just now. Reload the page to try again.",
   shopGone: "The shop or app this counted isn't connected any more.",
 } as const;
@@ -128,3 +133,62 @@ export function countedFromLine(day: string): string {
 export function referralsLine(referrals: number, last: string | null): string {
   return `${num(referrals)} ${referrals === 1 ? "referral" : "referrals"}.${last ? ` Last signup ${last}.` : ""}`;
 }
+
+/** What somebody counted themselves. */
+export const COUNT_WORDS = {
+  title: "Counts you type in",
+  hint: "For what no shop or app can tell us, such as a market stall. They stay here, and are never added to any other number.",
+  add: "Add a count",
+  what: "Where or what was it?",
+  n: "How many?",
+  of: "Of what?",
+  on: "Which day?",
+  save: "Save it",
+  cancel: "Cancel",
+  remove: "Remove",
+  eg: { what: "Saturday market", of: "boxes sold" },
+  full: "An idea keeps up to 50 counts. Remove one to add another.",
+  future: "That day hasn't happened yet. Pick today or earlier.",
+  notSaved: "Couldn't save that. Try again.",
+} as const;
+
+/** "Saturday market, 13 Feb: 14 boxes" */
+export function countLine(c: Pick<IdeaCount, "what" | "n" | "of" | "on">, now?: Date): string {
+  const day = ideaDay(c.on, now);
+  return `${c.what}${day ? `, ${day}` : ""}: ${num(c.n)} ${c.of}`;
+}
+
+/** "Typed by you on 14 Feb." */
+export function typedLine(c: Pick<IdeaCount, "by" | "at">, viewerId: string | null, names: Readonly<Record<string, string>>, now?: Date): string {
+  const who = whoDid(c.by, viewerId, names);
+  const when = ideaDay(c.at, now);
+  return `Typed${who ? ` by ${who}` : ""}${when ? ` on ${when}` : ""}.`;
+}
+
+/** An error code from the counts route, in words. */
+export function countErrorText(code: unknown): string {
+  if (code === "counts_full") return COUNT_WORDS.full;
+  return code === "day_to_come" ? COUNT_WORDS.future : COUNT_WORDS.notSaved;
+}
+
+/** Compare, with each idea on its own terms. */
+export const COMPARE_WORDS = {
+  intro: "Side by side, each on its own steps, its own yes and what it costs.",
+  then: "Then",
+  notSaid: "Not said yet.",
+  noSteps: "No steps yet.",
+} as const;
+
+/** "25 of 30" */
+export function ofWanted(people: number, wanted: number): string {
+  return `${num(people)} of ${num(wanted)}`;
+}
+
+/** What Vizzy and coding agents are told beside the same numbers. */
+export const SIGNALS_WORDS = {
+  use: "For the team only: never put one of these numbers on a page or in anything the public reads. A step with no number says why it isn't counted. Say that, and never call it zero.",
+  typedUse: "Somebody on the team typed these in. Say so when you use one, and never add one to a step, a percentage or the yes.",
+  ownWords: "People answer this in their own words, and those stay on each person's page in People.",
+  unread: "YouGrow couldn't read this idea's numbers just now. Read it again in a minute, and never guess one.",
+  askForOne: "Ask for one idea by its id to read how far people have got with it, and their answers.",
+} as const;

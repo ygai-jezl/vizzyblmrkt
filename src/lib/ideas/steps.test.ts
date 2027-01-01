@@ -42,7 +42,7 @@ describe("how far people have got", () => {
     expect(p.steps[0]!.action).toEqual({ name: "Biscuits ordered", source: "Thimble shop" });
     expect(p.since).toBe(MADE);
     // 3 of the 5 who joined, and 1 of those 3.
-    expect(p.steps.map((s) => stepShare(s, p))).toEqual([{ percent: 60, of: "waitlisted" }, { percent: 33, of: "ordered" }]);
+    expect(p.steps.map((s) => stepShare(s, p))).toEqual(["60% of waitlisted", "33% of ordered"]);
   });
 
   it("counts one address once, however many accounts it has, and adds up what they did", async () => {
@@ -111,7 +111,7 @@ describe("an app", () => {
     expect(p.funnel).toMatchObject({ invited: 3, signedUp: 2, activated: 1 });
     expect(numbers(p)).toEqual([["Signed up", 2, 2, null], ["Activated", 1, 1, null]]);
     expect(p.steps.every((s) => s.listOnly)).toBe(true);
-    expect(p.steps.map((s) => stepShare(s, p))).toEqual([{ percent: 67, of: "invited" }, { percent: 50, of: "signed up" }]);
+    expect(p.steps.map((s) => stepShare(s, p))).toEqual(["67% of invited", "50% of signed up"]);
   });
   it("says it for those two words and for an app only", async () => {
     expect((await load(withOffer({ ...app, then: [{ id: "st_aaaaaaaa", label: "Planned a week" }] }))).steps[0]).toMatchObject({ people: null, why: "not_picked" });

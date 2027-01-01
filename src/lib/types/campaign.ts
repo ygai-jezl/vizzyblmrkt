@@ -240,6 +240,9 @@ export type IdeaStatus = z.infer<typeof IdeaStatusSchema>;
 /** The longest hypothesis and outcome, in characters. */
 export const IDEA_LIMITS = { hypothesis: 500, outcome: 2000 } as const;
 
+/** How long the words of a count typed by hand may be, how big it may be, and how many an idea keeps. */
+export const COUNT_LIMITS = { what: 60, of: 40, n: 1_000_000, max: 50 } as const;
+
 /** How long each line of an idea's offer may be, in characters, and how many of each list it keeps. */
 export const OFFER_LIMITS = {
   /** The same as the sentence a founder types as they join (MAKING_MAX, src/lib/signupLinks/types.ts). */
@@ -321,6 +324,25 @@ export const IdeaOfferSchema = z.object({
 export type IdeaOffer = z.infer<typeof IdeaOfferSchema>;
 
 /**
+ * A count somebody typed in (IDEA_SIGNALS_ENABLED, Work task 87): "Saturday market: 14 boxes". It says
+ * who typed it and when, and is never added to a step, a percentage or the brand's one number.
+ */
+export const IdeaCountSchema = z.object({
+  id: z.string(),
+  /** Where or what: "Saturday market". */
+  what: z.string().max(COUNT_LIMITS.what),
+  n: z.number().int().min(0).max(COUNT_LIMITS.n),
+  /** Of what: "boxes". */
+  of: z.string().max(COUNT_LIMITS.of),
+  /** The day it happened, YYYY-MM-DD. */
+  on: z.string(),
+  /** When and by whom it was typed. */
+  at: z.string(),
+  by: z.string().nullable(),
+});
+export type IdeaCount = z.infer<typeof IdeaCountSchema>;
+
+/**
  * A launch as an idea being tested (LAUNCH_IDEAS_ENABLED). Every part is optional, so an old
  * launch reads with no status (and shows no badge, never Exploring by default). A cleared field
  * is written as `null`, never left undefined (`ignoreUndefinedProperties` would drop the key and
@@ -347,6 +369,8 @@ export const IdeaSchema = z.object({
   offer: IdeaOfferSchema.optional(),
   /** When one of those lines last changed. */
   offerAt: z.string().nullable().optional(),
+  /** What somebody counted themselves, such as at a market (IDEA_SIGNALS_ENABLED). Written by src/lib/ideas/counts.ts. */
+  counts: z.array(IdeaCountSchema).max(COUNT_LIMITS.max).optional(),
 });
 export type Idea = z.infer<typeof IdeaSchema>;
 

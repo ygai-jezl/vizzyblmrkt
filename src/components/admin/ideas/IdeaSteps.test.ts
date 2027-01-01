@@ -79,6 +79,8 @@ it("keeps to the house writing rules, every line", () => {
     words.referralsLine(1, "3h ago"),
     words.wouldPayLine({ price: "£12", wouldPay: 25, gavePrice: 52 }),
     words.OWN_WORDS_WHERE,
+    ...Object.values(words.COUNT_WORDS).filter((w) => typeof w === "string"),
+    words.countLine({ what: "Saturday market", n: 1400, of: "boxes", on: "2027-02-13" }),
   ];
   for (const line of lines) {
     expect(dashesIn(line), line).toEqual([]);

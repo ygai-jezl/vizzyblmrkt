@@ -1,19 +1,43 @@
+import { countedLine, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
 import type { IdeaProgress, IdeaStepCount } from "./steps";
 import { actionKey } from "./stepCounts";
 
+/** How a counted step reads wherever it is shown: the card, Compare, Vizzy and coding agents. Pure and client safe. */
+
+/** A step's number: the people from the list, or everyone when nobody can tell them apart. */
+export const shownPeople = (s: Pick<IdeaStepCount, "people" | "fromList">) => s.fromList ?? s.people;
+
+/** Why a step has no number, in a sentence. Null when it has one. */
+export function whyLine({ why, action }: Pick<IdeaStepCount, "why" | "action">): string | null {
+  if (!why) return null;
+  if (why === "not_picked") return W.notPicked;
+  if (why === "unread") return W.unread;
+  return action ? WHY_LINES[why](action) : W.shopGone;
+}
+
+/** "30% of waitlisted", or null with nobody to divide by. Never past 100%: somebody invited may have left the list since. */
+export function shareOf(n: number, all: number, of: string): string | null {
+  return all > 0 ? shareLine(Math.min(100, Math.round((n / all) * 100)), of.toLowerCase()) : null;
+}
+
+/** What a step counts, in words. Null when nobody has said, or the shop is gone without a trace. */
+export function countsLine(s: Pick<IdeaStepCount, "counts" | "action">): string | null {
+  if (s.counts?.kind === "app") return s.counts.stage === "signedUp" ? STEP_WORDS.signedUp : STEP_WORDS.activated;
+  return s.counts && s.action ? countedLine(s.action, s.counts.times) : null;
+}
+
 /**
- * A step beside the one it is part of, as a percentage that is always of the same people
+ * A step beside the one it is part of, as "33% of waitlisted", a percentage that is always of the same people
  * (IDEA_SIGNALS_ENABLED, Work task 87): Ordered again is of Ordered when both count one action,
  * Activated is of Signed up, and anything else is of the whole waitlist. Ordered is never "of verified",
  * as somebody can order who never pressed the link in their email. Null when there is nothing to divide.
  */
-export function stepShare(step: IdeaStepCount, progress: Pick<IdeaProgress, "steps" | "funnel">): { percent: number; of: string } | null {
+export function stepShare(step: IdeaStepCount, progress: Pick<IdeaProgress, "steps" | "funnel">): string | null {
   const { funnel, steps } = progress;
-  const share = (n: number, all: number, of: string) => (all > 0 ? { percent: Math.min(100, Math.round((n / all) * 100)), of: of.toLowerCase() } : null);
   if (step.fromList === null || !step.counts) return null;
   if (step.counts.kind === "app") {
-    return step.counts.stage === "signedUp" ? share(step.fromList, funnel.invited, "invited") : share(step.fromList, funnel.signedUp, "signed up");
+    return step.counts.stage === "signedUp" ? shareOf(step.fromList, funnel.invited, W.invited) : shareOf(step.fromList, funnel.signedUp, "signed up");
   }
   const once = step.counts.times > 1 ? steps.find((s) => s.counts?.kind === "event" && s.counts.times === 1 && actionKey(s.counts) === actionKey(step.counts)) : undefined;
-  return once && once.fromList !== null ? share(step.fromList, once.fromList, once.label) : share(step.fromList, funnel.waitlisted, "waitlisted");
+  return once && once.fromList !== null ? shareOf(step.fromList, once.fromList, once.label) : shareOf(step.fromList, funnel.waitlisted, W.waitlisted);
 }

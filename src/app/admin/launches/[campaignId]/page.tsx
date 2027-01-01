@@ -21,6 +21,8 @@ import { addUpAnswers } from "@/lib/ideas/answers";
 import { referralsLine } from "@/lib/ideas/signalWords";
 import { AnswersCard } from "@/components/admin/ideas/AnswersCard";
 import { IdeaSteps, IdeaStepsLoading } from "@/components/admin/ideas/IdeaSteps";
+import { IdeaCounts } from "@/components/admin/ideas/IdeaCounts";
+import { countsOfIdea } from "@/lib/ideas/counts";
 import { stepChoices } from "@/lib/ideas/stepChoices";
 import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { hasNoApp, offerOf } from "@/lib/ideas/offer";
@@ -49,8 +51,8 @@ export const dynamic = "force-dynamic";
  * said under the numbers: everyone sees the themes, admins open one to its people. With
  * SITES_PAGES_ENABLED the Page card comes before the tiles: visits, sign-ups and the sign-up rate
  * for 7 or 30 days (`?pageDays=30`). With IDEA_SIGNALS_ENABLED an idea with steps of its own shows how
- * far people have got in place of the tiles, and the answers to its sign-up questions come added up
- * under the numbers.
+ * far people have got in place of the tiles, then come the counts somebody typed, and the answers to
+ * its sign-up questions, added up.
  */
 export default async function LaunchOverviewPage({
   params,
@@ -67,9 +69,11 @@ export default async function LaunchOverviewPage({
   const checklist = isNavV2Phase4Enabled() ? await loadChecklist(ctx, campaignId, a.totalSignups) : null;
   const campaign = await forTenant(ctx).campaigns.getById(campaignId).catch(() => null);
   const idea = isIdeasEnabled() && campaign ? (campaign.idea ?? {}) : null;
+  // What somebody counted themselves, such as at a market (IDEA_SIGNALS_ENABLED).
+  const typed = idea && !idea.justAList && isIdeaSignalsEnabled() ? countsOfIdea(idea) : null;
   const [names, handoff] = idea
     ? await Promise.all([
-        teamMemberNames(ctx, [idea.statusBy, idea.handedOffBy]),
+        teamMemberNames(ctx, [idea.statusBy, idea.handedOffBy, ...(typed ?? []).map((c) => c.by)]),
         idea.justAList ? null : loadHandoff(ctx, campaignId).catch(() => null),
       ])
     : [{}, null];
@@ -126,6 +130,8 @@ export default async function LaunchOverviewPage({
       ) : (
         tiles
       )}
+
+      {campaign && typed ? <IdeaCounts campaignId={campaign.id} counts={typed} canEdit={ctx.role === "admin"} viewerId={ctx.userId ?? null} names={names} /> : null}
 
       {answers ? <AnswersCard answers={answers} capped={joined.truncated} peopleHref={peopleHref} /> : null}
 

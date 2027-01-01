@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
-import type { IdeaProgress, IdeaStepCount, StepWhy } from "@/lib/ideas/steps";
+import type { IdeaProgress } from "@/lib/ideas/steps";
 import { ideaProgress } from "@/lib/ideas/steps";
-import { alsoCountsLine, countedFromLine, countedLine, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES, yesSoFar } from "@/lib/ideas/signalWords";
-import { stepShare } from "@/lib/ideas/stepShare";
+import { alsoCountsLine, countedFromLine, PROGRESS_WORDS as W, yesSoFar } from "@/lib/ideas/signalWords";
+import { countsLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
 import { ideaDay } from "@/lib/ideas/words";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -34,27 +34,11 @@ export function IdeaStepsLoading() {
 
 const num = (n: number) => n.toLocaleString("en-GB");
 
-/** Why a step has no number, in a sentence. */
-function whyLine(why: StepWhy, action: IdeaStepCount["action"]): string {
-  if (why === "not_picked") return W.notPicked;
-  if (why === "unread") return W.unread;
-  return action ? WHY_LINES[why](action) : W.shopGone;
-}
-
-/** What a step counts, in words. Null when nobody has said, or the shop is gone without a trace. */
-export function countsLine(s: Pick<IdeaStepCount, "counts" | "action">): string | null {
-  if (s.counts?.kind === "app") return s.counts.stage === "signedUp" ? STEP_WORDS.signedUp : STEP_WORDS.activated;
-  return s.counts && s.action ? countedLine(s.action, s.counts.times) : null;
-}
-
-/** A step's number as its row shows it: the people from the list, or everyone when nobody can tell them apart. */
-export const shownPeople = (s: Pick<IdeaStepCount, "people" | "fromList">) => s.fromList ?? s.people;
-
 export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; below: string }) {
   const top = Math.max(1, p.funnel.waitlisted);
   const invites = p.steps.some((s) => s.counts?.kind === "app");
   const also = [...new Map(p.steps.flatMap((s) => (s.action && s.alsoIn.length ? [[`${s.action.name}|${s.action.source}`, alsoCountsLine(s.alsoIn, s.action.name)] as const] : []))).values()];
-  const ofList = (n: number) => (p.funnel.waitlisted ? shareLine(Math.round((n / p.funnel.waitlisted) * 100), W.waitlisted.toLowerCase()) : null);
+  const ofList = (n: number) => shareOf(n, p.funnel.waitlisted, W.waitlisted);
   return (
     <section aria-labelledby="idea-steps-title" className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -67,19 +51,16 @@ export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; 
         <Row label={W.waitlisted} n={p.funnel.waitlisted} top={top} />
         <Row label={W.verified} n={p.funnel.verified} top={top} share={ofList(p.funnel.verified)} />
         {invites ? <Row label={W.invited} n={p.funnel.invited} top={top} share={ofList(p.funnel.invited)} /> : null}
-        {p.steps.map((s) => {
-          const share = stepShare(s, p);
-          return (
-            <Row
-              key={s.id}
-              label={s.label}
-              n={shownPeople(s)}
-              top={top}
-              share={share ? shareLine(share.percent, share.of) : null}
-              note={s.why ? whyLine(s.why, s.action) : [countsLine(s), s.fromList === null ? W.listUnknown : null].filter(Boolean).join(". ")}
-            />
-          );
-        })}
+        {p.steps.map((s) => (
+          <Row
+            key={s.id}
+            label={s.label}
+            n={shownPeople(s)}
+            top={top}
+            share={stepShare(s, p)}
+            note={s.why ? [whyLine(s), s.why === "not_picked" ? W.pickAbove : null].filter(Boolean).join(" ") : [countsLine(s), s.fromList === null ? W.listUnknown : null].filter(Boolean).join(". ")}
+          />
+        ))}
       </ol>
       {p.yes ? (
         <div className="mt-4 rounded-md bg-neutral-50 px-3 py-2 text-sm dark:bg-neutral-900">

@@ -24,9 +24,9 @@ export function BeforeItGoesOut({ missing, checks, disabled, onRight }: { missin
         ))}
         {look.map((c) => (
           <Line key={c.say} of={Eye} state={W.look} tone="text-amber-600 dark:text-amber-400">
-            {c.say}
+            {c.say}{" "}
             {c.number ? (
-              <button type="button" disabled={disabled} className={`${LINK} ml-1.5 font-medium disabled:opacity-50`} onClick={() => onRight(c.number!)}>
+              <button type="button" disabled={disabled} className={`${LINK} font-medium disabled:opacity-50`} onClick={() => onRight(c.number!)}>
                 {W.right}
               </button>
             ) : null}

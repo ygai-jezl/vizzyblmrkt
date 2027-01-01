@@ -191,6 +191,8 @@ export function CreatePanel({
             ).length;
             // An issue is only its Newsletter hub, so its row says whether it is written.
             const written = inNewsletter && p.status !== "archived" ? issueWritten(p) : null;
+            // A press release is only itself, so its row says how far that is: one that is "ready" may not be approved.
+            const release = !isReleasePlan(p) || p.status === "archived" ? null : p.graph.nodes.some((n) => n.status === "approved") ? "approved" : done ? "written" : "notWritten";
             // An eBook that hasn't been finalized (no graph yet) resumes in the STUDIO, not the
             // empty canvas — otherwise there's no way back into the authoring surface. Guarded by
             // the flag so a flag-off rollback falls back to the canvas (which degrades gracefully)
@@ -212,9 +214,7 @@ export function CreatePanel({
                         ISSUES_WORDS.issue
                       ) : isReleasePlan(p) ? (
                         // One made before the switch went off says so too.
-                        <>
-                          {PRESS_RELEASE} · {RELEASE_KIND_WORDS[p.graph.nodes.some((n) => n.status === "approved") ? "approved" : done ? "written" : "notWritten"]}
-                        </>
+                        PRESS_RELEASE
                       ) : isPostPlan(p) && nodes <= 1 ? (
                         <>
                           {OWN_POST} · {!nodes ? OWN_POST_WORDS.notBuilt : done ? OWN_POST_WORDS.written : OWN_POST_WORDS.notWritten}
@@ -234,10 +234,10 @@ export function CreatePanel({
                     ) : null}
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                        (written === null ? STATUS_STYLE[p.status] : written ? STATUS_STYLE.ready : null) ?? STATUS_STYLE.draft
+                        STATUS_STYLE[release ? (release === "approved" ? "ready" : "draft") : written === null ? p.status : written ? "ready" : "draft"] ?? STATUS_STYLE.draft
                       }`}
                     >
-                      {written === null ? p.status : written ? ISSUES_WORDS.written : ISSUES_WORDS.notWritten}
+                      {release ? RELEASE_KIND_WORDS[release] : written === null ? p.status : written ? ISSUES_WORDS.written : ISSUES_WORDS.notWritten}
                     </span>
                   </span>
                 </Link>

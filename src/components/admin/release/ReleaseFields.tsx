@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import { Badge, Button, Field, inputClass } from "@/components/admin/connect/ui";
+import { Badge, Button } from "@/components/admin/connect/ui";
 import { IconButton } from "@/components/admin/saving/parts";
 import { newId } from "@/lib/carousel/edit";
 import { addBlock, changeBlock, emptyBlock, moveBlock, removeBlock, type WordsBlock, type WordsQuote } from "@/lib/pressReleases/edit";
@@ -46,9 +46,7 @@ export function ReleaseFields({ release, words, change }: { /** As it stands, fo
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Words id={fieldId({ part: "place" })} label={W.place} hint={W.placeHint} value={words.place} most={L.place} lang={lang} onChange={set("place")} />
-        <Field label={W.date} hint={W.dateHint}>
-          <input id={fieldId({ part: "date" })} type="date" max="9999-12-31" value={words.date} className={inputClass} onChange={(e) => set("date")(e.target.value)} />
-        </Field>
+        <Words id={fieldId({ part: "date" })} label={W.date} hint={W.dateHint} value={words.date} day onChange={set("date")} />
       </div>
       <Words
         id={fieldId({ part: "opening" })}

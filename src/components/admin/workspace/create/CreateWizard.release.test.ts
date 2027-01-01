@@ -121,28 +121,29 @@ describe("a press release in Create", () => {
 });
 
 describe("its row in the list", () => {
-  const plan = (nodes: Array<{ type: string; status: string }>) =>
+  const plan = (nodes: Array<{ type: string; status: string }>, status = "ready") =>
     ({
-      id: `plan_${nodes.length}_${nodes[0]?.status ?? "none"}`,
+      id: `plan_${nodes.length}_${nodes[0]?.status ?? "none"}_${status}`,
       name: "Repair van for villages",
-      status: "ready",
+      status,
       topology: { hubChannel: PRESS_RELEASE_CHANNEL, spokeChannels: [] },
       graph: { nodes: nodes.map((n, i) => ({ id: `n${i}`, channel: PRESS_RELEASE_CHANNEL, body: "", ...n })), edges: [] },
     }) as unknown as ContentPlan;
   const rowOf = async (p: ContentPlan) => {
     await act(async () => root.render(createElement(CreatePanel, { key: p.id, workspaceId: "ws_1", initialPlans: [p], topics: [], initialSources: [] })));
-    return container.querySelector("li")!.textContent;
+    return [...container.querySelectorAll("li .text-xs")].map((e) => e.textContent);
   };
 
   it("opens the page it is written on", async () => {
     await rowOf(plan([{ type: "hub", status: "empty" }]));
-    expect(container.querySelector("li a")!.getAttribute("href")).toBe("/admin/workspace/ws_1/create/plan_1_empty/release");
+    expect(container.querySelector("li a")!.getAttribute("href")).toBe("/admin/workspace/ws_1/create/plan_1_empty_ready/release");
   });
 
-  it("says what it is and where it stands, not how many spokes it has", async () => {
-    expect(await rowOf(plan([{ type: "hub", status: "generated" }]))).toContain("Press release · not approved yet");
-    expect(await rowOf(plan([{ type: "hub", status: "approved" }]))).toContain("Press release · approved");
-    expect(await rowOf(plan([{ type: "hub", status: "empty" }]))).toContain("Press release · not written yet");
-    expect(await rowOf(plan([]))).toContain("Press release · not written yet");
+  it("says what it is and where it stands, not how many spokes it has, nor that it is ready", async () => {
+    expect(await rowOf(plan([{ type: "hub", status: "generated" }]))).toEqual(["Press release", "not approved yet"]);
+    expect(await rowOf(plan([{ type: "hub", status: "approved" }]))).toEqual(["Press release", "approved"]);
+    expect(await rowOf(plan([{ type: "hub", status: "empty" }]))).toEqual(["Press release", "not written yet"]);
+    expect(await rowOf(plan([]))).toEqual(["Press release", "not written yet"]);
+    expect(await rowOf(plan([{ type: "hub", status: "approved" }], "archived"))).toEqual(["Press release", "archived"]);
   });
 });

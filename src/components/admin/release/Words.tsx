@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { inputClass } from "@/components/admin/connect/ui";
 
-/** About how many letters fit on a line of a box, to open it as tall as what is in it. */
+/** About how many letters fit on a line of a box, for a browser that can't make one as tall as what is in it. */
 const LINE = 84;
 const linesOf = (text: string) => text.split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / LINE)), 0);
 
@@ -20,6 +20,7 @@ export function Words({
   value,
   most,
   lines,
+  day,
   lang,
   big,
   placeholder,
@@ -34,8 +35,10 @@ export function Words({
   above?: ReactNode;
   hint?: string;
   value: string;
-  most: number;
+  most?: number;
   lines?: number;
+  /** A date, as 2027-02-03. */
+  day?: boolean;
   lang?: string;
   big?: boolean;
   placeholder?: string;
@@ -63,7 +66,7 @@ export function Words({
         {aside}
       </div>
       {above}
-      {lines ? <textarea rows={Math.max(lines, linesOf(value))} {...box} /> : <input type="text" {...box} />}
+      {lines ? <textarea rows={Math.max(lines, linesOf(value))} {...box} className={`${box.className} [field-sizing:content]`} style={{ minHeight: `calc(${lines}lh + 0.75rem + 2px)` }} /> : <input {...(day ? { type: "date", max: "9999-12-31" } : { type: "text" })} {...box} />}
       {hint ? (
         <p id={`${id}-hint`} className="text-xs text-neutral-500">
           {hint}

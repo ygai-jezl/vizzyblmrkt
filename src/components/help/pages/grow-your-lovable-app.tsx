@@ -278,8 +278,13 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         their email, they arrive once they have. A send that failed is caught up the next time they open the app.
       </P>
       <P>
-        Someone who hasn&apos;t said yes to marketing email gets the welcome and nothing after it: the other emails in the journey YouGrow
-        starts you with need that yes. If your app never asks for it, Lovable&apos;s AI offers to add an unticked box where people sign up.
+        Everyone gets the welcome and the getting started emails, whether or not they said yes to marketing email, until they
+        unsubscribe. Marketing goes only to people who said yes, such as offers, news and the journeys that follow getting started. If
+        your app never asks, Lovable&apos;s AI offers to add an unticked box where people sign up.
+      </P>
+      <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Open href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Open>.
       </P>
       <P>
         Does your project have a mobile app too? Lovable&apos;s AI adds a call there, or tells you if it can&apos;t: people who only use

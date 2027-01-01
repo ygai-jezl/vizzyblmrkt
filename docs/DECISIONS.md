@@ -4,6 +4,23 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0069 · Getting started emails are service emails, and need no yes to marketing (2027-01-01)
+
+**Context.** Every email in a product's journey is service or marketing, and a marketing email goes only to someone with a basis the product accepts. YouGrow answered two ways for the same kind of email. The starter journey marked its welcome service and its eight other emails marketing, and the guides said so. Vizzy, writing a journey from nothing, marked help getting started as service. So whether someone who never said yes got a reminder to finish setting up depended on who wrote the journey.
+
+**Decision.**
+- The owner chose service, on 1 January 2027. Every email in the starter journey is service: the welcome, the reminders, the tips, the week's recap and the last note. They go to everyone who signs up, including someone who left a marketing box unticked.
+- A service email may only help. The writer of the starter journey's copy is told so (`SERVICE_RULE` in `src/lib/lifecycle/architect.ts`): no selling, no offers, no upgrades. Vizzy, writing a journey of its own, marks anything promotional as marketing.
+- What comes after getting started is marketing, as before: the follow on journey, offers, news and win back emails.
+- What stops a service email is unchanged: an unsubscribe from everything or from this kind, a spam report, a bounce, or the product saying they opted out. Each one carries an unsubscribe link where unsubscribe links are set up.
+- Journeys that exist keep the types they have. Rebuilding one from the template keeps its marketing emails marketing, makes any email new to it marketing too, and leaves a journey for people with marketing consent theirs (`keepMarketing`). We don't start emailing a brand's people differently without asking the brand. Help says how to change them, and the editor says under Type who each kind goes to.
+
+**What it costs.** People who said no to marketing get up to four more emails in their first week, and some won't expect them. The emails also no longer wait for the brand's postal address, or for unsubscribe links to be set up in the copy of YouGrow, which marketing needs. They show both when they're there. Rules on this differ between countries, so a brand can set any email to Marketing, and then it goes only to people with a basis the product accepts.
+
+**Consequences.** No sending rule, switch, index or stored field changed. `src/lib/lifecycle/templates/emailClass.test.ts` holds both templates to this, and the tests of the Base44, Lovable and n8n words read the same template, so the words and the rule change together or not at all.
+
+---
+
 ## ADR-0068 · An app builder's AI connects with a key its person makes, and never by signing in (2027-01-01)
 
 **Context.** Base44's AI works with a brand's Base44 products through a Work key made for it. Lovable's AI signed in instead, with a page and a tick of its own (ADR-0061). That was two ways to do one thing, each with its own rules, words and tests, and the sign in was the harder one to get right. Lovable takes a key too. Work task 85. This replaces ADR-0061.

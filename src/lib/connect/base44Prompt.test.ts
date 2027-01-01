@@ -67,16 +67,18 @@ describe("the Base44 prompt", () => {
     expect(p).not.toMatch(/body\.userId|as `userId`/);
   });
 
-  it("never promises more than the welcome to people who weren't asked about marketing email, and offers to ask them", () => {
+  it("says people who weren't asked still get the getting started emails and no marketing, and offers to ask them", () => {
     const consent = stepOf(buildBase44Prompt(input), "Consent");
-    expect(consent).not.toMatch(/need no consent/);
-    expect(consent).toContain("people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes");
+    expect(consent).not.toMatch(/nothing after it/);
+    expect(consent).toContain("people still get the welcome and the getting started emails, which need no yes, and no marketing, such as offers, news and the journeys that follow getting started");
+    // An older journey may still have them as marketing, and this prompt can't see which it is.
+    expect(consent).toContain("/help/troubleshooting#only-welcome says how to change that");
     expect(consent).toContain("**Ask me** whether to add an unticked box for it where people sign up.");
     // Base44's older login page can't be edited, so a box can't go on it.
     expect(consent).toContain("If this app uses Base44's own login page, which can't be changed, ask them once on the first screen after they sign in instead.");
     // As the journey YouGrow starts a product with really is.
     const items = buildProductOnboardingDraft({ onboardingSteps: [], events: [], traits: [], facts: [] } as unknown as ConnectionCatalog).pools.flatMap((pool) => pool.items);
-    expect(items.filter((i) => i.messageClass === "service").map((i) => i.id)).toEqual(["w"]);
+    expect(items.filter((i) => i.messageClass !== "service")).toEqual([]);
     expect(items.length).toBeGreaterThan(5);
   });
 
@@ -84,7 +86,7 @@ describe("the Base44 prompt", () => {
     const consent = stepOf(buildBase44Prompt(input), "Consent");
     expect(consent).toContain("keep that in a field of its own and send `subscribed: false`, and `subscribed: true` when they turn it back on: call the function as soon as they change it");
     // Someone opted out in the product is in no journey at all, so a no to marketing at sign up isn't one.
-    expect(consent).toContain("Never send `subscribed: false` for a box left unticked at sign up, which would stop the welcome too.");
+    expect(consent).toContain("Never send `subscribed: false` for a box left unticked at sign up, which would stop the welcome and the getting started emails too.");
     // A field with a default would answer for people who were never asked.
     expect(consent).toContain("in a field with no default");
     expect(consent).toContain("Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.");

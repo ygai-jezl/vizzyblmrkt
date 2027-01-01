@@ -67,13 +67,13 @@ describe("Grow your Base44 app", () => {
     expect(text).not.toContain(P.ai.title);
   });
 
-  it("says who gets only the welcome, how to update an app that's connected, and what to do before revoking", () => {
+  it("says who gets which emails, how to update an app that's connected, and what to do before revoking", () => {
     const text = md(() => GrowYourBase44AppHelp());
-    expect(text).toContain("Someone who hasn't said yes to marketing email gets the welcome and nothing after it");
+    expect(text).toContain("Everyone gets the welcome and the getting started emails, whether or not they said yes to marketing email");
     const update = text.slice(text.indexOf("## Update an app you've already connected"), text.indexOf("## When your app sends"));
     expect(update).toContain(BASE44_WORDS.copyButton);
-    // Both reasons to: an app that already asks still deletes accounts in the old order.
-    expect(update).toContain("they may be getting the welcome and nothing after it");
+    // An app connected with the first prompts deletes accounts in the old order. Who gets which emails is the journey's.
+    expect(update).toContain("Do people get the welcome and nothing after it? That's in your journey, not your app");
     expect(update).toContain("a call that failed could leave them in YouGrow");
     expect(update).toContain("Publish the app in Base44");
     // Deleting an account needs the key, so the code comes out first.

@@ -131,7 +131,7 @@ export const userFields: INodeProperties[] = [
 				type: 'boolean',
 				default: false,
 				description:
-					"Whether they said yes to marketing email. Without a yes they get the welcome and nothing after it. No answer counts as a no, so leave this field out when you didn't ask.",
+					"Whether they said yes to marketing email. Without a yes they get service emails, such as the welcome and the getting started emails, and no marketing. No answer counts as a no, so leave this field out when you didn't ask.",
 			},
 			{
 				displayName: 'Signed Up At',

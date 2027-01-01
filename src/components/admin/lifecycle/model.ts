@@ -392,3 +392,7 @@ export function issueText(i: GraphIssue, ideas = false): string {
   const base = (ideas ? ISSUE_TEXT_AS_IDEAS[i.code] : undefined) ?? ISSUE_TEXT[i.code] ?? i.code;
   return i.detail ? `${base} (${i.detail})` : base;
 }
+
+/** Under an email's Type: who each kind goes to. The runner decides it (messageClass); this only says so. */
+export const EMAIL_TYPE_HINT =
+  "Service helps people use what they signed up for, and doesn't need marketing consent. Marketing sells or promotes, and goes only to people with it.";

@@ -4,6 +4,7 @@ import { buildProductOnboardingDraft } from "./templates/productOnboarding";
 import { planTimeline, type PlannedStep } from "./planner";
 import { isInSendWindow, localDateKey, weekdayOfKey } from "./sendWindow";
 import { validateLifecycleDraft } from "./graph";
+import { marketingAfterWelcome } from "./testing/fixtures";
 
 const H = 3600_000;
 const draft = buildProductOnboardingDraft(SANDBOX_CATALOG);
@@ -84,8 +85,9 @@ describe("the product onboarding template", () => {
 });
 
 describe("planTimeline and marketing consent", () => {
-  const scenario = (consentBasis: "consent" | "none", marketingBases?: Array<"consent">) =>
-    planTimeline({ graph: draft.graph, pools: draft.pools, policy }, SANDBOX_CATALOG, {
+  const marketing = marketingAfterWelcome(draft.pools);
+  const scenario = (consentBasis: "consent" | "none", marketingBases?: Array<"consent">, pools = marketing) =>
+    planTimeline({ graph: draft.graph, pools, policy }, SANDBOX_CATALOG, {
       anchorMs: Date.parse("2026-09-21T09:00:00Z"),
       tz: "Europe/London",
       offsetMin: 20,
@@ -99,6 +101,12 @@ describe("planTimeline and marketing consent", () => {
     const skipped = steps.filter((s) => s.kind === "skip" && s.itemId);
     expect(skipped.length).toBeGreaterThan(0);
     expect(skipped.every((s) => s.label.endsWith(": no marketing consent"))).toBe(true);
+  });
+
+  it("sends every getting started email without consent, as the template has them", () => {
+    const steps = scenario("none", ["consent"], draft.pools);
+    expect(items(steps)).toEqual(items(scenario("consent", ["consent"], draft.pools)));
+    expect(steps.some((s) => s.kind === "skip" && s.label.endsWith(": no marketing consent"))).toBe(false);
   });
 
   it("sends them with consent, and doesn't judge consent at all without the connection's bases", () => {

@@ -10,7 +10,7 @@ import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
 import { ConditionList } from "./ConditionList";
-import type { FieldOption } from "./model";
+import { EMAIL_TYPE_HINT, type FieldOption } from "./model";
 import { Badge, Button, Field, inputClass } from "../connect/ui";
 import { EditModeSwitch } from "../editor/EditModeSwitch";
 import { EditModeView } from "../editor/EditModeView";
@@ -509,6 +509,7 @@ function ItemEditor({
                   <option value="ai_line">Reviewed</option>
                 </select>
               </Field>
+              <p className="col-span-3 text-xs text-neutral-500">{EMAIL_TYPE_HINT}</p>
               {emailStyleEnabled ? (
                 <p className="col-span-3 text-xs text-neutral-500">Branded uses your Email style; Letter stays plain.</p>
               ) : null}

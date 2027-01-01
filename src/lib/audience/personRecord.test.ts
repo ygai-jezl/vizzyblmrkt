@@ -25,14 +25,14 @@ afterEach(() => {
 });
 
 /** Alex, enrolled in the published onboarding journey, with the welcome sent. */
-async function world(opts: { consent?: "consent" | "none" } = {}) {
+async function world(opts: { consent?: "consent" | "none"; marketing?: boolean } = {}) {
   const db = new FakeFirestore();
   seedWorld(db);
   const user = seedUser(db, "alex", {
     signedUpAt: iso(T0),
     ...(opts.consent === "none" ? { consent: { basis: "none" as const, assertedBasis: "none" as const, source: null, at: iso(T0) } } : {}),
   });
-  const { journey, version } = await publishOnboarding(db, { testUserIds: ["alex"] });
+  const { journey, version } = await publishOnboarding(db, { testUserIds: ["alex"], marketing: opts.marketing });
   await enrolUser(system, { journey, version, user, source: "trigger", anchorAt: iso(T0) }, { db, nowMs: T0 });
   let now = T0;
   const sends = sendStub();
@@ -103,7 +103,7 @@ describe("loadPersonRecord", () => {
 
   it("says a marketing email won't go out without consent, and why a journey stopped", async () => {
     process.env.LIFECYCLE_CONSENT_AT_SEND = "true";
-    const w = await world({ consent: "none" });
+    const w = await world({ consent: "none", marketing: true });
     const p = await w.person(T0 + 30 * MIN);
     expect(p.reach).toMatchObject({ can: "limited", marketing: false });
     const ahead = p.journeys[0]!.steps.slice(1);

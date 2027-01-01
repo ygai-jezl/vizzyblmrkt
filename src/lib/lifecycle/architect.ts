@@ -79,7 +79,7 @@ export function architectAfter(journey: Pick<LifecycleJourney, "id" | "name" | "
 
 /** What each template email is for (the copywriter's brief). */
 const PURPOSES: Record<string, string> = {
-  w: "Welcome them warmly, show where they are with setup (the checklist) and point them at the next step. A service email: helpful, no selling.",
+  w: "Welcome them warmly, show where they are with setup (the checklist) and point them at the next step.",
   r1: "Nudge them towards the ONE next onboarding step and why it's worth doing now, using the product's insight.",
   r2: "Show their progress so far and encourage them to finish the last step.",
   q: "Ask, as a plain personal note, what's blocking them. Invite a one-number reply: 1 Not sure where to start, 2 Waiting on a colleague, 3 Not the right time, 4 Something didn't work.",
@@ -191,7 +191,34 @@ type Generate = (prompt: string) => Promise<string | null>;
 /** Which of the brand's skills each email follows, asked for all of them at once (BRAND_SKILLS_WRITERS_ENABLED). Null with the switch off. */
 export type AskJourneySkills = (asks: readonly SkillAsk[]) => Promise<ReadonlyMap<string, SkillsForPiece> | null>;
 
-const purposeOf = (item: Pick<PoolItem, "id" | "label">): string => PURPOSES[item.id] ?? item.label;
+/**
+ * A rebuilt draft never makes an email the brand had as marketing into service. Where the old
+ * draft had any marketing email, one that's new to it is marketing too (a pool they deleted, or a
+ * journey of their own), and a journey only people with marketing consent may join stays theirs.
+ * The starter template's emails are service, so without this a rebuild would start emailing people
+ * who never agreed, and nobody would be asked.
+ */
+export function keepMarketing(draft: LifecycleDraft, current: Pick<LifecycleDraft, "pools" | "settings">): LifecycleDraft {
+  const key = (poolId: string, itemId: string) => `${poolId}:${itemId}`;
+  const was = new Map(current.pools.flatMap((p) => p.items.map((i) => [key(p.id, i.id), i.messageClass] as const)));
+  const hadMarketing = [...was.values()].includes("marketing");
+  const pools = hadMarketing
+    ? draft.pools.map((p) => ({
+        ...p,
+        items: p.items.map((i) => ((was.get(key(p.id, i.id)) ?? "marketing") === "marketing" ? { ...i, messageClass: "marketing" as const } : i)),
+      }))
+    : draft.pools;
+  const entry = current.settings.entry?.requireMarketingConsent ? { ...draft.settings.entry, requireMarketingConsent: true } : draft.settings.entry;
+  return { ...draft, pools, settings: { ...draft.settings, entry } };
+}
+
+/** A service email goes to people who never said yes to marketing, so its copy may only help. */
+const SERVICE_RULE = "A service email: it helps them use what they signed up for. No selling, no offers, no upgrades.";
+
+const purposeOf = (item: Pick<PoolItem, "id" | "label" | "messageClass">): string => {
+  const purpose = PURPOSES[item.id] ?? item.label;
+  return item.messageClass === "service" ? `${purpose.replace(/[.\s]+$/, "")}. ${SERVICE_RULE}` : purpose;
+};
 
 async function writeItem(
   item: PoolItem,
@@ -263,6 +290,8 @@ async function writeItem(
  * With `after`, the journey continues from that one: `follow_on` builds the
  * sequence that comes next (its timing counted from that journey's end), and
  * `product_onboarding` simply starts after it instead of at sign-up.
+ *
+ * With `current`, this draft replaces that one, and keeps its marketing emails marketing (`keepMarketing`).
  */
 export async function architectLifecycleDraft(a: {
   connection: Pick<ProductConnection, "name" | "catalog">;
@@ -272,6 +301,8 @@ export async function architectLifecycleDraft(a: {
   brandVoice?: string | null;
   generate?: Generate;
   after?: ArchitectAfter | null;
+  /** The draft this one replaces, when it rebuilds a journey that exists. */
+  current?: Pick<LifecycleDraft, "pools" | "settings"> | null;
   askSkills?: AskJourneySkills;
   /** The brand's usage: every email's tokens are counted. */
   usage: AiUsage;
@@ -281,7 +312,7 @@ export async function architectLifecycleDraft(a: {
   const options = parsed.data;
   const after = a.after ?? null;
   if (a.template === "follow_on" && !after) return { error: "invalid_options", detail: "a follow-on sequence needs the journey it continues from" };
-  const draft =
+  const fresh =
     a.template === "follow_on" && after
       ? applySendOptions(
           buildFollowOnDraft({
@@ -294,6 +325,7 @@ export async function architectLifecycleDraft(a: {
       : after
         ? startingAfter(applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options), after.journeyId, after.name)
         : applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options);
+  const draft = a.current ? keepMarketing(fresh, a.current) : fresh;
   if (!options.writeCopy) return { draft, notes: [], written: 0, skills: [] };
 
   const writer = (usage: AiUsage): Generate => a.generate ?? ((prompt) => generateTextWithDeadline(prompt, { timeoutMs: 25_000, json: true, usage }));

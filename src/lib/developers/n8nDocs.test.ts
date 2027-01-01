@@ -84,9 +84,9 @@ describe("Products built with n8n", () => {
   });
 
   it("says what someone gets without a yes to marketing email, as the journey we start them with has it", () => {
-    expect(section("Consent for marketing email")).toContain("Without a yes, people get the welcome and nothing after it");
+    expect(section("Consent for marketing email")).toContain("Without a yes, people still get the welcome and the getting started emails. Marketing needs one");
     const items = buildProductOnboardingDraft({ onboardingSteps: [], events: [], traits: [], facts: [] } as unknown as ConnectionCatalog).pools.flatMap((pool) => pool.items);
-    expect(items.filter((i) => i.messageClass === "service").map((i) => i.id)).toEqual(["w"]);
+    expect(items.filter((i) => i.messageClass !== "service")).toEqual([]);
   });
 
   it("keeps to the house style", () => {

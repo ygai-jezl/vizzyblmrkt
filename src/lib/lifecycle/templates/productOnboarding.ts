@@ -24,6 +24,10 @@ import {
  * hasn't had, so someone who finishes onboarding on day five still starts the
  * education series at its first email. Deterministic structure and placeholder
  * copy (merge tokens + dynamic blocks); the architect (M4a) rewrites the copy.
+ *
+ * Every email here is service class: help with the product they signed up for, so it needs
+ * no yes to marketing (the owner's decision, 1 Jan 2027). An unsubscribe still stops them.
+ * What comes after getting started (followOn.ts) is marketing, and needs a yes.
  */
 
 const X_STEP = 260;
@@ -67,7 +71,7 @@ const pools: ContentPool[] = [
         previewText: "It takes a few minutes",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>You're one step closer. Here's what's next:</p>\n{{block.next_step}}\n{{block.insight}}\n<p>Stuck? Just reply.</p>",
         format: "letter",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
       {
@@ -77,7 +81,7 @@ const pools: ContentPool[] = [
         previewText: "Here's what the next step shows you",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>Here's your progress so far:</p>\n{{block.checklist}}\n{{block.insight}}\n{{block.next_step}}",
         format: "letter",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
       {
@@ -86,7 +90,7 @@ const pools: ContentPool[] = [
         subject: "Quick question about {{product.name}}",
         body: "Hi {{user.first_name|there}},\n\nIs something blocking you? Just reply with a number:\n\n1. Not sure where to start\n2. Waiting on a colleague\n3. Not the right time\n4. Something didn't work\n\nI read every reply.",
         format: "letter",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "none",
       },
     ],
@@ -102,7 +106,7 @@ const pools: ContentPool[] = [
         previewText: "What the numbers mean, and what to do next",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>You're set up — here's how to read what you're seeing.</p>\n{{block.insight}}",
         format: "branded",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
       {
@@ -111,7 +115,7 @@ const pools: ContentPool[] = [
         subject: "Where your results come from",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>A quick look behind the numbers.</p>\n{{block.insight}}",
         format: "branded",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
       {
@@ -120,7 +124,7 @@ const pools: ContentPool[] = [
         subject: "The first thing I'd fix",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>One change worth making this week.</p>\n{{block.insight}}",
         format: "branded",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
     ],
@@ -135,7 +139,7 @@ const pools: ContentPool[] = [
         subject: "Your first week with {{product.name}}",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>Here's your first week at a glance.</p>\n{{block.insight}}",
         format: "branded",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
     ],
@@ -150,7 +154,7 @@ const pools: ContentPool[] = [
         subject: "Last note from me, {{user.first_name|there}}",
         body: "<p>Hi {{user.first_name|there}},</p>\n<p>This is my last onboarding email. If you'd still like to get set up, here's the step that unlocks the most:</p>\n{{block.next_step}}\n<p>Reply any time — I'm happy to help.</p>",
         format: "letter",
-        messageClass: "marketing",
+        messageClass: "service",
         personalization: "ai_line",
       },
     ],

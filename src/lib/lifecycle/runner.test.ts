@@ -53,6 +53,8 @@ async function world(
     shadowInbox?: string | null;
     caps?: { sendsPerDay: number; enrolmentsPerDay: number };
     consent?: "consent" | "none";
+    /** Every email after the welcome is marketing (the template's are all service). */
+    marketing?: boolean;
   } = {},
 ) {
   const db = new FakeFirestore();
@@ -65,6 +67,7 @@ async function world(
     testUserIds: opts.testUserIds ?? users.map((u) => u.externalUserId),
     shadowInbox: opts.shadowInbox,
     caps: opts.caps,
+    marketing: opts.marketing,
   });
   for (const user of users) {
     const r = await enrolUser(system, { journey, version, user, source: "trigger", anchorAt: iso(T0) }, { db, nowMs: T0 });
@@ -271,8 +274,18 @@ describe("lifecycle runner", () => {
     expect(w.sent).toHaveLength(1);
   });
 
-  it("without a marketing basis only the (service) welcome goes out; the rest waits for consent", async () => {
+  it("sends every getting started email to someone who never agreed to marketing", async () => {
     const w = await world({ consent: "none" });
+    await throughWelcome(w);
+    for (let i = 0; i < 40 && (await w.get()).status === "active"; i++) await w.run(Date.parse((await w.get()).nextRunAt!));
+    const e = await w.get();
+    expect(e.sentItems.map((s) => s.status)).toEqual(Array(5).fill("sent"));
+    expect(w.sent).toHaveLength(5);
+    expect(e.log.some((l) => l.event === "waiting_for_consent")).toBe(false);
+  });
+
+  it("without a marketing basis only the (service) welcome goes out; the rest waits for consent", async () => {
+    const w = await world({ consent: "none", marketing: true });
     const next = await throughWelcome(w);
     expect(await w.run(next)).toBe("held");
     let e = await w.get();
@@ -467,7 +480,7 @@ describe("consent at send (LIFECYCLE_CONSENT_AT_SEND)", () => {
   }
 
   it("skips a marketing email that's due without consent, instead of holding it", async () => {
-    const w = await world({ consent: "none" });
+    const w = await world({ consent: "none", marketing: true });
     const next = await throughWelcome(w);
     expect(await w.run(next)).not.toBe("held");
     const e = await w.get();
@@ -481,7 +494,7 @@ describe("consent at send (LIFECYCLE_CONSENT_AT_SEND)", () => {
   });
 
   it("sends later marketing emails once consent arrives, but never the skipped one", async () => {
-    const w = await world({ consent: "none" });
+    const w = await world({ consent: "none", marketing: true });
     const next = await throughWelcome(w);
     await w.run(next);
     await forTenant(system, w.db).productUsers.update(w.users[0]!.id, {
@@ -497,7 +510,7 @@ describe("consent at send (LIFECYCLE_CONSENT_AT_SEND)", () => {
 
   it("releases an enrolment the old rule held by skipping its email, not sending it late", async () => {
     delete process.env.LIFECYCLE_CONSENT_AT_SEND;
-    const w = await world({ consent: "none" });
+    const w = await world({ consent: "none", marketing: true });
     const next = await throughWelcome(w);
     expect(await w.run(next)).toBe("held");
     process.env.LIFECYCLE_CONSENT_AT_SEND = "true";
@@ -791,7 +804,7 @@ describe("the consent check (piece F2)", () => {
   it("shadow: the emails go as today, and the record's disagreement on the marketing email is counted", async () => {
     process.env.CONSENT_CHECK_SHADOW_ENABLED = "true";
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const w = await world();
+    const w = await world({ marketing: true });
     await record(w, ["marketing"]);
     const next = await throughWelcome(w);
     await w.run(next);
@@ -804,7 +817,7 @@ describe("the consent check (piece F2)", () => {
 
   it("check: service emails need no agreement; marketing class ones go on the product's live basis, which the record then keeps", async () => {
     process.env.CONSENT_CHECK_ENABLED = "true";
-    const w = await world();
+    const w = await world({ marketing: true });
     await record(w, []);
     const next = await throughWelcome(w);
     await w.run(next);
@@ -816,7 +829,7 @@ describe("the consent check (piece F2)", () => {
     expect(kept.map((e) => (e.properties as { source?: string }).source)).toEqual(["your_app"]);
 
     // A product that sent no basis: the marketing email waits for consent as before, the record never asked.
-    const none = await world({ consent: "none" });
+    const none = await world({ consent: "none", marketing: true });
     const n2 = await throughWelcome(none);
     await none.run(n2);
     expect((await none.get()).sentItems.map((s) => s.itemId)).toEqual(["w"]);
@@ -833,7 +846,7 @@ describe("the consent check (piece F2)", () => {
 
   it("check: an admin's Withdraw stops marketing class emails while the service welcome goes on", async () => {
     process.env.CONSENT_CHECK_ENABLED = "true";
-    const w = await world();
+    const w = await world({ marketing: true });
     await record(w, ["product", "marketing"]);
     const next = await throughWelcome(w);
     await w.run(next);
@@ -842,6 +855,22 @@ describe("the consent check (piece F2)", () => {
       ["w", "sent", null],
       ["r1", "skipped", "consent: withdrew"],
     ]);
+  });
+
+  it("check: an admin's Withdraw leaves getting started emails going, and a later no in the product ends them", async () => {
+    process.env.CONSENT_CHECK_ENABLED = "true";
+    const w = await world();
+    await record(w, ["product", "marketing"]);
+    const next = await throughWelcome(w);
+    await w.run(next);
+    expect((await w.get()).sentItems.map((s) => [s.itemId, s.status])).toEqual([
+      ["w", "sent"],
+      ["r1", "sent"],
+    ]);
+    await forTenant(system, w.db).productUsers.update(w.users[0]!.id, { subscribed: false });
+    await w.run(Date.parse((await w.get()).nextRunAt!));
+    expect(await w.get()).toMatchObject({ status: "exited", stopReason: "unsubscribed_in_product" });
+    expect(w.sent).toHaveLength(2);
   });
 
   it("check: their own unsubscribe from everything, or a one-click on the category, stops the journey with why", async () => {

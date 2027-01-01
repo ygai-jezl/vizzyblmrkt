@@ -191,6 +191,7 @@ export async function authorLifecycleDraft(
       connection,
       template: req.data.template ?? (after ? "follow_on" : "product_onboarding"),
       after: after ? architectAfter(after) : null,
+      current: existing?.draft ?? null,
       options: req.data.options,
       brief,
       brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),

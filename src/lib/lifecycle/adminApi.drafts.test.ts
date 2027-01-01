@@ -86,3 +86,16 @@ describe("a journey drafted with Generate", () => {
     expect(db.dump("ai_drafts")).toEqual([]);
   });
 });
+
+describe("Generate on a journey from before getting started emails were service emails (ADR-0069)", () => {
+  it("leaves its marketing emails marketing, so nobody new is emailed until the brand says so", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const { journey } = await publishOnboarding(db, { marketing: true, settings: { entry: { requireMarketingConsent: true } } });
+    expect((await generateJourneyDraft(ctx, journey.id, { brief: "Shorter" }, { db, generate })).status).toBe(200);
+    const draft = await draftOf(db, journey.id);
+    expect(draft.pools[0]!.items[0]!).toMatchObject({ subject: "Rebuilt {{user.first_name|there}}", messageClass: "service" });
+    expect(draft.pools.slice(1).flatMap((p) => p.items.map((i) => i.messageClass))).toEqual(Array(8).fill("marketing"));
+    expect(draft.settings.entry).toMatchObject({ requireMarketingConsent: true });
+  });
+});

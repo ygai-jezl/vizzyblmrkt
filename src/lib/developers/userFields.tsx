@@ -36,7 +36,7 @@ export const USER_FIELDS: ReadonlyArray<FieldDoc<keyof UserPatch & string>> = [
     name: "consent",
     type: "string | null",
     notes:
-      "Your legal basis for marketing email: `consent`, `soft_opt_in`, `corporate_subscriber` or `none`. Service emails (like a welcome) don't need one; a marketing email that's due without one is skipped. `corporate_subscriber` counts as `none` for free-mail addresses (gmail.com, …).",
+      "Your legal basis for marketing email: `consent`, `soft_opt_in`, `corporate_subscriber` or `none`. Service emails (like the welcome and the getting started emails) don't need one; a marketing email that's due without one is skipped. `corporate_subscriber` counts as `none` for free-mail addresses (gmail.com, …).",
   },
   {
     name: "subscribed",

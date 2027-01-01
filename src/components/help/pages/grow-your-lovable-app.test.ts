@@ -110,9 +110,9 @@ describe("Grow your Lovable app", () => {
     expect(prompt([])).not.toContain(part);
   });
 
-  it("says who gets more than the welcome, and to test with an address that is sent", () => {
+  it("says who gets which emails, and to test with an address that is sent", () => {
     const text = md(() => GrowYourLovableAppHelp());
-    expect(text).toContain("Someone who hasn't said yes to marketing email gets the welcome and nothing after it");
+    expect(text).toContain("Everyone gets the welcome and the getting started emails, whether or not they said yes to marketing email");
     expect(text).toContain("made up ones at `example.com` are never sent");
     expect(LOVABLE_WORDS.connect.publish.body).toContain("one at example.com isn't sent");
   });

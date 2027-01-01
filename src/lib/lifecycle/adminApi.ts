@@ -821,6 +821,7 @@ export async function generateJourneyDraft(
   const built = await architectLifecycleDraft({
     connection,
     ...(upstream?.journey ? { template: "follow_on" as const, after: architectAfter(upstream.journey) } : {}),
+    current: journey.draft,
     options: parsed.data.options,
     brief: parsed.data.brief,
     brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice }),

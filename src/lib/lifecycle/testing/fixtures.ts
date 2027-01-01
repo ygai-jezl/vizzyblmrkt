@@ -3,7 +3,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { ProductContext } from "@/lib/connect/protocol";
 import type { ContextResult } from "@/lib/connect/contextClient";
 import type { EmailMessage, EmailResult } from "@/lib/email";
-import type { DeliveryMode, LifecycleJourney, LifecycleSettings, LifecycleVersion } from "@/lib/types/lifecycle";
+import type { ContentPool, DeliveryMode, LifecycleJourney, LifecycleSettings, LifecycleVersion } from "@/lib/types/lifecycle";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { StoredJourneyStyle } from "@/lib/types/tenant";
 import { forTenant } from "@/lib/tenant";
@@ -114,6 +114,10 @@ export function seedUser(
   return { id, ...doc } as ProductUser;
 }
 
+/** The same emails, with every one after the welcome marked marketing. */
+export const marketingAfterWelcome = (pools: readonly ContentPool[]): ContentPool[] =>
+  pools.map((p) => (p.id === "welcome" ? p : { ...p, items: p.items.map((i) => ({ ...i, messageClass: "marketing" as const })) }));
+
 /** Create + publish the onboarding template in the given delivery mode. */
 export async function publishOnboarding(
   db: FakeFirestore,
@@ -126,6 +130,8 @@ export async function publishOnboarding(
     connectionId?: string;
     /** Settings to publish with (merged over the template's), e.g. another trigger or `entry`. */
     settings?: Partial<LifecycleSettings>;
+    /** Make every email after the welcome marketing. The template's are all service, which needs no yes. */
+    marketing?: boolean;
   } = {},
 ): Promise<{ journey: LifecycleJourney; version: LifecycleVersion }> {
   const nowMs = opts.nowMs ?? T0 - 3600_000;
@@ -136,9 +142,10 @@ export async function publishOnboarding(
   );
   if (!created.ok) throw new Error(`create failed: ${created.error}`);
   const id = created.value.journey.id;
-  if (opts.settings) {
+  if (opts.settings || opts.marketing) {
     const draft = created.value.journey.draft;
-    const saved = await saveLifecycleDraft(ctx, id, { ...draft, settings: { ...draft.settings, ...opts.settings } }, { db, nowMs });
+    const pools = opts.marketing ? marketingAfterWelcome(draft.pools) : draft.pools;
+    const saved = await saveLifecycleDraft(ctx, id, { ...draft, pools, settings: { ...draft.settings, ...opts.settings } }, { db, nowMs });
     if (!saved.ok) throw new Error(`draft failed: ${saved.error}`);
   }
   const delivery = await updateLifecycleDelivery(

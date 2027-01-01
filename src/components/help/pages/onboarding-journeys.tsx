@@ -75,8 +75,8 @@ export default function OnboardingJourneysHelp({
       <P>
         These are all service emails, so they go to everyone who signs up, whether or not they agreed to marketing, until they
         unsubscribe. Keep them to help with your product. An email that sells or promotes is marketing: set its{" "}
-        <strong>Type</strong> to <strong>Marketing</strong> on the <strong>Content</strong> tab, and it goes only to people who said
-        yes.
+        <strong>Type</strong> to <strong>Marketing</strong> on the <strong>Content</strong> tab, and it goes only to people with
+        marketing consent.
       </P>
       <P>
         Change the words on the <strong>Content</strong> tab and the timing on the <strong>Canvas</strong> tab. Press{" "}
@@ -147,7 +147,7 @@ export default function OnboardingJourneysHelp({
         <li>Your postal address is saved there too. Marketing emails are held without one.</li>
         <li>
           Your app sends consent with each sign-up, if any email in the journey is marked <strong>Marketing</strong>. Those go only to
-          people who said yes. Getting started emails go without it.
+          people with marketing consent. Getting started emails go without it.
         </li>
       </UL>
       <Steps>

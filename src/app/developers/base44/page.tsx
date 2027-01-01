@@ -111,6 +111,10 @@ export default function Base44Docs() {
         unticked to start with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first
         screen after someone signs in.
       </P>
+      <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Link href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Link>.
+      </P>
 
       <H2 id="deletion">Deleting an account</H2>
       <P>

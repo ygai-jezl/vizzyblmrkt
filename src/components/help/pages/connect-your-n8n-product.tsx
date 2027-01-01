@@ -129,6 +129,10 @@ export default function ConnectYourN8nProductHelp({ ideaWords = isIdeaWordsEnabl
         journeys that follow getting started. If you don&apos;t ask yet, add a box where people sign up, unticked to start with.
       </P>
       <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Open href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Open>.
+      </P>
+      <P>
         Dates look like <C>2026-01-05</C>, and a time with no zone is read as UTC. YouGrow refuses one like <C>05/01/2026</C>, and
         never guesses the month.
       </P>

@@ -10,12 +10,12 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Decision.**
 - The owner chose service, on 1 January 2027. Every email in the starter journey is service: the welcome, the reminders, the tips, the week's recap and the last note. They go to everyone who signs up, including someone who left a marketing box unticked.
-- A service email may only help. The writer of any service email is told so (`SERVICE_RULE` in `src/lib/lifecycle/architect.ts`): no selling, no offers, no upgrades.
+- A service email may only help. The writer of the starter journey's copy is told so (`SERVICE_RULE` in `src/lib/lifecycle/architect.ts`): no selling, no offers, no upgrades. Vizzy, writing a journey of its own, marks anything promotional as marketing.
 - What comes after getting started is marketing, as before: the follow on journey, offers, news and win back emails.
 - What stops a service email is unchanged: an unsubscribe from everything or from this kind, a spam report, a bounce, or the product saying they opted out. Each one carries an unsubscribe link where unsubscribe links are set up.
-- Journeys that exist keep the types they have. We don't start emailing a brand's people differently without asking the brand. Help says how to change them, and the editor says under Type who each kind goes to.
+- Journeys that exist keep the types they have. Rebuilding one from the template never emails more people than it did: a marketing email stays marketing, and a journey for people with marketing consent stays theirs (`keepMarketing`). We don't start emailing a brand's people differently without asking the brand. Help says how to change them, and the editor says under Type who each kind goes to.
 
-**What it costs.** People who said no to marketing get up to four more emails in their first week, and some won't expect them. The emails also no longer wait for the brand's postal address, which marketing needs; they show it when there is one. Rules on this differ between countries, so a brand can set any email to Marketing, and then it goes only to people who said yes.
+**What it costs.** People who said no to marketing get up to four more emails in their first week, and some won't expect them. The emails also no longer wait for the brand's postal address, or for unsubscribe links to be set up in the copy of YouGrow, which marketing needs. They show both when they're there. Rules on this differ between countries, so a brand can set any email to Marketing, and then it goes only to people with a basis the product accepts.
 
 **Consequences.** No sending rule, switch, index or stored field changed. `src/lib/lifecycle/templates/emailClass.test.ts` holds both templates to this, and the tests of the Base44, Lovable and n8n words read the same template, so the words and the rule change together or not at all.
 

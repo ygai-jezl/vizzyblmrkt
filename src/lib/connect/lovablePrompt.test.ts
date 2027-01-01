@@ -113,6 +113,8 @@ describe("the Lovable prompt", () => {
     const p = buildLovablePrompt(input);
     const consent = p.slice(p.indexOf(". Consent"), p.indexOf(". Deleting an account"));
     expect(consent).toContain("people still get the welcome and the getting started emails, which need no yes, and no marketing, such as offers, news and the journeys that follow getting started");
+    // An older journey may still have them as marketing, and this prompt can't see which it is.
+    expect(consent).toContain("/help/troubleshooting#only-welcome says how to change that");
     expect(consent).toContain("**Ask me** whether to add an unticked box for it where people sign up.");
     // The box is new, and a no for everyone who joined before it would take away a yes YouGrow already holds.
     expect(consent).toContain("Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.");

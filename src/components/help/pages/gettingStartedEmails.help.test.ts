@@ -20,7 +20,7 @@ describe("getting started emails in the help pages", () => {
   it("tell someone whose people get only the welcome what to change, and who gets it", () => {
     const all = text("troubleshooting");
     const section = all.slice(all.indexOf("## Only the welcome email arrives"));
-    expect(section).toContain("Getting started emails don't need a yes, but an older journey may still have them as marketing");
+    expect(section).toContain("Getting started emails don't need consent, but an older journey may still have them as marketing");
     expect(section).toMatch(/set its \*\*Type\*\* to \*\*Service\*\*/);
     expect(section).toContain("People already in the journey stay on their version");
   });
@@ -32,7 +32,7 @@ describe("getting started emails in the help pages", () => {
   });
 
   it("match the line under Type in the journey editor, in the house style", () => {
-    expect(EMAIL_TYPE_HINT).toMatch(/^Service .* doesn't need their yes\. Marketing .* goes only to people who said yes\.$/);
+    expect(EMAIL_TYPE_HINT).toMatch(/^Service .* doesn't need marketing consent\. Marketing .* goes only to people with it\.$/);
     expect(dashesIn(EMAIL_TYPE_HINT)).toEqual([]);
     expect(aiTellsIn(EMAIL_TYPE_HINT)).toEqual([]);
   });

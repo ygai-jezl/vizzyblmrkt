@@ -202,8 +202,8 @@ export default function ConnectYourProductHelp({
       </Steps>
       <P>
         Sign-ups come first: without them, no journey sends anything. Each sign-up should include consent, or your
-        marketing emails won&apos;t go out. The welcome and the getting started emails don&apos;t need it. Steps come next. The
-        guide lists every task in that order, and says what happens if it&apos;s skipped. Details: <Open href="/developers/users">sending users</Open>. The <strong>Setup</strong> tab ticks each part
+        marketing emails won&apos;t go out. Service emails don&apos;t need it, such as the welcome and the getting started
+        emails. Steps come next. The guide lists every task in that order, and says what happens if it&apos;s skipped. Details: <Open href="/developers/users">sending users</Open>. The <strong>Setup</strong> tab ticks each part
         off as it arrives.
       </P>
 

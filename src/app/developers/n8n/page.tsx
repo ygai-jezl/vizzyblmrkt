@@ -125,6 +125,10 @@ export default function N8nDocs() {
         drag its answer on.
       </P>
       <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Link href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Link>.
+      </P>
+      <P>
         n8n&apos;s own form gives the words someone picked. Use <C>{L.formAnswer}</C>, with your own field&apos;s name and the words
         that mean yes.
       </P>

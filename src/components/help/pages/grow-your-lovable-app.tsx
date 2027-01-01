@@ -283,6 +283,10 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
         your app never asks, Lovable&apos;s AI offers to add an unticked box where people sign up.
       </P>
       <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Open href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Open>.
+      </P>
+      <P>
         Does your project have a mobile app too? Lovable&apos;s AI adds a call there, or tells you if it can&apos;t: people who only use
         the mobile app then don&apos;t arrive. Publishing isn&apos;t enough for that call: it starts once you&apos;ve put out a new
         version of the mobile app and people have installed it.

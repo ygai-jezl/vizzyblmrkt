@@ -71,6 +71,8 @@ describe("the Base44 prompt", () => {
     const consent = stepOf(buildBase44Prompt(input), "Consent");
     expect(consent).not.toMatch(/nothing after it/);
     expect(consent).toContain("people still get the welcome and the getting started emails, which need no yes, and no marketing, such as offers, news and the journeys that follow getting started");
+    // An older journey may still have them as marketing, and this prompt can't see which it is.
+    expect(consent).toContain("/help/troubleshooting#only-welcome says how to change that");
     expect(consent).toContain("**Ask me** whether to add an unticked box for it where people sign up.");
     // Base44's older login page can't be edited, so a box can't go on it.
     expect(consent).toContain("If this app uses Base44's own login page, which can't be changed, ask them once on the first screen after they sign in instead.");

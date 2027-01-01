@@ -395,4 +395,4 @@ export function issueText(i: GraphIssue, ideas = false): string {
 
 /** Under an email's Type: who each kind goes to. The runner decides it (messageClass); this only says so. */
 export const EMAIL_TYPE_HINT =
-  "Service helps people use what they signed up for, and doesn't need their yes. Marketing sells or promotes, and goes only to people who said yes.";
+  "Service helps people use what they signed up for, and doesn't need marketing consent. Marketing sells or promotes, and goes only to people with it.";

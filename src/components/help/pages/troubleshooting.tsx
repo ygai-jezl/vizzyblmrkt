@@ -279,9 +279,9 @@ export default function TroubleshootingHelp({
 
       <H2 id="only-welcome">Only the welcome email arrives</H2>
       <P>
-        The other emails in the journey are marked <strong>Marketing</strong>, which goes only to people who said yes. The
-        person&apos;s page says &quot;Service emails only&quot;. Getting started emails don&apos;t need a yes, but an older journey
-        may still have them as marketing:
+        The other emails in the journey are marked <strong>Marketing</strong>, which goes only to people with marketing
+        consent. The person&apos;s page says &quot;Service emails only&quot;. Getting started emails don&apos;t need consent, but an
+        older journey may still have them as marketing:
       </P>
       <Steps>
         <li>
@@ -297,7 +297,7 @@ export default function TroubleshootingHelp({
         </li>
       </Steps>
       <P>
-        For emails that are marketing, ask your developer to send the consent people gave at sign-up:{" "}
+        For emails that are marketing, ask your developer to send consent at sign-up:{" "}
         <Open href="/developers/users">sending users</Open>.
       </P>
 

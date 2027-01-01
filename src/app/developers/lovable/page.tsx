@@ -140,6 +140,10 @@ export default function LovableDocs() {
         does, such as offers, news and the journeys that follow getting started. To send people that, ask with a box where they sign up,
         unticked to start with.
       </P>
+      <P>
+        In an older journey, the getting started emails may still be marked as marketing. To change that, see{" "}
+        <Link href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Link>.
+      </P>
 
       <H2 id="deletion">Deleting an account</H2>
       <P>

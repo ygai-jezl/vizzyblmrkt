@@ -26,10 +26,15 @@ const TO_ITSELF = [
   // "Wait, rule: …", and never "done while you wait, …".
   /(?<!\p{L} )\bWait, /gu,
 ];
-/** A company may well make placeholders, so a word somebody gave doesn't count. */
+/**
+ * One sign is no proof: "schema" is a plan in Dutch, and somebody may well say "Wait, you can mend it
+ * here?". Both answers that went wrong had four or more. A word somebody gave doesn't count, as a
+ * company may make placeholders.
+ */
 const talksToItself = (said: string, given: string): boolean => {
   const known = given.toLowerCase();
-  return TO_ITSELF.some((re) => [...said.matchAll(re)].some(([found]) => !known.includes(found.toLowerCase())));
+  const signs = TO_ITSELF.flatMap((re) => [...said.matchAll(re)].map(([found]) => found.toLowerCase().trim()));
+  return new Set(signs.filter((sign) => !known.includes(sign))).size > 1;
 };
 /** Every word in an answer, but for its plan. */
 const wordsIn = (answer: unknown): string[] =>

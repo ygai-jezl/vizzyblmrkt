@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressesIn, givesDay, isNamed, isPlaceGiven } from "./given";
+import { addressesIn, givesDay, isNamed, isPlaceGiven, withoutDay } from "./given";
 
 /** What a release was written from, asked one thing at a time. Every name and place here is made up. */
 
@@ -19,6 +19,7 @@ describe("a name in it", () => {
     const given = "店主の井田真里は言う。ร้านของมาลีเปิดวันจันทร์";
     expect(["井田真里", "井田 真里", "มาลี"].map((name) => isNamed(name, given))).toEqual([true, true, true]);
     expect(isNamed("井田真美", given)).toBe(false);
+    expect([isNamed("이다 마쉬", "이다 마쉬는 창업자입니다."), isNamed("이다 마수", "이다 마쉬는 창업자입니다.")]).toEqual([true, false]);
   });
 });
 
@@ -42,8 +43,22 @@ describe("a day in it", () => {
   it("isn't there when only half of it is, or another day is", () => {
     for (const text of ["3 vans, from February", "13 February", "February 30", "on the 3rd", "in February", "3 March", "next Wednesday", "3 febrile riders", "1.13.2.35", ""]) expect(gives(text), text || "nothing").toBe(false);
     expect(gives("3 Februar", "fr")).toBe(false);
+    expect(gives("3 vans on 12 February") || gives("3 or 4 vans, 12 February")).toBe(false);
     // A month written as a figure needs its own sign beside it.
     expect(gives("2台のバンが3つの村へ", "ja") || gives("12月3日", "ja")).toBe(false);
+  });
+
+  it("is there when it is the first of two, and when its month is shortened the way Britain does", () => {
+    for (const text of ["on 3 and 4 February", "3. und 4. Februar", "3-5 February"]) expect(gives(text, "de"), text).toBe(true);
+    expect(gives("Out on 9 Sept.", "en", "2027-09-09")).toBe(true);
+  });
+
+  it("comes out of a text, and every other number stays", () => {
+    const left = (text: string, language = "en") => withoutDay(text, "2027-02-03", language).match(/\p{Nd}+/gu);
+    expect(left("On 3 February 2027 the van visits 3 villages, and 13 on 13 February.")).toEqual(["2027", "3", "13", "13"]);
+    expect([left("Am 3. Februar in 3 Orten.", "de"), left("2月3日に3つの村", "ja"), left("From February 3rd, 7 vans."), left("On 2 and 3 February.")]).toEqual([["3"], ["3"], ["7"], ["2"]]);
+    // A number with a mark in it is a price, or a lot of riders.
+    expect(left("It costs £3.20, or 3.2 million.")).toEqual(["3", "20", "3", "2"]);
   });
 });
 

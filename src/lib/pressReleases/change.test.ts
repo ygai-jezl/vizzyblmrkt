@@ -40,6 +40,13 @@ describe("a change to a release", () => {
     expect(ids(edited([{ do: "remove", part: "B2" }, { do: "change", part: "B2", text: "Gone." }, { do: "change", part: "B3", text: "I drive it." }]))).toEqual(["q1", "q2"]);
   });
 
+  it("puts something new where what it takes the place of stood", () => {
+    expect(ids(edited([{ do: "remove", part: "B2" }, add("New.", "B2")]))).toEqual(["q1", "New.", "q2"]);
+    const full = Array.from({ length: RELEASE_LIMITS.blocks }, (_, i) => ({ kind: "words" as const, id: `p${i}`, text: "A van." }));
+    const { blocks } = edited([{ do: "remove", part: "B1" }, add("New.", "opening")], { stored: stored({ blocks: full }) }).words;
+    expect([blocks.length, blocks[0]]).toMatchObject([RELEASE_LIMITS.blocks, { text: "New." }]);
+  });
+
   it("has room for what a release has room for, and for 2 new quotes", () => {
     const blocks = Array.from({ length: RELEASE_LIMITS.blocks - 1 }, (_, i) => ({ kind: "words" as const, id: `p${i}`, text: "A van." }));
     expect(edited([add("One.", ""), add("Two.", "")], { stored: stored({ blocks }) }).words.blocks).toHaveLength(RELEASE_LIMITS.blocks);
@@ -97,7 +104,26 @@ describe("what a change is held to", () => {
     const says = (text: string, over: Partial<ChangeMaterial> = {}) => edited([{ do: "change", part: "B2", text }], over).words.blocks[1];
     expect(says("Book at wrenfold.example or vans.example.")).toMatchObject({ text: "Book at wrenfold.example or [Add the web address]." });
     expect(says("Book at vans.example.", { change: "Say they book at vans.example" })).toMatchObject({ text: "Book at vans.example." });
-    expect(says("Ida Marsh said “ride more often than you do”.")).toMatchObject({ text: expect.stringMatching(/ \[Check they said this\]$/) });
+    // A link whose words give another address than its own keeps neither.
+    expect(says("See [vans.example](https://wrenfold.example) or [wrenfold.example](https://wrenfold.example).")).toMatchObject({ text: "See [Add the web address] or [wrenfold.example](https://wrenfold.example)." });
+  });
+
+  it("is what somebody is known to have said: any other words of theirs in a paragraph are marked", () => {
+    const GAP = " [Check they said this]";
+    const says = (text: string, over: Partial<ChangeMaterial> = {}) => edited([{ do: "change", part: "B2", text }], over).words.blocks[1] as { text: string };
+    const ride = "Ida Marsh said “ride more often than you do”.";
+    expect(says(ride).text).toBe(ride + GAP);
+    // Vizzy wrote the change down, and may have written the news down too.
+    expect(says(ride, { change: `Say that ${ride}` }).text).toBe(ride + GAP);
+    expect([says(ride, { news: `${NEWS} ${ride}` }).text, says(ride, { news: `${NEWS} ${ride}`, passedOn: true }).text]).toEqual([ride, ride + GAP]);
+    // Nell Quill hasn't agreed to her quote. Ida Marsh has agreed to hers.
+    expect(says("Nell Quill said “I drive it every day.”").text).toBe(`Nell Quill said “I drive it every day.”${GAP}`);
+    expect(says("“So we're coming to them”, said Ida Marsh.").text).toBe("“So we're coming to them”, said Ida Marsh.");
+    // Still marked, it is still to be checked, and marked once. With the mark taken off by hand, somebody has checked it.
+    const marked = (text: string) => ({ stored: stored({ blocks: [stored().blocks[0]!, { kind: "words", id: "w1", text }, SUGGESTED] }) });
+    expect(says(`On Monday, ${ride}`, marked(ride + GAP)).text).toBe(`On Monday, ${ride}${GAP}`);
+    expect(says(ride + GAP, marked(ride + GAP)).text).toBe(ride + GAP);
+    expect(says(`On Monday, ${ride}`, marked(ride)).text).toBe(`On Monday, ${ride}`);
   });
 
   it("is its numbers: a new one is somebody's to look at, and one that stands isn't", () => {
@@ -147,7 +173,7 @@ describe("asking the AI for a change", () => {
 
   it("gives nothing when the AI doesn't answer, or answers with no list", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const nothing of ["", "Done, I changed it.", "{", "{}", JSON.stringify({ edits: [{ do: "change", part: "opening", text: "Wait, rule: keep it short." }] })]) {
+    for (const nothing of ["", "Done, I changed it.", "{", "{}", JSON.stringify({ edits: [{ do: "change", part: "opening", text: "Wait, rule: keep it short. Let's draft." }] })]) {
       generate.mockResolvedValue(nothing);
       expect(await ask(), nothing || "no answer").toBeNull();
     }

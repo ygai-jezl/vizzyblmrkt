@@ -196,6 +196,8 @@ export const RELEASE_COPY_WORDS = {
 /** What to look at before a release goes out (checks.ts). None of it stops anybody. */
 export const RELEASE_CHECK_WORDS = {
   numbers: "Every number came from you",
+  /** In a language whose words for a number YouGrow can't read. */
+  figures: "Every number in figures came from you",
   number: (said: string) => `Check “${said}”. The AI wrote it, and YouGrow can't tell where it came from.`,
   news: "Reads as news, not an advert",
   advert: (word: string) => `“${word}” reads like an advert. Say what happened instead.`,
@@ -207,5 +209,5 @@ export const RELEASE_CHECK_WORDS = {
   about: (company: string) => `Add a few lines about ${company}, so a journalist knows who you are.`,
   contact: "Add somebody the press can reach.",
   raise: "If this is about raising money from investors, check with a lawyer first. In the UK and the US, announcing it can count as advertising an investment.",
-  unread: (language: string) => `YouGrow can't check for advert words, or for news about raising money, in ${language} yet. Read it through for both.`,
+  unread: (language: string) => `In ${language}, YouGrow can't check for advert words, numbers in words or news about raising money yet. Read it through for all three.`,
 } as const;

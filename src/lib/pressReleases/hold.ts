@@ -1,8 +1,8 @@
 import { newId } from "@/lib/carousel/edit";
 import { cleanText } from "@/lib/sites/blocks/schema";
-import { eachAddress, quotesSomeone, undash } from "@/lib/sites/vizzy/floor";
+import { quotesSomeone, undash } from "@/lib/sites/vizzy/floor";
 import { addressesIn, isNamed } from "./given";
-import { LINK, plainAddress } from "./links";
+import { eachAddress, LINK, plainAddress } from "./links";
 import { unmarked } from "./text";
 import { RELEASE_LIMITS as L, type ReleaseWords } from "./types";
 import { RELEASE_GAPS } from "./words";
@@ -11,7 +11,8 @@ import { RELEASE_GAPS } from "./words";
  * Holds what an AI wrote in a release to what it was given, whether it wrote all of it (write.ts) or
  * changed some of it (change.ts), so nothing rests on the AI keeping to its prompt:
  * - a quote is always a suggestion, and somebody nobody named is taken off it, which then asks who said it;
- * - somebody's words in a paragraph get a gap after them, as no box asks anybody to agree to those;
+ * - somebody's words in a paragraph get a gap after them, as no box asks anybody to agree to those,
+ *   unless they are known to have said them;
  * - an address nobody gave becomes a gap to fill in;
  * - Markdown nobody asked for, and dashes as punctuation, come off.
  * Its numbers are for somebody to look at (checks.ts), and its place and its day are held where they are used. Pure.
@@ -26,25 +27,33 @@ const withoutMarkup = (said: string) =>
     .replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, "$2");
 export const onOneLine = (said: string) => said.replace(/\s*\n\s*/g, " ").trim();
 
-/** `given` is all there is to go by. `people` is what may name somebody to quote, where that is less. */
-export function holdTo(given: string, people = given) {
+/** From one thing to another, "Monday–Friday", is no punctuation. A dash that is becomes a comma. */
+const withoutDashes = (said: string) => undash(said.replace(/(?<=\S)–(?=\S)/g, "-"));
+
+/**
+ * `given` is all there is to go by. Where that is less, `people` is what may name somebody to quote,
+ * and `said` what somebody is known to have said: never what an AI wrote down for them.
+ */
+export function holdTo(given: string, { people = given, said = given }: { people?: string; said?: string } = {}) {
   const addresses = addressesIn(given);
   const isGiven = (address: string) => addresses.has(plainAddress(address));
+  /** A link stays where its address was given, and so was any its words show. */
+  const isGivenLink = (on: string, to: string) => isGiven(to) && [...addressesIn(on)].every(isGiven);
 
-  const plain = (said: string, max: number): string =>
-    undash(eachAddress(withoutMarkup(said).replace(LINK, (link, on: string, to: string) => (isGiven(to) ? link : on)), (address) => (isGiven(address) ? address : address.includes("@") ? RELEASE_GAPS.email : RELEASE_GAPS.web)))
+  const plain = (words: string, max: number): string =>
+    withoutDashes(eachAddress(withoutMarkup(words).replace(LINK, (link, on: string, to: string) => (isGivenLink(on, to) ? link : on)), (address) => (isGiven(address) ? address : address.includes("@") ? RELEASE_GAPS.email : RELEASE_GAPS.web)))
       .slice(0, max)
       .trim();
   /** What the company says in its own voice. Somebody's words belong in a quote, where they are asked to agree to them. */
-  const told = (said: string, max: number): string => {
-    const words = plain(said, max - RELEASE_GAPS.said.length - 1);
-    return quotesSomeone(words, given) ? `${words} ${RELEASE_GAPS.said}` : words;
+  const told = (text: string, max: number): string => {
+    const words = plain(text, max - RELEASE_GAPS.said.length - 1);
+    return !words.includes(RELEASE_GAPS.said) && quotesSomeone(words, said) ? `${words} ${RELEASE_GAPS.said}` : words;
   };
   return {
     told,
-    headline: (said: string): string => onOneLine(told(said, L.headlineMost)).replace(/(?<![.…])[.。]$/, ""),
+    headline: (text: string): string => onOneLine(told(text, L.headlineMost)).replace(/(?<![.…])[.。]$/, ""),
     /** What somebody says, without marks around it. */
-    spoken: (said: string): string => unmarked(onOneLine(plain(said, L.quote))),
+    spoken: (text: string): string => unmarked(onOneLine(plain(text, L.quote))),
     /** Who says it, and nobody when nothing names them. */
     speaker: ({ person, role }: { person: string; role: string }): { person: string; role: string } => {
       const name = onOneLine(person).slice(0, L.person).trim();

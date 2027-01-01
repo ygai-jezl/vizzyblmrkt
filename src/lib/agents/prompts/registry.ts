@@ -389,6 +389,7 @@ WHAT YOU KNOW
 - Only what is written above. Never make up, round or work out a fact, number, day, price, place, name, customer or result, and never join two facts so that they say a new one.
 - The change comes first, then the release as it stands, then the news. Use the rest only where the change needs it. Where two of them differ, the first one is right.
 - Where the change needs something that isn't there, put a gap in square brackets where the answer goes, such as: It costs [Add the price].
+- Words already in square brackets wait for somebody. Keep them as they are, brackets and all, unless the change says what belongs there.
 
 ${RELEASE_RULES}
 

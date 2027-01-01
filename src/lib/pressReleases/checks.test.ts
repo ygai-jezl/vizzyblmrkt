@@ -27,6 +27,8 @@ describe("a release with nothing to look at", () => {
 
 describe("its numbers", () => {
   const GIVEN = "A van visits 12 villages from Monday. A service costs £35. Turnover was £1,200 in 2026.";
+  /** The numbers in these words alone that `given` doesn't have. */
+  const own = (words: string, given = GIVEN, over: Partial<Release> = {}) => numbersNotGiven(wrenfold({ ...text(words), opening: "", about: "", ...over }), given);
 
   it("are the brand's own, or are found", () => {
     expect(numbersNotGiven(wrenfold(), `${GIVEN} Open since 2009.`)).toEqual([]);
@@ -36,50 +38,35 @@ describe("its numbers", () => {
     expect(numbersNotGiven(wrenfold(), GIVEN)).toEqual(["2009"]);
   });
 
-  it("count however they are written, in any language", () => {
-    const own = (words: string) => numbersNotGiven(wrenfold({ ...text(words), opening: "", about: "" }), GIVEN);
-    expect(own("Der Umsatz lag bei 1.200 £, ein Service kostet 35 £.")).toEqual([]);
-    expect(own("Le chiffre d’affaires : 1 200 £.")).toEqual([]);
-    expect(own("المركبة تزور ١٢ قرية")).toEqual([]);
-    expect(own("バンは１２の村を回り、３００台を修理")).toEqual(["300"]);
+  it("are the same ones however either is written, in any language", () => {
+    for (const [words, language] of [["Twelve villages, a dozen riders, thirty-five pounds and £35.00.", "en"], ["Der Umsatz lag bei 1.200 £, ein Service kostet 35 £.", "de"], ["Le chiffre d’affaires : 1 200 £.", "fr"], ["المركبة تزور ١٢ قرية", "ar"]] as const) expect(own(words, GIVEN, { language }), words).toEqual([]);
+    expect(own("バンは１２の村を回り、３００台を修理", GIVEN, { language: "ja" })).toEqual(["300"]);
+    expect(own("It raised 1.5 million pounds from 20% of riders.", "We raised £1,500,000 from 20 per cent of them.")).toEqual([]);
   });
 
-  it("count in words too, where it is in English", () => {
-    const own = (words: string, given: string, language = "en") => numbersNotGiven(wrenfold({ ...text(words), opening: "", about: "", language }), given);
-    expect(own("Twelve villages, a dozen riders and Thirty-five pounds.", GIVEN)).toEqual([]);
-    expect(own("It has 12 stops and 2,000 riders.", "Twelve stops, two thousand riders.")).toEqual([]);
-    expect(own("Fourteen villages, forty bikes, twenty two riders and a million miles.", GIVEN)).toEqual(["14", "40", "22", "1000000"]);
-    // "One" and "a" alone are seldom a number, and a word with a number in it isn't one.
-    expect(own("One of the riders has a van, and no one else does. He often tends a hundredweight of parts.", "")).toEqual([]);
-    expect(own("Douze villages et dix vélos.", GIVEN, "fr")).toEqual([]);
+  it("count in a currency's own letters, and said without a figure", () => {
+    expect(own("It costs R350, or EUR1.2m, CHF900 and Rs500.")).toEqual(["350", "1200000", "900", "500"]);
+    expect(own("Hundreds of riders came, dozens of villages asked, and sales doubled.", "A van.")).toEqual(["hundreds", "dozens", "double"]);
+    expect(own("Hundreds of riders came and sales doubled.", "We had 340 riders, twice as many as last year.")).toEqual([]);
   });
 
-  it("don't count in its own day, an address or a name", () => {
-    expect(numbersNotGiven(wrenfold({ ...text("It starts on 3 February 2027. See https://wrenfold.example/van/7 or [the plan](https://wrenfold.example/24). A B2B service."), opening: "", about: "" }), "")).toEqual([]);
+  it("aren't its own day and year, an address or a name, and a number like one of those is", () => {
+    expect(own("It starts on 3 February 2027. See https://wrenfold.example/van/7 or [the plan](https://wrenfold.example/24). A B2B service.", "")).toEqual([]);
+    // It goes out on the 3rd, and nobody said 3 vans.
+    expect(own("It has 3 vans from 3 February.", "")).toEqual(["3"]);
+    expect(own("It has 3 vans.", "", { date: "" })).toEqual(["3"]);
   });
 
   it("are shown to somebody until they have looked, for as long as the release says them", () => {
     const unsure = ["1200", "35", "77"];
     const release = { opening: "A service costs £35. Turnover was £1,200.", unsure };
-    expect(stillUnsure(wrenfold(release), unsure)).toEqual(["1200", "35"]);
+    expect(stillUnsure(wrenfold(release), unsure)).toEqual([{ number: "1200", said: "£1,200" }, { number: "35", said: "£35" }]);
     expect(on(release).filter((c) => c.name === "numbers")).toEqual([
       { name: "numbers", ok: false, say: "Check “£1,200”. The AI wrote it, and YouGrow can't tell where it came from.", number: "1200" },
       { name: "numbers", ok: false, say: "Check “£35”. The AI wrote it, and YouGrow can't tell where it came from.", number: "35" },
     ]);
-    const inWords = { opening: "It has mended Nine Hundred bikes.", unsure: ["900"] };
-    expect(on(inWords).filter((c) => c.name === "numbers")).toMatchObject([{ say: "Check “Nine Hundred”. The AI wrote it, and YouGrow can't tell where it came from.", number: "900" }]);
-    expect(stillUnsure(wrenfold(inWords), ["900"])).toEqual(["900"]);
-  });
-
-  it("come with the words beside them when they are short", () => {
-    const shown = (words: string, number: string) => on({ ...text(words), opening: "A van.", unsure: [number] }).find((c) => c.number === number)?.say.match(/“(.+)”/)?.[1];
-    expect(shown("Booking opens on Monday 1 February.", "1")).toBe("Monday 1 February");
-    expect(shown("Am 12. Februar geht es los.", "12")).toBe("Am 12. Februar");
-    expect(shown("The van has 7.", "7")).toBe("has 7");
-    // Not the one in a name, and a longer number says enough alone.
-    expect(shown("In Q1 it had 1 van.", "1")).toBe("had 1 van");
-    expect(shown("It mended 300 bikes.", "300")).toBe("300");
-    expect(shown("バンは１２の村を回る", "12")).toBe("１２");
+    const inWords = { opening: "It has mended Nine Hundred bikes for hundreds of riders.", unsure: ["900", "hundreds"] };
+    expect(look(inWords)).toEqual(["Nine Hundred", "hundreds"].map((said) => `Check “${said}”. The AI wrote it, and YouGrow can't tell where it came from.`));
   });
 });
 
@@ -95,9 +82,9 @@ describe("its words", () => {
 
   it("say so where they can't be read, and still count what reads the same everywhere", () => {
     const german = { language: "de", headline: "Ein Reparaturwagen für Dörfer ohne Fahrradladen" };
-    const unread = "YouGrow can't check for advert words, or for news about raising money, in German yet. Read it through for both.";
+    const unread = "In German, YouGrow can't check for advert words, numbers in words or news about raising money yet. Read it through for all three.";
     expect(look(german)).toEqual([unread]);
-    expect(fine(german)).toEqual(["Every number came from you", "Links are plain"]);
+    expect(fine(german)).toEqual(["Every number in figures came from you", "Links are plain"]);
     expect(look({ ...german, ...text("Jetzt kaufen!") })).toEqual(["News has no exclamation marks. Take them out.", unread]);
     expect(look({ language: "ja", ...text("今すぐ購入！") })[0]).toBe("News has no exclamation marks. Take them out.");
     // American English is English.

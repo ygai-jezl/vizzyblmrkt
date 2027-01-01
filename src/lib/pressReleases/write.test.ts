@@ -49,6 +49,8 @@ describe("a release the AI wrote from what it was given", () => {
     expect([headline, opening]).toEqual(["Wrenfold Cycles Sends a Van", "A van, red, stops in 12 villages."]);
     expect(blocks).toMatchObject([{ words: "So we're coming to them." }]);
     expect(words({ headline: "Wrenfold Cycles Rides On..." }).headline).toBe("Wrenfold Cycles Rides On...");
+    // From one thing to another is no punctuation.
+    expect(says("Monday–Friday, for £5k–£10k.")).toBe("Monday-Friday, for £5k-£10k.");
   });
 
   it("is nothing without a headline and a first paragraph, and passes over what it can't read", () => {
@@ -80,6 +82,9 @@ describe("somebody it quotes", () => {
     // The company's own words in the news are given, and so is a name in marks.
     expect(says("They call it “the bike shop that comes to you”.", { news: `${NEWS} We call it "the bike shop that comes to you".` })).toBe("They call it “the bike shop that comes to you”.");
     expect(says("The van is called “Gert”.")).toBe("The van is called “Gert”.");
+    // When Vizzy wrote the news down, nobody is known to have said what it quotes.
+    expect(says(put, { news: `${NEWS} ${put}` })).toBe(put);
+    expect(says(put, { news: `${NEWS} ${put}`, passedOn: true })).toBe(put + GAP);
   });
 });
 
@@ -133,6 +138,8 @@ describe("what nobody gave", () => {
     expect(says("Book at wrenfold.example or www.bikes.example/now, or write to ida@wrenfold.example.")).toBe("Book at wrenfold.example or [Add the web address], or write to [Add the email address].");
     expect(says("See [Wrenfold Cycles](https://wrenfold.example/van) and [the map](https://maps.example/x).")).toBe("See [Wrenfold Cycles](https://wrenfold.example/van) and the map.");
     expect(says("Book at press@wrenfold.example.", { facts: "Write to press@wrenfold.example." })).toBe("Book at press@wrenfold.example.");
+    // One it was given may be written another way, and one it wasn't is a gap whatever its ending.
+    expect(says("See wrenfold.example, [wrenfold.example/van](https://wrenfold.example/van) or cykel.se.")).toBe("See wrenfold.example, [wrenfold.example/van](https://wrenfold.example/van) or [Add the web address].");
   });
 
   it("is a number somebody is asked to check, in figures or in words", () => {
@@ -209,7 +216,7 @@ describe("asking the AI", () => {
 
   it("gives nothing when the AI doesn't answer, or answers with no release", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const nothing of ["", "Sorry, I can't.", "{", "{}", JSON.stringify({ ...ANSWER, opening: "" }), JSON.stringify({ ...ANSWER, opening: "A van. Wait, rule: no gaps." })]) {
+    for (const nothing of ["", "Sorry, I can't.", "{", "{}", JSON.stringify({ ...ANSWER, opening: "" }), JSON.stringify({ ...ANSWER, opening: "A van. Wait, rule: no gaps. Let's draft." })]) {
       generate.mockResolvedValue(nothing);
       expect(await ask(), nothing || "no answer").toBeNull();
     }

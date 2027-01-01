@@ -104,7 +104,7 @@ describe("a release written from its news", () => {
     const again = await write();
     // Undo can bring the 40 back, so it stays on the list. Only the 100% is said: the words have no 40 now.
     expect(again).toMatchObject({ ok: true, release: { unsure: ["100%", "40"] } });
-    expect(again.ok && stillUnsure(again.release, again.release.unsure)).toEqual(["100%"]);
+    expect(again.ok && stillUnsure(again.release, again.release.unsure).map((n) => n.number)).toEqual(["100%"]);
     expect(asked()).toContain("£7 a bottle");
   });
 

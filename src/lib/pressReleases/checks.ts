@@ -1,8 +1,8 @@
 import { languageName } from "@/lib/i18n/locale";
 import { isNotEnglish } from "@/lib/i18n/writingLanguage";
-import { knownNumbers, unsourcedNumbers } from "@/lib/sites/vizzy/floor";
-import { LINK, plainAddress } from "./links";
-import { dayWords } from "./text";
+import { withoutDay } from "./given";
+import { LINK, plainAddress, siteOf } from "./links";
+import { numbersGiven, numbersSaid } from "./numbers";
 import { hasWords, RELEASE_LIMITS, type Release } from "./types";
 import { RELEASE_CHECK_WORDS as SAY } from "./words";
 
@@ -30,48 +30,23 @@ type Words = Pick<Release, "headline" | "opening" | "about"> & {
 const told = ({ headline, opening, blocks, about }: Words) => [headline, opening, ...blocks.map((b) => (b.kind === "words" ? b.text : "")), about].join("\n");
 const everything = (release: Words) => [told(release), ...release.blocks.flatMap((b) => (b.kind === "quote" ? [b.words, b.person, b.role] : []))].join("\n");
 
-const ADDRESS = /https?:\/\/[^\s()<>]+/g;
-/** Words whose numbers say something: no web address, and no name with a digit in it, such as B2B. */
-const sayingNumbers = (text: string) => text.replace(LINK, "$1").replace(ADDRESS, " ").replace(/(?<=\p{Script=Latin})\p{Nd}[\p{L}\p{Nd}]*/gu, " ");
+type InTime = Words & Pick<Release, "date" | "language">;
+/** The numbers a release gives. Its own day isn't one of them, wherever it is said. */
+const numbersIn = (release: InTime) => numbersSaid(release.date ? withoutDay(everything(release), release.date, release.language) : everything(release), release.language);
 
-const UNDER_TWENTY = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
-const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-const TIMES: Record<string, number> = { dozen: 12, hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
-const TIMES_WORDS = Object.keys(TIMES).join("|");
-/** "One" and "a" count only before a hundred or the like: on their own they are seldom a number ("one of the riders"). */
-const IN_WORDS = new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:(${TENS.join("|")})(?:[ -](${UNDER_TWENTY.slice(0, 9).join("|")}))?|(${UNDER_TWENTY.slice(1).join("|")}))(?:[ -](${TIMES_WORDS}))?|(?:an?|one) (${TIMES_WORDS}))(?![\\p{L}\\p{N}])`, "giu");
-/** English numbers in words as figures, so that "twelve" and "12" are the same number. */
-const inFigures = (text: string) =>
-  text.replace(IN_WORDS, (_all, ...[tens, one, small, times, single]: Array<string | undefined>) => {
-    const at = (list: readonly string[], word = "") => list.indexOf(word.toLowerCase()) + 1;
-    const count = tens ? (at(TENS, tens) + 1) * 10 + at(UNDER_TWENTY, one) : small ? at(UNDER_TWENTY, small) : 1;
-    return String(count * (TIMES[(times ?? single ?? "").toLowerCase()] ?? 1));
-  });
-
-/**
- * The numbers in a release that what it was written from doesn't have, in any script or way of
- * writing them, and in words where it is in English. Its own day doesn't count.
- */
-export function numbersNotGiven(release: Words & Pick<Release, "date" | "language">, given: string): string[] {
-  const known = knownNumbers([given, inFigures(given), release.date && dayWords(release.date, "en")].join("\n"));
-  const said = sayingNumbers(everything(release));
-  return [...new Set(unsourcedNumbers(isNotEnglish(release.language) ? said : inFigures(said), known))].slice(0, RELEASE_LIMITS.unsure);
+/** The numbers in a release that what it was written from doesn't have. The year it goes out in is no news. */
+export function numbersNotGiven(release: InTime, given: string): string[] {
+  const known = numbersGiven(given, release.language);
+  const year = release.date.slice(0, 4);
+  return [...new Set(numbersIn(release).flatMap(({ is }) => is.filter((n) => n !== year && !known.has(n))))].slice(0, RELEASE_LIMITS.unsure);
 }
 
-/** The ones on the list that the release still says. */
-export const stillUnsure = (release: Words, unsure: readonly string[]): string[] => {
-  const text = sayingNumbers(everything(release));
-  const said = knownNumbers(`${text}\n${inFigures(text)}`);
-  return unsure.filter((n) => said.has(n));
-};
-
-/** A number as the release writes it: "£1,200" for 1200, or "twelve" for 12. A short one comes with the words beside it: "1" says little, and "Monday 1 February" says which. */
-const asWritten = (release: Words, number: string): string => {
-  const text = sayingNumbers(everything(release));
-  const figures = [...text.matchAll(/(?:(?<!\p{L})\p{L}+ )?(\p{Sc}?\p{Nd}[\p{Nd}.,٫٬，．\u00a0\u202f]*(?:[ \u00a0\u202f]?[%٪％])?)(?: \p{L}+(?![\p{L}\p{N}]))?/gu)].map(([beside, said]) => [said!, /^\p{Nd}{1,2}[.,]?$/u.test(said!) ? beside : said!] as const);
-  const inWords = (text.match(IN_WORDS) ?? []).map((said) => [said, said] as const);
-  return [...figures, ...inWords].find(([said]) => knownNumbers(inFigures(said)).has(number))?.[1].replace(/[.,]$/, "") ?? number;
-};
+/** The ones on its list that the release still gives, each as it writes it: "£1,200" for 1200. */
+export function stillUnsure(release: InTime, unsure: readonly string[]): Array<{ number: string; said: string }> {
+  if (!unsure.length) return [];
+  const all = numbersIn(release);
+  return unsure.flatMap((number) => all.filter(({ is }) => is.includes(number)).slice(0, 1).map(({ said }) => ({ number, said })));
+}
 
 /** What an advert says and news doesn't. English, as is every list here. */
 const ADVERT = [
@@ -93,7 +68,7 @@ const RAISE = /\b(?:pre-?seed|seed (?:round|funding|investment)|series [a-h]\b|(
 
 /** Links whose words are neither the company's name nor the address itself. Search engines take those in a press release for spam. */
 const keywordLinksIn = (text: string, company: string): string[] =>
-  [...text.matchAll(LINK)].filter(([, on, to]) => ![plainAddress(to!), plainAddress(to!).split("/")[0]!, company.trim().toLowerCase()].includes(plainAddress(on!))).map(([, on]) => on!);
+  [...text.matchAll(LINK)].filter(([, on, to]) => ![plainAddress(to!), siteOf(to!), company.trim().toLowerCase()].includes(plainAddress(on!))).map(([, on]) => on!);
 
 /** The day as the page says it: "1 February", with its year when that isn't this one. */
 const sayDay = (day: string, today: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }), timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
@@ -110,8 +85,8 @@ export function checksOn(release: Release, { contact, today }: { contact: boolea
   const english = !isNotEnglish(release.language);
 
   const unsure = stillUnsure(release, release.unsure);
-  unsure.forEach((number) => look("numbers", SAY.number(asWritten(release, number)), { number }));
-  if (!unsure.length) fine("numbers", SAY.numbers);
+  unsure.forEach(({ number, said }) => look("numbers", SAY.number(said), { number }));
+  if (!unsure.length) fine("numbers", english ? SAY.numbers : SAY.figures);
 
   const advert = english ? advertWordsIn(text).slice(0, MOST) : [];
   advert.forEach((word) => look("news", SAY.advert(word)));
@@ -122,7 +97,7 @@ export function checksOn(release: Release, { contact, today }: { contact: boolea
 
   const keyword = keywordLinksIn(everything(release), release.company);
   keyword.slice(0, MOST).forEach((on) => look("links", SAY.link(on)));
-  if (!keyword.length && everything(release).search(ADDRESS) >= 0) fine("links", SAY.links);
+  if (!keyword.length && /https?:\/\//i.test(everything(release))) fine("links", SAY.links);
 
   if (release.date && release.date < today) look("date", SAY.passed(sayDay(release.date, today)));
   const characters = [...release.headline].length;

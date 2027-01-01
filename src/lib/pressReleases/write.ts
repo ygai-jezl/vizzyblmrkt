@@ -4,11 +4,11 @@ import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence } from "@/lib/brandMap/lineChecks";
 import { newId } from "@/lib/carousel/edit";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
-import { knownNumbers } from "@/lib/sites/vizzy/floor";
 import { askForRelease, type AskDeps } from "./ask";
 import { numbersNotGiven } from "./checks";
 import { givesDay, isPlaceGiven } from "./given";
 import { holdTo, onOneLine, suggestedQuote } from "./hold";
+import { numbersGiven } from "./numbers";
 import { dayWords } from "./text";
 import { RELEASE_LIMITS as L, ReleaseWordsSchema, type Release, type ReleaseQuote, type ReleaseWords } from "./types";
 
@@ -29,7 +29,7 @@ export interface ReleaseMaterial {
   language: string;
   /** What the release is about, in somebody's own words. */
   news: string;
-  /** Vizzy put those words down from a chat. It may have got a number wrong, or thought of one, so its numbers are still somebody's to look at. */
+  /** Vizzy put those words down from a chat. It may have got a number or a quote wrong, or thought of one, so both are still somebody's to look at. */
   passedOn?: boolean;
   /** What else the writer may use, fenced for its prompt: proof, the brand's ideas and its knowledge. */
   background: string;
@@ -114,7 +114,7 @@ const AnswerBlock = z.object({ kind: z.enum(["words", "quote", "kept"]), text: S
 
 /** The numbers in `words` for somebody to look at: each one `given` doesn't have, and each still waiting from before that `known` doesn't settle. Undo can bring back one the words no longer say. */
 export function numbersToCheck(words: ReleaseWords, { language, given, known, before }: { language: string; given: string; known: string; before: readonly string[] }): string[] {
-  const settled = knownNumbers(known);
+  const settled = numbersGiven(known, language);
   return [...new Set([...numbersNotGiven({ ...words, language }, given), ...before.filter((n) => !settled.has(n))])].slice(0, L.unsure);
 }
 
@@ -126,7 +126,9 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
   const agreed = agreedIn(stored);
   const stands = standing(m);
   const given = [m.news, stands].join("\n");
-  const hold = holdTo(given);
+  /** What a person gave, as numbers and quotes are only as good as who wrote them down. */
+  const counted = [m.passedOn ? "" : m.news, stands].join("\n");
+  const hold = holdTo(given, { said: counted });
 
   const headline = hold.headline(read.data.headline);
   const opening = hold.told(read.data.opening, L.opening);
@@ -168,10 +170,9 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
     about: m.about || hold.told(read.data.about, L.about),
   });
   if (!words.success) return null;
-  const counted = m.passedOn ? "" : m.news;
   return {
     words: words.data,
-    unsure: numbersToCheck(words.data, { language: m.language, given: [counted, stands].join("\n"), known: [counted, m.facts, m.company].join("\n"), before: stored?.unsure ?? [] }),
+    unsure: numbersToCheck(words.data, { language: m.language, given: counted, known: [m.passedOn ? "" : m.news, m.facts, m.company].join("\n"), before: stored?.unsure ?? [] }),
   };
 }
 

@@ -58,7 +58,7 @@ describe("an AI that talks to itself", () => {
   ];
 
   it("is never shown to anybody: it is asked again", async () => {
-    for (const text of [...MUDDLED, "A van. Wait, that is two quotes.", "“Wait, it says 1 quote.”", "Let’s re-draft."]) {
+    for (const text of [...MUDDLED, "A van. Wait, that is two quotes. Let’s re-draft."]) {
       answers({ text }, good);
       expect(await ask(), text).toBe(good.text);
       answers({ text: "A van.", blocks: [{ kind: "quote", text }] }, { edits: [{ text }] });
@@ -67,12 +67,13 @@ describe("an AI that talks to itself", () => {
   });
 
   it("isn't one that writes what it was given, or what anybody would say", async () => {
-    for (const text of ["Each repair is done while you wait, and costs £35.", "Repairs Done While You Wait, From Monday", "Let's get everybody riding.", "The schematics are free."]) {
+    const fine = ["Each repair is done while you wait, and costs £35.", "Repairs Done While You Wait, From Monday", "Let's get everybody riding.", "The schematics are free.", "Wait, you can mend it here?", "Het schema staat bij elke halte.", "The cards work as placeholders. Placeholders cost £2."];
+    for (const text of fine) {
       answers({ text });
       expect(await ask(), text).toBe(text);
     }
     answers({ text: "The cards work as placeholders, and export as JSON." });
     expect(await ask("We sell cards that are Placeholders. They export as json.")).toBe("The cards work as placeholders, and export as JSON.");
-    expect(generate).toHaveBeenCalledTimes(5);
+    expect(generate).toHaveBeenCalledTimes(fine.length + 1);
   });
 });

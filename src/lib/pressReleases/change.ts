@@ -9,6 +9,7 @@ import { givesDay, isPlaceGiven } from "./given";
 import { holdTo, onOneLine, suggestedQuote } from "./hold";
 import { dayWords, releaseDraft } from "./text";
 import { RELEASE_LIMITS as L, ReleaseWordsSchema, releaseWordsOf, type Release, type ReleaseWords } from "./types";
+import { RELEASE_GAPS } from "./words";
 import { MOST_QUOTES, numbersToCheck, Said, section, skillsSection, type ReleaseMaterial, type WrittenRelease } from "./write";
 
 /**
@@ -84,23 +85,31 @@ const Edit = z.object({ do: z.enum(["change", "add", "move", "remove"]), part: S
 /** More than a release has parts. */
 const MOST_EDITS = 2 * L.blocks;
 
+/** What a release says that somebody has seen to: no quote still waiting for its person's yes, and nothing still marked for somebody to check. */
+const seenTo = ({ headline, opening, blocks, about }: Release): string =>
+  [headline, opening, ...blocks.map((b) => (b.kind === "words" ? b.text : b.agreed ? b.words : "")), about].filter((words) => !words.includes(RELEASE_GAPS.said)).join("\n");
+
 /** The release with the AI's list put in. Null when it gave no list. */
 export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedRelease | null {
   const read = Answer.safeParse(raw);
   if (!read.success) return null;
   const { stored } = m;
-  /** What somebody said, and what stands already: the company's own facts, and the release's words. */
+  /** What was asked and told, and what stands already: the company's own facts, and the release's words. */
   const facts = [m.facts, m.company].join("\n");
-  const said = [m.change, m.news].join("\n");
+  const asked = [m.change, m.news].join("\n");
   const standing = releaseDraft(stored);
   const quoted = stored.blocks.flatMap((b) => (b.kind === "quote" ? [`${b.person}, ${b.role}`] : []));
-  const hold = holdTo([said, facts, standing].join("\n"), [said, facts, stored.about, ...quoted].join("\n"));
+  /** Vizzy wrote the change down, so nobody is known to have said what it quotes. */
+  const counted = m.passedOn ? "" : m.news;
+  const hold = holdTo([asked, facts, standing].join("\n"), { people: [asked, facts, stored.about, ...quoted].join("\n"), said: [counted, facts, seenTo(stored)].join("\n") });
 
   const words = releaseWordsOf(stored);
   const named = new Map(stored.blocks.map((b, i) => [nameOf(i), b.id]));
   const where = (part: string) => words.blocks.findIndex((b) => b.id === named.get(part.trim().toUpperCase()));
   /** Blocks this list has put in their places: a second one after the same paragraph goes after the first. */
   const placed = new Set<string>();
+  /** Taken out once the whole list is in, so that what takes one's place can go where it stood. */
+  const gone = new Set<string>();
   const put = (block: Block, after: string): void => {
     const first = after.trim().toLowerCase() === "opening";
     const beside = where(after);
@@ -117,7 +126,7 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
     if (!edit.success) continue;
     const { do: what, part, after, kind } = edit.data;
     if (what === "add") {
-      if (words.blocks.length >= L.blocks) continue;
+      if (words.blocks.length - gone.size >= L.blocks) continue;
       const told = kind === "words" ? hold.told(edit.data.text, L.words) : "";
       const block = kind === "quote" && quotes < MOST_QUOTES ? suggestedQuote(hold, edit.data) : told ? { kind: "words" as const, id: newId(), text: told } : null;
       if (!block) continue;
@@ -135,7 +144,7 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
       words.blocks.splice(at, 1);
       put(block, after);
     } else if (block.kind === "quote" && block.agreed) stays = true;
-    else if (what === "remove") words.blocks.splice(at, 1);
+    else if (what === "remove") gone.add(block.id);
     else if (block.kind === "words") words.blocks[at] = { ...block, text: hold.told(edit.data.text, L.words) || block.text };
     else words.blocks[at] = { ...block, words: hold.spoken(edit.data.text) || block.words, ...(edit.data.person ? hold.speaker(edit.data) : edit.data.role && block.person ? hold.speaker({ person: block.person, role: edit.data.role }) : {}) };
   }
@@ -146,19 +155,18 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
     else if (part === "opening") words.opening = hold.told(text, L.opening) || words.opening;
     else if (part === "place") {
       const place = onOneLine(text).slice(0, L.place).trim();
-      if (isPlaceGiven(place, [said, facts].join("\n"))) words.place = place;
+      if (isPlaceGiven(place, [asked, facts].join("\n"))) words.place = place;
     } else if (part === "date") {
       const date = ReleaseWordsSchema.shape.date.safeParse(text.trim());
-      if (date.success && date.data && givesDay(date.data, said, stored.language)) words.date = date.data;
+      if (date.success && date.data && givesDay(date.data, asked, stored.language)) words.date = date.data;
     } else if (part === "about") {
       if (stored.about) stays = true;
       else words.about = hold.told(text, L.about);
     }
   }
 
-  const after = ReleaseWordsSchema.safeParse(words);
+  const after = ReleaseWordsSchema.safeParse({ ...words, blocks: words.blocks.filter((b) => !gone.has(b.id)) });
   if (!after.success) return null;
-  const counted = m.passedOn ? "" : m.news;
   return {
     words: after.data,
     unsure: numbersToCheck(after.data, { language: stored.language, given: [counted, facts, standing].join("\n"), known: [counted, facts].join("\n"), before: stored.unsure }),

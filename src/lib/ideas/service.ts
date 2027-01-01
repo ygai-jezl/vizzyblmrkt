@@ -6,8 +6,10 @@ import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { IDEA_LIMITS, IdeaStatusSchema, resolveProductName, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { EventWrite } from "@/lib/types/ontologyEvent";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
-import { isIdeaOfferEnabled } from "./flags";
+import { isIdeaOfferEnabled, isIdeaSignalsEnabled } from "./flags";
 import { mergeOffer, OfferChangeSchema, sameOffer } from "./offer";
+import { CLOSING_STATUSES, ideaIsOver } from "./over";
+import { stepsRefused } from "./stepChoices";
 
 /**
  * Change a launch's idea (LAUNCH_IDEAS_ENABLED): its hypothesis, status, outcome, hand-off and
@@ -46,15 +48,9 @@ export const IdeaChangeSchema = z
   .refine((c) => Object.keys(c).length > 0, { message: "nothing to change" });
 export type IdeaChange = z.infer<typeof IdeaChangeSchema>;
 
-/** The statuses that offer to close the waitlist. */
-export const CLOSING_STATUSES: readonly IdeaStatus[] = ["parked", "killed"];
+export { CLOSING_STATUSES, ideaIsOver };
 
-/** Whether its brand is done with an idea: it was archived, parked or killed. */
-export function ideaIsOver(idea: Pick<Campaign, "archivedAt" | "idea">): boolean {
-  return !!idea.archivedAt || (!!idea.idea?.status && CLOSING_STATUSES.includes(idea.idea.status));
-}
-
-export type SetIdeaError = "invalid_id" | "not_found" | "product_not_found" | "not_launched" | "not_parked_or_killed" | "offer_off";
+export type SetIdeaError = "invalid_id" | "not_found" | "product_not_found" | "not_launched" | "not_parked_or_killed" | "offer_off" | "signals_off" | "action_not_found" | "actions_unread";
 
 export type SetIdeaResult =
   | {
@@ -142,6 +138,10 @@ export async function setIdea(ctx: TenantContext, campaignId: string, change: Id
   // The id names the idea's events, so it must fit their subject id.
   if (!SUBJECT_ID.test(campaignId)) return { ok: false, status: 400, error: "invalid_id" };
   if (change.offer && !isIdeaOfferEnabled()) return { ok: false, status: 400, error: "offer_off" };
+  const counting = change.offer?.then?.some((s) => s.counts !== undefined || s.isYes);
+  if (counting && !isIdeaSignalsEnabled()) return { ok: false, status: 400, error: "signals_off" };
+  const refused = counting ? await stepsRefused(ctx, campaignId, change.offer!.then!, deps.db) : null;
+  if (refused) return { ok: false, status: 400, error: refused };
   // A Just a list launch may name its product only where this brand gets What's new.
   let listsNameProduct = false;
   if (change.productConnectionId !== undefined) {

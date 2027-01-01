@@ -8,6 +8,7 @@ import { foundText, OFFER_COPY } from "@/lib/ideas/offerWords";
 import { IdeaChangeSchema } from "@/lib/ideas/service";
 import { standInLine } from "@/lib/ideas/words";
 import { isUnchecked, wordsKey } from "@/lib/ideas/wordsKey";
+import type { StepChoices } from "@/lib/ideas/stepCounts";
 import type { Idea, IdeaOffer } from "@/lib/types/campaign";
 import { WORK_COPY } from "@/lib/work/screenWords";
 
@@ -525,5 +526,65 @@ describe("the words", () => {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+});
+
+describe("what each step counts (IDEA_SIGNALS_ENABLED)", () => {
+  const ORDERED = { kind: "event", connectionId: "pcn_shop", event: "crate.ordered", times: 1 } as const;
+  const CHOICES: StepChoices = { state: "ready", actions: [{ connectionId: "pcn_shop", event: "crate.ordered", name: "Crate ordered", source: "Shake shop", alsoIn: ["Juices"] }] };
+  const offer: IdeaOffer = { run: "shop", what: "Milkshakes", yes: { count: 5, words: "cafés take a crate" }, then: [{ id: "st_aaaaaaaa", label: "First crate" }, { id: "st_bbbbbbbb", label: "Reordered" }] };
+  const counting = (choices: StepChoices | null, idea: Idea = { offer: looked(offer) }) => {
+    stored = idea;
+    return show(createElement(IdeaCard, { campaignId: "shakes", idea, canEdit: true, archived: false, viewerId: "usr_admin", names: {}, says: { name: "Shakes", standIn: "", counting: choices } }));
+  };
+  const select = (part: RegExp) => [...host.querySelectorAll("label")].filter((l) => part.test(l.textContent ?? "")).map((l) => host.querySelector(`[id="${l.htmlFor}"]`) as HTMLSelectElement | null);
+  const choose = (el: HTMLSelectElement, value: string) =>
+    act(async () => {
+      el.value = value;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("picks an action, how often and which step is the yes, and sends only that", async () => {
+    await counting(CHOICES);
+    await press(/Change the lines/);
+    expect(text()).toContain("Crate ordered, from Shake shop");
+    await choose(select(/^What it counts, step 1/)[0]!, "pcn_shop|crate.ordered");
+    expect(text()).toContain("Juices counts Crate ordered too. If they're different products, give each its own action.");
+    await choose(select(/^What it counts, step 2/)[0]!, "pcn_shop|crate.ordered");
+    await choose(select(/^How often, step 2/)[0]!, "2");
+    const yes = [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(yes.map((y) => y.checked)).toEqual([true, false]);
+    await act(async () => yes[1]!.click());
+    await press(/Save the lines/);
+    expect(saved.at(-1)).toEqual({ offer: { then: [{ id: "st_aaaaaaaa", label: "First crate", counts: ORDERED }, { id: "st_bbbbbbbb", label: "Reordered", counts: { ...ORDERED, times: 2 }, isYes: true }] } });
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("sends nothing of it when only the words of a step change", async () => {
+    await counting(CHOICES, { offer: looked({ ...offer, yes: { ...offer.yes!, step: "st_bbbbbbbb" }, then: [{ ...offer.then![0]!, counts: ORDERED }, offer.then![1]!] }) });
+    await press(/Change the lines/);
+    await type("Step 1", "A first crate");
+    await press(/Save the lines/);
+    expect(saved.at(-1)).toEqual({ offer: { then: [{ id: "st_aaaaaaaa", label: "A first crate" }, { id: "st_bbbbbbbb", label: "Reordered" }] } });
+  });
+
+  it("says an app's own two words count the people it invited, with nothing to pick", async () => {
+    await counting({ state: "none" }, { offer: looked({ ...offer, run: "app", then: [{ id: "st_aaaaaaaa", label: "Signed up" }] }) });
+    await press(/Change the lines/);
+    expect(select(/^What it counts/)[0]!.value).toBe("signedUp");
+    expect(text()).not.toContain("Nothing yet");
+  });
+
+  it("says what is in the way, and nothing at all while the switch is off", async () => {
+    await counting({ state: "no_product", href: "/admin/products" });
+    await press(/Change the lines/);
+    expect(text()).toContain("Connect your shop or app, and you can pick what each step counts. Open Products");
+    expect(text()).not.toContain(OFFER_COPY.thenHint);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await counting(null);
+    await press(/Change the lines/);
+    expect(text()).toContain(OFFER_COPY.thenHint);
+    expect(text()).not.toContain("What it counts");
   });
 });

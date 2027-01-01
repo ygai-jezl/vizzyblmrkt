@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IDEA_LIMITS, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { HandoffChoices } from "@/lib/ideas/handoff";
+import type { OfferChange } from "@/lib/ideas/offer";
+import type { StepChoices } from "@/lib/ideas/stepCounts";
 import { handedOffLine, IDEA_STATUS_LABEL, IDEA_STATUS_OPTIONS, IDEA_STATUS_TONE, ideaErrorText, ideaMessages, JUST_A_LIST, statusLine } from "@/lib/ideas/words";
 import { useWords } from "../nav/WordsProvider";
 import { api } from "../connect/api";
@@ -42,8 +44,8 @@ export interface IdeaCardProps {
   handoff?: HandoffChoices | null;
   /** Link the hand-off to its product's page (LIFECYCLE_ENABLED). */
   productLinks?: boolean;
-  /** What it is, in five lines (IDEA_OFFER_ENABLED): its name in what we write, and what stands in for who it's for. Null: off. */
-  says?: { name: string; standIn: string } | null;
+  /** What it is, in five lines (IDEA_OFFER_ENABLED): its name in what we write, what stands in for who it's for, and what each step can count. Null: off. */
+  says?: { name: string; standIn: string; counting?: StepChoices | null } | null;
 }
 
 interface IdeaReply {
@@ -127,6 +129,13 @@ export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerI
     setSaved(true);
   }
 
+  async function saveOffer(offer: OfferChange) {
+    const now = (await patch({ offer }))?.idea?.offer ?? null;
+    // The steps and the yes are counted under the card, from what is saved.
+    if (now && says?.counting) router.refresh();
+    return now;
+  }
+
   async function handOff() {
     if (product) await patch({ productConnectionId: product });
   }
@@ -206,7 +215,7 @@ export function IdeaCard({ campaignId, idea: initial, canEdit, archived, viewerI
       {closed ? <Banner tone="info">Waitlist closed. Nobody new can join and its emails are paused. It&apos;s under Archived on the list now.</Banner> : null}
 
       {says ? (
-        <IdeaOffer offer={idea.offer} name={says.name} standIn={says.standIn} canEdit={canEdit} typed={typed} onTyped={setTyped} onSave={async (offer) => (await patch({ offer }))?.idea?.offer ?? null} />
+        <IdeaOffer offer={idea.offer} name={says.name} standIn={says.standIn} canEdit={canEdit} counting={says.counting} typed={typed} onTyped={setTyped} onSave={saveOffer} />
       ) : null}
 
       <TextPart

@@ -32,3 +32,99 @@ export const OWN_WORDS_WHERE = "What each person wrote is on their page in Peopl
 export function wouldPayLine(pay: { price: string; wouldPay: number; gavePrice: number }): string {
   return `${num(pay.wouldPay)} of ${num(pay.gavePrice)} would pay your ${pay.price} or more.`;
 }
+
+/** The editor for what each step counts. */
+export const STEP_WORDS = {
+  counts: "What it counts",
+  nothing: "Nothing yet",
+  signedUp: "People you invited who signed up",
+  activated: "People you invited who finished onboarding",
+  howOften: "How often",
+  once: "Once or more",
+  twice: "Twice or more",
+  isYes: "This one is your yes",
+  /** Under the steps, in place of the line that says nothing is counted. */
+  hint: "The steps after your waitlist. Only your team sees them. Pick what each one counts, from what your shop or app sends us.",
+  /** Where this copy connects no shops or apps. */
+  plain: "The steps after your waitlist. Only your team sees them.",
+  /** On New idea, which has nothing to pick from yet. */
+  later: "The steps after your waitlist. Only your team sees them. Once your idea is made, pick what each one counts on its Overview.",
+  noProduct: "Connect your shop or app, and you can pick what each step counts.",
+  openProducts: "Open Products",
+  unread: "We couldn't read what your shop or app sends just now. Reload the page to try again.",
+  /** An action picked before that isn't on the list now. */
+  gone: (event: string) => `${event} (not sent any more)`,
+} as const;
+
+/** "Biscuits ordered, from Thimble shop". */
+export function actionLine(a: { name: string; source: string }): string {
+  return `${a.name}, from ${a.source}`;
+}
+
+/** A shop or app that is connected and doesn't say what it sends. */
+export function noEventsLine(product: string): string {
+  return `${product} hasn't said what it sends yet. Add its actions, and you can pick what each step counts.`;
+}
+
+/** Two ideas on one action count the same people. */
+export function alsoCountsLine(ideas: readonly string[], action: string): string {
+  const all = ideas.length > 1 ? `${ideas.slice(0, -1).join(", ")} and ${ideas.at(-1)} count` : `${ideas[0]} counts`;
+  return `${all} ${action} too. If they're different products, give each its own action.`;
+}
+
+/** The card that counts the steps. */
+export const PROGRESS_WORDS = {
+  title: "How far people have got",
+  once: "Each person counts once",
+  waitlisted: "Waitlisted",
+  verified: "Verified",
+  invited: "Invited",
+  notCounted: "Not counted",
+  counting: "Counting…",
+  /** More have joined than we look through, so nobody can be told apart. */
+  listUnknown: "More than 10,000 people have joined, so we can't tell who is from your waitlist.",
+  notPicked: "Nobody has picked what this counts yet. An admin can, with Change the lines above.",
+  unread: "We couldn't count this just now. Reload the page to try again.",
+  shopGone: "The shop or app this counted isn't connected any more.",
+} as const;
+
+/** "Biscuits ordered twice or more, from Thimble shop". */
+export function countedLine(a: { name: string; source: string }, times: number): string {
+  return times > 1 ? `${a.name} twice or more, from ${a.source}` : actionLine(a);
+}
+
+/** Why a step has no number, for one shop's or app's own action. */
+export const WHY_LINES = {
+  gone: (a: { source: string }) => `${a.source} isn't connected any more, so this can't be counted.`,
+  test_copy: (a: { source: string }) => `${a.source} is marked as a test copy, so the people in it aren't counted.`,
+  never_sent: (a: { name: string; source: string }) => `${a.source} hasn't sent “${a.name}” yet.`,
+  too_many: (a: { source: string }) => `More than 10,000 people have used ${a.source} since you made this idea. That's more than we can look through, so there's no count.`,
+} as const;
+
+/** "30% of waitlisted". */
+export function shareLine(percent: number, of: string): string {
+  return `${percent}% of ${of}`;
+}
+
+/** How a yes is going: "25 so far: 19 from your waitlist and 6 who found you another way." */
+export function yesSoFar(y: { wanted: number; people: number; fromList: number | null; listOnly: boolean }): string {
+  if (!y.people) return "Nobody yet.";
+  const got = `${num(y.people)} so far`;
+  const reached = y.people >= y.wanted ? " You have your yes." : "";
+  if (y.fromList === null) return `${got}.${reached} ${PROGRESS_WORDS.listUnknown}`;
+  const others = y.people - y.fromList;
+  if (y.listOnly) return `${got}, all people you invited.${reached}`;
+  if (!others) return `${got}, all from your waitlist.${reached}`;
+  if (!y.fromList) return `${got}, all of them people who found you another way.${reached}`;
+  return `${got}: ${num(y.fromList)} from your waitlist and ${num(others)} who found you another way.${reached}`;
+}
+
+/** Under the steps. */
+export function countedFromLine(day: string): string {
+  return `Counted from ${day}, when you made this idea.`;
+}
+
+/** The tiles the steps take the place of, as one line: "12 referrals. Last signup 3h ago." */
+export function referralsLine(referrals: number, last: string | null): string {
+  return `${num(referrals)} ${referrals === 1 ? "referral" : "referrals"}.${last ? ` Last signup ${last}.` : ""}`;
+}

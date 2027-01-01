@@ -82,3 +82,27 @@ it("adds up the answers to its questions once the switch is on, and never shows 
   expect(html).toContain("1 person answered in their own words.");
   expect(html).not.toContain("Anchovies");
 });
+
+it("puts an idea's own steps in place of the tiles, only with its switch on and steps to show (IDEA_SIGNALS_ENABLED)", async () => {
+  for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED", "IDEA_SIGNALS_ENABLED"]) vi.stubEnv(key, "true");
+  const ids = async (offer?: object, over: object = {}) => {
+    db.seed("campaigns", "fern-lane-suppers", { tenantId: "ten_fern_lane", waitlistName: "Fern Lane Suppers", createdAt: "2026-12-29T00:00:00.000Z", archivedAt: null, questions: [], idea: { status: "testing", ...(offer ? { offer } : {}), ...over } });
+    const kinds: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      const el = node as ReactElement<{ children?: unknown; fallback?: unknown; label?: string }> | null;
+      if (!el || typeof el !== "object" || !("props" in el)) return;
+      const type = el.type as { name?: string } | string;
+      kinds.push(typeof type === "string" ? type : (type.name ?? ""));
+      walk(el.props.children);
+    };
+    walk(await OverviewPage({ params }));
+    return { steps: kinds.includes("IdeaSteps"), tiles: kinds.includes("Tile") };
+  };
+  const offer = { run: "service", then: [{ id: "st_aaaaaaaa", label: "Booked a table" }] };
+  expect(await ids(offer)).toEqual({ steps: true, tiles: false });
+  expect(await ids({ run: "service" })).toEqual({ steps: false, tiles: true });
+  expect(await ids(offer, { justAList: true })).toEqual({ steps: false, tiles: true });
+  vi.stubEnv("IDEA_SIGNALS_ENABLED", "");
+  expect(await ids(offer)).toEqual({ steps: false, tiles: true });
+});

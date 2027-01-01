@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireAdminContext } from "@/lib/auth/session";
 import { LaunchSenderWarning } from "@/components/admin/LaunchSenderWarning";
@@ -17,7 +18,10 @@ import { LaunchChecklist } from "@/components/admin/LaunchChecklist";
 import { IdeaCard } from "@/components/admin/ideas/IdeaCard";
 import { readIdeaAudience } from "@/lib/ideas/audience";
 import { addUpAnswers } from "@/lib/ideas/answers";
+import { referralsLine } from "@/lib/ideas/signalWords";
 import { AnswersCard } from "@/components/admin/ideas/AnswersCard";
+import { IdeaSteps, IdeaStepsLoading } from "@/components/admin/ideas/IdeaSteps";
+import { stepChoices } from "@/lib/ideas/stepChoices";
 import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { hasNoApp, offerOf } from "@/lib/ideas/offer";
 import { standInLine } from "@/lib/ideas/words";
@@ -44,8 +48,9 @@ export const dynamic = "force-dynamic";
  * launch that reads its voice chats with AI (or has themes from when it did) shows What people
  * said under the numbers: everyone sees the themes, admins open one to its people. With
  * SITES_PAGES_ENABLED the Page card comes before the tiles: visits, sign-ups and the sign-up rate
- * for 7 or 30 days (`?pageDays=30`). With IDEA_SIGNALS_ENABLED the answers to its sign-up questions
- * come added up under the numbers.
+ * for 7 or 30 days (`?pageDays=30`). With IDEA_SIGNALS_ENABLED an idea with steps of its own shows how
+ * far people have got in place of the tiles, and the answers to its sign-up questions come added up
+ * under the numbers.
  */
 export default async function LaunchOverviewPage({
   params,
@@ -71,12 +76,26 @@ export default async function LaunchOverviewPage({
   // What the idea is (IDEA_OFFER_ENABLED), and what stands in for who it's for until somebody says.
   const says =
     campaign && idea && !idea.justAList && isIdeaOfferEnabled()
-      ? { name: resolveProductName(campaign), standIn: standInLine(await readIdeaAudience(ctx, { strategy: campaign.strategy })) }
+      ? {
+          name: resolveProductName(campaign),
+          standIn: standInLine(await readIdeaAudience(ctx, { strategy: campaign.strategy })),
+          counting: isIdeaSignalsEnabled() && ctx.role === "admin" ? await stepChoices(ctx, campaignId) : null,
+        }
       : null;
   const themes = isVoiceInsightsThemesEnabled() && campaign ? await themesForLaunch(ctx, campaign.id).catch(() => null) : null;
   const showThemes = !!campaign && (themes !== null || (isVoiceInsightsThemesEnabled() && launchReadsWithAi(campaign)));
   // Every answer to one question, together (IDEA_SIGNALS_ENABLED). Nobody's own words: those are on their page in People.
   const answers = campaign?.questions?.length && isIdeaSignalsEnabled() ? addUpAnswers(campaign, joined.signups, offerOf(campaign)?.price) : null;
+  // An idea with steps of its own counts them in place of the tiles (IDEA_SIGNALS_ENABLED).
+  const hasSteps = !!campaign && isIdeaSignalsEnabled() && !!offerOf(campaign)?.then?.length;
+  const tiles = (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <Tile label="Total signups" value={a.totalSignups} hint="verified + unverified" />
+      <Tile label="Verified" value={a.verifiedSignups} />
+      <Tile label="Total referrals" value={a.totalReferrals} />
+      <Tile label="Last signup" value={relative(a.lastSignupAt)} small />
+    </div>
+  );
   const peopleHref = isNavV2Phase3Enabled() && isOneViewEnabled() ? `/admin/crm?launch=${encodeURIComponent(campaignId)}` : null;
   const pageDays = pageDaysOf((await searchParams)?.pageDays);
   const showPage = isSitesPagesEnabled() && !!campaign && !campaign.linkOnly;
@@ -100,12 +119,13 @@ export default async function LaunchOverviewPage({
       ) : null}
       {checklist ? <LaunchChecklist steps={checklist} ideas={isIdeaWordsEnabled()} /> : null}
       {showPage ? <PageCard base={base} days={pageDays} results={pageNumbers} ideaWord={isIdeaWordsEnabled() ? "idea" : "launch"} /> : null}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Tile label="Total signups" value={a.totalSignups} hint="verified + unverified" />
-        <Tile label="Verified" value={a.verifiedSignups} />
-        <Tile label="Total referrals" value={a.totalReferrals} />
-        <Tile label="Last signup" value={relative(a.lastSignupAt)} small />
-      </div>
+      {campaign && hasSteps ? (
+        <Suspense fallback={<IdeaStepsLoading />}>
+          <IdeaSteps ctx={ctx} campaign={campaign} joined={joined} below={referralsLine(a.totalReferrals, a.lastSignupAt ? relative(a.lastSignupAt) : null)} otherwise={tiles} />
+        </Suspense>
+      ) : (
+        tiles
+      )}
 
       {answers ? <AnswersCard answers={answers} capped={joined.truncated} peopleHref={peopleHref} /> : null}
 

@@ -44,12 +44,15 @@ const CONTACT_OPTIONS: RequiredContactDetail[] = ["EMAIL", "PHONE", "BOTH", "EIT
 export function NewLaunchForm({
   hypothesis: withHypothesis = false,
   offer: withOffer = false,
+  counts = false,
   initialName = "",
   workTask = null,
   confirmWhy = null,
 }: {
   hypothesis?: boolean;
   offer?: boolean;
+  /** An idea's steps can count something once it is made (IDEA_SIGNALS_ENABLED). */
+  counts?: boolean;
   initialName?: string;
   workTask?: { ref: number; brandId: string } | null;
   /**
@@ -219,7 +222,7 @@ export function NewLaunchForm({
       {withOffer ? (
         <div className="space-y-3">
           {lines ? (
-            <IdeaLines form={lines} name={name} disabled={locked || reading.reading} reading={reading} onChange={setLines} />
+            <IdeaLines form={lines} name={name} disabled={locked || reading.reading} reading={reading} counting={counts ? "later" : null} onChange={setLines} />
           ) : (
             <WhatAreYouMaking sentence={sentence} onSentence={setSentence} disabled={locked} reading={reading} onByHand={setLines} />
           )}

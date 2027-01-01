@@ -5,6 +5,7 @@ import type { IdeaOffer as Offer } from "@/lib/types/campaign";
 import type { OfferChange } from "@/lib/ideas/offer";
 import { changeOf, EMPTY_FORM, formOf, saysSomething, type OfferForm } from "@/lib/ideas/offerForm";
 import { foundText, OFFER_COPY } from "@/lib/ideas/offerWords";
+import type { StepChoices } from "@/lib/ideas/stepCounts";
 import { isUnchecked } from "@/lib/ideas/wordsKey";
 import { Banner, Button } from "../connect/ui";
 import { IdeaLines, LinesRead, Problem, readyToSave, useReading } from "./IdeaLines";
@@ -27,6 +28,7 @@ export function IdeaOffer({
   name,
   standIn,
   canEdit,
+  counting = null,
   typed: { open, sentence },
   onTyped,
   onSave,
@@ -37,6 +39,8 @@ export function IdeaOffer({
   /** What we use for Who it's for until someone says, as a sentence. */
   standIn: string | null;
   canEdit: boolean;
+  /** What each step can count (IDEA_SIGNALS_ENABLED). Null: off. */
+  counting?: StepChoices | null;
   typed: OfferTyped;
   onTyped: Dispatch<SetStateAction<OfferTyped>>;
   /** Saves the change and gives back the lines as they are now, or null when it didn't save. */
@@ -113,7 +117,7 @@ export function IdeaOffer({
       <div className="space-y-3 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
         <div role="status">{asks.length ? <Banner tone="info">{foundText(asks)}</Banner> : null}</div>
         <Problem>{error}</Problem>
-        <IdeaLines form={open.form} name={name} disabled={working} reading={reading} onChange={setForm} />
+        <IdeaLines form={open.form} name={name} disabled={working} reading={reading} counting={counting} onChange={setForm} />
         <div className="flex gap-2">
           <Button tone="primary" onClick={() => void save()} disabled={working}>
             {busy ? "Saving…" : "Save the lines"}

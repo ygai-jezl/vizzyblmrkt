@@ -10,6 +10,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { numberKey, RESULT_NAME_MAX, type ResultNumber } from "@/lib/types/brandResult";
 import type { DataConnection } from "@/lib/types/dataConnection";
+import type { ProductConnection } from "@/lib/types/productConnection";
 import { dayInWords } from "./say";
 import { OUR_NAME, RESULT_WORDS as W } from "./words";
 
@@ -139,22 +140,28 @@ async function toolChoices(ctx: TenantContext, deps: OptionDeps): Promise<Pick<R
   }
 }
 
+/** What a shop or an app can send that can be counted, by its name and what it is called. Its catalog can name sign-ups and steps too: those reach YouGrow as a person's state, never as an event to count. */
+export function countableEvents(p: Pick<ProductConnection, "catalog">): Map<string, string> {
+  return namedApart(new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e.label?.trim() || e.name])));
+}
+
 async function appChoice(ctx: TenantContext, deps: OptionDeps): Promise<AppChoice | null> {
   if (!isLifecycleEnabled()) return null;
   const live = liveProductConnections(await forTenant(ctx, deps.db).productConnections.find({ limit: 100 }));
   if (!live.length) return { state: "no_product", href: "/admin/products" };
-  const options = live.flatMap((p) => {
-    // Its catalog can name sign-ups and steps too. Those reach YouGrow as a person's state, never as an event to count.
-    const events = new Map((p.catalog?.events ?? []).filter((e) => canSendEvent(e.name)).map((e) => [e.name, e.label?.trim() || e.name] as const));
-    return [...namedApart(events)].map(([event, name]): ResultOption => ({ number: { kind: "event", connectionId: p.id, event }, name, source: p.name }));
-  });
+  const options = live.flatMap((p) => [...countableEvents(p)].map(([event, name]): ResultOption => ({ number: { kind: "event", connectionId: p.id, event }, name, source: p.name })));
   if (options.length) return { state: "ready", options };
   return { state: "no_events", product: live[0]!.name, href: `/admin/products/${encodeURIComponent(live[0]!.id)}` };
 }
 
+/** What the brand's own shops and apps send that can be counted, on its own: an idea's steps count these too (src/lib/ideas/stepChoices.ts). */
+export function appOptions(ctx: TenantContext, deps: OptionDeps = {}): Promise<AppChoice | null> {
+  return appChoice(ctx, deps).catch((err): AppChoice => unread("app events", err));
+}
+
 /** What this brand can pick now. A list that can't be read says so, and never hides the others. */
 export async function resultOptions(ctx: TenantContext, deps: OptionDeps = {}): Promise<ResultOptions> {
-  const [tools, app] = await Promise.all([toolChoices(ctx, deps), appChoice(ctx, deps).catch((err): AppChoice => unread("app events", err))]);
+  const [tools, app] = await Promise.all([toolChoices(ctx, deps), appOptions(ctx, deps)]);
   return { signups: { number: { kind: "signups" }, name: W.signups, source: OUR_NAME }, ...tools, app };
 }
 

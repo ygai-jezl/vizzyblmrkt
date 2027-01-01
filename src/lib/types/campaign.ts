@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ProfileRun } from "./businessProfile";
+import { EVENT_NAME_RE } from "./productConnection";
 
 /**
  * Campaign (a single waitlist). Lives in the root-level `campaigns` collection,
@@ -254,10 +255,25 @@ export const OFFER_LIMITS = {
   claimProof: 300,
 } as const;
 
+/**
+ * What a step counts (IDEA_SIGNALS_ENABLED, Work task 87), always something YouGrow can count itself:
+ * people invited into the app who signed up or became active, or people who did something the brand's
+ * own shop or app tells us about (`connectionId` is a `pcn_` id), once or more, or twice or more.
+ */
+export const StepCountsSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("app"), stage: z.enum(["signedUp", "activated"]) }).strict(),
+  z
+    .object({ kind: z.literal("event"), connectionId: z.string().min(1).max(64), event: z.string().max(80).regex(EVENT_NAME_RE), times: z.union([z.literal(1), z.literal(2)]) })
+    .strict(),
+]);
+export type StepCounts = z.infer<typeof StepCountsSchema>;
+
 /** One step after the waitlist, in the founder's own words: "Ordered". Its id never changes. */
 export const OfferStepSchema = z.object({
   id: z.string(),
   label: z.string().max(OFFER_LIMITS.stepLabel),
+  /** Absent until somebody picks. Read it through `countsOf` (src/lib/ideas/stepCounts.ts). */
+  counts: StepCountsSchema.optional(),
 });
 export type OfferStep = z.infer<typeof OfferStepSchema>;
 
@@ -285,7 +301,12 @@ export const IdeaOfferSchema = z.object({
   price: z.string().max(OFFER_LIMITS.price).nullable().optional(),
   /** What would make it a yes: 30 "people order a box". For the team only, never for the public. */
   yes: z
-    .object({ count: z.number().int().min(1).max(OFFER_LIMITS.yesCount), words: z.string().max(OFFER_LIMITS.yesWords) })
+    .object({
+      count: z.number().int().min(1).max(OFFER_LIMITS.yesCount),
+      words: z.string().max(OFFER_LIMITS.yesWords),
+      /** The step that is the yes, by its id. Absent, or gone since: the first one (`yesStepOf`). */
+      step: z.string().optional(),
+    })
     .nullable()
     .optional(),
   /** What we count after the waitlist, in order. For the team only, never for the public. */

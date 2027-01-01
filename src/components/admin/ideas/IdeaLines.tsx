@@ -7,11 +7,14 @@ import { PROFILE_CHOICES, type ProfileRun } from "@/lib/types/businessProfile";
 import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
 import type { OfferDraft } from "@/lib/ideas/draftOffer";
 import type { OfferChange } from "@/lib/ideas/offer";
-import { changeOf, inName, withClaims, withDraft, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
+import { changeOf, inName, withClaims, withDraft, yesCountOf, yesNeedsNumber, type ClaimForm, type OfferForm } from "@/lib/ideas/offerForm";
 import { OFFER_COPY, OFFER_LINES, readErrorText, startWords, thenLine, yesLine } from "@/lib/ideas/offerWords";
+import { STEP_WORDS } from "@/lib/ideas/signalWords";
+import type { StepChoices } from "@/lib/ideas/stepCounts";
 import { saysAnything, stillSaid, wordsKey } from "@/lib/ideas/wordsKey";
 import { api } from "../connect/api";
 import { Banner, Button, inputClass } from "../connect/ui";
+import { NoActions, StepPicker } from "./StepPicker";
 
 /**
  * An idea's five lines (IDEA_OFFER_ENABLED, Work task 87): the boxes to fill in, with the question about
@@ -80,10 +83,31 @@ function Line({ label, hint, warn, children }: { label: string; hint?: string; w
 /** Only What it is says anything yet, so Vizzy can sort that sentence into the rest. */
 const oneSentence = (form: OfferForm) => !!form.what.trim() && ![form.audience, form.price, form.yesCount, form.yesWords].some((l) => l.trim());
 
-export function IdeaLines({ form, name, disabled = false, reading, onChange }: { form: OfferForm; name: string; disabled?: boolean; reading: ReturnType<typeof useReading>; onChange: (form: OfferForm) => void }) {
+export function IdeaLines({
+  form,
+  name,
+  disabled = false,
+  reading,
+  counting = null,
+  onChange,
+}: {
+  form: OfferForm;
+  name: string;
+  disabled?: boolean;
+  reading: ReturnType<typeof useReading>;
+  /** What each step can count (IDEA_SIGNALS_ENABLED). "later": the idea isn't made yet. Null: off. */
+  counting?: StepChoices | "later" | null;
+  onChange: (form: OfferForm) => void;
+}) {
   const eg = startWords(form.run);
   const set = (patch: Partial<OfferForm>) => onChange({ ...form, ...patch });
-  const setStep = (at: number, label: string) => set({ then: form.then.map((s, i) => (i === at ? { ...s, label } : s)) });
+  const setStep = (at: number, patch: Partial<OfferForm["then"][number]>) => set({ then: form.then.map((s, i) => (i === at ? { ...s, ...patch } : s)) });
+  const choices = counting === "later" ? null : counting;
+  // The first is the yes until somebody picks another. With no yes, or one step, there is nothing to pick.
+  const yesAt = Math.max(0, form.then.findIndex((s) => s.isYes));
+  const picksYes = form.then.length > 1 && yesCountOf(form) !== null;
+  const setYes = (at: number) => set({ then: form.then.map(({ isYes: _was, ...s }, i) => (i === at ? { ...s, isYes: true as const } : s)) });
+  const yesGroup = useId();
   const setClaim = (at: number, claim: Partial<ClaimForm>) => set({ claims: form.claims.map((c, i) => (i === at ? { ...c, ...claim } : c)) });
   const start = () => eg.steps.map((label) => ({ label }));
   // Whatever was pressed to open the lines is gone, so the keyboard goes on from here.
@@ -148,17 +172,22 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
       <fieldset className="space-y-1.5">
         <legend className={labelClass}>{OFFER_LINES.then}</legend>
         {form.then.map((s, i) => (
-          <div key={s.id ?? `new-${i}`} className="flex items-center gap-2">
-            <input aria-label={`Step ${i + 1}`} maxLength={OFFER_LIMITS.stepLabel} value={s.label} placeholder={eg.steps[i] ?? ""} disabled={disabled} onChange={(e) => setStep(i, e.target.value)} className={inputClass} />
-            <button
-              type="button"
-              aria-label={`Remove step ${i + 1}`}
-              disabled={disabled}
-              onClick={() => set({ then: form.then.filter((_, at) => at !== i) })}
-              className="rounded p-1 text-neutral-500 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-            >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
+          <div key={s.id ?? `new-${i}`} className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <input aria-label={`Step ${i + 1}`} maxLength={OFFER_LIMITS.stepLabel} value={s.label} placeholder={eg.steps[i] ?? ""} disabled={disabled} onChange={(e) => setStep(i, { label: e.target.value })} className={inputClass} />
+              <button
+                type="button"
+                aria-label={`Remove step ${i + 1}`}
+                disabled={disabled}
+                onClick={() => set({ then: form.then.filter((_, at) => at !== i) })}
+                className="rounded p-1 text-neutral-500 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            {choices && s.label.trim() ? (
+              <StepPicker step={s} n={i + 1} run={form.run} choices={choices} disabled={disabled} yes={picksYes ? { on: i === yesAt, name: yesGroup, onPick: () => setYes(i) } : null} onCounts={(counts) => setStep(i, { counts })} />
+            ) : null}
           </div>
         ))}
         <div className="flex flex-wrap gap-2">
@@ -173,7 +202,8 @@ export function IdeaLines({ form, name, disabled = false, reading, onChange }: {
             </Button>
           ) : null}
         </div>
-        <span className={hintClass}>{OFFER_COPY.thenHint}</span>
+        {choices && form.then.length ? <NoActions choices={choices} /> : null}
+        <span className={hintClass}>{!counting ? OFFER_COPY.thenHint : counting === "later" ? STEP_WORDS.later : counting.state === "none" ? STEP_WORDS.plain : STEP_WORDS.hint}</span>
       </fieldset>
 
       {form.claims.length ? (

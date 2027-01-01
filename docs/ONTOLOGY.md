@@ -1232,7 +1232,7 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings`, `slide_look`, `slide_checks` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings`, `slide_look`, `slide_checks`, `carousel_write`, `carousel_crops`, `canvas.post_carousel` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -2895,11 +2895,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-170 kinds: 21 learn, 0 fleet only, 27 own, 40 gap and 82 none.
+173 kinds: 21 learn, 0 fleet only, 27 own, 42 gap and 83 none.
 
-219 call sites: 24 learn, 0 fleet only, 37 own, 50 gap and 108 none.
+225 call sites: 24 learn, 0 fleet only, 37 own, 55 gap and 109 none.
 
-Not learning: 158 of 219 call sites, under gap and none lines.
+Not learning: 164 of 225 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3103,6 +3103,13 @@ No line says this yet.
 - `site_write` (AI purpose, Writing idea pages), look again by 2027-06-23. An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.
   - `src/lib/sites/vizzy/change.ts`
   - `src/lib/sites/vizzy/write.ts`
+- `carousel_write` (AI purpose, Writing carousels), look again by 2027-06-23. A person changes the words of a slide where they stand, and nothing keeps what Vizzy wrote beside them, so there is no pair to learn from until the first version is kept.
+  - `src/lib/carousel/vizzy/change.ts`
+  - `src/lib/carousel/vizzy/draft.ts`
+- `carousel_crops` (AI purpose, Choosing what slides show), look again by 2027-06-23. Which part of a screen each slide shows follows one set of rules for every brand, and when a person moves a crop nothing keeps where Vizzy put it, so the next one doesn't learn from it yet.
+  - `src/lib/carousel/vizzy/change.ts`
+  - `src/lib/carousel/vizzy/draft.ts`
+  - `src/lib/carousel/vizzy/screenMap.ts`
 - `canvas.list_draft` (canvas), look again by 2027-06-23. Vizzy's draft of a list's stages and fields is gone once the team saves the list, a few times per brand, and what changes is the list's shape rather than words, so nothing can learn from it yet.
   - `src/lib/canvas/kinds/listDraft.ts`
 - `retro_measure` (rule, Weekly retro measure), look again by 2027-06-23. No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.
@@ -3247,6 +3254,8 @@ No line says this yet.
   - `src/lib/canvas/kinds/listEntries.ts`
 - `canvas.list_entry` (canvas). A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste.
   - `src/lib/canvas/kinds/listEntry.ts`
+- `canvas.post_carousel` (canvas). The carousel only gathers slides, and their words and what they show each say how they learn, under Writing carousels and Choosing what slides show.
+  - `src/lib/canvas/kinds/postCarousel.ts`
 - `ab_split` (rule, Email test split). The split between versions has to stay a fair, stable coin toss per person, or the test can no longer say which email did better.
   - `src/lib/journey/allocation.ts`
 - `journey_next_step` (rule, Journey next step). The next step is the path a person drew on the journey, and the walk follows it rather than picking a branch of its own.

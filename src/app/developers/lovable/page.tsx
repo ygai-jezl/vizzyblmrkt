@@ -17,18 +17,19 @@ import { LOVABLE_FILES, LOVABLE_MOVED_TITLE, LOVABLE_NEWER_PACKAGE, LOVABLE_SECR
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
-import { SIGN_IN_RESOURCES } from "@/lib/oauth/resources";
-import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
 import { LOVABLE_PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { TAG_NAME } from "@/lib/types/pageTag";
+import { connectUrlsFor } from "@/lib/work/keys/screen";
+import { connectLines } from "@/lib/work/keys/screenWords";
 
 /**
  * /developers/lovable (LOVABLE_CONNECT_ENABLED, Work task 85): how a Lovable app sends its users to
  * YouGrow from its own server code, on either of Lovable's stacks. The code comes from lovableCode.ts,
  * the same code the prompt for Lovable's AI gives, so the two never drift. Served and listed in llms.txt
- * only while the switch is on. With LOVABLE_MCP_ENABLED, how Lovable's AI signs in to YouGrow too.
+ * only while the switch is on. With LOVABLE_MCP_ENABLED, the key and the settings Lovable's AI
+ * calls YouGrow with too, as Work keys shows them.
  */
 export default function LovableDocs() {
   if (!isLovableConnectEnabled()) notFound();
@@ -36,6 +37,7 @@ export default function LovableDocs() {
   const waitlist = isSitesPanelEnabled();
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
   const tagAddresses = waitlist && isSitesTagVerifyEnabled();
+  const ai = isBuilderAiOn("lovable") ? connectLines("lovable", connectUrlsFor(origin, true)) : null;
   // The part and its types, as get_page_kit gives them for React: React keeps key for itself, so the part takes page-key.
   const [, part, types] = kitFiles("react", { script: `${origin}/sites.js`, pageKey: "ygp_...", lookCss: null });
   const head = { script: `${origin}/sites.js`, ...(tagAddresses ? { tag: { name: TAG_NAME, content: "…" } } : {}) };
@@ -272,19 +274,18 @@ export default function LovableDocs() {
         </>
       ) : null}
 
-      {isBuilderAiOn("lovable") ? (
+      {ai ? (
         <>
           <H2 id="lovable-ai">Let Lovable&apos;s AI call YouGrow</H2>
           <P>
-            Once the app is connected, Lovable&apos;s AI can call YouGrow itself. It signs in as you, so there&apos;s no key to copy, and it
-            never gets the app&apos;s secret. In Lovable, open <strong>Connectors</strong>, press <strong>Add custom</strong>, then choose{" "}
-            <strong>MCP server</strong>. Give it this address, keep <strong>OAuth</strong>, then press <strong>Add &amp; authorize</strong>:
+            Once the app is connected, Lovable&apos;s AI can call YouGrow itself, with a key of its own: not the app secret, which only
+            the app holds. In YouGrow, a Lovable product&apos;s <strong>Integration guide</strong> makes one, under{" "}
+            <strong>{LOVABLE_WORDS.panel.ai!.title}</strong>: it opens Sites and Products for that brand, and nothing in Work.
           </P>
-          <Code title="Server URL">{`${origin}${SIGN_IN_RESOURCES.sites.path}`}</Code>
-          <P>
-            YouGrow opens for you to sign in. Pick the brand, make sure <strong>{ALLOW_WORDS.products}</strong> is ticked and press{" "}
-            <strong>{ALLOW_WORDS.allow}</strong>. The AI then has these, among others:
-          </P>
+          <P>{ai.intro}</P>
+          <Code title="In Lovable">{ai.lines.join("\n")}</Code>
+          <P>{ai.note}</P>
+          <P>The AI then has these, among others:</P>
           <UL>
             <li>
               <C>get_connect_kit</C>: the product&apos;s key id, the name of the secret, the server code to write and the whole prompt.{" "}
@@ -297,12 +298,12 @@ export default function LovableDocs() {
             <li>
               <C>propose_catalog</C>: the app&apos;s getting started steps and facts, for a person to review on the product&apos;s{" "}
               <strong>Learn from repo</strong> tab. Nothing changes until they add what they keep. Then <C>get_connect_kit</C>&apos;s prompt
-              has them, for the app to send. It takes an admin who picked <strong>{ALLOW_WORDS.readWrite}</strong>.
+              has them, for the app to send. It takes an admin&apos;s key that writes back.
             </li>
             {waitlist ? (
               <li>
                 <C>get_page_kit</C> with <C>stack</C> set to <C>lovable</C>: the waitlist files above, with the launch&apos;s page key. It
-                takes <strong>{ALLOW_WORDS.readWrite}</strong> too.
+                takes a key that writes back too.
               </li>
             ) : null}
           </UL>

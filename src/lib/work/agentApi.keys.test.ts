@@ -12,6 +12,7 @@ import { WORK_SUGGEST_ACTION } from "./suggestion";
 import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
+import { storedConnection } from "./testing/keys";
 import { makeWorld, PEOPLE, T0, type World } from "./testing/world";
 import type { WorkTask } from "./types";
 
@@ -179,6 +180,14 @@ describe("get_work with Work keys on", () => {
     const b = await body({});
     expect(b.dismissedLately).toEqual([]);
     expect(b.codingAgentsWaiting).toEqual([]);
+  });
+
+  it("leaves out a connection Lovable made by signing in, which has ended, as Work keys does", async () => {
+    for (const mark of [{}, { builder: "lovable" }]) {
+      await storedConnection(w.control, NINA, LUMEN_US, "work", { key: { name: "Lovable", signIn: { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev", ...mark } } });
+    }
+    await storedConnection(w.control, NINA, LUMEN_US, "work", { key: { name: "Example Editor" } });
+    expect((await body({})).yourKeys.map((k: { name: string }) => k.name)).toEqual(["Example Editor"]);
   });
 
   it("gives none of it while Work keys are off", async () => {

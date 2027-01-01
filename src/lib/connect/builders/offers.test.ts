@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { base44AiFor } from "@/lib/connect/base44Ai";
+import { builderAis } from "./ai";
 import { builderOffers } from "./offers";
 
 // What Connect a product offers for each app builder (Work tasks 34 and 85).
@@ -33,10 +33,26 @@ describe("what Connect a product offers", () => {
     expect(builderOffers(asked).map((o) => o.guideUrl)).toEqual([null, null, null]);
   });
 
-  it("offers a key for its AI to Base44 alone, and only while that is on", () => {
-    expect(builderOffers(asked).map((o) => o.ai)).toEqual([null, null, null]);
-    for (const name of ["BASE44_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_KEYS_ENABLED", "WORK_ENABLED"]) vi.stubEnv(name, "true");
-    expect(base44AiFor(asked)).not.toBeNull();
-    expect(builderOffers(asked).map((o) => o.ai)).toEqual([base44AiFor(asked), null, null]);
+  it("offers a key for a builder's AI only while that builder's own switch is on", () => {
+    const ais = () => builderOffers(asked).map((o) => Boolean(o.ai));
+    expect(ais()).toEqual([false, false, false]);
+    for (const name of ["SITES_MCP_ENABLED", "WORK_KEYS_ENABLED", "WORK_ENABLED"]) vi.stubEnv(name, "true");
+    expect(ais()).toEqual([false, false, false]);
+    expect(builderAis(asked)).toEqual({});
+    vi.stubEnv("BASE44_MCP_ENABLED", "true");
+    expect(ais()).toEqual([true, false, false]);
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
+    expect(ais()).toEqual([true, true, false]);
+    vi.stubEnv("BASE44_MCP_ENABLED", "");
+    expect(ais()).toEqual([false, true, false]);
+    expect(Object.keys(builderAis(asked))).toEqual(["lovable"]);
+  });
+
+  it("gives this copy's own address for the settings, however the page was opened", () => {
+    for (const name of ["SITES_MCP_ENABLED", "WORK_KEYS_ENABLED", "WORK_ENABLED", "LOVABLE_MCP_ENABLED"]) vi.stubEnv(name, "true");
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
+    expect(builderAis(asked).lovable!.urls.mcp).toBe("https://app.example.com/api/mcp/work");
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://grow.example.com");
+    expect(builderAis(asked).lovable!.urls.mcp).toBe("https://grow.example.com/api/mcp/work");
   });
 });

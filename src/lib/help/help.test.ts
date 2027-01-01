@@ -134,7 +134,7 @@ import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/sug
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "@/lib/work/keys/http";
 import { AGENT_WAITING_MAX, KEY_LIST_LIMIT, KEY_LIST_MAX, KEY_LIST_ORG_LIMIT, KEY_WRITE_LIMIT, PLAN_PART_CHARS } from "@/lib/work/keyTools";
 import { connectLines, keyExpiryWords, workKeyUrls } from "@/lib/work/keys/screenWords";
-import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
+import { isBuilderKeyApp, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { agentWaitingExpiryLine, KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
@@ -366,7 +366,7 @@ vi.hoisted(() => {
   process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
-  // Lovable's AI signs in: its section on Grow your Lovable app, and its lines on Work keys and Connect an AI app (Work task 85).
+  // Lovable's AI has a key of its own: its section on Grow your Lovable app, and its lines on Work keys and Connect an AI app (Work task 85).
   process.env.LOVABLE_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
@@ -3594,10 +3594,10 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    // Antigravity's lines are on Build your page in Antigravity, and Base44's settings on Grow your
-    // Base44 app: Work keys links to each (slice 4, Work task 34). VS Code's show only while
-    // SITES_MORE_EDITORS_ENABLED is on (website builder 8).
-    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity" && a !== "base44" && a !== "vscode")) {
+    // Antigravity's lines are on Build your page in Antigravity, and an app builder's settings on that
+    // builder's own page: Work keys links to each (slice 4, Work tasks 34 and 85). VS Code's show only
+    // while SITES_MORE_EDITORS_ENABLED is on (website builder 8).
+    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity" && !isBuilderKeyApp(a) && a !== "vscode")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);
       expect(text, app).toContain(l.lines.join("\n"));

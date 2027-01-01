@@ -3,13 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { BETA_LABEL } from "@/components/admin/connectors/words";
 import { BUILDERS } from "@/lib/connect/builders";
+import type { BuilderAi } from "@/lib/connect/builders/ai";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
-import GrowYourLovableAppHelp from "@/components/help/pages/grow-your-lovable-app";
 import type { PublicConnection } from "./api";
+import { BuilderAiKey, builderKeyName, builderKeyRequest } from "./BuilderAiKey";
 import { BuilderConnection } from "./BuilderConnection";
 import { BuilderStatus } from "./BuilderStatus";
 import { BuilderSecretStep, BuilderSteps, BuilderWhatsNext, MASKED_SECRET } from "./BuilderSteps";
@@ -143,8 +144,12 @@ describe("Connect your Lovable app", () => {
     expect(wrong).toContain(`${C.publish.copyAgain} ${C.secret.makeNew}`);
   });
 
-  it("offers no second way in here: Lovable's AI signs in from the product's own panel", () => {
-    expect(renderToStaticMarkup(createElement(BuilderWhatsNext, { builder: LOVABLE, connectionId: "con_1" }))).toBe("");
+  it("offers Lovable's AI a key of its own once the app is connected, on the product's guide and never beside the app secret", () => {
+    const steps = text(renderToStaticMarkup(createElement(BuilderSteps, { ...STEPS, aiOffered: true })));
+    for (const later of [C.next.ai, LOVABLE_WORDS.ai.keyTitle]) expect(steps).not.toContain(later);
+    const next = renderToStaticMarkup(createElement(BuilderWhatsNext, { builder: LOVABLE, connectionId: "con 1" }));
+    expect(text(next)).toContain(`${C.next.ai} ${C.next.optional} ${C.next.aiBody} ${C.next.setUp}`);
+    expect(next).toContain('href="/admin/products/con%201?tab=guide#lovable-ai"');
   });
 });
 
@@ -158,41 +163,68 @@ describe("a connected Lovable product", () => {
     expect(text(renderToStaticMarkup(createElement(BuilderConnection, { builder: LOVABLE, connection: conn("lovable"), canEdit: false })))).not.toContain(P.secret.makeNew);
   });
 
-  it("gives the one address Lovable's AI signs in at, only when it has one, and never for a revoked product", () => {
-    const at = "https://app.example.test/api/mcp/sites";
-    const panel = (over: { status?: PublicConnection["status"]; signInAt?: string | null; canEdit?: boolean } = {}) =>
-      renderToStaticMarkup(
-        createElement(BuilderConnection, {
-          builder: LOVABLE,
-          connection: conn("lovable", over.status ? { status: over.status } : {}),
-          canEdit: over.canEdit ?? true,
-          signInAt: over.signInAt === undefined ? at : over.signInAt,
-        }),
-      );
-    // A member may add it too: what it may do there follows their own role.
+  const URLS = { mcp: "https://app.example.test/api/mcp/work", rest: "https://app.example.test/api/v2/work", plugin: "https://app.example.test/plugin" };
+  const LOCAL = { mcp: "http://localhost:3002/api/mcp/work", rest: "http://localhost:3002/api/v2/work" };
+  const panel = (over: { status?: PublicConnection["status"]; ai?: BuilderAi | null; canEdit?: boolean } = {}) =>
+    renderToStaticMarkup(
+      createElement(BuilderConnection, {
+        builder: LOVABLE,
+        connection: conn("lovable", over.status ? { status: over.status } : {}),
+        canEdit: over.canEdit ?? true,
+        ai: over.ai === undefined ? { urls: URLS } : over.ai,
+      }),
+    );
+
+  it("has two secrets while a key can be made for Lovable's AI, and one while it can't", () => {
+    // A member may make one too: what it may do follows their own role.
     for (const canEdit of [true, false]) {
-      expect(text(panel({ canEdit }))).toContain(`${P.signIn.title} ${P.signIn.body} ${P.signIn.address} ${at} Copy ${P.signIn.where} ${P.signIn.steps}`);
+      const html = panel({ canEdit });
+      expect(text(html)).toContain(`${P.title} ${P.ai.lead} ${BETA_LABEL}`);
+      expect(text(html)).toContain(`${P.ai.title} ${P.ai.body} ${P.ai.where} ${P.ai.note} ${P.ai.setUp}`);
+      // Its steps wait under the anchor What's next links to, closed until Set it up.
+      const at = html.indexOf('id="lovable-ai"');
+      expect(html.slice(html.lastIndexOf("<div", at), at + 40)).toContain('hidden=""');
+      expect(text(html.slice(at))).toContain(LOVABLE_WORDS.ai.keyTitle);
     }
-    // Who it can propose for, and that a person decides.
-    expect(P.signIn.body).toMatch(/If you're an admin on a plan that lets apps make changes, it can also propose .+, for you to review\.$/);
-    // Its steps, and what to ask Lovable's AI, are one press away, at a section the help page has.
-    expect(panel()).toContain('href="/help/grow-your-lovable-app#lovable-ai"');
-    const help = renderToStaticMarkup(GrowYourLovableAppHelp({ builders: { lovableAi: true } }));
-    expect(help).toContain('id="lovable-ai"');
-    // A copy that runs only on this computer is out of Lovable's reach, and says so.
-    const local = text(panel({ signInAt: "http://localhost:3002/api/mcp/sites" }));
-    expect(local).toContain(`http://localhost:3002/api/mcp/sites Copy ${P.signIn.local}`);
-    expect(local).not.toContain(P.signIn.where);
     // Paused, the connection can still be checked and its steps proposed.
-    expect(panel({ status: "paused" })).toContain(at);
-    for (const without of [panel({ signInAt: null }), panel({ status: "revoked" })]) {
-      expect(without).not.toContain(at);
-      expect(text(without)).not.toContain(P.signIn.title);
+    expect(text(panel({ status: "paused" }))).toContain(P.ai.setUp);
+    // Its tools read no revoked product, so there is nothing a key could do for one.
+    for (const without of [panel({ ai: null }), panel({ status: "revoked" })]) {
+      for (const gone of [P.ai.title, P.ai.lead, LOVABLE_WORDS.ai.keyTitle]) expect(text(without)).not.toContain(gone);
+      expect(text(without)).toContain(`${P.title} ${P.lead}`);
       expect(text(without)).toContain(P.secret.title);
     }
-    // An address given for a builder whose AI calls with a key shows nothing.
-    const base44 = renderToStaticMarkup(createElement(BuilderConnection, { builder: BUILDERS.base44, connection: conn("base44"), canEdit: true, signInAt: at }));
-    expect(base44).not.toContain(at);
+  });
+
+  it("makes no key on a copy that runs only on this computer, and says why", () => {
+    const html = panel({ ai: { urls: LOCAL } });
+    expect(text(html)).toContain(`${P.ai.title} ${P.ai.body} ${P.ai.local}`);
+    expect(text(html)).toContain(`${P.title} ${P.lead} ${BETA_LABEL}`);
+    for (const gone of [P.ai.lead, P.ai.setUp, P.ai.note, LOVABLE_WORDS.ai.keyTitle, LOVABLE_WORDS.ai.makeKey]) expect(text(html)).not.toContain(gone);
+    // Base44's panel has no such line, and is as it was there.
+    const base44 = renderToStaticMarkup(createElement(BuilderConnection, { builder: BUILDERS.base44, connection: conn("base44"), canEdit: true, ai: { urls: LOCAL } }));
+    expect(text(base44)).toContain(BUILDERS.base44.words.panel.ai!.setUp);
+  });
+
+  it("has steps that say who the key is for, who can use it and who can propose, and wait for the key before the settings", () => {
+    const W = LOVABLE_WORDS.ai;
+    expect(builderKeyRequest("lovable", W, "Fernhill Plant Care")).toEqual({
+      name: "Lovable, from Fernhill Plant Care",
+      app: "lovable",
+      access: "read_write",
+      expiresInDays: 90,
+      sessions: false,
+      transcripts: false,
+      permissions: ["sites", "products"],
+    });
+    expect(builderKeyName(W, "x".repeat(80))).toHaveLength(60);
+    const html = text(renderToStaticMarkup(createElement(BuilderAiKey, { app: "lovable", words: W, ai: { urls: URLS }, productName: "Fernhill", afterSignIn: "/admin/products/pcn_1?tab=guide#lovable-ai" })));
+    const at = [W.intro, W.keyTitle, W.keyText, W.makeKey, W.addTitle, W.addWait, W.askTitle, W.prompt, W.askText].map((w) => html.indexOf(w));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).not.toContain("/api/mcp/sites");
+    expect(W.intro).toMatch(/If you're an admin on a plan that lets keys write back, it can also propose .+, for you to review on Learn from repo\.$/);
+    expect(JSON.stringify(W)).not.toMatch(/Base44/);
   });
 
   it("shows its logo beside its panel only when told to, so Base44's panel is as it was with only Base44 on", () => {

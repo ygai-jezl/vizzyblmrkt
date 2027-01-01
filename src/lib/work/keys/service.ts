@@ -13,7 +13,8 @@ import {
 } from "@/lib/tenant";
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { isClosedConnection } from "@/lib/connect/builders/signIn";
+import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { teamMembersNow } from "@/lib/team/names";
@@ -28,6 +29,7 @@ import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   defaultPermissions,
+  isBuilderKeyApp,
   isExpiringWorkKey,
   isLiveWorkKey,
   isSignInConnection,
@@ -47,6 +49,7 @@ import {
   WORK_KEY_REVOKE_LABEL,
   WORK_KEY_REVOKE_WHY,
   WorkKeyNameSchema,
+  type BuilderOff,
   type WorkKey,
   type WorkKeyAccess,
   type WorkKeyApp,
@@ -201,6 +204,8 @@ export interface WorkKeysPage {
   sites: boolean;
   /** Keys may be made for Base44, and open Products (BASE44_MCP_ENABLED). */
   base44: boolean;
+  /** Keys may be made for Lovable, and open Products (LOVABLE_MCP_ENABLED). */
+  lovable: boolean;
   /** Keys may be made for VS Code, and the lines set up the YouGrow plugin in each editor (SITES_MORE_EDITORS_ENABLED). */
   moreEditors: boolean;
 }
@@ -322,10 +327,11 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
 
 /**
  * Keys and connected apps apart (website builder 9). A connection shows only while it works: once
- * disconnected or past its year it is gone, as the app has to sign in again anyway.
+ * disconnected or past its year it is gone, as the app has to sign in again anyway, and so is one from
+ * an app builder YouGrow takes no sign in from any more, which can do nothing.
  */
 function splitConnections(keys: readonly WorkKey[], now: Date): { keys: WorkKey[]; apps: WorkKey[] } {
-  return { keys: keys.filter((k) => !isSignInConnection(k)), apps: keys.filter((k) => isSignInConnection(k) && isLiveWorkKey(k, now)) };
+  return { keys: keys.filter((k) => !isSignInConnection(k)), apps: keys.filter((k) => isSignInConnection(k) && isLiveWorkKey(k, now) && !isClosedConnection(k)) };
 }
 
 /** The keys page: the person's own keys in this organisation, then everyone else's they may see. */
@@ -377,6 +383,7 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
     learnsRules: isWorkSessionLearningEnabled(),
     sites: isSitesMcpEnabled(),
     base44: isBase44McpEnabled(),
+    lovable: isLovableMcpEnabled(),
     moreEditors: isSitesMoreEditorsEnabled(),
   });
 }
@@ -392,27 +399,30 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
 
 /**
  * What a new key opens: what was ticked, of what its app may open (permissionsAllowed), else its
- * app's default: Sites alone for Antigravity, Sites and Products for Base44, Work for the rest. A
- * Base44 key always opens Sites, the only server its tools are on. Refused when it ticks nothing its
- * app may open ("opens_not_for_app"), when it asks for Sites, or is for Antigravity, while
- * SITES_MCP_ENABLED is off ("sites_off"), or is for Base44 or asks for Products while
- * BASE44_MCP_ENABLED is off ("base44_off"), or is for VS Code while SITES_MORE_EDITORS_ENABLED is off
- * ("vscode_off").
+ * app's default: Sites alone for Antigravity, Sites and Products for an app builder's AI, Work for the
+ * rest. An app builder's key always opens Sites, the only server its tools are on. Refused when it
+ * ticks nothing its app may open ("opens_not_for_app"), when it asks for Sites, or is for Antigravity,
+ * while SITES_MCP_ENABLED is off ("sites_off"), when it is for an app builder whose AI is off
+ * ("base44_off" or "lovable_off"; no other key may ask for Products), or is for VS Code while
+ * SITES_MORE_EDITORS_ENABLED is off ("vscode_off").
  */
 export function permissionsToMake(
   input: Pick<MakeWorkKeyBody, "app" | "permissions">,
   sitesOn: boolean,
   base44On = false,
   moreEditorsOn = false,
-): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" | "vscode_off" | "opens_not_for_app" } {
+  lovableOn = false,
+): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | BuilderOff | "vscode_off" | "opens_not_for_app" } {
   if (!moreEditorsOn && input.app === "vscode") return { ok: false, why: "vscode_off" };
   const allowed = permissionsAllowed(input.app);
   let asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => allowed.includes(p) && input.permissions!.includes(p)) : defaultPermissions(input.app);
   // Ticks none of what its app may open, such as Products on a Cursor key: said plainly, never a key that opens nothing.
   if (!asked.length) return { ok: false, why: "opens_not_for_app" };
-  if (input.app === "base44" && !asked.includes("sites")) asked = ["sites", ...asked];
-  if (!sitesOn && (input.app === "antigravity" || input.app === "base44" || asked.includes("sites"))) return { ok: false, why: "sites_off" };
-  if (!base44On && (input.app === "base44" || asked.includes("products"))) return { ok: false, why: "base44_off" };
+  const builder = isBuilderKeyApp(input.app);
+  if (builder && !asked.includes("sites")) asked = ["sites", ...asked];
+  if (!sitesOn && (input.app === "antigravity" || builder || asked.includes("sites"))) return { ok: false, why: "sites_off" };
+  if (!base44On && input.app === "base44") return { ok: false, why: "base44_off" };
+  if (!lovableOn && input.app === "lovable") return { ok: false, why: "lovable_off" };
   return { ok: true, permissions: asked };
 }
 
@@ -425,7 +435,7 @@ export function permissionsToMake(
 export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps: WorkKeyDeps = {}): Promise<WorkKeyResult<{ key: string; record: WorkKeyView }>> {
   const now = nowOf(deps);
   const sitesOn = isSitesMcpEnabled();
-  const opens = permissionsToMake(input, sitesOn, isBase44McpEnabled(), isSitesMoreEditorsEnabled());
+  const opens = permissionsToMake(input, sitesOn, isBase44McpEnabled(), isSitesMoreEditorsEnabled(), isLovableMcpEnabled());
   if (!opens.ok) return refuse(opens.why);
   const permissions = opens.permissions;
   const signed = await (deps.signedInAt ?? sessionSignedInAt)();

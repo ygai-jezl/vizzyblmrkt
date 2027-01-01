@@ -1,3 +1,4 @@
+import { builderKeyOff } from "@/lib/connect/builders/on";
 import { readRequestBytesCapped } from "@/lib/http/readBody";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { lookOriginFrom } from "@/lib/looks/view";
@@ -67,6 +68,8 @@ async function letIn(req: Request, now: Date, deps: UploadDeps): Promise<{ ok: t
   // The key's own brand, read now, must be the pass's: the context below is the key's, as on a call.
   if (!auth.ok || auth.brand.id !== tenantId) return no(say(401, "key_stopped", W.keyStopped));
   const { ctx, brand, key } = auth;
+  // Turning an app builder's AI off stops all its keys at once, and the passes they were given.
+  if (builderKeyOff(key)) return no(say(401, "key_stopped", W.keyStopped));
   // Signing out of the editor ends a sign in's tokens but keeps its connection: the pass ends with them.
   if (signInEnding(key, "sites") > ending) return no(say(401, "key_stopped", W.keyStopped));
   if (!tenantMayHost(brand)) return no(say(403, "not_allowed", W.notAllowed));

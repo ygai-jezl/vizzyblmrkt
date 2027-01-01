@@ -36,6 +36,7 @@ export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
   script: "A script",
   antigravity: "Antigravity",
   base44: "Base44",
+  lovable: "Lovable",
 };
 
 /**
@@ -54,9 +55,9 @@ export function workKeyAppLabel(app: WorkKeyApp, moreEditors: boolean): string {
  * What a key opens (website builder slice 4): Work (tasks, plans, logs and coding sessions, through
  * Work's MCP server and REST reads) and Sites (YouGrow's tools for building a page in a person's own
  * AI editor, at /api/mcp/sites). A key made before permissions holds none and opens Work only.
- * Products (Work task 34, BASE44_MCP_ENABLED) adds the Sites server's tools that read the brand's
- * product connections and propose their catalog. Only an app builder's AI opens it: a key made for
- * Base44, or a connection Lovable signed in for (Work task 85, LOVABLE_MCP_ENABLED).
+ * Products (Work tasks 34 and 85) adds the Sites server's tools that read the brand's product
+ * connections and propose their catalog. Only an app builder's AI opens it, with a key made for that
+ * builder (BUILDER_KEY_APPS).
  */
 export const WORK_KEY_PERMISSIONS = ["work", "sites", "products"] as const;
 export type WorkKeyPermission = (typeof WORK_KEY_PERMISSIONS)[number];
@@ -68,14 +69,29 @@ export const WORK_KEY_PERMISSION_LABEL: Record<WorkKeyPermission, string> = {
 };
 
 /**
- * What each app's key may open, and opens until the person changes it. A Base44 key is for the AI
- * inside a Base44 app, so it opens the Sites server and never Work; Products only on a Base44 key.
+ * The app builders a key can be made for, by the builder's own id: Base44 (Work task 34) and Lovable
+ * (Work task 85), each while its AI's switch is on.
+ */
+export const BUILDER_KEY_APPS = ["base44", "lovable"] as const satisfies readonly WorkKeyApp[];
+export type BuilderKeyApp = (typeof BUILDER_KEY_APPS)[number];
+/** Why an app builder's key can't be made, or has no tools: YouGrow doesn't work inside that builder's AI on this copy. */
+export type BuilderOff = `${BuilderKeyApp}_off`;
+
+/** Whether a key for this app is for an app builder's AI, and not for a person's own editor or script. */
+export function isBuilderKeyApp(app: string): app is BuilderKeyApp {
+  return (BUILDER_KEY_APPS as readonly string[]).includes(app);
+}
+
+/**
+ * What each app's key may open, and opens until the person changes it. An app builder's key is for the
+ * AI that builds the brand's app there, so it opens the Sites server and never Work; Products only on
+ * such a key.
  */
 export function permissionsAllowed(app: WorkKeyApp): readonly WorkKeyPermission[] {
-  return app === "base44" ? ["sites", "products"] : ["work", "sites"];
+  return isBuilderKeyApp(app) ? ["sites", "products"] : ["work", "sites"];
 }
 export function defaultPermissions(app: WorkKeyApp): WorkKeyPermission[] {
-  if (app === "base44") return ["sites", "products"];
+  if (isBuilderKeyApp(app)) return ["sites", "products"];
   return app === "antigravity" ? ["sites"] : ["work"];
 }
 
@@ -248,9 +264,8 @@ export const WorkKeySchema = z.object({
       /** Where YouGrow sends its person back: a host, or "localhost" for this computer. */
       back: z.string().min(1).max(253),
       /**
-       * The app builder whose AI signed in (Work task 85, builderSigningIn). Set once, when the connection
-       * is made, and only that AI's next sign in ever joins it, so every token it has went to that
-       * builder. Missing for any other app.
+       * The app builder whose AI signed in, on connections made before its AI took a key instead (Work
+       * task 85). Nothing writes it now and nothing goes by it: those connections have ended.
        */
       builder: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
       /**

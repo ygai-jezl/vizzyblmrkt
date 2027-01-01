@@ -4,7 +4,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpLlmsTxt } from "@/lib/help/agentFiles";
 import { helpPage, isHelpPageShown } from "@/lib/help/pages";
-import { ALLOW_WORDS, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_WORDS, LOVABLE_KEY_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
 import ConnectAnAiAppHelp from "./connect-an-ai-app";
 
@@ -64,10 +64,10 @@ describe("Connect Claude, ChatGPT or another AI app", () => {
     expect(text).toContain(`"${PAGE_REFUSAL_TITLE}"`);
   });
 
-  it("explains a refused builder's sign in only while that builder's AI is off", () => {
+  it("explains Lovable's refused sign in as its page does: make a key while one can be made, and nothing to do while none can", () => {
     const text = (lovableAi: boolean) => md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true, builders: { lovableAi } }));
-    expect(text(false)).toContain(PAGE_REFUSALS.builder_off);
-    expect(text(true)).not.toContain(PAGE_REFUSALS.builder_off);
+    const said = (lovableAi: boolean) => [PAGE_REFUSALS.builder_off, PAGE_REFUSALS.lovable_key, LOVABLE_KEY_NEXT, "connects with a key instead"].map((line) => text(lovableAi).includes(line));
+    expect([said(false), said(true)]).toEqual([[true, false, false, false], [false, true, true, true]]);
   });
 
   it("names only Work while Sites' tools are off, as the Connected apps box does", () => {

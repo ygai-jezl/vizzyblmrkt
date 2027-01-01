@@ -1,5 +1,5 @@
 import type { BuilderWords } from "./builders/types";
-import { SECRET_ROW_WORDS } from "./builders/words";
+import { AI_KEY_WORDS, SECRET_ROW_WORDS } from "./builders/words";
 import { LOVABLE_SECRET } from "./lovableNames";
 
 /** Lovable's Secrets has no edit button: its Add secret with the same name replaces the value (seen 31 Dec 2026). */
@@ -53,7 +53,32 @@ export const LOVABLE_WORDS = {
       "Your app sends the key id with its secret on every call, so YouGrow knows which product the call is for. The prompt already has the key id and address: you need these only if you set up the app by hand.",
     keyId: "Key id",
     address: "Address",
+    next: {
+      title: "What's next",
+      ai: "Let Lovable's AI propose your app's steps",
+      optional: "Optional",
+      aiBody: "A second key, for Lovable's AI, not your app.",
+      setUp: "Set it up",
+    },
     done: "Done",
+  },
+
+  /**
+   * Lovable's AI (LOVABLE_MCP_ENABLED): a key of its own, made in the product's Lovable panel. Lovable
+   * keeps the connection to the person who added it, and can't change its key (seen 1 Jan 2027).
+   */
+  ai: {
+    ...AI_KEY_WORDS,
+    keyName: "Lovable",
+    intro:
+      "With a key of its own, Lovable's AI can check that your app's sign ups arrive. If you're an admin on a plan that lets keys write back, it can also propose your app's getting started steps and facts, for you to review on Learn from repo.",
+    keyTitle: "Make a key for Lovable's AI",
+    keyText: "It opens this whole brand, never Work. In Lovable, only you can use it.",
+    shownOnce: "Copy it now: YouGrow shows it once. Paste it only into Lovable's Connectors, never into the chat or your app's code.",
+    addTitle: "Add YouGrow in Lovable",
+    askTitle: "Ask Lovable's AI",
+    prompt: "Use YouGrow to look at my app and propose its getting started steps and facts, for me to review in YouGrow.",
+    askText: "Lovable's AI sends what it proposes to YouGrow. Nothing changes until you review it on Learn from repo and add it to the catalog.",
   },
 
   panel: {
@@ -71,14 +96,15 @@ export const LOVABLE_WORDS = {
       oldWorks: "The old one keeps working for 24 hours.",
       shownOnce: `Copy it now: YouGrow shows it once. ${SAVE_OVER} Then publish.`,
     },
-    /** Lovable's AI (LOVABLE_MCP_ENABLED), which signs in to YouGrow. */
-    signIn: {
-      title: "Lovable's AI",
-      body: "It can check that your app's sign ups arrive. If you're an admin on a plan that lets apps make changes, it can also propose your app's getting started steps, for you to review.",
-      address: "Address",
-      where: "Add it in Lovable's Connectors. There's no key to copy: Lovable sends you here to sign in and press Allow.",
+    ai: {
+      title: "Lovable's AI key",
+      body: "A second key, for Lovable's AI, not your app. With it Lovable's AI can check that your app's sign ups arrive, and propose your app's steps if you're an admin on a plan that lets keys write back.",
+      where: "In Lovable: Connectors, as a bearer token",
+      note: "Opens Sites and Products for this brand, with your role. Lasts 90 days. Listed on Work keys.",
+      setUp: "Set it up",
+      hide: "Hide the steps",
+      lead: "Two secrets. Each goes in one place in Lovable.",
       local: "Lovable reaches YouGrow over the internet, so it can't use this copy, which runs only on your computer.",
-      steps: "The steps, and what to ask it",
     },
     settings: "This product's app secret is on its Integration guide.",
     revoke: "First ask Lovable's AI to take out the code that sends your users to YouGrow and erases them there, then publish. Without the key, no one can delete their account in your app.",

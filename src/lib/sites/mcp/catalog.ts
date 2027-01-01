@@ -11,7 +11,7 @@ import type { SitesTool } from "./tools";
  */
 export const SITES_TOOLS: readonly SitesTool[] = [...SITES_READ_TOOLS, ...SITES_WRITE_TOOLS];
 
-/** The Products tools, from connect.ts: Base44's for its AI's key (Work task 34), Lovable's for its sign in (Work task 85), each only with Products ticked. */
+/** The Products tools, from connect.ts: Base44's for a key made for its AI (Work task 34), Lovable's for one made for Lovable's (Work task 85), each only with Products ticked. */
 export { LOVABLE_PRODUCTS_TOOLS, PRODUCTS_TOOLS };
 
 /** The hosting tools (Work task 28), from hosting.ts: only for a brand this copy lets host. */

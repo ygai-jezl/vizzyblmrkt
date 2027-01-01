@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILDER_LIST, BUILDERS } from "@/lib/connect/builders";
-import { builderOfReturn, builderSiteOfReturn, isAllowedRedirectUri, keptRedirectUris, redirectHost, redirectMatches } from "./redirects";
+import { isAllowedRedirectUri, keptRedirectUris, redirectHost, redirectMatches } from "./redirects";
 import { SIGN_IN_LIMITS } from "./types";
 
 // Where Sign in with YouGrow may send a person back (website builder 9). Made up addresses only.
@@ -77,54 +76,5 @@ describe("a request's return address against its app's", () => {
   it("names where it sends people", () => {
     expect(redirectHost("https://Editor.example.test/callback")).toBe("editor.example.test");
     expect(redirectHost("http://127.0.0.1:5000/cb")).toBe("127.0.0.1");
-  });
-});
-
-describe("the app builder a return address belongs to (Work task 85)", () => {
-  const LOVABLE_RETURN = BUILDERS.lovable.signInReturn!;
-
-  it("is the builder's own, for its whole address and nothing else", () => {
-    expect(builderOfReturn(LOVABLE_RETURN)).toBe(BUILDERS.lovable);
-    for (const other of [
-      `${LOVABLE_RETURN}/`,
-      `${LOVABLE_RETURN}2`,
-      `${LOVABLE_RETURN}?next=x`,
-      `${LOVABLE_RETURN}#x`,
-      ` ${LOVABLE_RETURN}`,
-      LOVABLE_RETURN.toUpperCase(),
-      LOVABLE_RETURN.replace("https:", "http:"),
-      LOVABLE_RETURN.replace("lovable.dev", "lovable.dev:444"),
-      LOVABLE_RETURN.replace("lovable.dev", "lovable.dev."),
-      LOVABLE_RETURN.replace("api.lovable.dev", "lovable.dev"),
-      LOVABLE_RETURN.replace("lovable.dev", "lovable.dev.example.test"),
-      LOVABLE_RETURN.replace("lovable.dev", "l0vable.dev"),
-      LOVABLE_RETURN.replace("lovable.dev", "lovable.app"),
-      LOVABLE_RETURN.replace("lovable.dev", "fernhill.lovable.app"),
-      "https://api.lovable.dev/",
-      "http://localhost/workspaces/connectors/mcp/oauth/callback",
-      "",
-    ]) {
-      expect(builderOfReturn(other), other).toBeNull();
-    }
-  });
-
-  it("is an address YouGrow would use, on a host no app built there gets, and no two builders share one", () => {
-    const returns = BUILDER_LIST.flatMap((b) => (b.signInReturn ? [{ b, uri: b.signInReturn }] : []));
-    expect(returns.map((r) => r.b.id)).toEqual(["lovable"]);
-    for (const { b, uri } of returns) {
-      expect(isAllowedRedirectUri(uri)).toBe(true);
-      expect(new URL(uri).href).toBe(uri);
-      expect(new URL(uri).protocol).toBe("https:");
-      // Anyone can publish an app there, so an address on it would be anyone's.
-      expect(new URL(uri).hostname === b.appHost || new URL(uri).hostname.endsWith(`.${b.appHost}`)).toBe(false);
-    }
-    expect(new Set(returns.map((r) => r.uri)).size).toBe(returns.length);
-  });
-
-  it("knows a builder's site by its host alone, and no look alike", () => {
-    for (const on of [LOVABLE_RETURN, "https://lovable.dev/x", "https://API.Lovable.dev/x", LOVABLE_RETURN.replace("lovable.dev", "lovable.dev.")]) expect(builderSiteOfReturn(on), on).toBe(BUILDERS.lovable);
-    for (const off of ["https://lovable.dev.example.test/x", "https://notlovable.dev/x", "https://fernhill.lovable.app/x", "https://example.test/lovable.dev", "http://localhost/x", ""]) expect(builderSiteOfReturn(off), off).toBeNull();
-    // A builder whose AI signs in names both, and its address is on its site.
-    for (const b of BUILDER_LIST) expect(b.signInReturn ? builderSiteOfReturn(b.signInReturn) : null, b.id).toBe(b.signInSite ? b : null);
   });
 });

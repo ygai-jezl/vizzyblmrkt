@@ -69,7 +69,7 @@ function backParams(r: Awaited<ReturnType<typeof check>>): URLSearchParams {
 describe("checking a sign in request", () => {
   it("takes a good request for one server", async () => {
     const r = await check(query());
-    expect(r).toMatchObject({ ok: true, request: { redirectUri: "https://editor.example.test/callback", challenge: CHALLENGE, server: "sites", byAddress: true, state: "s-123" } });
+    expect(r).toMatchObject({ ok: true, request: { redirectUri: "https://editor.example.test/callback", challenge: CHALLENGE, server: "sites", state: "s-123" } });
   });
 
   it("shows the error page and sends nothing back for an unknown app", async () => {
@@ -133,7 +133,7 @@ describe("checking a sign in request", () => {
   it("is for one of this copy's servers, by its address or its one scope", async () => {
     const local = (over: AuthorizeQuery) => query({ redirect_uri: LOCAL, ...over });
     expect(await check(query({ resource: `${ISSUER}/api/mcp/work`, scope: "work offline_access" }))).toMatchObject({ ok: true, request: { server: "work" } });
-    expect(await check(query({ resource: undefined, scope: "work" }))).toMatchObject({ ok: true, request: { server: "work", byAddress: false } });
+    expect(await check(query({ resource: undefined, scope: "work" }))).toMatchObject({ ok: true, request: { server: "work" } });
     expect(await check(query({ scope: undefined }))).toMatchObject({ ok: true, request: { server: "sites" } });
     expect(backParams(await check(local({ resource: "https://evil.example.test/api/mcp/sites" }))).get("error")).toBe("invalid_target");
     expect(backParams(await check(local({ resource: `${ISSUER}/api/v2/work` }))).get("error")).toBe("invalid_target");
@@ -206,7 +206,7 @@ describe("the Allow screen's brands and request", () => {
     const page = await openAllow(r.request, PEOPLE.nina, { db: w.control, now: () => new Date(T0) });
     expect(page.request).toMatch(/^ygq_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/);
     const kept = await getOAuthCode(fingerprint(page.request), w.control);
-    expect(kept).toMatchObject({ kind: "request", userId: NINA, server: "sites", byAddress: true, state: "s-123", grantId: null, expiresAt: new Date(Date.parse(T0) + SIGN_IN_LIMITS.requestMs).toISOString() });
+    expect(kept).toMatchObject({ kind: "request", userId: NINA, server: "sites", state: "s-123", grantId: null, expiresAt: new Date(Date.parse(T0) + SIGN_IN_LIMITS.requestMs).toISOString() });
     expect(JSON.stringify(w.control.dump("oauth_codes"))).not.toContain(page.request);
   });
 });

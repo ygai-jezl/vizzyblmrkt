@@ -1,5 +1,5 @@
 import { BASE44_SECRET } from "./base44Code";
-import { BUILT_WORDS, proposedWords, SECRET_ROW_WORDS } from "./builders/words";
+import { AI_KEY_WORDS, BUILT_WORDS, proposedWords, SECRET_ROW_WORDS } from "./builders/words";
 
 /**
  * Built with Base44 (BASE44_CONNECT_ENABLED): the words people see in Connect a product, on a
@@ -69,7 +69,7 @@ export const BASE44_WORDS = {
    */
   panel: {
     title: "Your Base44 connection",
-    lead: "Two different credentials. Each goes in one place in Base44.",
+    lead: "One secret, kept in one place in Base44.",
     secret: {
       title: "App secret",
       body: "Your app's function sends each sign up with it.",
@@ -89,6 +89,7 @@ export const BASE44_WORDS = {
       note: "Opens Sites and Products for this brand, with your role. Lasts 90 days. Listed on Work keys.",
       setUp: "Set it up",
       hide: "Hide the steps",
+      lead: "Two different credentials. Each goes in one place in Base44.",
     },
     settings: "This product's app secret and Base44's AI key are on its Integration guide.",
     /** The app erases people here before it deletes their account, so with the key gone the delete would stop. */
@@ -113,21 +114,17 @@ export const BASE44_WORDS = {
    * app is connected (build plan v3), so Base44's AI can propose the app's steps.
    */
   ai: {
+    ...AI_KEY_WORDS,
+    /** Everyone in the workspace it is added to can use it, so Work keys names it for that. */
+    keyName: "Base44 workspace",
     intro: "With a key of its own, Base44's AI can look at your app and propose its getting started steps and facts, for you to review on Learn from repo. It can check your connection too.",
     keyTitle: "Make a key for Base44's AI",
     keyText: "The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it. YouGrow shows it once.",
-    makeKey: "Make key",
-    making: "Making the key",
     shownOnce: "Copy it now: YouGrow shows it once. Paste it only into Base44's settings, never into the AI chat or your app's code.",
-    signInNote: "After you sign in you come back to this product's Integration guide to make the key.",
-    signIn: "Sign in again",
     addTitle: "Add YouGrow in Base44",
-    addWait: "Make the key first. Then these are the settings to fill in.",
     askTitle: "Ask Base44's AI",
     prompt: "Use YouGrow to look at my app and propose its getting started steps and facts, for me to review in YouGrow.",
     askText: "Base44's AI sends what it proposes to YouGrow. Nothing changes until you review it on Learn from repo and add it to the catalog.",
-    copy: "Copy",
-    copied: "Copied",
   },
 
   /** The Learn from repo tab, for a map Base44's AI proposed (propose_catalog, BASE44_MCP_ENABLED). */

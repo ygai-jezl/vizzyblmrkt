@@ -7,7 +7,7 @@ import type { ThemeDeps } from "@/lib/raise/docs/theme";
 import type { PageReader } from "../pageCheck";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import { KEY_WRITE_LIMIT, type KeyAccess, type KeyToolDeps } from "@/lib/work/keyTools";
-import { keyOpens, type WorkKey } from "@/lib/work/keys/types";
+import { isBuilderKeyApp, keyOpens, type WorkKey } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { tenantMayHost } from "../built/access";
 import { UPLOAD_WORDS } from "../built/words";
@@ -92,7 +92,7 @@ const invalid = (error: z.ZodError): SitesRefusal => ({
 /** Whether this copy offers the tool at all, whoever asks. */
 const offered = (t: SitesTool) => (t.needs === "products" ? t.builder !== undefined && isBuilderAiOn(t.builder) : t.needs === "hosting" ? isSitesHostingEnabled() : true);
 
-/** The builder whose products the call may read: the one whose AI is calling, with Products ticked. Null for any other. */
+/** The builder whose products the call may read: the one its key was made for, with Products ticked. Null for any other. */
 export function productsBuilderFor(call: Pick<SitesCall, "key">): BuiltWithPlatform | null {
   return keyOpens(call.key, "products") ? (aiBuilderOf(call.key)?.id ?? null) : null;
 }
@@ -110,11 +110,11 @@ function opensTool(call: Pick<SitesCall, "key" | "brand">, t: SitesTool): boolea
 
 /**
  * The tool a call names, or null. Each builder's AI has its own Products tools under the same names, so
- * the caller's own comes first. A connection marked as one builder's never gets another's answer: while
- * its own are switched off there is no such tool, and a key for another builder is no help to it.
+ * the caller's own comes first. One builder's AI never gets another's answer: while its own are switched
+ * off there is no such tool, and a key for another builder is no help to it.
  */
 function toolNamed(call: Pick<SitesCall, "key">, tools: readonly SitesTool[], name: string): SitesTool | null {
-  const mark = call.key.signIn?.builder;
+  const mark = isBuilderKeyApp(call.key.app) ? call.key.app : undefined;
   const named = tools.filter((t) => t.name === name && offered(t) && (!mark || !t.builder || t.builder === mark));
   const own = aiBuilderOf(call.key)?.id;
   return named.find((t) => t.builder !== undefined && t.builder === own) ?? named[0] ?? null;
@@ -148,7 +148,7 @@ export async function runSitesTool(call: SitesCall, tools: readonly SitesTool[],
   if (t.kind === "write") {
     const access = await call.access();
     if (access !== "write") {
-      // A builder's AI that signed in has no Work key to make again, so it hears what to do in its own words.
+      // Lovable's AI hears what a person can do in Lovable, in its own words.
       const own = t.builder ? PRODUCTS_FOR[t.builder]?.words.readOnly : undefined;
       return { ok: false, status: 403, error: access, message: own ?? KEY_CALL_MESSAGES[access] };
     }

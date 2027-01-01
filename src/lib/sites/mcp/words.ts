@@ -121,13 +121,13 @@ export type ProductsWords = Readonly<Record<keyof typeof PRODUCTS_WORDS, string>
 /** The day's limit once more than one builder's AI is on: it is the brand's, so they share it. */
 export const SHARED_DAILY_CAP = "This brand has had 5 proposals from an app builder's AI today, the most YouGrow takes in a day. Propose again tomorrow.";
 
-/** The same for Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED), which signs in, so it holds a connection and no key. */
+/** The same for Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED), with a key made for Lovable. */
 export const LOVABLE_PRODUCTS_INSTRUCTIONS =
-  "This connection also opens Products, for the brand's app built with Lovable: get_connect_kit gives the server code that sends the app's sign ups to YouGrow, and the name of the secret it needs, and check_connection says whether they arrive. " +
+  "This key also opens Products, for the brand's app built with Lovable: get_connect_kit gives the server code that sends the app's sign ups to YouGrow, and the name of the secret it needs, and check_connection says whether they arrive. " +
   `If the app has no ${LOVABLE_SECRET} yet, ask the person for it with your secret form, never in the chat. Never put it in page code, a log or a reply.`;
 
 /**
- * What the Products tools say to Lovable's AI: Base44's lines, but for the ones that name Base44, a key or where its
+ * What the Products tools say to Lovable's AI: Base44's lines, but for the ones that name Base44 or where its
  * secret goes, and the ones about sign ups, steps and a page for someone who can't connect one. Lovable's AI tries the
  * function in the preview, so a sign up can arrive before the live app sends anyone, and the function sends no one at
  * example.com. The app's steps come after its function, so it is told to send them. That is a second call for the kit,
@@ -135,7 +135,7 @@ export const LOVABLE_PRODUCTS_INSTRUCTIONS =
  */
 export const LOVABLE_PRODUCTS_WORDS = {
   ...PRODUCTS_WORDS,
-  noProducts: "This connection doesn't open Products. Ask the person to connect YouGrow in Lovable again, and to make sure Products is ticked when YouGrow asks them to Allow it.",
+  noProducts: "This key doesn't open Products. An admin makes a key for Lovable on the product's Integration guide, or on Work keys with Products ticked.",
   noApp: "This brand has no product built with Lovable yet. An admin connects the app in Connect a product and picks Lovable, or picks it under Built with on the Settings tab of a product that's already connected.",
   whichApp: "This brand has more than one app built with Lovable. Ask the person which one, then call again with its id. Its apps:",
   appMissing: "This brand has no app built with Lovable by that name or id. Its apps:",
@@ -144,11 +144,11 @@ export const LOVABLE_PRODUCTS_WORDS = {
   signUpSeen: "A sign up has reached YouGrow from this app. The live app sends people only once it's published, so if the function was added since the last publish, ask the person to publish it.",
   wrongSecret: `The latest call with this app's key id used a different secret, so YouGrow refused it. If it came from this app, ask the person for ${LOVABLE_SECRET} again with your secret form, never in the chat, then to publish the app and sign in to it again. If they don't have the secret, an admin makes a new one with ${SECRET_ROW_WORDS.makeNew} on the product's Integration guide.`,
   readOnly:
-    "This connection only reads, so it can't propose. An admin can add the app's steps on the product's Catalog tab. Or, on a plan that lets apps make changes, an admin takes YouGrow out of Lovable's Connectors, then adds it again with Read and make changes.",
+    "This key only reads, so it can't propose. An admin can add the app's steps on the product's Catalog tab. Or, on a plan that lets keys write back, an admin makes a new key with Read and write back, takes YouGrow out of Lovable's Connectors, then adds it again with the new key.",
   waitlistNotYet: "The waitlist isn't on a live page yet. Once the page is published, connect it with connect_page, or ask an admin to connect it on the idea's Page & widget tab.",
   proposed: `Proposed. Nothing changes until a person reviews it on the product's Learn from repo tab and adds what they keep to the catalog. Once they have, call get_connect_kit again and build its ${LOVABLE_STEPS_TITLE} part: until the app sends them, YouGrow takes every step as not done.`,
   replaced: "This proposal takes the place of the one that was waiting, which no one had reviewed.",
-  adminPropose: "Only an admin can propose the catalog. Ask an admin to connect YouGrow in Lovable themselves, or to add the steps on the product's Catalog tab.",
+  adminPropose: "Only an admin can propose the catalog. Ask an admin to connect YouGrow in Lovable with a key of their own, or to add the steps on the product's Catalog tab.",
   dailyCap: SHARED_DAILY_CAP,
 } as const satisfies ProductsWords;
 

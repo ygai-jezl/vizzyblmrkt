@@ -13,13 +13,13 @@ import {
 import { LOVABLE_FILES, LOVABLE_MOVED_TITLE, LOVABLE_NEWER_PACKAGE, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { SIGN_IN_RESOURCES } from "@/lib/oauth/resources";
-import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { LOVABLE_PRODUCTS_TOOLS } from "@/lib/sites/mcp/catalog";
 import { pageStacks } from "@/lib/sites/mcp/pageKit";
 import { LOVABLE_PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { TAG_NAME } from "@/lib/types/pageTag";
+import { connectUrlsFor } from "@/lib/work/keys/screen";
+import { connectLines } from "@/lib/work/keys/screenWords";
 import { llmsFullTxt, llmsTxt, pageMarkdown } from "./agentDocs";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { docsOrigin } from "./flags";
@@ -34,7 +34,7 @@ vi.mock("next/navigation", () => ({
 
 const APP = "https://app.example.com";
 const guide = () => pageMarkdown("lovable", APP)!;
-/** What lets Lovable's AI sign in to YouGrow, besides the guide's own switches. */
+/** What lets a key be made for Lovable's AI, besides the guide's own switches. */
 const AI_ON = ["LOVABLE_MCP_ENABLED", "LIFECYCLE_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
 /** Every line of a file, as the page or the prompt shows it. */
 const lines = (code: string) => code.split("\n").filter((l) => l.trim());
@@ -157,7 +157,7 @@ describe("Apps built with Lovable", () => {
     expect(md).toContain(PAGE_ADDRESS_WORDS.title);
   });
 
-  it("says how Lovable's AI signs in to YouGrow only while LOVABLE_MCP_ENABLED is on, by Lovable's own names for its buttons", () => {
+  it("says how Lovable's AI calls YouGrow with a key only while LOVABLE_MCP_ENABLED is on, with the settings Work keys shows", () => {
     const TITLE = "Let Lovable's AI call YouGrow";
     for (const k of AI_ON) vi.stubEnv(k, "true");
     vi.stubEnv("LOVABLE_MCP_ENABLED", "");
@@ -165,18 +165,20 @@ describe("Apps built with Lovable", () => {
     expect(guide()).not.toMatch(/\/api\/mcp|get_connect_kit/);
     vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
     const text = section(TITLE);
-    for (const words of ["**Connectors**", "**Add custom**", "**MCP server**", "**OAuth**", "**Add & authorize**", `**${ALLOW_WORDS.products}**`, `**${ALLOW_WORDS.allow}**`, LOVABLE_PRODUCTS_WORDS.secret]) expect(text, words).toContain(words);
-    expect(text).toContain(`${docsOrigin()}${SIGN_IN_RESOURCES.sites.path}`);
+    const key = connectLines("lovable", connectUrlsFor(docsOrigin(), true));
+    expect(text).toContain(`**Integration guide** makes one, under **${LOVABLE_WORDS.panel.ai!.title}**`);
+    for (const words of [key.intro, key.lines.join("\n"), key.note!, LOVABLE_PRODUCTS_WORDS.secret]) expect(text, words).toContain(words);
+    for (const words of [`Server URL: ${docsOrigin()}/api/mcp/sites`, "Authentication: Bearer token or API key", "Sharing: Only me"]) expect(text, words).toContain(words);
     for (const t of LOVABLE_PRODUCTS_TOOLS) expect(text, t.name).toContain(`\`${t.name}\``);
-    expect(text).toContain(`It takes an admin who picked **${ALLOW_WORDS.readWrite}**.`);
+    expect(text).toContain("It takes an admin's key that writes back.");
     // The page's kit is named only beside the waitlist files it points to.
     expect(text).not.toContain("get_page_kit");
     for (const k of ["SITES_COMPONENTS_ENABLED", "SITES_PAGE_KEYS_ENABLED"]) vi.stubEnv(k, "true");
-    expect(section(TITLE)).toMatch(/`get_page_kit` with `stack` set to `lovable`: the waitlist files above, .*\. It takes \*\*Read and make changes\*\* too\./);
+    expect(section(TITLE)).toMatch(/`get_page_kit` with `stack` set to `lovable`: the waitlist files above, .*\. It takes a key that writes back too\./);
     expect(pageStacks()).toContain("lovable");
     expect(text).toContain("/developers/editor-tools.md)");
-    // It signs in: no header and no key anywhere in it.
-    expect(text).not.toMatch(/Authorization|Bearer|ygk_|ygs_/);
+    // No sign in, and no key's own characters anywhere in it.
+    expect(text).not.toMatch(/OAuth|sign(s|ed)? in\b|Allow|ygw_|ygk_|ygs_/);
   });
 
   it("keeps to the house style outside the code", () => {

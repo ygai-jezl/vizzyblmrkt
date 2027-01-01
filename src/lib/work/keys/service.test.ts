@@ -211,6 +211,16 @@ describe("what a key opens (slice 4)", () => {
     // Ticks none of what its app may open: said plainly, never a key that opens nothing.
     expect(permissionsToMake({ app: "cursor", permissions: ["products"] }, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
     expect(permissionsToMake({ app: "base44", permissions: ["work"] }, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
+    // Lovable (Work task 85): the same, by its own switch alone. Neither builder's switch makes the other's key.
+    const lovable = (permissions?: ("work" | "sites" | "products")[], on = true, sites = true) => permissionsToMake({ app: "lovable", permissions }, sites, !on, false, on);
+    expect(lovable()).toEqual(opens(["sites", "products"]));
+    expect(lovable(["work", "products"])).toEqual(opens(["sites", "products"]));
+    expect(lovable(["sites"])).toEqual(opens(["sites"]));
+    expect(lovable(undefined, false)).toEqual({ ok: false, why: "lovable_off" });
+    expect(lovable(undefined, true, false)).toEqual({ ok: false, why: "sites_off" });
+    expect(lovable(["work"])).toEqual({ ok: false, why: "opens_not_for_app" });
+    expect(permissionsToMake({ app: "base44" }, true, false, false, true)).toEqual({ ok: false, why: "base44_off" });
+    expect(permissionsToMake({ app: "cursor", permissions: ["products"] }, true, true, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
   });
 });
 
@@ -242,6 +252,32 @@ describe("a VS Code key (website builder 8)", () => {
     expect(permissionsToMake({ app: "vscode", permissions: ["products"] }, true, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
     // Another app's key is made as before.
     expect(value(await makeWorkKey(nina, body({ name: "Cursor", app: "cursor" }), deps)).record).toMatchObject({ app: "cursor", appLabel: "Cursor", opens: ["work"] });
+  });
+});
+
+describe("a Lovable key (Work task 85)", () => {
+  const allOn = () => {
+    for (const v of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED", "LOVABLE_MCP_ENABLED"]) vi.stubEnv(v, "true");
+  };
+
+  it("is refused while YouGrow inside Lovable's AI is off, whatever Base44's switch says, and stores nothing", async () => {
+    allOn();
+    for (const v of ["BASE44_CONNECT_ENABLED", "BASE44_MCP_ENABLED"]) vi.stubEnv(v, "true");
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await makeWorkKey(nina, body({ name: "Lovable", app: "lovable" }), deps)).toEqual({ ok: false, status: 400, error: "lovable_off", message: WORK_KEY_MESSAGES.lovable_off });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
+    expect(value(await listWorkKeys(nina, deps)).lovable).toBe(false);
+  });
+
+  it("opens Sites and Products, never Work, records no coding sessions, and needs no app to sign in", async () => {
+    allOn();
+    const nina = await w.scope(PEOPLE.nina);
+    const made = value(await makeWorkKey(nina, body({ name: "Lovable", app: "lovable", permissions: ["work", "sites", "products"], sessions: true, transcripts: true }), deps));
+    expect(made.record).toMatchObject({ app: "lovable", appLabel: "Lovable", opens: ["sites", "products"], opensLabel: "Sites and Products", records: false });
+    expect(w.control.raw(WORK_KEYS, made.record.id)).toMatchObject({ app: "lovable", permissions: ["sites", "products"], sessions: false, transcripts: false });
+    expect(w.control.raw(WORK_KEYS, made.record.id)).not.toHaveProperty("signIn");
+    expect(value(await listWorkKeys(nina, deps))).toMatchObject({ lovable: true, base44: false });
   });
 });
 

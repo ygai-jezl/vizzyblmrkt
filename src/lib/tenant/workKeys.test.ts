@@ -307,22 +307,19 @@ describe("a connection an app made by signing in (website builder 9)", () => {
     expect(await findSignInConnection("uid_nina", c.signIn!.client, "ten_lumen", NOW, db)).toBeNull();
   });
 
-  it("is found for an app builder only when it was made for it, and for any other sign in only when it wasn't (Work task 85)", async () => {
+  it("is never found once its app builder takes a key instead, with its mark or without, and the record still reads (Work task 85)", async () => {
     const db = new FakeFirestore();
     const plain = connection();
-    const lovable = connection({ signIn: { ...plain.signIn!, back: "api.lovable.dev", builder: "lovable" } });
+    for (const mark of [{}, { builder: "lovable" }]) {
+      const old = connection({ permissions: ["sites", "products"], signIn: { ...plain.signIn!, back: "api.lovable.dev", ...mark } });
+      await createWorkKey(old, db);
+      expect(await getWorkKey(old.id, db)).toEqual(old);
+    }
+    const find = () => findSignInConnection("uid_nina", plain.signIn!.client, "ten_lumen", NOW, db);
+    expect(await find()).toBeNull();
+    // The same app signing in from somewhere else has one of its own.
     await createWorkKey(plain, db);
-    await createWorkKey(lovable, db);
-    expect(await getWorkKey(lovable.id, db)).toEqual(lovable);
-    const find = (builder?: string | null) => findSignInConnection("uid_nina", plain.signIn!.client, "ten_lumen", NOW, db, builder);
-    expect((await find("lovable"))?.id).toBe(lovable.id);
     expect((await find())?.id).toBe(plain.id);
-    expect((await find(null))?.id).toBe(plain.id);
-    expect(await find("base44")).toBeNull();
-    // Widening keeps whose it is.
-    expect((await widenSignInConnection(lovable.id, { server: "sites", access: "read" }, db))?.signIn?.builder).toBe("lovable");
-    expect((await endSignInTokens(lovable.id, "sites", db))?.signIn?.builder).toBe("lovable");
-    expect((await getWorkKey(lovable.id, db))?.signIn?.builder).toBe("lovable");
   });
 
   it("takes day caps like a key, since its hash is random rather than empty", async () => {
@@ -345,16 +342,14 @@ describe("a connection an app made by signing in (website builder 9)", () => {
     expect(await widenSignInConnection(c.id, { server: "work", access: "read_write" }, db)).toBeNull();
   });
 
-  it("opens Products or not as its person chose, and as it was when they weren't asked, from the record as it is now", async () => {
+  it("keeps the servers it had, from the record as it is now", async () => {
     const db = new FakeFirestore();
     const c = connection();
     await createWorkKey(c, db);
     const allow = async (reach: Parameters<typeof widenSignInConnection>[1]) => (await widenSignInConnection(c.id, reach, db))?.permissions;
     expect(await allow({ server: "sites", access: "read" })).toEqual(["sites"]);
-    expect(await allow({ server: "sites", access: "read", products: true })).toEqual(["sites", "products"]);
-    expect(await allow({ server: "work", access: "read" })).toEqual(["work", "sites", "products"]);
-    expect(await allow({ server: "sites", access: "read", products: false })).toEqual(["work", "sites"]);
     expect(await allow({ server: "work", access: "read" })).toEqual(["work", "sites"]);
+    expect(await allow({ server: "sites", access: "read_write" })).toEqual(["work", "sites"]);
     expect((await getWorkKey(c.id, db))?.permissions).toEqual(["work", "sites"]);
   });
 

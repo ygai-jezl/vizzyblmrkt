@@ -7,7 +7,7 @@ import type { SignInServer } from "./types";
  */
 
 /** Why a sign in link shows the error page and sends nothing back to the app. */
-export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "builder_off" | "bad_state" | "bad_request" | "too_many" | "unavailable";
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "builder_off" | "lovable_key" | "bad_state" | "bad_request" | "too_many" | "unavailable";
 
 export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
 
@@ -17,7 +17,9 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
   app_pages_busy: "YouGrow is reading too many apps' pages just now, so it sent nothing back. Try again in a few minutes.",
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
-  builder_off: "YouGrow doesn't take sign ins from this app yet, so it sent nothing back.",
+  builder_off: "YouGrow doesn't take sign ins from this app, so it sent nothing back.",
+  /** Lovable's AI connects with a key (Work task 85, src/lib/connect/builders/signIn.ts). While none can be made here it's builder_off. */
+  lovable_key: "Lovable connects to YouGrow with a key, not by signing in, so nothing was sent back to it.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
   bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",
   too_many: "Too many sign in pages were opened just now. Wait a minute and try again.",
@@ -25,9 +27,10 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
 };
 
 export const PAGE_REFUSAL_NEXT = "Go back to your app and connect it again. If it keeps happening, the app's maker needs to know.";
-/** The next step for a refusal that connecting again won't change; every other one says PAGE_REFUSAL_NEXT. */
+/** The next step for the refusals that connecting again won't change; every other one says PAGE_REFUSAL_NEXT. */
 export const BUILDER_OFF_NEXT = "You did nothing wrong, and connecting it again won't change this.";
-export const pageRefusalNext = (why: PageRefusal): string => (why === "builder_off" ? BUILDER_OFF_NEXT : PAGE_REFUSAL_NEXT);
+export const LOVABLE_KEY_NEXT = "To make one, open your Lovable product in YouGrow and go to its Integration guide.";
+export const pageRefusalNext = (why: PageRefusal): string => (why === "builder_off" ? BUILDER_OFF_NEXT : why === "lovable_key" ? LOVABLE_KEY_NEXT : PAGE_REFUSAL_NEXT);
 export const PAGE_REFUSAL_SAFE = "Nothing was connected, and no one can use this link.";
 /** The app's error, for its maker, under a bad_request page. */
 export const pageRefusalForMaker = (detail: string) => `For the app's maker: ${detail}`;
@@ -48,10 +51,6 @@ export const ALLOW_WORDS = {
   titleChecked: "Connect an app to YouGrow",
   address: "Its address",
   addressWhy: "Anyone who can put a file at this address can act as this app. Allow it only if you know the address.",
-  /** After addressWhy while the Products tick shows (ADR-0061): someone else could have begun the sign in and sent the link. */
-  addedYourself: "And only if you added it yourself just now.",
-  /** While the Products tick shows (ADR-0061): a stranger's server, added in the builder, can send people here and be handed what they allow. */
-  addedAddress: (builder: string, address: string) => `The address you added in ${builder} must be ${address}. If you added another one, press Cancel: whoever runs it would get what you allow here.`,
   callsItself: (name: string) => `It calls itself “${name}”. YouGrow checked its address, not its name.`,
   unverified: "Unverified",
   unverifiedWhy: "YouGrow can't check who made this app: it named itself. Allow it only if you added it yourself just now.",
@@ -65,9 +64,6 @@ export const ALLOW_WORDS = {
   readOnlyBrand: "Read only on this brand's plan",
   connected: (servers: string, server: string) => `Already connected to ${servers} here. Allow adds ${server} to the same connection, and the access you pick covers both.`,
   itCan: "It can",
-  /** The tick for an app builder's AI (Work task 85): only the sign in that goes back to that builder shows it. */
-  products: "Products",
-  productsTick: (builder: string) => `Let it help with the products you built in ${builder}.`,
   access: "Access",
   readWrite: "Read and make changes",
   readOnly: "Read only",
@@ -113,11 +109,5 @@ export const SIGN_IN_CAN: Record<SignInServer, { read: readonly string[]; write:
     never: "It can't approve, close or delete anything: those stay with people.",
   },
 };
-
-/** What an app builder's AI can do as well while Products is ticked (Work task 85): the second only when it makes changes. */
-export const PRODUCTS_CAN = {
-  read: (builder: string) => `Read and check this brand's ${builder} products.`,
-  write: "Propose their getting started steps for you to review, if you're an admin.",
-} as const;
 
 export const SERVER_NAME: Record<SignInServer, string> = { sites: "Sites", work: "Work" };

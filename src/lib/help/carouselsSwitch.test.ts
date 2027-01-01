@@ -3,7 +3,8 @@ import { HELP_BODIES } from "@/components/help/bodies";
 import { drawerBodyProps } from "@/components/help/HowToDrawer";
 import { KINDS } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS } from "@/lib/carousel/types";
-import { CROP_WORDS, EDITOR_WORDS, FILE_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { ASK_WORDS, CROP_WORDS, EDITOR_WORDS, FILE_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { CURRENT_CREDIT_TABLE as COSTS } from "@/lib/plans/credits";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpLlmsTxt } from "./agentFiles";
@@ -34,6 +35,7 @@ describe("the carousel help switch", () => {
     const page = text("make-a-carousel");
     for (const kind of KINDS) expect(page).toContain(KIND_WORDS[kind].name);
     for (const words of [EDITOR_WORDS.make, CROP_WORDS.coverNames, "it reads on a phone, and whether anything on it is cut off", "**should** read on a phone", FILE_WORDS.pdf, `up to ${CAROUSEL_LIMITS.slides} slides`, "only its words go out", "Anyone on your team"]) expect(page).toContain(words);
+    for (const words of [ASK_WORDS.title, ASK_WORDS.suggest, "never approves, schedules or posts it", `A whole carousel costs ${COSTS.vizzy_build} AI credits and a changed slide ${COSTS.carousel_change}.`]) expect(page).toContain(words);
     for (const line of page.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
   });
 

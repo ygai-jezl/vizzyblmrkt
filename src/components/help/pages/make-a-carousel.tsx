@@ -2,8 +2,9 @@ import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { KINDS } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L } from "@/lib/carousel/types";
-import { CAPTURE_WORDS, CHECK_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS, KIND_WORDS, OWN_POST_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { ASK_WORDS, CAPTURE_WORDS, CHECK_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS, KIND_WORDS, OWN_POST_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { OWN_POST } from "@/lib/content/create/ownPost";
+import { CURRENT_CREDIT_TABLE as COSTS } from "@/lib/plans/credits";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -20,7 +21,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         Give a LinkedIn post slides people swipe through, with screens of your product or photos of what you sell. They&apos;re drawn in your
         brand&apos;s own colours and fonts.
       </Lead>
-      <Meta items={["About 20 minutes for your first one", "Anyone on your team", "No AI credits for the slides"]} />
+      <Meta items={["About 20 minutes for your first one", "Anyone on your team", "Making it by hand uses no AI credits"]} />
 
       <BeforeAndUnlocks
         before={
@@ -57,6 +58,35 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
       <P>
         Your slides save by themselves as you work, and <strong>{W.undo}</strong> takes back any change. A carousel can have up to {L.slides} slides.
         If the post was approved, changing a slide means it needs approving again.
+      </P>
+
+      <H2 id="vizzy">Have Vizzy make it</H2>
+      <P>
+        Ask in the Vizzy panel, such as: make a carousel for this post, and show how an order comes in. Vizzy writes the slides from the
+        post&apos;s words, in your brand&apos;s voice, and uses only figures the post or your brand&apos;s facts say. It picks the part of your
+        screenshots that shows each point, covers people&apos;s details, looks at every slide as it will be drawn, and puts right what it can.
+        It takes a minute or two.
+      </P>
+      <UL>
+        <li>
+          You get a draft on the post. Vizzy never approves, schedules or posts it, and it leaves a post alone once someone has approved it.
+        </li>
+        <li>
+          In the chat you can ask for one change at a time: a slide&apos;s words, what it shows, a new slide, or one moved or taken out.
+        </li>
+        <li>
+          On the slide itself, type what should change under <strong>{ASK_WORDS.title}</strong> and press <strong>{ASK_WORDS.ask}</strong>. Only
+          that slide changes, and <strong>{W.undo}</strong> takes it back.
+        </li>
+        <li>
+          Press <strong>{ASK_WORDS.suggest}</strong> beside a screenshot to have Vizzy pick the part that shows what the slide says.
+        </li>
+        <li>Vizzy can&apos;t see everything a person can. Look at each slide for a name, an email or a private number before you use it.</li>
+      </UL>
+      <P>
+        A whole carousel costs {COSTS.vizzy_build} AI credits and a changed slide {COSTS.carousel_change}. Moving a slide or taking one out is free, and so
+        is everything you do by hand. Your screenshots are where most of it comes from, so add a few in{" "}
+        <Open href="/admin/brand-kit/screenshots">Brand › Screenshots</Open> first.
       </P>
 
       <H2 id="slides">Write the slides</H2>
@@ -157,7 +187,8 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
       <H2 id="together">When two people change it</H2>
       <P>
         If someone else saves the carousel while you have it open, nothing of yours goes over theirs. You&apos;re asked which one to keep:{" "}
-        <strong>{W.useTheirs}</strong> or <strong>{W.keepMine}</strong>. After {W.useTheirs}, {W.undo} brings yours back.
+        <strong>{W.useTheirs}</strong> or <strong>{W.keepMine}</strong>. After {W.useTheirs}, {W.undo} brings yours back. When Vizzy changes it
+        from the chat, its slides show at once if yours are all saved.
       </P>
 
       <H2 id="check">Check it worked</H2>
@@ -175,6 +206,8 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
           [CHECK_WORDS.advice.soft_picture, "Drag the blue box larger, or capture the screen again on a sharper one."],
           [CHECK_WORDS.brand.logo, "Upload the logo again as a PNG, JPG or WebP, then refresh the page."],
           [W.changed, "Pick one. Undo brings the other back if you picked theirs."],
+          [ASK_WORDS.failed, "The slide is as it was, and nothing was counted. Say what you want in a few plain words, or change it by hand."],
+          [ASK_WORDS.guessed, "Drag the blue box to the part you want, or ask again and name it: show the total."],
           [W.tooBig, "Make this carousel in a new workflow, or take a slide away."],
           [CAPTURE_WORDS.blocked, "On a Mac, open System Settings, Privacy & Security, Screen Recording, and allow your browser."],
           [OWN_POST_WORDS.notIncluded, "Ask whoever runs your copy of YouGrow. Carousels can be open to some brands before others."],

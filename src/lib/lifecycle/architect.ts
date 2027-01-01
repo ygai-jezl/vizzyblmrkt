@@ -191,6 +191,23 @@ type Generate = (prompt: string) => Promise<string | null>;
 /** Which of the brand's skills each email follows, asked for all of them at once (BRAND_SKILLS_WRITERS_ENABLED). Null with the switch off. */
 export type AskJourneySkills = (asks: readonly SkillAsk[]) => Promise<ReadonlyMap<string, SkillsForPiece> | null>;
 
+/**
+ * A rebuilt draft never emails more people than the one it replaces: an email the brand has as
+ * marketing stays marketing (and so does a new one beside it in the same pool), and a journey only
+ * people with marketing consent may join stays theirs. The templates' emails are service, so
+ * without this a rebuild would start emailing people who never agreed, and nobody would be asked.
+ */
+export function keepMarketing(draft: LifecycleDraft, current: Pick<LifecycleDraft, "pools" | "settings">): LifecycleDraft {
+  const pools = draft.pools.map((pool) => {
+    const was = current.pools.find((p) => p.id === pool.id);
+    if (!was?.items.some((i) => i.messageClass === "marketing")) return pool;
+    const items = pool.items.map((item) => ((was.items.find((i) => i.id === item.id)?.messageClass ?? "marketing") === "marketing" ? { ...item, messageClass: "marketing" as const } : item));
+    return { ...pool, items };
+  });
+  const entry = current.settings.entry?.requireMarketingConsent ? { ...draft.settings.entry, requireMarketingConsent: true } : draft.settings.entry;
+  return { ...draft, pools, settings: { ...draft.settings, entry } };
+}
+
 /** A service email goes to people who never said yes to marketing, so its copy may only help. */
 const SERVICE_RULE = "A service email: it helps them use what they signed up for. No selling, no offers, no upgrades.";
 
@@ -269,6 +286,8 @@ async function writeItem(
  * With `after`, the journey continues from that one: `follow_on` builds the
  * sequence that comes next (its timing counted from that journey's end), and
  * `product_onboarding` simply starts after it instead of at sign-up.
+ *
+ * With `current`, this draft replaces that one, and emails no one the old one wouldn't (`keepMarketing`).
  */
 export async function architectLifecycleDraft(a: {
   connection: Pick<ProductConnection, "name" | "catalog">;
@@ -278,6 +297,8 @@ export async function architectLifecycleDraft(a: {
   brandVoice?: string | null;
   generate?: Generate;
   after?: ArchitectAfter | null;
+  /** The draft this one replaces, when it rebuilds a journey that exists. */
+  current?: Pick<LifecycleDraft, "pools" | "settings"> | null;
   askSkills?: AskJourneySkills;
   /** The brand's usage: every email's tokens are counted. */
   usage: AiUsage;
@@ -287,7 +308,7 @@ export async function architectLifecycleDraft(a: {
   const options = parsed.data;
   const after = a.after ?? null;
   if (a.template === "follow_on" && !after) return { error: "invalid_options", detail: "a follow-on sequence needs the journey it continues from" };
-  const draft =
+  const fresh =
     a.template === "follow_on" && after
       ? applySendOptions(
           buildFollowOnDraft({
@@ -300,6 +321,7 @@ export async function architectLifecycleDraft(a: {
       : after
         ? startingAfter(applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options), after.journeyId, after.name)
         : applyOptions(buildProductOnboardingDraft(a.connection.catalog as ConnectionCatalog), options);
+  const draft = a.current ? keepMarketing(fresh, a.current) : fresh;
   if (!options.writeCopy) return { draft, notes: [], written: 0, skills: [] };
 
   const writer = (usage: AiUsage): Generate => a.generate ?? ((prompt) => generateTextWithDeadline(prompt, { timeoutMs: 25_000, json: true, usage }));

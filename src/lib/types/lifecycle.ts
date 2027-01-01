@@ -74,9 +74,9 @@ export type Eligibility = z.infer<typeof EligibilitySchema>;
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 /**
- * `service` = onboarding/service messages that need no marketing consent (the
- * welcome); `marketing` = everything else, sent only on the connection's
- * marketing consent bases.
+ * `service` = help with the product they signed up for, which needs no marketing
+ * consent (the welcome and the getting started emails, ADR-0069); `marketing` =
+ * everything else, sent only on the connection's marketing consent bases.
  */
 export const MessageClass = z.enum(["service", "marketing"]);
 export type MessageClass = z.infer<typeof MessageClass>;

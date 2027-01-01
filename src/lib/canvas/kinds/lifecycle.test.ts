@@ -44,6 +44,19 @@ describe("lifecycle canvas kind (Vizzy chat authoring)", () => {
     expect(saved!.draft.pools[0]!.items[0]!.subject).toBe("Hi {{user.first_name|there}}");
   });
 
+  it("rebuilding a journey from the chat leaves its marketing emails marketing (ADR-0069), and a new one's are service", async () => {
+    const db = new FakeFirestore();
+    seedWorld(db);
+    const { journey } = await publishOnboarding(db, { marketing: true });
+    const classesAfter = async (scope: { connectionId: string; journeyId?: string }) => {
+      const r = await authorLifecycleDraft({ ctx: agent, input: { scope, mode: "template" }, made: LOOPS_OFF, brief: "Shorter" }, { db, generate });
+      if (!r.ok) throw new Error(r.error);
+      return (await forTenant(system, db).lifecycleJourneys.getById(r.id))!.draft.pools.flatMap((p) => p.items.map((i) => i.messageClass));
+    };
+    expect(await classesAfter({ connectionId: CONNECTION_ID, journeyId: journey.id })).toEqual(["service", ...Array(8).fill("marketing")]);
+    expect(await classesAfter({ connectionId: CONNECTION_ID })).toEqual(Array(9).fill("service"));
+  });
+
   it("a chat edit changes only the draft — never the published version", async () => {
     const db = new FakeFirestore();
     seedWorld(db);

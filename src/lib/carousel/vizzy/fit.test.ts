@@ -39,6 +39,8 @@ describe("a slide of screens too tall for it", () => {
     const busy = new Map([...screens, ["busy", testScreen([{ name: "sales by day", kind: "chart", area: sales }])]]);
     const both = slide({ picture: "busy", area: sales }, { picture: "orders", area: table });
     expect((fitted(both, place, brand, busy) as Screens).cuts).toEqual([{ picture: "busy", area: sales }]);
+    const flow = new Map([...screens, ["busy", testScreen([{ name: "the journey", kind: "diagram", area: sales }])]]);
+    expect((fitted(both, place, brand, flow) as Screens).cuts).toEqual([{ picture: "busy", area: sales }]);
     // Beside a picture somebody put there, both stay.
     expect((fitted(both, place, brand, busy, [both.cuts[1]!]) as Screens).cuts).toHaveLength(2);
     const tall = slide({ picture: "busy", area: { ...sales, height: 1700 } });

@@ -57,6 +57,59 @@ export function leftSide(area: Area, most: number, picture: Measured): Area | nu
   return best < COLUMN_GAP * px ? null : { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
 }
 
+/** Two words of a line are no further apart than this, in the page's pixels. */
+const WORD_GAP = 9;
+/** Words have at least as many lines of pixels with something on both sides of a gap between them. */
+const LETTERS = 3;
+/** Taller than this, it's the side of a card or a button, and not a letter. */
+const TALLEST = 24;
+/** How much of its width a part may gain or lose for whole lines of words. */
+const GIVES = { more: 0.35, less: 0.25 };
+
+/** Whether an upright cut at `line` of the greys parts two words of one line. */
+function partsWords(greys: Greys, line: number, [top, bottom]: [number, number], px: number): boolean {
+  const near = Math.round(WORD_GAP * px);
+  if (line < near || line + near > greys.width) return false;
+  const { ground } = readLine(greys, true, line, top, bottom);
+  /** The lines of pixels with a letter in these columns. */
+  const letters = (from: number): Set<number> => {
+    const rows = new Set<number>();
+    for (let column = from; column < from + near; column++) {
+      for (let [row, run] = [top, 0]; row <= bottom; row++) {
+        if (row < bottom && Math.abs(greys.data[row * greys.width + column]! - ground) > SOMETHING) run++;
+        else {
+          if (run <= TALLEST * px) for (let back = 1; back <= run; back++) rows.add(row - back);
+          run = 0;
+        }
+      }
+    }
+    return rows;
+  };
+  const before = letters(line - near);
+  return before.size > LETTERS * px && [...letters(line)].filter((row) => before.has(row)).length > LETTERS * px;
+}
+
+/** Whether a line of words goes on past the part's right side: what is left of it may say something else. */
+export function cutsWords(area: Area, picture: Measured): boolean {
+  const { scale, top, right, bottom } = inGreys(area, picture);
+  return partsWords(picture.greys, right, [top, bottom], scale * picture.density);
+}
+
+/** A part that cuts lines of words off at its right side, with that side at the nearest place where it doesn't. Never wider than `most` of the page's pixels, and as it was when there is no such place near. */
+export function wholeLines(area: Area, most: number, picture: Measured): Area {
+  if (!cutsWords(area, picture)) return area;
+  const { scale, left, top, right, bottom } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const wide = right - left;
+  const [least, end] = [right - wide * GIVES.less, Math.min(picture.greys.width, left + most * px, right + wide * GIVES.more)];
+  const clear = (line: number) => line >= least && line <= end && !standing(picture.greys, true, line, top, bottom) && !partsWords(picture.greys, line, [top, bottom], px);
+  const step = Math.max(1, Math.round(2 * px));
+  for (let far = step; far <= wide * GIVES.more; far += step) {
+    for (const line of [right + far, right - far]) if (clear(line)) return { ...area, width: Math.min(picture.width, Math.round(line / scale)) - area.x };
+  }
+  return area;
+}
+
 /** A part made no taller than `most` of the page's pixels, cut after a whole row: on the rule under it, or else in the gap after it. */
 export function wholeRows(area: Area, most: number, picture: Measured): Area {
   if (area.height <= most * picture.density) return area;

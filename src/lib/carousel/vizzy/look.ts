@@ -9,7 +9,7 @@ import { asKind, withCovers } from "../edit";
 import { drawSlide } from "../files";
 import type { SlideBrand } from "../layout";
 import { cutsOn, plainHeadline, SLIDE_SIZE, wordsOn, type CarouselSlide, type CarouselWords } from "../types";
-import { chooseCuts, type Screen } from "./crops";
+import { chooseCuts, wideOnPurpose, type Screen } from "./crops";
 import { fitted } from "./fit";
 import { withCuts } from "./put";
 import { rewriteSlide, type StoryFacts } from "./story";
@@ -111,13 +111,14 @@ const unfixed = (err: unknown): { slide: null; covers?: undefined } => {
 };
 
 /** What would stop a reader, at most one thing a slide. `seen`: the model said so, and not only what was measured. */
-async function findWrong({ words, brand, open, facts }: Made, which: readonly number[], { ask = generateJsonWithSchema, usage, region, until, now = Date.now }: LookDeps): Promise<{ fixes: Fix[]; seen: boolean }> {
+async function findWrong({ words, brand, open, screens, facts }: Made, which: readonly number[], { ask = generateJsonWithSchema, usage, region, until, now = Date.now }: LookDeps): Promise<{ fixes: Fix[]; seen: boolean }> {
   const pictures: { image: Uint8Array; mimeType: string }[] = [];
   const measured: (Fix & { wrong: string })[] = [];
   for (const index of which) {
     const { png, advice, missing } = await drawSlide(words, index, brand, open);
     pictures.push(await forModel(png, SLIDE_SIZE.height));
-    for (const each of advice) if (MEASURED[each]) measured.push({ index, measured: true, ...MEASURED[each] });
+    const meant = cutsOn(words.slides[index]!).some((cut) => screens.has(cut.picture) && wideOnPurpose(cut, screens.get(cut.picture)!));
+    for (const each of advice) if (MEASURED[each] && !(each === "tiny_picture" && meant)) measured.push({ index, measured: true, ...MEASURED[each] });
     if (missing.length) measured.push({ index, measured: true, wrong: `the brand's letters have no ${missing.join(" ")}`, fix: "words", wish: `Say it without ${missing.join(" ")}.` });
   }
   const prompt = renderPrompt(PROMPT, {

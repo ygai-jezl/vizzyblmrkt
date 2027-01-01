@@ -106,7 +106,7 @@ async function mapScreen(ctx: TenantContext, screen: BrandAsset, { ask = generat
 }
 
 /** What holds many of something is named for that, and not for somebody in it. */
-const MANY: readonly ScreenPart["kind"][] = ["table", "column", "list", "chart"];
+const MANY: readonly ScreenPart["kind"][] = ["table", "column", "list", "chart", "diagram"];
 
 /** The parts with their boxes in the picture's own pixels. One too thin to be anything is left out. */
 function partsFrom(said: readonly z.infer<typeof Part>[], picture: { width: number; height: number }, madeUp: boolean): ScreenPart[] {

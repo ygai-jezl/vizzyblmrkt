@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseCuts, phoneShows, showable, type CropDeps, type Screen } from "./crops";
+import { chooseCuts, phoneShows, showable, wideOnPurpose, type CropDeps, type Screen } from "./crops";
 import { detailsIn } from "./parts";
 import { px, testScreen } from "./testing";
 
@@ -115,7 +115,7 @@ describe("what a slide shows of a screen", () => {
     const none = { cuts: [], covers: [], none: true };
     ask.mockResolvedValueOnce(says([]));
     expect(await chooseCuts(slide, [page()], deps, { orNone: true })).toEqual(none);
-    expect(ask.mock.calls[0]![0]).toContain("When no part shows what the headline says, answer with no crops");
+    expect(ask.mock.calls[0]![0]).toContain("Only when every part is about something else, answer with no crops");
     // Also once it has been told why its first choice won't do.
     ask.mockResolvedValueOnce(says([["a99"]])).mockResolvedValueOnce(says([]));
     expect(await chooseCuts(slide, [page()], deps, { orNone: true })).toEqual(none);
@@ -147,6 +147,42 @@ describe("what a slide shows of a screen", () => {
     const beside = await shown(table(300, true));
     expect(beside.x).toBeGreaterThanOrEqual(2 * 400 - 8);
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("is all of a diagram, however wide, whose shape says it, but never on a cover", async () => {
+    const flow = testScreen([{ name: "the journey", kind: "diagram", area: px(150, 100, 1100, 600) }, { name: "the welcome", kind: "card", area: px(200, 120, 400, 400) }]);
+    ask.mockResolvedValue(says([["a1"]]));
+    const { cuts } = (await chooseCuts(slide, [flow], deps))!;
+    expect([ask.mock.calls.length, cuts[0]!.area.width >= 2 * 1090]).toEqual([1, true]);
+    expect(ask.mock.calls[0]![0]).toContain("A diagram by itself may be wider");
+    expect(ask.mock.calls[0]![0]).not.toContain("left side of the journey");
+    expect(wideOnPurpose(cuts[0]!, flow)).toBe(true);
+    ask.mockReset();
+    ask.mockResolvedValue(says([["a1"]]));
+    await chooseCuts(cover, [flow], deps);
+    expect(problems()).toContain("is 1100 wide. The most is 760");
+  });
+
+  it("holds whole lines of words: it grows to where they end, and is asked for again when they go on too far", async () => {
+    // A line of words 5 apart, which is less than there is between two columns.
+    const withLine = (end: number) => {
+      const screen = testScreen([{ name: "a heading", kind: "card", area: px(200, 200, 400, 200) }]);
+      const { data, width } = screen.greys as unknown as { data: Uint8Array; width: number };
+      for (let y = 2 * 440; y < 2 * 450; y++) for (let x = 2 * 210; x < 2 * end; x++) if (x % 60 < 50) data[y * width + x] = 40;
+      screen.map.parts.push({ id: "p2", name: "the line under it", kind: "item", words: "", area: px(200, 430, 380, 40) });
+      return screen;
+    };
+    ask.mockResolvedValue(says([["a1", "a2"]]));
+    const short = (await chooseCuts(slide, [withLine(640)], deps))!.cuts[0]!.area;
+    expect([ask.mock.calls.length, (short.x + short.width) / 2 >= 640]).toEqual([1, true]);
+    ask.mockReset();
+    ask.mockResolvedValue(says([["a1", "a2"]]));
+    await chooseCuts(slide, [withLine(1200)], deps);
+    expect(problems()).toBe("- Crop 1 cuts a line of words off at its right side. Leave out the part with that line, and keep the rest.");
+    // One that shows hardly anything is no better than a line cut short.
+    ask.mockReset();
+    ask.mockResolvedValueOnce(says([["a1", "a2"]])).mockResolvedValueOnce(says([["a2"]]));
+    expect((await chooseCuts(slide, [withLine(1200)], deps))!.cuts[0]!.area.height).toBeGreaterThan(2 * 200);
   });
 
   it("is cut down when the second answer is still too wide, and leaves out a ring that doesn't fit", async () => {

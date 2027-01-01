@@ -16,7 +16,7 @@ const asPicture = ({ width, height, density, madeUp }: Screen): Picture => ({ im
  * A slide of screens whose pictures are too tall for the room under its words, with the tallest cut
  * after a whole row so that all of them show. The layout itself says how much room there is, in the
  * brand's own fonts. One in `staying` is somebody's own, and isn't touched. No crop is cut through its ring, and a ring that is still too low to show is left out.
- * A chart has no rows to cut after, and half of one says nothing, so it gets the slide to itself.
+ * A chart or a diagram has no rows to cut after, and half of one says nothing, so it gets the slide to itself.
  */
 export function fitted(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, screens: ReadonlyMap<string, Screen>, staying: readonly Cut[] = []): CarouselSlide {
   if (slide.kind !== "screens" && slide.kind !== "cover") return slide;
@@ -43,7 +43,7 @@ export function fitted(slide: CarouselSlide, place: { number: number; of: number
       const zoom = width / (cut.area.width / screen.density);
       const tall = slide.cuts[i]!.area.height / screen.density;
       const area = wholeRows(cut.area, Math.max(most / zoom, tall * LEAST_LEFT), screen);
-      if (screen.map.parts.some((part) => part.kind === "chart" && held(part.area, cut.area) > 0.9 && held(part.area, area) < 0.95)) {
+      if (screen.map.parts.some((part) => (part.kind === "chart" || part.kind === "diagram") && held(part.area, cut.area) > 0.9 && held(part.area, area) < 0.95)) {
         whole ??= slide.cuts[i]!;
         return cut;
       }

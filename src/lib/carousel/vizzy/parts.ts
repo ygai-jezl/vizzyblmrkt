@@ -7,7 +7,7 @@ import { AreaSchema, type Area } from "../types";
  * by guessing where its edges are. It's kept with the screenshot in Brand, so each is looked at once.
  */
 
-export const PART_KINDS = ["card", "chart", "table", "list", "column", "row", "item", "number", "step", "choices", "buttons", "button", "field", "heading", "thing"] as const;
+export const PART_KINDS = ["card", "chart", "diagram", "table", "list", "column", "row", "item", "number", "step", "choices", "buttons", "button", "field", "heading", "thing"] as const;
 
 export const PART_LIMITS = { parts: 36, name: 80, words: 120, about: 200 } as const;
 const L = PART_LIMITS;

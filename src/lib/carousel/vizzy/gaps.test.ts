@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { densityOf } from "../crop";
-import { leftSide, withoutFoot, withRoom, wholeRows } from "./gaps";
+import { cutsWords, leftSide, wholeLines, wholeRows, withoutFoot, withRoom } from "./gaps";
 import { px, testScreen } from "./testing";
 
 const card = px(280, 140, 1000, 500);
@@ -25,6 +25,27 @@ describe("where a part can be cut", () => {
     // Its rows are 10 tall and start every 40 from 15 down.
     const intoRow = (height / 2 - 15) % 40;
     expect(intoRow).toBeGreaterThan(10);
+  });
+
+  it("is where no line of words goes on, a little to either side", () => {
+    // One line of words 5 apart, from 210 to `end`, as on a page of 1440.
+    const line = (end: number) => {
+      const screen = testScreen([]);
+      const { data, width } = screen.greys as unknown as { data: Uint8Array; width: number };
+      for (let y = 2 * 440; y < 2 * 450; y++) for (let x = 2 * 210; x < 2 * end; x++) if (x % 60 < 50) data[y * width + x] = 40;
+      return screen;
+    };
+    const part = px(200, 400, 400, 100);
+    const ends = (end: number, most = 660) => wholeLines(part, most, line(end)).width / 2;
+    expect([cutsWords(part, line(700)), cutsWords(part, line(580))]).toEqual([true, false]);
+    expect(ends(700)).toBeGreaterThan(490);
+    expect(ends(700)).toBeLessThan(520);
+    // No room to grow, or too far to go.
+    expect([ends(700, 450), ends(1200), ends(580)]).toEqual([400, 400, 400]);
+    // The side of a card isn't a word, however near.
+    const card = testScreen([{ name: "a card", kind: "chart", area: px(300, 300, 300, 400) }]);
+    (card.greys.data as Uint8Array).forEach((grey, i, all) => grey === 225 && (all[i] = 60));
+    expect(cutsWords({ ...px(200, 250, 400, 500), width: 799 }, card)).toBe(false);
   });
 
   it("is where it ends, when nothing stands lower down", () => {

@@ -35,7 +35,7 @@ const answers = { look: [] as string[], crops: JSON.stringify({ crops: [{ parts:
 const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("You look over") ? (answers.look.shift() ?? say()) : prompt.startsWith("This is one slide") ? answers.rewrite : answers.crops));
 const looks = () => ask.mock.calls.filter(([prompt]) => prompt.startsWith("You look over")).map(([prompt]) => prompt);
 const draws = (advice: Record<number, Advice[]> = {}, missing: Record<number, string[]> = {}) => files.drawSlide.mockImplementation(async (_: unknown, index: number) => ({ png: Buffer.from([index]), missing: missing[index] ?? [], gone: [], advice: advice[index] ?? [] }));
-const look = (more: object = {}) => lookOver({ words, brand: {} as never, open: async () => null, screens: new Map([[screen.id, screen]]), facts }, { ask: ask as never, usage, until: Date.now() + 90_000, ...more });
+const look = (more: object = {}, screens = new Map([[screen.id, screen]])) => lookOver({ words, brand: {} as never, open: async () => null, screens, facts }, { ask: ask as never, usage, until: Date.now() + 90_000, ...more });
 
 beforeEach(() => {
   ask.mockClear();
@@ -97,6 +97,13 @@ describe("looking over the slides Vizzy made", () => {
     files.drawSlide.mockImplementation(async (_: unknown, index: number) => ((at += 10_000), { png: Buffer.from([index]), missing: [], gone: [], advice: [] }));
     expect((await look({ now: () => at, until: 50_000 })).fixed).toEqual([3]);
     expect(looks()).toHaveLength(1);
+  });
+
+  it("doesn't put right small words that were meant, as on all of a diagram", async () => {
+    draws({ 1: ["tiny_picture"] });
+    const flow = testScreen([{ name: "the day", kind: "diagram", words: "Orders", area: px(100, 100, 1200, 700) }]);
+    expect((await look({}, new Map([[screen.id, flow]]))).fixed).toEqual([]);
+    expect(looks()[0]).not.toContain("too small to read");
   });
 
   it("says what code measured, and puts it right even when the model says nothing", async () => {

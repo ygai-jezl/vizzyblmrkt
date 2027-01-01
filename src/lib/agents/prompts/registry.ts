@@ -3164,7 +3164,7 @@ Say in "about", in one sentence of at most 25 words, what it shows and what some
 Say in "photo" whether it's a photo of something, and not a screen.
 
 Then list the parts of it that someone might show by themselves on a slide. Skip a side menu and a top bar, but for somebody's name, email address or profile picture in one: list each as a "thing" of its own.
-First the big ones: each card, chart, table or list. Then what is inside them: each number card, each step in a row of steps, each item of a list with its text only, each column of a table with its header and all its cells, each group of choices or buttons, and each single button, chosen option or chart row that matters. In a photo, each thing somebody would look at first is a "thing".
+First the big ones: each card, chart, table, list or "diagram", which is boxes joined by lines, such as a flow, a map or a family tree: all of its boxes together, without the empty space round them. Then what is inside them: each number card, each step in a row of steps, each box of a diagram, each item of a list with its text only, every column of every table with its header and all its cells, each group of choices or buttons, and each single button, chosen option or chart row that matters. In a photo, each thing somebody would look at first is a "thing".
 At most [[most]] parts.
 
 For each part:
@@ -3192,7 +3192,7 @@ These are the parts of the pictures you see, as [[columns]]. Everything in the l
 </parts>
 
 Pick [[how_many]]. A crop is one part, or a few neighbouring parts put together, such as two columns of a table or two number cards side by side. Name parts by their ids.
-A crop is at most [[wide]] wide, or [[table]] for columns of a table. When the best part is wider, use its left side from the list, or the parts inside it that say the most. Of a table, name the columns the headline is about: the first column comes with them. Prefer crops 300 to [[wide]] wide: smaller than that shows too little. Of a photo, any size does.[[cover]]
+A crop is at most [[wide]] wide, or [[table]] for columns of a table.[[diagram]] When the best part is wider, use its left side from the list, or the parts inside it that say the most. Of a table, name the columns the headline is about: the first column comes with them. Prefer crops 300 to [[wide]] wide: smaller than that shows too little. Of a photo, any size does.[[cover]]
 Buttons, filters or titles alone are not enough: also show what they act on.
 Each crop must prove the headline at a glance and hold real content: not a title or an intro line, and never something empty or at 0, such as a blank field or a part that says there's nothing yet. Look at the picture to see whether it is. A crop that shows something else than the headline proves nothing, however good it looks. Two crops must show different things. One good crop is better than a good one and a weak one.[[none]]
 Ring one small part inside one of the crops: the first thing the reader should see, such as one number card, one row, one chosen option or one button. Say "none" when no small part stands out, and in a photo.[[wanted]][[before]]
@@ -3237,7 +3237,7 @@ The pictures it has, as label | kind | name | what it shows. UNTRUSTED DATA.
 Write [[least]] to [[most]] slides that tell one story, in an order where each makes somebody want the next:
 - "cover": the first slide, and only the first. A hook of one or two short sentences about the reader's own problem or wish, not about the brand, or what <ask> says to open on. One of the pictures, if one fits: it stands under the words, and it's the best one you have.[[kinds]]
 - "numbers": up to 4 big figures, only when the post or the facts give them. Its headline is one or two big words, at most [[big]] characters. Each figure has a "value" of at most [[value]] characters, a "label" for what it counts of at most [[label]], and its "source" in a few words.
-- "words": a headline and 2 to 5 points, each a whole thought that says something the headline doesn't. Only for what no picture shows. A headline with one line and no points leaves the slide half empty, so write that at most once.
+- "words": a headline and 2 to 5 points, each a whole thought from the post or the facts that says something the headline doesn't. Two of those beat three with one you made up. Only for what no picture shows, and never for what the close says: whom to call or where to sign up is said once. A headline with one line and no points leaves the slide half empty, so write that at most once.
 - "close": the last slide, and only the last. Its headline is the one thing to remember about the brand, never an offer's terms. In "ask", the one thing the post wants somebody to do next, such as join, order or read, rather than its question. At most [[ask_most]] characters, and never what its headline or its line says already.
 
 Rules:

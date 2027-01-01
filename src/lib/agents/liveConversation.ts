@@ -64,7 +64,7 @@ export function buildLiveSystemInstruction(campaign: Campaign, { audience, brand
     conversation_goal:
       c?.conversationGoal?.trim() ||
       "Understand why this person joined the waitlist and what problem they want solved.",
-    idea: ideaSection({ strategy: campaign.strategy, audience, offer: offerToTell(campaign), brandVoice }),
+    idea: ideaSection({ strategy: campaign.strategy, audience, offer: offerToTell(campaign), brandVoice, spoken: true }),
     probe_topics:
       topics ||
       "- Why they signed up\n- What they use today\n- What would make this a must-have",

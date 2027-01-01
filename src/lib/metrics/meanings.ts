@@ -1792,7 +1792,7 @@ export const MEANINGS = {
   // What happened after people joined one idea (src/lib/ideas/signalsView.ts), as its Overview counts it.
   ideaWaitlisted: {
     name: "Waitlisted",
-    definition: "People on this idea's waitlist, without anyone who asked to be deleted.",
+    definition: "People who joined this idea's waitlist, whether or not they have come off it since, without anyone who was deleted.",
     grain: "one sign-up to one idea",
     unit: "count",
     source: "the idea's waitlist",
@@ -1817,7 +1817,7 @@ export const MEANINGS = {
     grain: "one email address, however many accounts it has",
     unit: "count",
     source: "what the brand's own shop or app sends, or for an app's first steps the people YouGrow invited",
-    caveat: "Staff and deleted people are left out. Empty when it can't be counted, with the reason beside it: that is never zero. What may be missing from it is beside the steps.",
+    caveat: "Staff and deleted people are left out. Empty when it can't be counted, with the reason beside it: that is never zero. What else to know about it is in alsoSay, beside the steps.",
   },
   stepFromWaitlist: {
     name: "From the waitlist",

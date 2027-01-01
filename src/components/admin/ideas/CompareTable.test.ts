@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { ComparedIdea } from "@/lib/ideas/compare";
 import { loadComparison } from "@/lib/ideas/compare";
-import { buys, joins, seedIdea, seedShop, SHOP, THIMBLE } from "@/lib/ideas/testing/thimble";
+import { AFTER, buys, joins, seedIdea, seedShop, SHOP, THIMBLE } from "@/lib/ideas/testing/thimble";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { CompareTable, sinceLine } from "./CompareTable";
 
@@ -124,6 +124,16 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
     for (const gone of ["Invited", "Signed up", "Activated"]) expect(row(gone), gone).toBeUndefined();
     expect(page).not.toContain("Activated");
     expect([dashesIn(page), aiTellsIn(page)]).toEqual([[], []]);
+  });
+
+  it("says what each Overview says of its count", async () => {
+    seedIdea(db, "treats", { waitlistName: "Organic dog treats" });
+    seedShop(db, { createdAt: AFTER });
+    const { row } = await table("dog-biscuits", "treats");
+    const [biscuits, treats] = row("Then")!;
+    expect(biscuits).toContain("Organic dog treats counts Biscuits ordered too.");
+    expect(treats).toContain("Vegan dog biscuits counts Biscuits ordered too.");
+    for (const column of [biscuits, treats]) expect(column).toContain("Thimble shop was connected on");
   });
 
   it("puts an app beside a shop, and one that hasn't said what it counts", async () => {

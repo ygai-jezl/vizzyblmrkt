@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { AddedUp, IdeaAnswers } from "@/lib/ideas/answers";
-import { ANSWERS_WORDS as W, answeredLine, OWN_WORDS_WHERE, ownWordsLine, wouldPayLine } from "@/lib/ideas/signalWords";
+import { ANSWERS_WORDS as W, answeredLine, OWN_WORDS_WHERE, ownWordsLine, pickedPriceLine } from "@/lib/ideas/signalWords";
 
 /**
  * Answers to your questions, on an idea's Overview (IDEA_SIGNALS_ENABLED, Work task 87): each question
@@ -61,7 +61,7 @@ function Question({ question: q }: { question: AddedUp }) {
               </li>
             ))}
           </ul>
-          {q.pay ? <p className="mt-2 text-sm">{wouldPayLine(q.pay)}</p> : null}
+          {q.pay ? <p className="mt-2 text-sm">{pickedPriceLine(q.pay)}</p> : null}
           {many ? <p className="mt-2 text-xs text-neutral-500">{W.several}</p> : null}
         </>
       )}

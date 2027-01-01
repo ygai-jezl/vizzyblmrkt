@@ -53,7 +53,7 @@ export const BrandToneType = z.enum([
 export type BrandToneType = z.infer<typeof BrandToneType>;
 
 /** The most a question keeps of each, and the longest list of prices or choices people see at once. */
-export const QUESTION_LIMITS = { was: 10, prices: 10, several: 20, amount: 100_000_000 } as const;
+export const QUESTION_LIMITS = { was: 10, prices: 10, several: 20, amount: 10_000_000_000 } as const;
 
 /**
  * The ways to answer that came after a question could only take words or one choice

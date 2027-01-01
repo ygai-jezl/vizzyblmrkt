@@ -34,7 +34,7 @@ describe("answers to one question, together", () => {
   it("counts people, and everyone who joined", () => {
     expect([r.joined, r.answered]).toEqual([64, 52]);
     expect(shown(r)).toEqual([["£6", 4], ["£8", 9], ["£10", 14], ["£12", 17], ["£15", 8]]);
-    expect(r.questions[0]).toMatchObject({ how: "price", answered: 52, pay: { price: "£12", wouldPay: 25, gavePrice: 52 } });
+    expect(r.questions[0]).toMatchObject({ how: "price", answered: 52, pay: { price: "£12", picked: 25, gavePrice: 52 } });
   });
   it("counts somebody once for each thing they ticked", () => {
     expect(shown(r, 1)).toEqual([["Peanut butter", 30], ["Carrot", 21], ["Beetroot", 17]]);
@@ -55,8 +55,8 @@ describe("who would pay the idea's price", () => {
   const pay = (price: string | null, q: Question = PRICE) => count([q], people, price).questions[0]!.pay;
 
   it("counts a price between two of those offered from the one above it", () => {
-    expect(pay("£11 a box")).toEqual({ price: "£11", wouldPay: 1, gavePrice: 2 });
-    expect(pay("£10")).toEqual({ price: "£10", wouldPay: 2, gavePrice: 2 });
+    expect(pay("£11 a box")).toEqual({ price: "£11", picked: 1, gavePrice: 2, changed: false });
+    expect(pay("£10")).toEqual({ price: "£10", picked: 2, gavePrice: 2, changed: false });
   });
   it.each([["another currency", "€12 a box"], ["less than the lowest offered", "£5"], ["more than the highest offered", "£20 a box"], ["no one price", "£12, or £20 for two"], ["no number", "Free"], ["nothing said", null]])("says nothing for %s", (_what, price) => expect(pay(price)).toBeNull());
   it("says nothing until somebody has given a price", () => {
@@ -78,7 +78,7 @@ describe("a question that has changed since", () => {
     const now = [{ ...PRICE, answer_value: ["£10", "£15"], amounts: [1000, 1500] }];
     const r = count(now, [person([PRICE], [PRICE, "£12"]), person([PRICE], [PRICE, "£8"]), person(now, [now[0]!, "£15"])], "£12");
     expect(shown(r)).toEqual([["£10", 0], ["£15", 1], ["£8", 1, "earlier"], ["£12", 1, "earlier"]]);
-    expect(r.questions[0]!.pay).toEqual({ price: "£12", wouldPay: 2, gavePrice: 3 });
+    expect(r.questions[0]!.pay).toEqual({ price: "£12", picked: 2, gavePrice: 3, changed: true });
   });
   it("never adds two currencies together, though they share a sign", () => {
     const usd: Question = { ...PRICE, currency: "USD", answer_value: ["$10", "$12"], amounts: [1000, 1200] };
@@ -86,7 +86,7 @@ describe("a question that has changed since", () => {
     const r = count([cad], [person([usd], [usd, "$12"]), person([cad], [cad, cad.answer_value![0]!])], "$12");
     expect(shown(r)).toEqual([[cad.answer_value![0], 1], [cad.answer_value![1], 0], ["$12 (USD)", 1, "earlier"]]);
     expect(r.questions[0]!.answered).toBe(2);
-    expect(r.questions[0]!.pay).toEqual({ price: priceLabel(1200, "CAD"), wouldPay: 0, gavePrice: 1 });
+    expect(r.questions[0]!.pay).toEqual({ price: priceLabel(1200, "CAD"), picked: 0, gavePrice: 1, changed: true });
   });
   it("never repeats an answer that isn't a choice now: it may be somebody's own words", () => {
     const inWords: Question = { ...WHY };
@@ -97,7 +97,7 @@ describe("a question that has changed since", () => {
   });
   it("takes one price from a person, whatever was sent", () => {
     const r = count([PRICE], [person([PRICE], [PRICE, "£8", "£15"])], "£12");
-    expect(r.questions[0]).toMatchObject({ answered: 1, pay: { wouldPay: 0, gavePrice: 1 } });
+    expect(r.questions[0]).toMatchObject({ answered: 1, pay: { picked: 0, gavePrice: 1 } });
     expect(shown(r).reduce((n, [, c]) => n + Number(c), 0)).toBe(1);
   });
 });

@@ -7,7 +7,7 @@ import { addUpAnswers } from "./answers";
 import { countsOfIdea } from "./counts";
 import { isIdeaSignalsEnabled } from "./flags";
 import { offerOf } from "./offer";
-import { alsoCountsLine, ANSWERS_WORDS, countedFromLine, countLine, SIGNALS_WORDS as W, wouldPayLine, yesSoFar } from "./signalWords";
+import { alsoCountsLine, ANSWERS_WORDS, countedFromLine, countLine, SIGNALS_WORDS as W, pickedPriceLine, yesSoFar } from "./signalWords";
 import { ideaProgress } from "./steps";
 import { countsLine, listLine, stepShare, whyLine } from "./stepShare";
 import { ideaDay } from "./words";
@@ -53,7 +53,7 @@ async function read(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike):
       ? { aYes: { yesWanted: progress.yes.wanted, step: progress.yes.step.label, soFar: progress.yes.step.people === null ? whyLine(progress.yes.step) : yesSoFar({ ...progress.yes, ...progress.yes.step, people: progress.yes.step.people }) } }
       : {}),
     ...(progress?.since ? { countedFrom: countedFromLine(ideaDay(progress.since)) } : {}),
-    ...(progress?.notes.length ? { mayBeMissing: progress.notes } : {}),
+    ...(progress?.notes.length ? { alsoSay: progress.notes } : {}),
     answers: answers
       ? {
           answeredPeople: answers.answered,
@@ -61,7 +61,7 @@ async function read(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike):
             question: q.question,
             answeredPeople: q.answered,
             ...(q.how === "words" ? { inTheirOwnWords: W.ownWords } : { choices: q.choices.map((c) => ({ choice: c.label, pickedPeople: c.picked, ...(c.earlier ? { noLongerOffered: true } : {}) })) }),
-            ...(q.pay ? { wouldPay: wouldPayLine(q.pay) } : {}),
+            ...(q.pay ? { pickedThePrice: pickedPriceLine(q.pay) } : {}),
           })),
           ...(joined!.truncated ? { capped: ANSWERS_WORDS.capped } : {}),
         }

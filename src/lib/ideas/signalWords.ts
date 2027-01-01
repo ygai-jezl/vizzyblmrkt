@@ -32,8 +32,8 @@ export function ownWordsLine(answered: number): string {
 export const OWN_WORDS_WHERE = "What each person wrote is on their page in People.";
 
 /** "25 of 52 picked your £12 or more." What they picked, and no more: a price between two others was never asked about. */
-export function wouldPayLine(pay: { price: string; wouldPay: number; gavePrice: number }): string {
-  return `${num(pay.wouldPay)} of ${num(pay.gavePrice)} picked your ${pay.price} or more.`;
+export function pickedPriceLine(pay: { price: string; picked: number; gavePrice: number; changed: boolean }): string {
+  return `${num(pay.picked)} of ${num(pay.gavePrice)} picked your ${pay.price} or more.${pay.changed ? " Some of them answered before the prices changed." : ""}`;
 }
 
 /** The editor for what each step counts. */
@@ -137,6 +137,11 @@ export function countedFromLine(day: string): string {
 /** What a count may be missing: a shop connected after the idea was made, */
 export function connectedLaterLine(source: string, day: string): string {
   return `${source} was connected on ${day}. Anything before that counts only if it has told us since.`;
+}
+
+/** times before the idea that a step asking for twice or more counts, as we keep how often and not each time, */
+export function earlierTimesLine(step: string): string {
+  return `${step}: some of these people first did it before you made this idea, and that time counts as one of theirs.`;
 }
 
 /** or a time when the brand was stopped, and nothing it sent was kept. */

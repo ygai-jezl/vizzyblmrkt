@@ -1,4 +1,4 @@
-import { countedLine, LIST_UNKNOWN, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
+import { alsoCountsLine, countedLine, LIST_UNKNOWN, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
 import type { IdeaProgress, IdeaStepCount } from "./steps";
 import { actionKey } from "./stepCounts";
 
@@ -36,12 +36,17 @@ export function countsLine(s: Pick<IdeaStepCount, "counts" | "action">): string 
  * Activated is of Signed up, and anything else is of the whole waitlist. Ordered is never "of verified",
  * as somebody can order who never pressed the link in their email. Null when there is nothing to divide.
  */
-export function stepShare(step: IdeaStepCount, progress: Pick<IdeaProgress, "steps" | "funnel">): string | null {
-  const { funnel, steps } = progress;
+export function stepShare(step: IdeaStepCount, progress: Pick<IdeaProgress, "steps" | "funnel" | "signedUp">): string | null {
+  const { funnel, steps, signedUp } = progress;
   if (step.fromList === null || !step.counts) return null;
   if (step.counts.kind === "app") {
-    return step.counts.stage === "signedUp" ? shareOf(step.fromList, funnel.invited, W.invited) : shareOf(step.fromList, funnel.signedUp, "signed up");
+    return step.counts.stage === "signedUp" ? shareOf(step.fromList, funnel.invited, W.invited) : shareOf(step.fromList, signedUp ?? 0, "signed up");
   }
   const once = step.counts.times > 1 ? steps.find((s) => s.counts?.kind === "event" && s.counts.times === 1 && actionKey(s.counts) === actionKey(step.counts)) : undefined;
   return once && once.fromList !== null ? shareOf(step.fromList, once.fromList, once.label) : shareOf(step.fromList, funnel.waitlisted, W.waitlisted);
+}
+
+/** The brand's other ideas that count the same people, a sentence for each action. */
+export function alsoLines(steps: readonly IdeaStepCount[]): string[] {
+  return [...new Set(steps.flatMap((s) => (s.action && s.alsoIn.length ? [alsoCountsLine(s.alsoIn, s.action.name)] : [])))];
 }

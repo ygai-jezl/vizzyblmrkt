@@ -3,7 +3,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Campaign } from "@/lib/types/campaign";
 import { loadIdeaProgress, type IdeaProgress } from "./steps";
-import { connectedLaterLine, STOPPED_LINE } from "./signalWords";
+import { connectedLaterLine, earlierTimesLine, STOPPED_LINE } from "./signalWords";
 import { stepShare } from "./stepShare";
 import { AFTER, BEFORE, BISCUITS, buys, joins, MADE, ORDERED, seedIdea, seedShop, SHOP, THIMBLE } from "./testing/thimble";
 import { ideaDay } from "./words";
@@ -89,6 +89,15 @@ describe("how far people have got", () => {
     expect(numbers(await load())).toEqual([["Ordered", 2, 0, null], ["Ordered again", 1, 0, null]]);
   });
 
+  it("says so when twice or more counts a time from before the idea", async () => {
+    buys(db, "ash", 2);
+    expect((await load()).notes).toEqual([]);
+    buys(db, "bea", 2, { milestones: { "biscuits.ordered": { firstAt: BEFORE, lastAt: AFTER, count: 2 } } });
+    const p = await load();
+    expect(numbers(p)).toEqual([["Ordered", 2, 0, null], ["Ordered again", 2, 0, null]]);
+    expect(p.notes).toEqual([earlierTimesLine("Ordered again")]);
+  });
+
   it("says what may be missing: a shop connected after the idea, and a time the brand was stopped", async () => {
     buys(db, "ash", 1);
     expect((await load()).notes).toEqual([]);
@@ -170,6 +179,18 @@ describe("an app", () => {
     const p = await load(withOffer(app));
     expect(numbers(p)).toEqual([["Signed up", 1, 1, null], ["Activated", 0, 0, null]]);
     expect(p.yes!.step.people).toBe(1);
+  });
+  it("is a share of the people it shows, each once, without staff known by another account", async () => {
+    // Ash joined twice and was invited twice. Staff are left out on the account they use at home.
+    buys(db, "ash", 0);
+    invited("ash", { signedUp: true, productUserId: "pu_ash" });
+    invited("ash2", { signedUp: true, activated: true, productUserId: "pu_ash" });
+    buys(db, "wren", 0);
+    buys(db, "wren-home", 0, { emailNormalized: "wren@example.com", excluded: { reason: "staff", at: AFTER }, lastSeenAt: BEFORE });
+    invited("wren", { signedUp: true, activated: true, productUserId: "pu_wren" });
+    const p = await load(withOffer(app));
+    expect(numbers(p)).toEqual([["Signed up", 1, 1, null], ["Activated", 1, 1, null]]);
+    expect(p.steps.map((s) => stepShare(s, p))).toEqual(["33% of invited", "100% of signed up"]);
   });
   it("says it for those two words and for an app only", async () => {
     expect((await load(withOffer({ ...app, then: [{ id: "st_aaaaaaaa", label: "Planned a week" }] }))).steps[0]).toMatchObject({ people: null, why: "not_picked" });

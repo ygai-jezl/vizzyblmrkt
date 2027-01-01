@@ -5,7 +5,7 @@ import { FUNNEL_STAGES } from "@/lib/invites/funnel";
 import type { ComparedIdea, OwnTerms } from "@/lib/ideas/compare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
 import { COMPARE_WORDS as C, ofWanted, PROGRESS_WORDS as P } from "@/lib/ideas/signalWords";
-import { listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
+import { alsoLines, listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { IDEA_STATUS_LABEL, IDEA_STATUS_TONE, ideaDay } from "@/lib/ideas/words";
 import { ideaWord } from "@/lib/nav/terms";
 import { Chip } from "../people/Chip";
@@ -173,6 +173,7 @@ function OwnSteps({ column: { own, funnel } }: { column: ComparedIdea }) {
           { key: "activated", label: "Activated", n: funnel.activated, line: shareOf(funnel.activated, funnel.signedUp, "Signed up") },
         ]),
   ];
+  const also = progress ? alsoLines(progress.steps) : [];
   return (
     <ul className="space-y-2.5">
       {rows.map((r) => (
@@ -180,6 +181,11 @@ function OwnSteps({ column: { own, funnel } }: { column: ComparedIdea }) {
           {r.n === null ? <None>{P.notCounted}</None> : <span className="text-base font-semibold tabular-nums">{num(r.n)}</span>} <span>{r.label}</span>
           {r.n === null ? null : <Bar n={r.n} top={top} />}
           {r.line ? <span className="mt-1 block text-[11px] text-neutral-500">{r.line}</span> : null}
+        </li>
+      ))}
+      {[...also, ...(progress?.notes ?? [])].map((line) => (
+        <li key={line} className={`text-[11px] ${also.includes(line) ? "text-amber-700 dark:text-amber-400" : "text-neutral-500"}`}>
+          {line}
         </li>
       ))}
     </ul>

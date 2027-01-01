@@ -60,7 +60,9 @@ export function keepQuestions(stored: readonly Question[], sent: readonly SentQu
       if (how.ask === "price") Object.assign(next, { currency: how.currency, amounts: how.amounts });
     }
     const past = [...(was?.was ?? []), ...(was && id ? [was.question_value] : [])];
-    const kept = [...new Set(past)].filter((w) => w !== s.question_value).slice(-QUESTION_LIMITS.was);
+    const said = [...new Set(past)].filter((w) => w !== s.question_value);
+    // Answers from before ids know it only by its first words, so those are never the ones to go.
+    const kept = said.length > QUESTION_LIMITS.was ? [said[0]!, ...said.slice(1 - QUESTION_LIMITS.was)] : said;
     if (kept.length) next.was = kept;
     return next;
   });

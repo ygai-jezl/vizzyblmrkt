@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { amountText, amountTyped, currencyName, isPriceCurrency, PRICE_CURRENCIES, priceIn, priceLabel, startCurrency } from "./price";
 
 describe("a price as people read it", () => {
@@ -22,7 +22,8 @@ describe("an amount as people type it", () => {
     ["12", 1200],
     ["£12", 1200],
     ["12.5", 1250],
-    ["7,50 €", 750],
+    ["7,50 £", 750],
+    ["£12 GBP", 1200],
     ["GBP 7.50", 750],
     ["1,200", 120_000],
     ["1.200", 120_000],
@@ -30,14 +31,35 @@ describe("an amount as people type it", () => {
     ["1.200,50", 120_050],
     ["0", 0],
   ])("reads %s", (text, minor) => expect(amountTyped(text, "GBP")).toBe(minor));
-  it.each(["", "twelve", "-5", "12 or 15", "12-15", "1,2,3", "12.345.6", "1.20.50", "£", "99999999999"])("doesn't guess at %j", (text) => expect(amountTyped(text, "GBP")).toBeNull());
+  it.each(["", "twelve", "-5", "12 or 15", "12-15", "1,2,3", "12.345.6", "1.20.50", "£", "99999999999", "50p", "12k", "5m", "€12", "$12", "1,50,000"])("doesn't guess at %j", (text) => expect(amountTyped(text, "GBP")).toBeNull());
   it("counts in the currency's own units", () => {
     expect(amountTyped("1,200", "JPY")).toBe(1200);
     expect(amountTyped("1.5", "JPY")).toBeNull();
     expect(amountTyped("1.250", "KWD")).toBe(1250);
   });
+  it("reads lakhs as they are written there", () => {
+    expect([amountTyped("₹1,50,000", "INR"), amountTyped("12,50,000", "PKR"), amountTyped("1,50,00", "INR")]).toEqual([15_000_000, 1_250_000, null]);
+  });
+  it("has room for a big price in a small currency", () => {
+    expect([amountTyped("₦1,500,000", "NGN"), amountTyped("25,000,000", "VND")]).toEqual([150_000_000, 25_000_000]);
+  });
   it("reads back every label it makes", () => {
     for (const [code] of PRICE_CURRENCIES) for (const minor of [5_000, 123_400]) expect([code, amountTyped(priceLabel(minor, code), code)]).toEqual([code, minor]);
+  });
+});
+
+describe("the same price in every browser and on the server", () => {
+  const Real = Intl.NumberFormat;
+  afterEach(() => void (Intl.NumberFormat = Real));
+  // Safari gives these two digits of pence, and Node gives them none.
+  it.each(["IDR", "HUF", "COP", "PKR"])("whatever this runtime says of %s", (code) => {
+    const said = [0, 2].map((digits) => {
+      Intl.NumberFormat = vi.fn((locale?: string, o?: Intl.NumberFormatOptions) => new Real(locale, o && o.maximumFractionDigits === undefined ? { ...o, minimumFractionDigits: digits, maximumFractionDigits: digits } : o)) as never;
+      return [amountTyped("50000", code), amountText(50_000, code), priceLabel(50_000, code)];
+    });
+    expect(said[0]).toEqual(said[1]);
+    expect(said[0]!.slice(0, 2)).toEqual([50_000, "50000"]);
+    expect(said[0]![2]).toMatch(/50,000$/);
   });
 });
 

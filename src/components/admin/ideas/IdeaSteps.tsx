@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
 import type { IdeaProgress } from "@/lib/ideas/steps";
 import { ideaProgress } from "@/lib/ideas/steps";
-import { alsoCountsLine, countedFromLine, PROGRESS_WORDS as W, yesSoFar } from "@/lib/ideas/signalWords";
-import { countsLine, listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
+import { countedFromLine, PROGRESS_WORDS as W, yesSoFar } from "@/lib/ideas/signalWords";
+import { alsoLines, countsLine, listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
 import { ideaDay } from "@/lib/ideas/words";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -37,7 +37,6 @@ const num = (n: number) => n.toLocaleString("en-GB");
 export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; below: string }) {
   const top = Math.max(1, p.funnel.waitlisted);
   const invites = p.steps.some((s) => s.counts?.kind === "app");
-  const also = [...new Map(p.steps.flatMap((s) => (s.action && s.alsoIn.length ? [[`${s.action.name}|${s.action.source}`, alsoCountsLine(s.alsoIn, s.action.name)] as const] : []))).values()];
   const ofList = (n: number) => shareOf(n, p.funnel.waitlisted, W.waitlisted);
   return (
     <section aria-labelledby="idea-steps-title" className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
@@ -72,7 +71,7 @@ export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; 
           </p>
         </div>
       ) : null}
-      {also.map((line) => (
+      {alsoLines(p.steps).map((line) => (
         <p key={line} className="mt-3 text-xs text-amber-700 dark:text-amber-400">
           {line}
         </p>

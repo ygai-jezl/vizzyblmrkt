@@ -29,10 +29,10 @@ describe("a save keeps each question's answers", () => {
     expect(two[1]!.id).not.toBe(q!.id);
     expect(two[1]!.was).toBeUndefined();
   });
-  it("never lists the words it says now among the ones it had, and keeps the last ten", () => {
+  it("never lists the words it says now among the ones it had, and keeps the first and the last nine", () => {
     let q = words("Words 0", { id: "q_aaaaaaaa" });
     for (let i = 1; i <= 12; i++) q = keepQuestions([q], [{ ...sent(q), question_value: `Words ${i}` }], true)[0]!;
-    expect(q.was).toEqual(Array.from({ length: 10 }, (_, i) => `Words ${i + 2}`));
+    expect(q.was).toEqual(["Words 0", ...Array.from({ length: 9 }, (_, i) => `Words ${i + 3}`)]);
     q = keepQuestions([q], [{ ...sent(q), question_value: "Words 5" }], true)[0]!;
     expect(q.was).not.toContain("Words 5");
     expect(q.was!.at(-1)).toBe("Words 12");

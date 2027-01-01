@@ -27,7 +27,7 @@ export interface AddedUp {
   /** What they picked, in the order the form offers it. None for a question answered in their own words. */
   choices: AnswerChoice[];
   /** How many picked what the idea costs, or more. Only when both are in one currency and it sits among the prices offered. */
-  pay: { price: string; wouldPay: number; gavePrice: number } | null;
+  pay: { price: string; picked: number; gavePrice: number; /** Somebody answered before the prices changed, and may not have been offered this one. */ changed: boolean } | null;
 }
 
 export interface IdeaAnswers {
@@ -92,16 +92,16 @@ function addUp(q: Question, questions: readonly Question[], people: ReadonlyArra
         .map((p) => ({ label: earlierPrice(p.amount, p.currency, asked), picked: p.picked, earlier: true as const })),
       ...(unnamed ? [{ label: EARLIER_ANSWERS, picked: unnamed, earlier: true as const }] : []),
     ],
-    pay: how === "price" ? payOf(q, gave, price) : null,
+    pay: how === "price" ? payOf(q, gave, price, earlier.size > 0 || unnamed > 0) : null,
   };
 }
 
 /** Everyone who picked the idea's own price or more. Past either end of the prices offered nobody was asked, so it says nothing. */
-function payOf(q: Question, gave: readonly number[], price: string | null | undefined): AddedUp["pay"] {
+function payOf(q: Question, gave: readonly number[], price: string | null | undefined, changed: boolean): AddedUp["pay"] {
   const costs = q.currency ? priceIn(price, q.currency) : null;
   const amounts = q.amounts ?? [];
   if (costs === null || !gave.length || !amounts.length || costs < Math.min(...amounts) || costs > Math.max(...amounts)) return null;
-  return { price: priceLabel(costs, q.currency!), wouldPay: gave.filter((a) => a >= costs).length, gavePrice: gave.length };
+  return { price: priceLabel(costs, q.currency!), picked: gave.filter((a) => a >= costs).length, gavePrice: gave.length, changed };
 }
 
 /**

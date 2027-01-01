@@ -132,7 +132,7 @@ describe("what a slide shows of a screen", () => {
     const column = (name: string, x: number, width: number, people = false) => ({ name, kind: "column" as const, area: px(x, 200, width, 300), people });
     const table = (first: number, people = false) =>
       testScreen([{ name: "the steps", kind: "table", area: px(100, 200, 1100, 300) }, column("step", 100, first, people), column("sent", 100 + first, 90), column("opens", 800, 90), column("clicks", 890, 90)]);
-    const shown = async (screen: Screen, ...parts: string[]) => (await chooseCuts(slide, [screen], deps))!.cuts[0]!.area;
+    const shown = async (screen: Screen) => (await chooseCuts(slide, [screen], deps))!.cuts[0]!.area;
     ask.mockResolvedValue(says([["a2", "a3"]]));
     const near = await shown(table(300));
     expect([near.x <= 200, near.width > 2 * 380]).toEqual([true, true]);

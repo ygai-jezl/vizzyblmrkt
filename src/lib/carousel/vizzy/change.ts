@@ -91,7 +91,7 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
     if (shownWhole(first.id, first)) return "phone_shows_all";
     // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
     const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && isPhoneScreen(first)) ? slide : asKind(slide, "screens");
-    const chosen = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, crops, asked.ask, others) : phoneShows(first);
+    const chosen = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, crops, { wanted: asked.ask, others }) : phoneShows(first);
     const instead = all.find(({ id }) => id === chosen?.instead);
     return instead ? show([instead], []) : chosen ? { showing, chosen } : "nothing_to_show";
   };

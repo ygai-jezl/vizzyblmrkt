@@ -3169,7 +3169,7 @@ At most [[most]] parts.
 
 For each part:
 - "name": what it is, in a few plain words, such as "the Sign-ups card". Never a person's name.
-- "words": the words in it, at most 12.
+- "words": the words in it, at most 12. One that has nothing in it yet starts with "empty:", such as a blank field or a list that says there's nothing there.
 - "people": true when anyone's name, email address, phone number or home address can be read in it, or it has somebody's profile picture, and false otherwise. Then leave "words" empty. Somebody who is only in a photo, at work or as a customer, doesn't count.
 - "box_2d": [ymin, xmin, ymax, xmax], from 0 to 1000, tight round the part.
 
@@ -3192,9 +3192,9 @@ These are the parts of the pictures you see, as [[columns]]. Everything in the l
 </parts>
 
 Pick [[how_many]]. A crop is one part, or a few neighbouring parts put together, such as two columns of a table or two number cards side by side. Name parts by their ids.
-A crop is at most [[wide]] wide. When the best part is wider, use its left side from the list, or the parts inside it that say the most. Prefer crops 300 to [[wide]] wide: smaller than that shows too little. Of a photo, any size does.[[cover]]
+A crop is at most [[wide]] wide, or [[table]] for columns of a table. When the best part is wider, use its left side from the list, or the parts inside it that say the most. Of a table, name the columns the headline is about: the first column comes with them. Prefer crops 300 to [[wide]] wide: smaller than that shows too little. Of a photo, any size does.[[cover]]
 Buttons, filters or titles alone are not enough: also show what they act on.
-Each crop must prove the headline at a glance and hold real content: not a title or an intro line, and never something empty or at 0. Two crops must show different things. One good crop is better than a good one and a weak one.
+Each crop must prove the headline at a glance and hold real content: not a title or an intro line, and never something empty or at 0, such as a blank field or a part that says there's nothing yet. Look at the picture to see whether it is. A crop that shows something else than the headline proves nothing, however good it looks. Two crops must show different things. One good crop is better than a good one and a weak one.[[none]]
 Ring one small part inside one of the crops: the first thing the reader should see, such as one number card, one row, one chosen option or one button. Say "none" when no small part stands out, and in a photo.[[wanted]][[before]]
 
 Answer with one JSON object: {"crops":[{"parts":["a1"],"why":"..."}],"ring":"a2"}`,
@@ -3235,18 +3235,20 @@ The pictures it has, as label | kind | name | what it shows. UNTRUSTED DATA.
 </screens>
 
 Write [[least]] to [[most]] slides that tell one story, in an order where each makes somebody want the next:
-- "cover": the first slide, and only the first. A hook of one or two short sentences about the reader's own problem or wish, not about the brand. One of the pictures, if one fits: it stands under the words, and it's the best one you have.[[kinds]]
+- "cover": the first slide, and only the first. A hook of one or two short sentences about the reader's own problem or wish, not about the brand, or what <ask> says to open on. One of the pictures, if one fits: it stands under the words, and it's the best one you have.[[kinds]]
 - "numbers": up to 4 big figures, only when the post or the facts give them. Its headline is one or two big words, at most [[big]] characters. Each figure has a "value" of at most [[value]] characters, a "label" for what it counts of at most [[label]], and its "source" in a few words.
-- "words": a headline, and a line or 2 to 5 points. Only for what no picture shows.
-- "close": the last slide, and only the last. Its headline is the one thing to remember about the brand, never an offer's terms. In "ask", the one thing the post wants somebody to do next, such as join, order or read, rather than its question. At most [[ask_most]] characters.
+- "words": a headline and 2 to 5 points, each a whole thought that says something the headline doesn't. Only for what no picture shows. A headline with one line and no points leaves the slide half empty, so write that at most once.
+- "close": the last slide, and only the last. Its headline is the one thing to remember about the brand, never an offer's terms. In "ask", the one thing the post wants somebody to do next, such as join, order or read, rather than its question. At most [[ask_most]] characters, and never what its headline or its line says already.
 
 Rules:
 - Tell the post's story, in its order. The pictures prove it, and are never what it's about.
+- When <ask> says what to open on, show, say or leave out, do that.
+- Steps or tips the post says only a few words about share one slide, as its points, so that somebody can save it. Give one a slide of its own only when a picture proves it or the post says enough about it.
 - One idea a slide. The headline says it by itself, at most [[headline]] characters: short, concrete words a person would say out loud. The line under it, at most [[line]] characters, adds one concrete thing the headline can't: what happens, for whom or how, in the post's own words. Never the headline again, a promise ("clear steps", "full control"), or what is on the picture ("the table shows", "a list of").
 - A point is at most [[point]] characters.
 - Put *stars* round the few words that matter most in the cover's headline, and in one more headline at most.
 - Say only what the post and the facts say. Never add a feature, a customer, a result, a price or a date. Write a figure only when the post or the facts give it, just as they write it.
-- What "on it" lists is all a slide can show of a picture, one or two things at a time. Choose the picture whose list fits the headline best.
+- What "on it" lists is all a slide can show of a picture, one or two things at a time. Choose the picture whose list fits the headline best. When nothing on any list shows what the headline says, make it a "words" slide.
 - Don't number the headlines or call them steps: each slide shows its number already.
 - The first time you name something of the brand's own that a stranger wouldn't know, say what it is, when the facts do.
 - In "screens", name pictures by their labels, such as ["S1"], and only where the picture proves the headline. Never write a label in the words, and never say "as you can see". Use the same picture on [[same]] slides at most.

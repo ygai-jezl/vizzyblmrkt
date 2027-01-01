@@ -64,6 +64,15 @@ describe("looking over the slides Vizzy made", () => {
     expect(ask.mock.calls.find(([prompt]) => prompt.startsWith("You choose"))![0]).toContain("Show the ovens.");
   });
 
+  it("takes a picture off when no part of it shows what the slide says, and never off the cover", async () => {
+    answers.look = [say({ slide: 1, fix: "picture", wish: "Show the till." }, { slide: 2, fix: "picture", wish: "Show the till." })];
+    answers.crops = JSON.stringify({ crops: [], ring: "none" });
+    const { words: now, fixed } = await look();
+    expect(fixed).toEqual([2]);
+    expect(now.slides[0]).toBe(words.slides[0]);
+    expect(now.slides[1]).toEqual({ id: "s2", kind: "words", headline: "The ovens are on at four.", points: [] });
+  });
+
   it("keeps the headline of a slide with a picture, which is a step of the story, unless it's too long to read", async () => {
     answers.look = [say({ slide: 2, fix: "words", wish: "Say it's a list." })];
     answers.rewrite = JSON.stringify({ headline: "A list of ovens.", line: "All of them, by size.", points: [], figures: [], ask: "" });

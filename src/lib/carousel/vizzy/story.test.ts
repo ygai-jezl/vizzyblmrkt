@@ -75,6 +75,8 @@ describe("a carousel's words", () => {
     ["a word that sounds like AI", withSlide(3, { line: "A seamless morning." }), 'Slide 4: It says "seamless"'],
     ["a label in the words", withSlide(3, { line: "See S1." }), "Slide 4: It says S1 in its words."],
     ["a line that only says the headline again", withSlide(3, { line: "We knead by hand, every day." }), "Slide 4: Its line says the headline again."],
+    ["an ask that says the line again", withSlide(4, { line: "Order by Friday for a loaf on Saturday." }), "Slide 5: Its ask says again what its headline or line says."],
+    ["an ask that says it in nearly the same words", withSlide(4, { line: "Call us before noon any day.", ask: "Call us before noon today." }), "Slide 5: Its ask says again what its headline or line says."],
     ["a headline too long to read", withSlide(3, { headline: "word ".repeat(20).trim() }), "Slide 4: Its headline is 99 characters. The most is 80."],
     ["no cover", good().slice(1), "The first slide, and only the first, is the cover."],
     ["no close", good().slice(0, 4), "The last slide, and only the last, is the close."],

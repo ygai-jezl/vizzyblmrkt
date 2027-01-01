@@ -132,13 +132,14 @@ const url = ({ workspace, planId, nodeId }: Post) => carouselHref(workspace.id, 
 async function drafted(ctx: TenantContext, post: Post, { ask, replace }: Req, deps: CarouselKindDeps): Promise<CanvasAuthorOutcome> {
   const made = await (deps.draft ?? draftCarousel)(ctx, { ...post, ask, replace }, deps);
   if (!made.ok) return refused(STATUS[made.error], made.error);
-  const { carousel, created, guessed, whole, unseen, leftOut, left, screens, unlooked, stopped } = made.value;
+  const { carousel, created, guessed, bare, whole, unseen, leftOut, left, screens, unlooked, stopped } = made.value;
   const count = carousel.slides.length;
   const summary = [
     created ? W.drafted(carousel.title, count) : W.again(carousel.title, count),
     ...(stopped ? [W.stopped[stopped]] : []),
     ...(screens === "none" ? [W.noScreens] : screens === "unread" ? [W.unread] : []),
     ...(guessed.length ? [W.guessed(guessed)] : []),
+    ...(bare.length ? [W.bare(bare)] : []),
     ...(whole.length ? [W.whole(whole)] : []),
     ...(unseen.length ? [W.unseen(unseen)] : []),
     ...(leftOut.length ? [W.leftOut(leftOut)] : []),

@@ -98,11 +98,55 @@ describe("what a slide shows of a screen", () => {
     const two = [page({ id: "one" }), page({ id: "two" })];
     const others = [{ id: "pic_orders", title: "Orders", parts: ["the order list", "the total"] }];
     ask.mockResolvedValueOnce(says([["b1"]]));
-    expect((await chooseCuts(slide, two, deps, "only the sign-ups", others))!.cuts.map(({ picture }) => picture)).toEqual(["two"]);
+    expect((await chooseCuts(slide, two, deps, { wanted: "only the sign-ups", others }))!.cuts.map(({ picture }) => picture)).toEqual(["two"]);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0]![0]).toContain("P1 | Orders | the order list; the total");
     ask.mockResolvedValueOnce(JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "none", instead: "P1" }));
-    expect(await chooseCuts(slide, two, deps, "the order total", others)).toEqual({ cuts: [], covers: [], instead: "pic_orders" });
+    expect(await chooseCuts(slide, two, deps, { wanted: "the order total", others })).toEqual({ cuts: [], covers: [], instead: "pic_orders" });
+  });
+
+  it("finds what was asked for on another picture in its second answer too, when the first has nothing to show", async () => {
+    const others = [{ id: "pic_orders", title: "Orders", parts: ["the total"] }];
+    ask.mockResolvedValueOnce(says([["a99"]])).mockResolvedValueOnce(JSON.stringify({ crops: [], ring: "none", instead: "P1" }));
+    expect(await chooseCuts(slide, [page()], deps, { wanted: "the total", others })).toEqual({ cuts: [], covers: [], instead: "pic_orders" });
+  });
+
+  it("is nothing when no part shows what the slide says, if it may be", async () => {
+    const none = { cuts: [], covers: [], none: true };
+    ask.mockResolvedValueOnce(says([]));
+    expect(await chooseCuts(slide, [page()], deps, { orNone: true })).toEqual(none);
+    expect(ask.mock.calls[0]![0]).toContain("When no part shows what the headline says, answer with no crops");
+    // Also once it has been told why its first choice won't do.
+    ask.mockResolvedValueOnce(says([["a99"]])).mockResolvedValueOnce(says([]));
+    expect(await chooseCuts(slide, [page()], deps, { orNone: true })).toEqual(none);
+    // A cover, and a slide somebody asked to have a picture, always get one.
+    for (const [which, wish] of [[cover, { orNone: true }], [slide, {}]] as const) {
+      ask.mockReset();
+      ask.mockResolvedValue(says([]));
+      expect((await chooseCuts(which, [page()], deps, wish))!.guessed).toBe(true);
+      expect(ask.mock.calls[0]![0]).not.toContain("answer with no crops");
+    }
+  });
+
+  it("shows columns with the first one of their table, which says what each row is", async () => {
+    const column = (name: string, x: number, width: number, people = false) => ({ name, kind: "column" as const, area: px(x, 200, width, 300), people });
+    const table = (first: number, people = false) =>
+      testScreen([{ name: "the steps", kind: "table", area: px(100, 200, 1100, 300) }, column("step", 100, first, people), column("sent", 100 + first, 90), column("opens", 800, 90), column("clicks", 890, 90)]);
+    const shown = async (screen: Screen, ...parts: string[]) => (await chooseCuts(slide, [screen], deps))!.cuts[0]!.area;
+    ask.mockResolvedValue(says([["a2", "a3"]]));
+    const near = await shown(table(300));
+    expect([near.x <= 200, near.width > 2 * 380]).toEqual([true, true]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    // Too far from it, or beside somebody's name, narrow ones get their neighbours instead.
+    ask.mockReset();
+    ask.mockResolvedValue(says([["a4", "a5"]]));
+    expect((await shown(table(300))).x).toBeGreaterThan(2 * 600);
+    expect(ask).toHaveBeenCalledTimes(1);
+    ask.mockReset();
+    ask.mockResolvedValue(says([["a3"]]));
+    const beside = await shown(table(300, true));
+    expect(beside.x).toBeGreaterThanOrEqual(2 * 400 - 8);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("is cut down when the second answer is still too wide, and leaves out a ring that doesn't fit", async () => {

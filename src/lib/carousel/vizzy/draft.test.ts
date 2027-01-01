@@ -132,6 +132,15 @@ describe("Vizzy making a post's carousel", () => {
     expect(carousel.version).toBe(2);
   });
 
+  it("leaves a slide without a picture when no part of one shows what it says, and says so", async () => {
+    says.crops = JSON.stringify({ crops: [], ring: "none" });
+    const { bare, guessed, whole, unseen, carousel } = await drafted();
+    // A cover only has to show what this is about, so it never goes without.
+    expect({ bare, guessed, whole, unseen }).toEqual({ bare: [2], guessed: [1], whole: [], unseen: [] });
+    expect(kinds(carousel.slides)).toEqual(["cover", "words", "numbers", "words", "close"]);
+    expect(carousel.slides[1]).toMatchObject({ headline: "Every order in one place." });
+  });
+
   it("says which slides show a whole screenshot, because it couldn't be looked at", async () => {
     says.map = null;
     vi.spyOn(console, "error").mockImplementation(() => {});

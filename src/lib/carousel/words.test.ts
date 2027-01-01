@@ -10,6 +10,7 @@ function* said(value: unknown): Generator<string> {
   else if (value === words.saysLeft) yield words.saysLeft({ name: true, slides: [2] });
   else if (value === words.CHECK_WORDS.good) for (const cut of ["nothing", "past", "through"] as const) yield words.CHECK_WORDS.good({ cut, guessed: cut === "past", madeUp: cut === "through" });
   else if (value === words.VIZZY_WORDS.guessed) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.guessed(on);
+  else if (value === words.VIZZY_WORDS.bare) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.bare(on);
   else if (value === words.VIZZY_WORDS.whole) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.whole(on);
   else if (value === words.VIZZY_WORDS.unseen) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.unseen(on);
   else if (value === words.VIZZY_WORDS.leftOut) for (const figures of [["£3"], ["40%", "£3"]]) yield words.VIZZY_WORDS.leftOut(figures);

@@ -124,6 +124,14 @@ const saidOn = ({ headline, line, points, figures, ask }: SaidSlide) => [headlin
 
 const plainWords = (words: string) => plainHeadline(words).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** Most of its words were said already. */
+function repeats(said: string, before: string): boolean {
+  const [now, then] = [plainWords(said), plainWords(before)];
+  if (!now || !then) return false;
+  const [all, known] = [now.split(" "), new Set(then.split(" "))];
+  return then.includes(now) || (all.length > 3 && all.filter((word) => known.has(word)).length / all.length >= 0.7);
+}
+
 const NO_HEADLINE = "It has no headline.";
 /** What is wrong with one slide, in words the model can act on. */
 function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
@@ -138,6 +146,7 @@ function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
   for (const point of points) long("One of its points", point, SHORT.point);
   if (points.length > SHORT.points) problems.push(`It has ${points.length} points. The most is ${SHORT.points}.`);
   if (headline && line && plainWords(line).startsWith(plainWords(headline))) problems.push("Its line says the headline again. Add something, or leave it empty.");
+  if (kind === "close" && ask && (repeats(ask, line) || repeats(ask, headline))) problems.push("Its ask says again what its headline or line says. Let the headline and line say why, and only the ask what to do.");
   if (kind === "numbers" && !figures.length) problems.push("It's a numbers slide with no figures.");
   for (const { value, label: what } of figures) {
     long("One of its figures", value, SHORT.value);

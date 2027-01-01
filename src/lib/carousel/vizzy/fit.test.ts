@@ -34,6 +34,17 @@ describe("a slide of screens too tall for it", () => {
     expect(Math.abs(one!.area.height - two!.area.height)).toBeLessThan(table.height * 0.2);
   });
 
+  it("never shows half a chart: one with no room beside another picture has the slide to itself", () => {
+    const sales = px(280, 100, 620, 560);
+    const busy = new Map([...screens, ["busy", testScreen([{ name: "sales by day", kind: "chart", area: sales }])]]);
+    const both = slide({ picture: "busy", area: sales }, { picture: "orders", area: table });
+    expect((fitted(both, place, brand, busy) as Screens).cuts).toEqual([{ picture: "busy", area: sales }]);
+    // Beside a picture somebody put there, both stay.
+    expect((fitted(both, place, brand, busy, [both.cuts[1]!]) as Screens).cuts).toHaveLength(2);
+    const tall = slide({ picture: "busy", area: { ...sales, height: 1700 } });
+    expect((fitted(tall, place, brand, busy) as Screens).cuts).toHaveLength(1);
+  });
+
   it("leaves out a ring too low to show, rather than what was chosen above it", () => {
     const tall = { ...table, height: 1500 };
     const cover = (ring: Area): CarouselSlide => ({ id: "c", kind: "cover", headline: "Your bread", cut: { picture: "orders", area: tall, ring } });

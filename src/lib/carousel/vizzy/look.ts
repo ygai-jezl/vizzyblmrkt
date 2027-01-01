@@ -5,7 +5,7 @@ import type { Region } from "@/lib/types/tenant";
 import type { Advice } from "../checks";
 import type { OpenPicture } from "../crop";
 import { forModel } from "../draw/images";
-import { withCovers } from "../edit";
+import { asKind, withCovers } from "../edit";
 import { drawSlide } from "../files";
 import type { SlideBrand } from "../layout";
 import { cutsOn, plainHeadline, SLIDE_SIZE, wordsOn, type CarouselSlide, type CarouselWords } from "../types";
@@ -142,9 +142,10 @@ async function putRight({ words, brand, screens, facts }: Made, { index, fix, wi
   const timeoutMs = Math.min(FIX_MS, until - now());
   const open = [...new Set(cutsOn(slide).map(({ picture }) => picture))].flatMap((id) => screens.get(id) ?? []);
   if (fix === "picture" && open.length && (slide.kind === "cover" || slide.kind === "screens")) {
-    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, wish);
+    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, { wanted: wish, orNone: true });
     // The largest part that fits is no better an answer to what was wrong.
     if (!chosen || chosen.guessed) return { slide: null };
+    if (chosen.none) return { slide: asKind(slide, "words") };
     return { slide: fitted(withCuts(slide, chosen.cuts), { number: index + 1, of: words.slides.length }, brand, screens), covers: chosen.covers };
   }
   const written = fix === "words" ? await rewriteSlide(slide, { by: "vizzy", says: wish }, facts, { ask, usage: usage.words, region, timeoutMs }) : null;

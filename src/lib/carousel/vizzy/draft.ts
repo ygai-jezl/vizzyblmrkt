@@ -10,11 +10,11 @@ import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
 import { unfinished, type LeftToDo } from "../checks";
-import { withCovers, wordsOf } from "../edit";
+import { asKind, withCovers, wordsOf } from "../edit";
 import { deleteCarouselFiles } from "../keptFiles";
 import type { SlideBrand } from "../layout";
 import { brandPictures } from "../pictures";
-import { carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover } from "../types";
+import { carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type Cut } from "../types";
 import { chooseCuts, phoneShows, type CropDeps, type Screen } from "./crops";
 import { fitted } from "./fit";
 import { lookOver } from "./look";
@@ -74,6 +74,8 @@ export interface Drafted {
   whole: number[];
   /** Slides with a screenshot that couldn't be looked at, by their numbers: all of it shows, and nobody knows who is on it. */
   unseen: number[];
+  /** Slides left without a picture, by their numbers: no part of the screenshot showed what they say. */
+  bare: number[];
   /** Slides Vizzy changed after it looked at them, by their numbers. */
   fixed: number[];
   /** `none`: the brand has no screenshots. `unread`: they couldn't be read just now. */
@@ -160,11 +162,15 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
     ({ seen } = looked);
     if (!looked.fixed.length || !(await keep(looked.words))) return;
     fixed = looked.fixed;
-    const showsTheSame = (number: number) => cutsOn(looked.words.slides[number - 1]!).every((cut, i) => cut === cutsOn(before.slides[number - 1]!)[i]);
+    const showsTheSame = (number: number) => {
+      const [now, then] = [looked.words, before].map(({ slides }) => cutsOn(slides[number - 1]!)) as [Cut[], Cut[]];
+      return now.length === then.length && now.every((cut, i) => cut === then[i]);
+    };
     [guessed, whole] = [guessed.filter(showsTheSame), whole.filter(showsTheSame)];
   };
   // What is kept so far is a carousel already. A person can finish it.
   await finish().catch((err) => console.error("[carousel] Vizzy couldn't finish its slides:", err));
+  const bare = story.slides.flatMap(({ screens }, i) => (screens.length && first.slides[i] && cutsOn(first.slides[i]).length && kept.carousel.slides[i]?.kind === "words" ? [i + 1] : []));
   // The post is gone, or went to another channel, and its slides with it.
   if (end.why === "not_found" || end.why === "not_linkedin") return { ok: false, error: end.why };
   return {
@@ -177,6 +183,7 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
       guessed,
       whole,
       unseen,
+      bare,
       fixed,
       screens: unread ? "unread" : assets.length ? "used" : "none",
       ...(seen ? {} : { unlooked: true }),
@@ -230,12 +237,13 @@ async function showScreens({ words, story, screens, assets, brand }: { words: Ca
       const open = story[i]!.screens.flatMap((id) => screens.get(id) ?? []);
       if (!open.length) return null;
       if (slide.kind === "phone") return phoneShows(open[0]!);
-      return choosesPart(slide) ? chooseCuts(slide, open, deps) : null;
+      return choosesPart(slide) ? chooseCuts(slide, open, deps, { orNone: true }) : null;
     }),
   );
   const slides = words.slides.map((slide, i) => {
     const shown = chosen[i];
     if (!shown) return slide;
+    if (shown.none) return asKind(slide, "words");
     if (shown.guessed) guessed.push(i + 1);
     return fitted(withCuts(slide, shown.cuts), { number: i + 1, of: words.slides.length }, brand, screens);
   });

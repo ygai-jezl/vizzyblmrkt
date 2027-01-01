@@ -76,6 +76,12 @@ describe("a screenshot's map", () => {
     expect((await mapped(phones.map((each) => part({ words: each })))).parts.map(({ people }) => people)).toEqual(phones.map(() => true));
   });
 
+  it("takes the example in an empty box for nobody's address, and one that somebody typed for theirs", async () => {
+    const field = (words: string, people = false) => part({ kind: "field", name: "the email box", words, people });
+    const { parts } = await mapped([field("Email you@example.com"), field("your.name@company.com"), field("Email ada@bakery.test"), field("you@example.com", true), part({ words: "ada@example.com" })]);
+    expect(parts.map(({ words, people }) => [words, !!people])).toEqual([["Email", false], ["", false], ["", true], ["", true], ["", true]]);
+  });
+
   it("is made again when its names turn out to be somebody's after all", async () => {
     ask.mockResolvedValue(said([part({ name: "Yara's row", kind: "row", people: true })]));
     const [found] = await withMaps(ctx, [screen({ madeUp: true })], deps);

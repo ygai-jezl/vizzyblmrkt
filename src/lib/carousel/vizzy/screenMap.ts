@@ -102,9 +102,9 @@ const MANY: readonly ScreenPart["kind"][] = ["table", "column", "list", "chart"]
 function partsFrom(said: readonly z.infer<typeof Part>[], picture: { width: number; height: number }, madeUp: boolean): ScreenPart[] {
   const parts = said.flatMap(({ name, kind, words, people, box_2d }) => {
     const area = areaOf(box_2d, picture);
-    const [named, says] = [tidy(name), tidy(words)];
-    if (!area || !named) return [];
     const known = PART_KINDS.find((each) => each === kind) ?? "thing";
+    const [named, says] = [name, words].map((text) => tidy(known === "field" && !people ? text.replace(EMAIL, (address) => (EXAMPLE.test(address) ? "" : address)) : text)) as [string, string];
+    if (!area || !named) return [];
     const somebody = people || withoutContacts(named) !== named || withoutContacts(says) !== says;
     const shown = somebody && !madeUp && !MANY.includes(known) ? `a ${known} with somebody's details` : withoutContacts(named) || `a ${known}`;
     return [{ name: shown.slice(0, L.name), kind: known, words: somebody ? "" : says.slice(0, L.words), area, ...(somebody ? { people: true } : {}) }];
@@ -122,6 +122,8 @@ function areaOf(box: readonly number[], { width, height }: { width: number; heig
 
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+/g;
+/** What an empty box shows to say what goes in it. It is nobody's address. */
+const EXAMPLE = /@(?:[\w-]+\.)*example(?:\.\w+)+$|^(?:you|user|someone|(?:your|my|first|full)?[._-]?(?:name|e?-?mail)|vous|nom|prenom|du|sie|name|nombre|tu|correo)@/i;
 /** Nine digits or more, as a phone number has. So do the days and hours of a log, and the steps of a chart. */
 const DIGITS = /\+?\(?\d(?:[\s().-]{0,2}\d){8,}/g;
 function isPhone(digits: string): boolean {

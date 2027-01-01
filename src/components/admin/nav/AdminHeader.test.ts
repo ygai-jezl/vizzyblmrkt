@@ -52,4 +52,10 @@ describe("How to", () => {
       expect(await howTo()).toEqual([guide]);
     }
   });
+
+  it("opens Show Vizzy your product on Brand › Screenshots once a brand can, and Your brand until then", async () => {
+    h.path = "/admin/brand-kit/screenshots";
+    expect(await howTo({ showProduct: true })).toEqual(["/help/show-vizzy-your-product"]);
+    expect(await howTo()).toEqual(["/help/your-brand"]);
+  });
 });

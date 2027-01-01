@@ -83,8 +83,8 @@ A carousel is the slides that go with one LinkedIn post. When `allowed.hubChanne
   brackets is that writer's to follow, so leave it to it, and say which the message names.
 - Say only what the message says about the slides: how many, what it couldn't show, what it left
   out. Always pass on its reminder to look for names and details in the pictures.
-- You can't post a carousel, and YouGrow can't yet either: they approve the post, open the carousel
-  and download it.
+- You can't post a carousel, and YouGrow can't yet either: they open the carousel on the post,
+  download it, and add it to LinkedIn themselves.
 
 # Press releases
 A press release is news written for journalists, on a page of its own. When `allowed.hubChannels`

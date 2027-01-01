@@ -6,6 +6,8 @@ import { LOOP_RULES } from "@/lib/loops/registry";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { isShowProductOn } from "@/lib/productScreens/flags";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
@@ -57,6 +59,7 @@ export default function YourBrandHelp({
   imagePicks = isImagePicksLearningOn(),
   notesRemovedRest = isNotesRemovedRestOn(),
   carousels = isCarouselsEnabled(),
+  showProduct = isShowProductOn(),
 }: HelpBodyProps = {}) {
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
@@ -246,6 +249,12 @@ export default function YourBrandHelp({
               image style shows everything.
             </li>
           </UL>
+          {showProduct ? (
+            <P>
+              <strong>{SHOW_WORDS.title}</strong>, at the top of Brand › Screenshots, takes pictures of your app or your site for you. See{" "}
+              <Open href="/help/show-vizzy-your-product">Show Vizzy your product</Open>.
+            </P>
+          ) : null}
           <P>
             Only people in your brand can open a screenshot you add now. One added before that still opens for anyone who has its link, and says so
             under it. To make it private, add it again and delete the old one.

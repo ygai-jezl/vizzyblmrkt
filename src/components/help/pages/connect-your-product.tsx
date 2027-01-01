@@ -18,6 +18,8 @@ import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
+import { isShowProductOn } from "@/lib/productScreens/flags";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
@@ -27,6 +29,7 @@ import { isBrandFiguresEnabled } from "@/lib/brandFigures/flags";
  * It names each app builder that is on (`builders`, buildersHelp()), which has steps of its own.
  * With Your figures (`brandFigures`, BRAND_FIGURES_ENABLED) it says how a product's totals are counted,
  * approved and withdrawn on its What we can say tab.
+ * While a brand can show Vizzy its product (`showProduct`, isShowProductOn()) it says where that step is.
  */
 export default function ConnectYourProductHelp({
   people = isPeopleNameEnabled(),
@@ -36,6 +39,7 @@ export default function ConnectYourProductHelp({
   consentWording = isConsentWordingEnabled(),
   builders = buildersHelp(),
   brandFigures = isBrandFiguresEnabled(),
+  showProduct = isShowProductOn(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -175,6 +179,21 @@ export default function ConnectYourProductHelp({
           changed, who saved it and when. Someone no longer on your team shows as <strong>Former team member</strong>.{" "}
           <strong>Restore</strong> brings an earlier version back as a new one, so nothing is lost.
         </P>
+      ) : null}
+
+      {showProduct ? (
+        <>
+          <H2 id="show">Show Vizzy your product</H2>
+          <P>
+            Connecting a product also offers <strong>{SHOW_WORDS.title}</strong>: a few pictures of your app, so your posts can show the real
+            thing. Take them from Chrome, paste a link, or upload some, and keep only the ones you want. The steps are in{" "}
+            <Open href="/help/show-vizzy-your-product">Show Vizzy your product</Open>.
+          </P>
+          <P>
+            It&apos;s recommended, not needed. Press <strong>{SHOW_WORDS.skip}</strong>, and find it later on the product&apos;s{" "}
+            <strong>Setup</strong> tab or in <Open href="/admin/brand-kit/screenshots">Brand › Screenshots</Open>.
+          </P>
+        </>
       ) : null}
 
       {isWhatsNewEnabled() ? (

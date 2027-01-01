@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
-import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, ThenShowProduct, Warning } from "@/components/help/blocks";
 import { BUILT_WORDS, proposedWords } from "@/lib/connect/builders/words";
 import { LOVABLE_EVERYONE_FUNCTION, LOVABLE_SECRET, LOVABLE_STEPS_TITLE } from "@/lib/connect/lovableNames";
 import { LOVABLE_WORDS as W } from "@/lib/connect/lovableWords";
@@ -33,7 +33,7 @@ const PW = W.panel;
 /** The builder's name in Connect a product and in Settings, as src/lib/connect/builders/lovable.ts has it. */
 const LOVABLE = "Lovable";
 
-export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
+export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp(), showProduct }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   const waitlist = builders.anyPage;
@@ -101,6 +101,7 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           function. Publish all the same: your live app sends people only after that. Then press <strong>{CW.done}</strong>.
         </li>
       </Steps>
+      <ThenShowProduct on={showProduct} />
       <Warning>
         Never paste the secret into a message in Lovable&apos;s chat, where its AI would read it. It goes only in the form, or in
         Secrets.

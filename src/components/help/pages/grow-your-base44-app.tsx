@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
-import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, ThenShowProduct, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
 import { newBuildersOn } from "@/lib/connect/builders";
@@ -31,7 +31,7 @@ export const BASE44_PART = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 const CW = W.connect;
 const PW = W.panel;
 
-export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp() }: HelpBodyProps = {}) {
+export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled(), builders = buildersHelp(), showProduct }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   const waitlist = builders.anyPage;
@@ -98,6 +98,7 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
           <strong>{CW.done}</strong>.
         </li>
       </Steps>
+      <ThenShowProduct on={showProduct} />
       <Warning>
         Never paste the secret into Base44&apos;s chat. Base44 takes some known keys out of a message, but not YouGrow&apos;s, so the
         AI would read it.

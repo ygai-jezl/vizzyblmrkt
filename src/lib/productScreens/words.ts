@@ -24,6 +24,18 @@ export const KEEP_WORDS = {
   cantOpen: "This picture can't be opened any more. Take it again.",
 } as const;
 
+/** What the add-on says that the help page repeats. addons/chrome/words.test.ts keeps the two the same. */
+export const ADDON_SAYS = {
+  take: "Take this page",
+  see: "See it in YouGrow",
+  openYouGrow: "Open YouGrow",
+  noPanel: "Open Show Vizzy your product in YouGrow, and leave that tab open. Your pictures go there.",
+  notAllowed: "Chrome doesn't let add-ons take a picture of this page. Open a page of your product and try there.",
+  keepsMoving: "This page keeps moving, so it's not sure that every email and phone number was covered. No picture was taken. Wait until it stops, then try again.",
+  failed: "That didn't work, and no picture was taken. Load the page again and try once more.",
+  drawing: "Words inside a drawing or a chart can't be covered. Check them before you keep it.",
+} as const;
+
 /** The ways to show Vizzy your product. */
 export const SHOW_WORDS = {
   title: "Show Vizzy your product",

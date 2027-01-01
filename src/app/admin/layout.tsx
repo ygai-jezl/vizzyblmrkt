@@ -68,6 +68,7 @@ import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { isShowProductOn } from "@/lib/productScreens/flags";
 import { isContentChatAuthoringEnabled } from "@/lib/content/chatAuthoring";
 import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
@@ -231,6 +232,7 @@ export default async function AdminLayout({
             watch={watchNames}
             organisation={isOrganisationJoinEnabled() && !isConnectorsSharingEnabled() ? "brands" : undefined}
             brandResult={brandResult}
+            showProduct={isShowProductOn()}
           />
           <main className={`min-w-0 flex-1 px-6 py-6${phone ? " max-md:px-4 max-md:py-4" : ""}`}>
             <DeveloperDocsProvider enabled={docs}>
@@ -336,6 +338,7 @@ export default async function AdminLayout({
               workRules={isWorkRulesEnabled()}
               skillsWriters={isBrandSkillsWritersEnabled()}
               carousels={isCarouselsEnabled()}
+              showProduct={isShowProductOn()}
               vizzyCarousels={vizzyCarousels}
               pressReleases={isPressReleasesEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}

@@ -129,20 +129,27 @@ const RESULT_RULES: Array<[RegExp, string]> = [[/^\/admin\/analytics\/?$/, "/hel
  */
 const RELEASE_RULES: Array<[RegExp, string]> = [[/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/release/, "/help/write-a-press-release"]];
 
-export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands"; brandResult?: boolean; pressReleases?: boolean } = {}): string {
+/**
+ * While a brand can show Vizzy its product (from the server: isShowProductOn()), Brand › Screenshots
+ * opens the page about that. Until then it opens Your brand, as the rest of Brand does.
+ */
+const SHOW_RULES: Array<[RegExp, string]> = [[/^\/admin\/brand-kit\/screenshots/, "/help/show-vizzy-your-product"]];
+
+export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands"; brandResult?: boolean; showProduct?: boolean; pressReleases?: boolean } = {}): string {
   const rules = [
     ...LIST_RULES,
     ...(opts.people ? PEOPLE_RULES : []),
     ...(opts.organisation === "brands" ? BRANDS_RULES : []),
     ...(opts.brandResult ? RESULT_RULES : []),
     ...(opts.pressReleases ? RELEASE_RULES : []),
+    ...(opts.showProduct ? SHOW_RULES : []),
     ...RULES,
   ];
   return rules.find(([re]) => re.test(pathname))?.[1] ?? "/help";
 }
 
 /** Every help address the app links to from a page, for the tests. */
-export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES, ...RESULT_RULES, ...RELEASE_RULES].map(([, to]) => to))];
+export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES, ...RESULT_RULES, ...RELEASE_RULES, ...SHOW_RULES].map(([, to]) => to))];
 
 /** "/help/email-sending#domain" → { slug: "email-sending", anchor: "domain" }; "/help" → slug "". */
 export function parseHelpPath(path: string): { slug: string; anchor: string | null } | null {

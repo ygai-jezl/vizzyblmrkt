@@ -64,6 +64,15 @@ describe("looking over the slides Vizzy made", () => {
     expect(ask.mock.calls.find(([prompt]) => prompt.startsWith("You choose"))![0]).toContain("Show the ovens.");
   });
 
+  it("keeps the headline of a slide with a picture, which is a step of the story, unless it's too long to read", async () => {
+    answers.look = [say({ slide: 2, fix: "words", wish: "Say it's a list." })];
+    answers.rewrite = JSON.stringify({ headline: "A list of ovens.", line: "All of them, by size.", points: [], figures: [], ask: "" });
+    expect((await look()).words.slides[1]).toMatchObject({ headline: "The ovens are on at four.", line: "All of them, by size." });
+    draws({ 1: ["tiny_words"] });
+    answers.look = [];
+    expect((await look()).words.slides[1]).toMatchObject({ headline: "A list of ovens." });
+  });
+
   it("stops after two rounds, whatever is still said", async () => {
     answers.look = [say({ slide: 3, fix: "words", wish: "a" }), say({ slide: 3, fix: "words", wish: "b" }), say({ slide: 3, fix: "words", wish: "c" })];
     expect((await look()).fixed).toEqual([3]);

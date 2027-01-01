@@ -89,6 +89,16 @@ describe("Vizzy changing one slide", () => {
     expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
   });
 
+  it("finds what was asked for on another of the brand's screenshots, without its name", async () => {
+    seedPost({ carousel: { title: "A day", version: 3, slides: [{ id: "s1", kind: "screens", headline: "Orders", cuts: [{ picture: "orders", area: { x: 0, y: 0, width: 2880, height: 1800 } }] }] } });
+    ask.mockImplementationOnce(async () => MAP).mockImplementationOnce(async () => JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "none", instead: "P1" }));
+    expect(await change({ what: "picture", slide: 1, ask: "Show the ovens" })).toMatchObject({ ok: true, value: { changed: true } });
+    expect(node().carousel!.slides[0]).toMatchObject({ cuts: [{ picture: "ovens" }] });
+    const [first, second] = ask.mock.calls.map(([prompt]) => prompt).filter((prompt) => prompt.startsWith("You choose"));
+    expect(first).toContain("P1 | The ovens | ");
+    expect(second).not.toContain("<others>");
+  });
+
   it("finds a slide's own screenshot however many newer ones there are", async () => {
     for (let i = 0; i < 14; i++) db().seed("brand_assets", `new${i}`, { ...db().raw("brand_assets", "orders"), id: `new${i}`, title: `New ${i}`, createdAt: "2026-12-02T09:00:00.000Z" });
     seedPost({ carousel: { title: "A day", version: 3, slides: [{ id: "s1", kind: "screens", headline: "Orders", cuts: [{ picture: "orders", area: { x: 0, y: 0, width: 2880, height: 1800 } }] }] } });

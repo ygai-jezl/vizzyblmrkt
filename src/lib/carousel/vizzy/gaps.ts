@@ -14,6 +14,8 @@ const COLUMN_GAP = 10;
 const LEAST = { width: 240, height: 60 };
 /** What stays of the empty space at a part's foot, and the least there has to be to take any. */
 const FOOT = { left: 14, from: 34 };
+/** The least room round what is in a crop, in the page's pixels. */
+const ROOM = 14;
 /** As wide as this, one solid thing on a line is a bar or a button, never a line between two columns. */
 const SOLID = 12;
 
@@ -29,15 +31,16 @@ const inGreys = ({ x, y, width, height }: Area, { greys, width: whole }: Measure
   return { scale, left: Math.round(x * scale), top: Math.round(y * scale), right: Math.round((x + width) * scale), bottom: Math.round((y + height) * scale) };
 };
 
-/** How many pixels of a line stand out from its ground. Thin rules don't. */
-function standing({ data, width }: Greys, upright: boolean, line: number, from: number, to: number): number {
+/** How bright most of a line is, and how many of its pixels stand out from that. Thin rules don't. */
+function readLine({ data, width }: Greys, upright: boolean, line: number, from: number, to: number): { ground: number; standing: number } {
   const at = (i: number) => (upright ? data[i * width + line]! : data[line * width + i]!);
   const seen = new Uint32Array(256);
   for (let i = from; i < to; i++) seen[at(i)]!++;
   let [ground, half] = [0, (to - from) / 2];
   while (ground < 255 && (half -= seen[ground]!) > 0) ground++;
-  return seen.reduce((sum, times, grey) => (Math.abs(grey - ground) > SOMETHING ? sum + times : sum), 0);
+  return { ground, standing: seen.reduce((sum, times, grey) => (Math.abs(grey - ground) > SOMETHING ? sum + times : sum), 0) };
 }
+const standing = (...line: Parameters<typeof readLine>): number => readLine(...line).standing;
 
 /** The left side of a part that is too wide, as far as its widest clear gap. Null when it has none. `most` is in the page's pixels. */
 export function leftSide(area: Area, most: number, picture: Measured): Area | null {
@@ -81,6 +84,39 @@ export function wholeRows(area: Area, most: number, picture: Measured): Area {
     if (inGap !== null && line < lowest - (lowest - highest) * 0.35) break;
   }
   return inGap === null ? { ...area, height: Math.round(most * picture.density) } : cutAt(inGap);
+}
+
+/**
+ * A part with room round what is in it. Words that start right at its edge, as a title without a card
+ * does, would touch the edge of the crop: it grows that way, as far as the picture is empty there. The
+ * side of a card is no reason to grow, since its words have room already.
+ */
+export function withRoom(area: Area, picture: Measured): Area {
+  const { scale, left, top, right, bottom } = inGreys(area, picture);
+  const { greys } = picture;
+  const room = Math.round(ROOM * scale * picture.density);
+  const sides = { left, top, right, bottom };
+  const grow = (side: keyof typeof sides): number => {
+    const upright = side === "left" || side === "right";
+    const out = side === "left" || side === "top" ? -1 : 1;
+    const edge = sides[side] - (out > 0 ? 1 : 0);
+    const end = upright ? greys.width : greys.height;
+    const across: [number, number] = upright ? [top, bottom] : [left, right];
+    const ground = readLine(greys, upright, Math.min(end - 1, Math.max(0, edge + out)), ...across).ground;
+    // A line that is all one button is as even as the page beside it, in another shade.
+    const empty = (line: number) => {
+      if (line < 0 || line >= end) return false;
+      const here = readLine(greys, upright, line, ...across);
+      return !here.standing && Math.abs(here.ground - ground) <= SOMETHING;
+    };
+    let inside = 0;
+    while (inside < room && empty(edge - out * inside)) inside++;
+    let more = 0;
+    while (inside + more < room && empty(edge + out * (more + 1))) more++;
+    return Math.round(more / scale);
+  };
+  const [l, t, r, b] = [grow("left"), grow("top"), grow("right"), grow("bottom")];
+  return { x: area.x - l, y: area.y - t, width: Math.min(picture.width - area.x + l, area.width + l + r), height: Math.min(picture.height - area.y + t, area.height + t + b) };
 }
 
 /** A part without the empty space at its foot, but for a small margin. */

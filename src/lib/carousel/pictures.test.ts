@@ -26,6 +26,14 @@ describe("a brand's pictures, opened for its slides", () => {
     expect(store.readBrandAsset).toHaveBeenCalledWith("ten_A", "private-screenshot", "f.png");
   });
 
+  it("are described as Vizzy saw them when the brand hasn't said what they show", async () => {
+    const screenMap = { version: 1, about: "The sign-ups page.", parts: [] };
+    for (const [shows, says] of [["", "The sign-ups page."], ["Five new sign-ups", "Five new sign-ups"]] as const) {
+      rows.getBrandAsset.mockResolvedValue(row({ shows, screenMap }));
+      expect(await brandPictures(ctx)("p")).toMatchObject({ shows: says });
+    }
+  });
+
   it("can be older screenshots and graphics, with nothing said about them", async () => {
     for (const category of ["screenshot", "graphic"] as const) {
       rows.getBrandAsset.mockResolvedValue(row({ category, shows: "", madeUp: false }));

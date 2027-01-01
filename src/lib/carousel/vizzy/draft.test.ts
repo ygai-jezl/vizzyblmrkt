@@ -132,6 +132,23 @@ describe("Vizzy making a post's carousel", () => {
     expect(carousel.version).toBe(2);
   });
 
+  it("says which slides show a whole screenshot, because it couldn't be looked at", async () => {
+    says.map = null;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { whole, guessed, screens } = await drafted();
+    expect({ whole, guessed, screens }).toEqual({ whole: [1, 2], guessed: [], screens: "used" });
+    says.map = MAP;
+    expect((await drafted({ replace: true })).whole).toEqual([]);
+  });
+
+  it("still says a crop is a guess after only its words were put right", async () => {
+    says.crops = null;
+    says.look = JSON.stringify({ slides: [{ slide: 2, wrong: "nobody knows what this is", fix: "words", wish: "Say what it lists." }] });
+    says.rewrite = JSON.stringify(slide({ kind: "screens", headline: "Anything", line: "Today's orders, by cafe." }));
+    const { fixed, guessed } = await drafted();
+    expect({ fixed, guessed }).toEqual({ fixed: [2], guessed: [1, 2] });
+  });
+
   it("looks at its slides drawn, puts right what would stop a reader, and keeps that too", async () => {
     says.look = JSON.stringify({ slides: [{ slide: 4, wrong: "nobody knows what this is about", fix: "words", wish: "Say what is kneaded." }] });
     says.rewrite = JSON.stringify(slide({ headline: "We knead every loaf by hand." }));

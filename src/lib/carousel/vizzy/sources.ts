@@ -14,7 +14,7 @@ import type { Workspace } from "@/lib/types/workspace";
 import { densityOf } from "../crop";
 import { forModel, greysOf, uprightSize } from "../draw/images";
 import { greysWidth } from "../edges";
-import type { Screen } from "./crops";
+import { showable, type Screen } from "./crops";
 import { mapOf, withMaps, type MapDeps } from "./screenMap";
 import type { StoryFacts, StoryScreen } from "./story";
 
@@ -87,7 +87,8 @@ export async function gatherSources(ctx: TenantContext, { workspace, plan, node 
 
 function storyScreen(asset: BrandAsset): StoryScreen {
   const { id, title, shows = "", madeUp = false, width, height } = asset;
-  return { id, title, shows: [shows, mapOf(asset)?.about ?? ""].filter(Boolean).join(" "), madeUp, phone: !!width && !!height && height > width * 1.5 };
+  const map = mapOf(asset);
+  return { id, title, shows: [shows, map?.about ?? ""].filter(Boolean).join(" "), parts: map && width && height ? showable(map, { madeUp, density: asset.density ?? densityOf({ width, height }) }) : null, madeUp, phone: !!width && !!height && height > width * 1.5 };
 }
 
 /** As large as the model sees a picture while it chooses. */

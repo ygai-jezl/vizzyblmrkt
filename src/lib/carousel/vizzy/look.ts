@@ -53,13 +53,12 @@ export interface Looked {
   fixed: number[];
 }
 
-type Fix = { index: number; fix: "picture" | "words"; wish: string };
+type Fix = { index: number; fix: "picture" | "words"; wish: string; /** Code found it, and not the model. */ measured?: true };
 
 /** What code sees wrong by itself: said to the model, and put right even when the model doesn't say so. */
 const MEASURED: Partial<Record<Advice, Omit<Fix, "index"> & { wrong: string }>> = {
   tiny_picture: { wrong: "the words in its picture come out too small to read on a phone", fix: "picture", wish: "Show a narrower part, so that its words are larger." },
   soft_picture: { wrong: "its picture is so small a part that it comes out blurred", fix: "picture", wish: "Show a larger part, with what is round it." },
-  low_ring: { wrong: "the ringed thing is too low in its picture to fit", fix: "picture", wish: "Show a part where the thing to ring is near the top." },
   tiny_words: { wrong: "it says so much that its words come out too small", fix: "words", wish: "Say the same in half the words." },
   to_fill_in: { wrong: "it has words in brackets, left for somebody to fill in", fix: "words", wish: "Take out the words in brackets that were left to fill in, and say it without them." },
 };
@@ -108,8 +107,8 @@ async function findWrong({ words, brand, open, facts }: Made, which: readonly nu
   for (const index of which) {
     const { png, advice, missing } = await drawSlide(words, index, brand, open);
     pictures.push(await forModel(png, SLIDE_SIZE.height));
-    for (const each of advice) if (MEASURED[each]) measured.push({ index, ...MEASURED[each] });
-    if (missing.length) measured.push({ index, wrong: `the brand's letters have no ${missing.join(" ")}`, fix: "words", wish: `Say it without ${missing.join(" ")}.` });
+    for (const each of advice) if (MEASURED[each]) measured.push({ index, measured: true, ...MEASURED[each] });
+    if (missing.length) measured.push({ index, measured: true, wrong: `the brand's letters have no ${missing.join(" ")}`, fix: "words", wish: `Say it without ${missing.join(" ")}.` });
   }
   const prompt = renderPrompt(PROMPT, {
     brand_name: facts.brandName.replace(/[<>]/g, " ").slice(0, 120) || "the brand",
@@ -127,7 +126,7 @@ const lineOf = (index: number, slide: CarouselSlide) =>
   `Slide ${index + 1} | ${cutsOn(slide).length ? "words and a picture" : "words"} | ${plainHeadline(wordsOn(slide)[0] ?? "").replace(/[<>\s]+/g, " ")}`;
 
 /** The slide with its one fix. No slide when the fix doesn't hold: it stays as it was. */
-async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish }: Fix, { ask, usage, region }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
+async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish, measured }: Fix, { ask, usage, region }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
   const slide = words.slides[index]!;
   const open = [...new Set(cutsOn(slide).map(({ picture }) => picture))].flatMap((id) => screens.get(id) ?? []);
   if (fix === "picture" && open.length && (slide.kind === "cover" || slide.kind === "screens")) {
@@ -136,5 +135,7 @@ async function putRight({ words, brand, screens, facts }: Made, { index, fix, wi
     if (!chosen || chosen.guessed) return { slide: null };
     return { slide: fitted(withCuts(slide, chosen.cuts), { number: index + 1, of: words.slides.length }, brand, screens), covers: chosen.covers };
   }
-  return { slide: fix === "words" ? await rewriteSlide(slide, wish, facts, { ask, usage: usage.words, region }) : null };
+  const written = fix === "words" ? await rewriteSlide(slide, wish, facts, { ask, usage: usage.words, region }) : null;
+  // The headline is a step of the story. Written again to suit its picture, it would tell another one.
+  return { slide: written && !measured && open.length && "headline" in written && "headline" in slide ? { ...written, headline: slide.headline } : written };
 }

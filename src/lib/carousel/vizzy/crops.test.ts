@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseCuts, phoneShows, type CropDeps, type Screen } from "./crops";
+import { chooseCuts, phoneShows, showable, type CropDeps, type Screen } from "./crops";
 import { px, testScreen } from "./testing";
 
 const ask = vi.fn();
 const deps = { ask, usage: {} } as unknown as CropDeps;
 const says = (crops: string[][], ring = "") => JSON.stringify({ crops: crops.map((parts) => ({ parts, why: "" })), ring });
-const problems = (call = 1) => (ask.mock.calls[call]![0] as string).split("It did not work:")[1]!.trim();
+const problems = (call = 1) => (ask.mock.calls[call]![0] as string).split("It did not work:")[1]!.split("\n\nAnswer with")[0]!.trim();
 
 const slide = { kind: "screens", headline: "Watch real\n*people* arrive.", line: "Every sign-up becomes a person." } as const;
 const cover = { ...slide, kind: "cover" } as const;
@@ -52,23 +52,56 @@ describe("what a slide shows of a screen", () => {
   it("is asked for once more with what was wrong, and only once", async () => {
     ask.mockResolvedValueOnce(says([["a3"], ["a4"]], "a9")).mockResolvedValueOnce(says([["a3L"]]));
     const { cuts } = (await chooseCuts(slide, [page()], deps))!;
-    expect(problems()).toBe(["- Crop 1 is 1100 wide. The most is 660. Use the left side of it, or narrower parts inside it.", "- Crop 2 is only 90 wide and shows too little.", "- The ring names a part that isn't in the list."].join("\n"));
+    expect(problems()).toBe(["- Crop 1 is 1100 wide. The most is 660. Use the left side of it, or narrower parts inside it.", "- Crop 2 is only 90 wide and shows too little."].join("\n"));
     expect(ask).toHaveBeenCalledTimes(2);
     expect(cuts).toHaveLength(1);
     expect(cuts[0]!.area.width).toBeLessThan(2 * 668);
   });
 
   it.each([
-    ["only a button", slide, [["a4"]], "", "Crop 1 shows only buttons, choices or a title."],
-    ["the same thing twice", slide, [["a1"], ["a1", "a2"]], "", "Both crops show the same thing."],
-    ["too little for a cover", cover, [["a5"]], "", "The cover's crop is only 120 high. It needs 330 or more."],
-    ["a ring round all of it", slide, [["a1"]], "a1", "The ring (the Sign-ups card) is outside every crop, or too big."],
-    ["a ring somewhere else", slide, [["a1"]], "a5", "The ring (the number card) is outside every crop, or too big."],
-    ["a part nobody listed", slide, [["z9"]], "", "Crop 1 names a part that isn't in the list."],
-  ] as const)("refuses %s", async (_, which, crops, ring, why) => {
-    ask.mockResolvedValueOnce(says(crops.map((ids) => [...ids]), ring));
+    ["only a button", slide, [["a4"]], "Crop 1 shows only buttons, choices or a title."],
+    ["the same thing twice", slide, [["a1"], ["a1", "a2"]], "Both crops show the same thing."],
+    ["too little for a cover", cover, [["a5"]], "The cover's crop is only 120 high. It needs 330 or more."],
+    ["a part nobody listed", slide, [["z9"]], "Crop 1 names a part that isn't in the list."],
+  ] as const)("refuses %s", async (_, which, crops, why) => {
+    ask.mockResolvedValueOnce(says(crops.map((ids) => [...ids])));
     await chooseCuts(which, [page()], deps);
     expect(problems()).toContain(why);
+  });
+
+  it("has a ring only round something small in it, and a wrong one is left out without asking again", async () => {
+    const offered = () => (ask.mock.calls[0]![1] as { schema: { properties: { ring: { enum: string[] } } } }).schema.properties.ring.enum;
+    for (const ring of ["a1", "a4", "z9", "none"]) {
+      ask.mockClear();
+      ask.mockResolvedValueOnce(says([["a1"]], ring));
+      expect([(await chooseCuts(slide, [page()], deps))!.cuts[0]!.ring, ask.mock.calls.length, offered()]).toEqual([undefined, 1, ["none", "a2", "a4"]]);
+    }
+  });
+
+  it("is the first answer's when nothing of the second can be read", async () => {
+    ask.mockResolvedValueOnce(says([["a1"], ["a4"]])).mockResolvedValueOnce(says([["z9"]]));
+    const { cuts, guessed } = (await chooseCuts(slide, [page()], deps))!;
+    expect([cuts.length, guessed]).toEqual([2, undefined]);
+  });
+
+  it("is never only a title beside a real part, and is a title when there's nothing else", async () => {
+    const titled = testScreen([{ name: "the title", kind: "heading", area: px(280, 60, 400, 40) }, { name: "the orders", kind: "table", area: px(280, 140, 600, 300) }]);
+    ask.mockResolvedValue(says([["a1"], ["a2"]]));
+    const { cuts } = (await chooseCuts(slide, [titled], deps))!;
+    expect(cuts.map(({ area }) => area.y > 200)).toEqual([true]);
+    ask.mockResolvedValue(says([["a1"]]));
+    expect((await chooseCuts(slide, [titled], deps))!.cuts).toHaveLength(1);
+  });
+
+  it("is only what somebody asked to see, and says when that's on another of the brand's pictures", async () => {
+    const two = [page({ id: "one" }), page({ id: "two" })];
+    const others = [{ id: "pic_orders", title: "Orders", parts: ["the order list", "the total"] }];
+    ask.mockResolvedValueOnce(says([["b1"]]));
+    expect((await chooseCuts(slide, two, deps, "only the sign-ups", others))!.cuts.map(({ picture }) => picture)).toEqual(["two"]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0]![0]).toContain("P1 | Orders | the order list; the total");
+    ask.mockResolvedValueOnce(JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "none", instead: "P1" }));
+    expect(await chooseCuts(slide, two, deps, "the order total", others)).toEqual({ cuts: [], covers: [], instead: "pic_orders" });
   });
 
   it("is cut down when the second answer is still too wide, and leaves out a ring that doesn't fit", async () => {
@@ -143,6 +176,19 @@ describe("somebody's details", () => {
     expect(ask).toHaveBeenCalledTimes(1);
     expect([covers, !!cuts[0]!.ring]).toEqual([[], true]);
   });
+});
+
+it("the writer hears of what a slide can show: nothing too wide or too small, no buttons and nobody's details", () => {
+  const { map } = testScreen([
+    { name: "the total", kind: "number", area: px(0, 0, 220, 90) },
+    { name: "the orders", kind: "table", area: px(0, 100, 1100, 300) },
+    { name: "the big banner", kind: "card", area: px(0, 400, 1100, 200) },
+    { name: "the icon", kind: "item", area: px(0, 600, 40, 40) },
+    { name: "the tabs", kind: "choices", area: px(0, 650, 400, 30) },
+    { name: "the newest customer", kind: "card", area: px(0, 700, 300, 100), people: true },
+  ]);
+  expect(showable(map, { madeUp: false, density: 2 })).toEqual(["the orders", "the total"]);
+  expect(showable(map, { madeUp: true, density: 2 })).toEqual(["the orders", "the newest customer", "the total"]);
 });
 
 describe("a photo", () => {

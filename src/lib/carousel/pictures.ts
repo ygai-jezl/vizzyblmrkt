@@ -32,14 +32,18 @@ async function pictureAsset(ctx: TenantContext, id: string): Promise<BrandAsset 
   return asset && isLibraryAsset(asset.category) ? asset : null;
 }
 
-const pictureOf = ({ shows, madeUp, density, densityGuessed }: BrandAsset, image: Uint8Array, size: Size): Picture => ({
-  image,
-  ...size,
-  density: density ?? densityOf(size),
-  ...(density && !densityGuessed ? {} : { guessed: true }),
-  ...(shows ? { shows } : {}),
-  ...(madeUp ? { madeUp: true } : {}),
-});
+const pictureOf = ({ shows: said, screenMap, madeUp, density, densityGuessed }: BrandAsset, image: Uint8Array, size: Size): Picture => {
+  // In the brand's words, or else as Vizzy saw it.
+  const shows = said || screenMap?.about;
+  return {
+    image,
+    ...size,
+    density: density ?? densityOf(size),
+    ...(density && !densityGuessed ? {} : { guessed: true }),
+    ...(shows ? { shows } : {}),
+    ...(madeUp ? { madeUp: true } : {}),
+  };
+};
 
 /** A file never changes under its name, so it's opened once to see whether a slide can show it, and how large it is. */
 const sizes = rememberer<Size | null>(500);

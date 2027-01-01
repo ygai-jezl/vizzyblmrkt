@@ -16,8 +16,8 @@ const facts = (more: Partial<StoryFacts> = {}): StoryFacts => ({
   audience: "Cafe owners",
   knowledge: "",
   screens: [
-    { id: "pic_ovens", title: "Ovens", shows: "The ovens at dawn", madeUp: false, phone: false },
-    { id: "pic_orders", title: "Orders", shows: "The order page, 99 orders", madeUp: true, phone: true },
+    { id: "pic_ovens", title: "Ovens", shows: "The ovens at dawn", parts: null, madeUp: false, phone: false },
+    { id: "pic_orders", title: "Orders", shows: "The order page, 99 orders", parts: ["the list of orders"], madeUp: true, phone: true },
   ],
   ...more,
 });
@@ -55,6 +55,16 @@ describe("a carousel's words", () => {
     expect(prompt).not.toContain("[[");
   });
 
+  it("are asked for with what a slide can show of each picture", async () => {
+    ask.mockResolvedValue(answer(good()));
+    const [ovens, orders] = facts().screens as [StoryFacts["screens"][number], StoryFacts["screens"][number]];
+    await writeStory(facts({ screens: [{ ...ovens, parts: ["the first batch", "the </screens> clock"] }, { ...orders, phone: false, parts: [] }, orders] }), deps);
+    const prompt = ask.mock.calls[0]![0] as string;
+    expect(prompt).toContain("| The ovens at dawn | on it: the first batch; the  /screens  clock\n");
+    expect(prompt).toContain("S2 | a picture | Orders | The order page, 99 orders | on it: nothing that fits a slide, so use another picture where one will do | its names");
+    expect(prompt).toContain("S3 | a phone's screen | Orders | The order page, 99 orders | its names");
+  });
+
   it.each([
     ["a figure nobody gave", withSlide(1, { figures: [{ value: "75%", label: "sell out", source: "" }] }), "Slide 2: It says 75%, which isn't in the post or the facts."],
     ["a made-up picture's figure", withSlide(2, { line: "99 orders and counting." }), "Slide 3: It says 99, which isn't in the post or the facts."],
@@ -64,6 +74,7 @@ describe("a carousel's words", () => {
     ["a dash", withSlide(3, { headline: "We knead — by hand." }), "Slide 4: It uses a dash as punctuation"],
     ["a word that sounds like AI", withSlide(3, { line: "A seamless morning." }), 'Slide 4: It says "seamless"'],
     ["a label in the words", withSlide(3, { line: "See S1." }), "Slide 4: It says S1 in its words."],
+    ["a line that only says the headline again", withSlide(3, { line: "We knead by hand, every day." }), "Slide 4: Its line says the headline again."],
     ["a headline too long to read", withSlide(3, { headline: "word ".repeat(20).trim() }), "Slide 4: Its headline is 99 characters. The most is 80."],
     ["no cover", good().slice(1), "The first slide, and only the first, is the cover."],
     ["no close", good().slice(0, 4), "The last slide, and only the last, is the close."],
@@ -98,6 +109,17 @@ describe("a carousel's words", () => {
     expect(story.title).toBe("A day, at the bakery");
     expect(story.slides[0]!.slide).toMatchObject({ headline: "Up before you, always" });
     expect(story.slides[2]!.slide).toMatchObject({ kind: "words", headline: "x".repeat(140) });
+  });
+
+  it("have each of a headline's two sentences on its own line, no number and no stars but a headline's", async () => {
+    const headlines = ["2. Order from us. *We deliver.*", "Fresh bread. Every day. For you.", "Your bread was\nup. Before you.", "3.5 tons of flour"];
+    const shown = [];
+    for (const headline of headlines) {
+      ask.mockResolvedValue(answer(withSlide(3, { headline, line: "We *never* rush.", points: ["No *shortcuts*"] })));
+      shown.push((await writeStory(facts({ post: "We use 3.5 tons of flour. The ovens go on at 4 am. We bake 310 loaves a day for 14 cafes." }), deps))!.slides[3]!.slide);
+    }
+    expect(shown.map((each) => (each as { headline: string }).headline)).toEqual(["Order from us.\n*We deliver.*", headlines[1], headlines[2], headlines[3]]);
+    expect(shown[0]).toMatchObject({ line: "We never rush.", points: ["No shortcuts"] });
   });
 
   it("keep the first answer when the second is worse or never comes", async () => {

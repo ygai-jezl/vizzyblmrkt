@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leftSide, withoutFoot, wholeRows } from "./gaps";
+import { leftSide, withoutFoot, withRoom, wholeRows } from "./gaps";
 import { px, testScreen } from "./testing";
 
 const card = px(280, 140, 1000, 500);
@@ -33,6 +33,24 @@ describe("where a part can be cut", () => {
     expect(short.height / 2).toBeLessThan(160);
     expect(short.height / 2).toBeGreaterThan(95);
     expect(withoutFoot(px(280, 140, 1000, 120), empty).height).toBe(240);
+  });
+
+  it("has room round words that start at its edge, as far as the picture is empty there", () => {
+    const words = testScreen([]);
+    const ink = ({ x, y, width, height }: ReturnType<typeof px>) => {
+      for (let row = y; row < y + height; row++) (words.greys.data as Uint8Array).fill(40, row * words.width + x, row * words.width + x + width);
+    };
+    const title = px(400, 100, 300, 40);
+    ink(title);
+    // Something else, 8 to its right.
+    ink(px(708, 100, 50, 40));
+    const roomy = withRoom(title, words);
+    expect(roomy).toEqual(px(386, 86, 322, 68));
+    // Words with room round them already.
+    const own = px(270, 130, 1020, 140);
+    const card = testScreen([{ name: "a card", kind: "card", area: px(280, 140, 1000, 120) }]);
+    expect(withRoom(own, card)).toEqual(own);
+    expect(withRoom(px(0, 0, 1440, 900), card)).toEqual(px(0, 0, 1440, 900));
   });
 
   it("keeps the last bar of a chart, which has no words on its line", () => {

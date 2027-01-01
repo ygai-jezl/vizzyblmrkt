@@ -36,13 +36,13 @@ const Answer = z.object({
   parts: z.array(z.object({ name: z.string(), kind: z.string(), words: z.string().default(""), people: z.boolean().default(false), box_2d: z.array(z.number()).length(4) })),
 });
 
+/** With the most parts named here as well, Gemini refuses the schema as too much to hold it to. The prompt says it, and the rest are cut. */
 const SCHEMA = {
   type: "object",
   properties: {
     about: { type: "string" },
     parts: {
       type: "array",
-      maxItems: L.parts,
       items: {
         type: "object",
         properties: {

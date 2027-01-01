@@ -26,7 +26,7 @@ let db: FakeFirestore;
 const seedPlan = (id: string, nodes: object[], tenantId = "ten_A", ws = "ws_1") =>
   db.seed(`workspaces/${ws}/content_plans`, id, ContentPlanSchema.parse({ id, tenantId, workspaceId: ws, name: "P", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "linkedin" }, graph: { nodes, edges: [] }, createdAt: T, updatedAt: T }));
 
-const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread" };
+const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], whole: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread" };
 const draft = vi.fn();
 const change = vi.fn();
 const granted = vi.fn(async () => true);
@@ -75,6 +75,7 @@ describe("a carousel from the chat", () => {
     expect(await says({ screens: "none", carousel: wordsOnly })).toMatch(/no screenshots yet.*Brand › Screenshots, and ask me to show them\.$/);
     expect(await says({ screens: "unread", carousel: wordsOnly })).toContain("couldn't open your screenshots just now");
     expect(await says({ guessed: [2, 4] })).toContain("what to show on slides 2 and 4, so they show");
+    expect(await says({ whole: [3] })).toContain("couldn't pick a part to show on slide 3, so it shows the whole screenshot. Crop it");
     expect(await says({ leftOut: ["40%", "£3"] })).toContain("I left out 40% and £3, because");
     expect(await says({ stopped: true })).toContain("Somebody changed it while I was working");
     expect(await says({ left: { name: false, slides: [2] } })).toContain("Slide 2 isn't finished yet.");

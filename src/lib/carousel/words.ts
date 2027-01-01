@@ -309,6 +309,7 @@ export const VIZZY_WORDS = {
   noScreens: "Your brand has no screenshots yet, so the slides are words and numbers. Add screens of your product, or photos of what you sell, in Brand › Screenshots, and ask me to show them.",
   unread: "I couldn't open your screenshots just now, so the slides are words and numbers.",
   guessed: (numbers: readonly number[]) => `I couldn't tell what to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the largest part of the screenshot that reads on a phone.`,
+  whole: (numbers: readonly number[]) => `I couldn't pick a part to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the whole screenshot. Crop ${numbers.length > 1 ? "them" : "it"} to the part you want.`,
   leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because neither the post nor your brand's facts say it.`,
   stopped: "Somebody changed it while I was working, so I stopped there and kept theirs.",
   changed: (number: number) => `Changed slide ${number}. The others are as they were.`,

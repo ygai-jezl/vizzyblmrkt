@@ -8,13 +8,13 @@ import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
 import { addSlide, asKind, changeSlide, emptySlide, removeSlide, sameWords, withCovers, wordsOf } from "../edit";
 import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type SlideKind } from "../types";
-import { chooseCuts, phoneShows, type Chosen } from "./crops";
+import { chooseCuts, phoneShows, type Chosen, type Screen } from "./crops";
 import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
 import { fitted } from "./fit";
 import { withCuts } from "./put";
 import { withMaps } from "./screenMap";
 import { gatherSources, openScreen, SCREENS_TOLD } from "./sources";
-import { rewriteSlide } from "./story";
+import { rewriteSlide, type StoryScreen } from "./story";
 
 /**
  * Vizzy changes one slide of a post's carousel: its words, what it shows, or where it stands. Each
@@ -61,14 +61,23 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
 
   const wanted = pick(all, slide, asked.screenshot);
   if (!wanted.length) return all.length ? { ok: false, error: "which_screenshot", titles: all.slice(0, SCREENS_TOLD).map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
-  const mapped = await withMaps(ctx, wanted, { ask: deps.ask, read: deps.read });
-  const open = (await Promise.all(mapped.map((asset) => openScreen(ctx, asset, deps)))).flatMap((screen) => screen ?? []);
-  if (!open.length) return { ok: false, error: "write_failed" };
-  const [first] = open;
-  // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
-  const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && first!.height > first!.width) ? slide : asKind(slide, "screens");
-  const chosen: Chosen | null = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region }, asked.ask) : phoneShows(first!);
-  if (!chosen) return { ok: false, error: "write_failed" };
+  const crops = { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region };
+  const show = async (assets: readonly BrandAsset[], others: readonly StoryScreen[]): Promise<{ showing: CarouselSlide; open: Screen[]; chosen: Chosen } | null> => {
+    const mapped = await withMaps(ctx, assets, { ask: deps.ask, read: deps.read });
+    const open = (await Promise.all(mapped.map((asset) => openScreen(ctx, asset, deps)))).flatMap((screen) => screen ?? []);
+    const [first] = open;
+    if (!first) return null;
+    // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
+    const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && first.height > first.width) ? slide : asKind(slide, "screens");
+    const chosen = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, crops, asked.ask, others) : phoneShows(first);
+    const instead = all.find(({ id }) => id === chosen?.instead);
+    return instead ? show([instead], []) : chosen && { showing, open, chosen };
+  };
+  // Nobody has to know which screenshot has what they want to see. One they named is the one they mean.
+  const others = asked.ask && !asked.screenshot ? facts.screens.filter(({ id }) => !wanted.some((own) => own.id === id)) : [];
+  const shown = await show(wanted, others);
+  if (!shown) return { ok: false, error: "write_failed" };
+  const { showing, open, chosen } = shown;
   const brand = await (deps.brand ?? loadSlideBrand)(ctx, tenant, wordsOn(showing));
   const place = { number: asked.words.slides.indexOf(slide) + 1, of: asked.words.slides.length };
   return { ok: true, slide: fitted(withCuts(showing, chosen.cuts), place, brand, new Map(open.map((screen) => [screen.id, screen]))), covers: chosen.covers, ...(chosen.guessed ? { guessed: true } : {}) };

@@ -37,6 +37,8 @@ export interface StoryScreen {
   title: string;
   /** What it shows: in the brand's words, and as it was seen. */
   shows: string;
+  /** The parts of it a slide can show by themselves, by name, the largest first. Null when nobody has looked at it. */
+  parts: readonly string[] | null;
   madeUp: boolean;
   /** Taller than it's wide, so it can stand in a phone. */
   phone: boolean;
@@ -78,9 +80,11 @@ export interface Story {
 
 const KINDS = ["cover", "screens", "phone", "numbers", "words", "close"] as const satisfies readonly SlideKind[];
 const Text = z.string().catch("").transform((text) => text.replace(/[ \t]+/g, " ").trim());
+/** "2. Share the link": a slide has its number in its corner already. */
+const unnumbered = (headline: string) => headline.replace(/^\d{1,2}[.)]\s+(?=\S)/, "");
 const SaidSlide = z.object({
   kind: z.enum(KINDS),
-  headline: Text,
+  headline: Text.transform(unnumbered),
   line: Text,
   points: z.array(Text).catch([]),
   figures: z.array(z.object({ value: Text, label: Text, source: Text })).catch([]),
@@ -115,6 +119,8 @@ const fenced = (words: string, most: number) => words.replace(/[<>]/g, " ").trim
 const factsOf = ({ post, ask, knowledge, screens, brandName }: StoryFacts): string[] => [post, ask, knowledge, brandName, ...screens.flatMap(({ shows, title, madeUp }) => (madeUp ? [] : [shows, title]))];
 const saidOn = ({ headline, line, points, figures, ask }: SaidSlide) => [headline, line, ...points, ...figures.map(({ value, label: what }) => `${value} ${what}`), ask].filter(Boolean).join("\n");
 
+const plainWords = (words: string) => plainHeadline(words).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 /** What is wrong with one slide, in words the model can act on. */
 function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
   const { kind, headline, line, points, figures, ask, screens } = slide;
@@ -127,6 +133,7 @@ function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
   long("Its ask", ask, SHORT.ask);
   for (const point of points) long("One of its points", point, SHORT.point);
   if (points.length > SHORT.points) problems.push(`It has ${points.length} points. The most is ${SHORT.points}.`);
+  if (line && plainWords(line).startsWith(plainWords(headline))) problems.push("Its line says the headline again. Add something, or leave it empty.");
   if (kind === "numbers" && !figures.length) problems.push("It's a numbers slide with no figures.");
   for (const { value, label: what } of figures) {
     long("One of its figures", value, SHORT.value);
@@ -206,10 +213,11 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>): Stor
     made.forEach((figure) => leftOut.add(figure));
     return !made.length;
   };
-  const line = (words: string, most: number) => (words && holds(words) ? cut(undash(words), most) : undefined);
+  // Only a headline has words in colour. Anywhere else a star would be drawn.
+  const line = (words: string, most: number) => (words && holds(words) ? cut(undash(words.replace(/\*/g, "")), most) : undefined);
   if (!holds(said.headline)) return null;
   // One star left without its pair would be drawn.
-  const headline = cut(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline), L.headline);
+  const headline = cut(sentences(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline)), L.headline);
   const screens = said.screens.flatMap((id) => facts.screens.find((_, i) => label(i) === id)?.id ?? []);
   const base = { id: newId(), headline, line: line(said.line, L.line) };
   const points = said.points.flatMap((point) => line(point, L.point) ?? []).slice(0, L.points);
@@ -237,6 +245,12 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>): Stor
   }
 }
 
+/** A headline of two sentences with each on a line of its own, unless somebody broke its lines already. */
+function sentences(headline: string): string {
+  const parts = headline.match(/[^.!?。！？\n]+[.!?。！？]+[*"'”’]*\s*/g) ?? [];
+  return parts.length === 2 && parts.join("") === headline ? parts.map((part) => part.trim()).join("\n") : headline;
+}
+
 /** Ends at a whole word. */
 function cut(words: string, most: number): string {
   if (words.length <= most) return words;
@@ -257,7 +271,7 @@ function storyPrompt(facts: StoryFacts, before: string): string {
       voice: fenced(voice, 3_000) || "(none)",
       audience: fenced(audience, 1_000) || "(none)",
       knowledge: knowledge || "(none)",
-      screens: screens.map(({ title, shows, madeUp, phone }, i) => `${label(i)} | ${phone ? "a phone's screen" : "a picture"} | ${fenced(title, 120)} | ${fenced(shows, 420) || "nobody has said what it shows"}${madeUp ? " | its names and numbers are made up: never repeat them" : ""}`).join("\n") || "(none: use only cover, words, numbers and close)",
+      screens: screens.map(({ title, shows, parts, madeUp, phone }, i) => `${label(i)} | ${phone ? "a phone's screen" : "a picture"} | ${fenced(title, 120)} | ${fenced(shows, 420) || "nobody has said what it shows"}${parts && !phone ? ` | on it: ${fenced(parts.join("; "), 600) || "nothing that fits a slide, so use another picture where one will do"}` : ""}${madeUp ? " | its names and numbers are made up: never repeat them" : ""}`).join("\n") || "(none: use only cover, words, numbers and close)",
       kinds: screens.length ? SCREEN_KINDS : "",
       ...RULES,
       before: before ? `\n\n${before}` : "",

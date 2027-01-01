@@ -16,6 +16,7 @@ type Screens = Extract<CarouselSlide, { kind: "screens" }>;
 const slide = (...cuts: { picture: string; area: Area; ring?: Area }[]): Screens => ({ id: "s", kind: "screens", headline: "Every order in one place.", line: "From your phone.", cuts });
 const place = { number: 2, of: 5 };
 const drawn = (each: CarouselSlide) => layOut(each, place, brand, new Map([...screens].map(([id, { width, height, density }]) => [id, { image: new Uint8Array(), width, height, density }]))).slide.marks.flatMap((mark) => (mark.kind === "picture" && mark.cut ? [{ top: mark.y, height: mark.height, bottom: mark.y + mark.height }] : []));
+const drawnWidth = (each: CarouselSlide) => Math.max(...layOut(each, place, brand, new Map([...screens].map(([id, { width, height, density }]) => [id, { image: new Uint8Array(), width, height, density }]))).slide.marks.flatMap((mark) => (mark.kind === "picture" && mark.cut ? [mark.x + mark.width] : [])));
 const fit = (each: Screens) => fitted(each, place, brand, screens) as Screens;
 
 describe("a slide of screens too tall for it", () => {
@@ -47,6 +48,15 @@ describe("a slide of screens too tall for it", () => {
     expect((fitted(tall, place, brand, busy) as Screens).cuts).toHaveLength(1);
   });
 
+  it("leaves out a card that would lose most of itself under another picture, but not one somebody put there", () => {
+    const [plan, how] = [px(280, 100, 620, 420), px(1000, 100, 260, 420)];
+    const task = new Map([["task", testScreen([{ name: "the approved plan", kind: "list", area: plan }, { name: "how we'll know", kind: "card", area: how }])]]);
+    const both = { ...slide({ picture: "task", area: plan }, { picture: "task", area: how }), cuts: [{ picture: "task", area: plan }, { picture: "task", area: how, side: "right" as const }] };
+    const made = fitted(both, place, brand, task) as Screens;
+    expect(made.cuts.map(({ area }) => area.x)).toEqual([plan.x]);
+    expect((fitted(both, place, brand, task, [both.cuts[1]!]) as Screens).cuts).toHaveLength(2);
+  });
+
   it("makes a chart too tall for the slide smaller, so that its foot shows too", () => {
     for (const [width, height] of [[400, 560], [300, 500], [620, 640], [620, 780]] as const) {
       const area = px(280, 100, width, height);
@@ -71,8 +81,38 @@ describe("a slide of screens too tall for it", () => {
     const cover = (ring: Area): CarouselSlide => ({ id: "c", kind: "cover", headline: "Your bread", cut: { picture: "orders", area: tall, ring } });
     const ringOf = (each: CarouselSlide) => (fitted(each, place, brand, screens) as Extract<CarouselSlide, { kind: "cover" }>).cut!.ring;
     const [high, low] = [{ ...tall, y: tall.y + 20, height: 60 }, { ...tall, y: tall.y + 1400, height: 60 }];
-    expect([ringOf(cover(high)), ringOf(cover(low))]).toEqual([high, undefined]);
+    expect([ringOf(cover(high))?.y, ringOf(cover(low))]).toEqual([high.y, undefined]);
     expect(fit(slide({ picture: "orders", area: tall, ring: low })).cuts[0]).toEqual({ picture: "orders", area: tall, ring: undefined });
+  });
+
+  it("lets a cover's picture run off the side also when its ring is as wide as it is", () => {
+    const tall = { ...table, height: 1500 };
+    const made = fitted({ id: "c", kind: "cover", headline: "Your bread", cut: { picture: "orders", area: tall, ring: { ...tall, y: tall.y + 20, height: 60 } } }, place, brand, screens);
+    const { marks } = layOut(made, { number: 1, of: 5 }, brand, new Map([...screens].map(([id, { width, height, density }]) => [id, { image: new Uint8Array(), width, height, density }]))).slide;
+    const [picture, ring] = ["picture", "ring"].map((kind) => marks.find((mark) => mark.kind === kind)) as { x: number; width: number }[];
+    expect(picture!.x + picture!.width).toBeGreaterThanOrEqual(SLIDE_SIZE.width - 1);
+    expect(ring!.x + ring!.width).toBeLessThan(SLIDE_SIZE.width - 20);
+    expect(ring!.width).toBeGreaterThan(picture!.width * 0.9);
+  });
+
+  it("never makes a cover's ring wider, also when a tall one is what makes its picture smaller", () => {
+    const area = { ...table, width: 300 * 2, height: 1500 };
+    const ring = { x: area.x + 40, y: area.y, width: 160, height: 400 };
+    const made = fitted({ id: "c", kind: "cover", headline: "Every order your bakery takes this week, all in one place, from your phone or at the till.", cut: { picture: "orders", area, ring } }, place, brand, screens) as Extract<CarouselSlide, { kind: "cover" }>;
+    expect(drawnWidth(made)).toBeLessThan(SLIDE_SIZE.width - 1);
+    expect(made.cut!.ring).toEqual(ring);
+  });
+
+  it("shows all of one tall card a size smaller, rather than only the buttons above it", () => {
+    // A bar of buttons, an empty strip, and a card that is all one piece.
+    const [bar, card] = [px(280, 100, 600, 40), px(400, 200, 400, 480)];
+    const preview = testScreen([{ name: "the phone's page", kind: "card", area: card }, { name: "the sizes", kind: "buttons", area: bar }]);
+    const { data, width } = preview.greys as unknown as { data: Uint8Array; width: number };
+    for (let row = card.y; row < card.y + card.height; row++) for (let at = card.x + 40; at < card.x + card.width - 40; at += 16) data.fill(40, row * width + at, row * width + at + 6);
+    const area = px(280, 100, 600, 580);
+    const long = { ...slide({ picture: "preview", area }), headline: "See it on a phone before anyone else in the world does, and change it there." };
+    const made = fitted(long, place, brand, new Map([["preview", preview]])) as Screens;
+    expect(made.cuts).toEqual([{ picture: "preview", area, whole: true }]);
   });
 
   it("is never cut through its ring, and one that fits stays as it is", () => {

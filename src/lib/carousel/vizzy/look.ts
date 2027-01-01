@@ -26,7 +26,7 @@ const ROUNDS = 2;
 /** What drawing one slide takes on the server, and what looking and fixing take after that. */
 const DRAW_MS = 2_000;
 const FIX_MS = 20_000;
-const ASK_TIMEOUT_MS = 20_000;
+const ASK_TIMEOUT_MS = 35_000;
 
 export interface LookDeps {
   ask?: typeof generateJsonWithSchema;

@@ -71,6 +71,8 @@ export interface PlacedCut {
 const PAD = 8;
 /** The nearest a ring comes to the edge of the slide. */
 const CLEAR = 24;
+/** What is round a ring that reaches a picture's edge, before the slide's own. */
+export const ROUND_RING = PAD + CLEAR;
 /** What a covered name looks like: a plain grey that reads as left out on purpose, on a light screen and a dark one. */
 const COVER = "#a9afbb";
 

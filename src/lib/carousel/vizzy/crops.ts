@@ -6,7 +6,7 @@ import { held, unionOf } from "../boxes";
 import { cleanEdges } from "../edges";
 import { firstCut } from "../edit";
 import { plainHeadline, type Area, type CarouselSlide, type Cover, type Cut } from "../types";
-import { cutsWords, leftSide, roughSide, wholeLines, withoutFoot, withRoom, type Measured } from "./gaps";
+import { cutsWords, leftSide, rightSide, roughSide, wholeLines, withoutFoot, withoutMargins, withRoom, type Measured } from "./gaps";
 import { coveredOf, detailsIn, type ScreenMap, type ScreenPart } from "./parts";
 
 /**
@@ -92,6 +92,9 @@ const NO_RING = "none";
 /** A part that is only a way to do something says nothing by itself. */
 const CONTROLS: readonly ScreenPart["kind"][] = ["button", "buttons", "choices", "heading", "field"];
 
+/** Parts that may end in buttons, far from the words they belong to. */
+const ROWS: readonly ScreenPart["kind"][] = ["list", "item", "card"];
+
 interface Offered extends ScreenPart {
   screen: Screen;
 }
@@ -108,15 +111,21 @@ const padded = (area: Area, air: number, { width, height }: { width: number; hei
 const isPhoto = ({ map }: Pick<Screen, "map">) => !!map.photo;
 const isTitle = (parts: readonly ScreenPart[]) => parts.every(({ kind }) => kind === "heading");
 
-/** The parts to choose from, each with an id that says which picture it's from. A part too wide to read comes with its left side. */
+/** The parts to choose from, each with an id that says which picture it's from. A part too wide to read comes with its left side, and a row of them with the buttons at its right one. */
 function partsOf(screens: readonly Screen[], wide: number): Offered[] {
   return screens.flatMap((screen, i) => {
     const letter = String.fromCharCode(97 + i);
     const all: Offered[] = isPhoto(screen) ? [{ id: `${letter}0`, name: "all of it", kind: "thing", words: "", area: { x: 0, y: 0, width: screen.width, height: screen.height }, screen }] : [];
     const parts = screen.map.parts.flatMap((part): Offered[] => {
       const offered = { ...part, id: `${letter}${part.id.slice(1)}`, screen };
-      const left = !isPhoto(screen) && part.kind !== "diagram" && part.area.width > wide * screen.density ? leftSide(part.area, wide, screen) : null;
-      return left ? [offered, { ...offered, id: `${offered.id}L`, name: `left side of ${part.name}`, area: left }] : [offered];
+      const tooWide = !isPhoto(screen) && part.kind !== "diagram" && part.area.width > wide * screen.density;
+      const left = tooWide ? leftSide(part.area, wide, screen) : null;
+      const right = tooWide && ROWS.includes(part.kind) ? rightSide(part.area, wide, screen) : null;
+      return [
+        offered,
+        ...(left ? [{ ...offered, id: `${offered.id}L`, name: `left side of ${part.name}`, area: left }] : []),
+        ...(right ? [{ ...offered, id: `${offered.id}R`, name: `right side of ${part.name}`, area: right }] : []),
+      ];
     });
     return [...all, ...parts];
   });
@@ -196,7 +205,7 @@ function read(said: Said, by: ReadonlyMap<string, Offered>, kind: Shown["kind"],
     const area = columns ?? unionOf(parts.map((part) => part.area));
     const [width, height] = [Math.round(area.width / screen.density), Math.round(area.height / screen.density)];
     if (!isPhoto(screen)) {
-      if (width > most + 8) problems.push(`${name} is ${width} wide. The most is ${most}. Use the left side of it, or narrower parts inside it.`);
+      if (width > most + 8) problems.push(`${name} is ${width} wide. The most is ${most}. Use the left side of it, or narrower parts inside it.${parts.length === 1 && by.has(`${first.id}R`) ? ` What is at its right side can be another crop: ${first.id}R.` : ""}`);
       if (width < narrow) problems.push(`${name} is only ${width} wide and shows too little.`);
       if (kind === "cover" && height < COVER_HIGH.least) problems.push(`The cover's crop is only ${height} high. It needs ${COVER_HIGH.least} or more.`);
       if (parts.every((part) => CONTROLS.includes(part.kind)) && said.crops.length === 1) problems.push(`${name} shows only buttons, choices or a title. Show what they act on too.`);
@@ -224,9 +233,12 @@ const sameThing = (one: Crop, two: Crop) => one.screen === two.screen && Math.ma
 const RING_HIGH = 110;
 const mayRing = ({ kind, area, people, screen }: Offered): boolean => !isPhoto(screen) && !NEVER_RINGED.includes(kind) && (!people || screen.madeUp) && area.height < RING_HIGH * screen.density;
 
+/** Several things to press. Right across a crop, a ring round all of them points at none. */
+const SETS: readonly ScreenPart["kind"][] = ["buttons", "choices"];
+
 /** A ring goes round one small thing inside its crop, never most of it. */
-const ringFits = ({ screen, area }: Offered, crop: Crop): boolean =>
-  screen === crop.screen && held(area, crop.area) > 0.97 && sizeOf(area) < sizeOf(crop.area) * 0.55 && area.height < RING_HIGH * screen.density;
+const ringFits = ({ screen, area, kind }: Offered, crop: Crop): boolean =>
+  screen === crop.screen && held(area, crop.area) > 0.97 && sizeOf(area) < sizeOf(crop.area) * 0.55 && area.height < RING_HIGH * screen.density && !(SETS.includes(kind) && area.width > crop.area.width * 0.6);
 
 /** A crop that is still too wide, as its left side. A line of words cut short there is a smaller fault than none of it. */
 function readable(crop: Crop): Crop {
@@ -255,6 +267,9 @@ export const wideOnPurpose = ({ area }: Cut, { map }: Screen): boolean =>
 
 /** Nearly as wide as a crop may be, so no other part of its picture would come out much sharper. */
 export const nearlyWidest = ({ area }: Cut, { density }: Screen): boolean => area.width >= SIZES.screens.wide * 0.85 * density;
+
+/** As much as this, in the page's own pixels, is more than hardly anything to see: a few rows of a list. */
+const ENOUGH = 90_000;
 
 /** What one slide shows of `screens`, which are the ones its story names, in order. Null when no part of them will do. */
 export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line">, screens: readonly Screen[], { ask = generateJsonWithSchema, usage, region, timeoutMs = ASK_TIMEOUT_MS }: CropDeps, { wanted = "", others = [], orNone: mayHaveNone = false }: Wish = {}): Promise<Chosen | null> {
@@ -298,7 +313,7 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
     const better = usable(next?.crops ?? []);
     // A line of words cut short is a smaller fault than hardly anything to see.
     const shows = (crops: readonly Crop[]) => crops.reduce((sum, { area, screen }) => sum + sizeOf(area) / screen.density ** 2, 0);
-    const thin = found.cutShort && shows(better) < shows(kept) * 0.6;
+    const thin = found.cutShort && shows(better) < Math.min(shows(kept) * 0.6, ENOUGH);
     if (next && better.length && (!kept.length || (next.problems.length <= found.problems.length && !thin))) [found, kept] = [next, better];
   }
   const crops = kept.length ? kept : screens.slice(0, slide.kind === "cover" ? 1 : 2).flatMap((screen) => largest(screen, offered, slide.kind, mayHaveNone) ?? []);
@@ -315,10 +330,10 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
   return { cuts, covers, ...(kept.length ? {} : { guessed: true }) };
 }
 
-/** A crop with a little air round it, its edges in gaps, nothing empty at its foot and nothing touching its sides. A photo stays as it is. */
+/** A crop with a little air round it, its edges in gaps, nothing empty at its foot or before the card in it, and nothing touching its sides. A photo stays as it is. */
 function tidy({ area, screen, wide }: Crop): Area {
   if (isPhoto(screen)) return area;
-  const clean = withoutFoot(cleanEdges(padded(area, AIR * screen.density, screen), screen.greys, screen), screen);
+  const clean = withoutMargins(withoutFoot(cleanEdges(padded(area, AIR * screen.density, screen), screen.greys, screen), screen), screen);
   const whole = wholeLines(clean, wide, screen);
   return withRoom(detailsIn(whole, screen).length > detailsIn(clean, screen).length ? clean : whole, screen);
 }

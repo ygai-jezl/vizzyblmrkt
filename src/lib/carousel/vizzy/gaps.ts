@@ -57,6 +57,40 @@ export function leftSide(area: Area, most: number, picture: Measured): Area | nu
   return best < COLUMN_GAP * px ? null : { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
 }
 
+/** The least of a right side that is worth showing by itself, in the page's pixels: a button or two, and not one number. */
+const RIGHT = { holds: 110, shows: 210 };
+/** What stands at the right side of a part that is too wide, when there is a clear gap before it and it is more than one small thing: the buttons at the end of a row, or of the first row that has any. Null when there is none. */
+export function rightSide(area: Area, most: number, picture: Measured): Area | null {
+  const { scale, left, top, right, bottom } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const inside: [number, number] = [top + Math.round(3 * px), bottom - Math.round(3 * px)];
+  const rules = Math.max(2, 2 * Math.ceil((inside[1] - inside[0]) / (RULES_EVERY * px)));
+  const clear = (line: number) => crossed(picture.greys, true, line, inside) <= rules && !standing(picture.greys, true, line, ...inside);
+  // The widest gap that leaves enough to its right, and where that gap starts.
+  let [best, at, run] = [0, 0, 0];
+  let line = right - Math.round(RIGHT.holds * px);
+  const end = Math.max(left, right - Math.round(most * px));
+  // Clear already here: what stands further right is too little.
+  while (line >= end && clear(line)) line--;
+  for (; line >= end; line--) {
+    run = clear(line) ? run + 1 : 0;
+    if (run > best) [best, at] = [run, line + run - 1];
+  }
+  if (best < COLUMN_GAP * px) return null;
+  const from = Math.max(at - best + 1, Math.min(at - Math.round(ROOM * px), right - Math.round(RIGHT.shows * px)));
+  if (right - from < RIGHT.shows * 0.95 * px) return null;
+  // Its own border is no content, and neither is a rule between two rows.
+  const [first, last] = [inside[0], inside[1]];
+  const room = Math.round(ROOM * px);
+  const busy = (row: number) => standing(picture.greys, false, row, at, right - Math.round(3 * px)) > 0;
+  let start = first;
+  while (start < last && !busy(start)) start++;
+  let [foot, empty] = [start, 0];
+  for (let row = start; row < last && empty <= room; row++) [foot, empty] = busy(row) ? [row + 1, 0] : [foot, empty + 1];
+  const [x, y] = [Math.round(from / scale), Math.max(area.y, Math.round((start - room) / scale))];
+  return { x, y, width: area.x + area.width - x, height: Math.min(area.y + area.height, Math.round((foot + room) / scale)) - y };
+}
+
 /** The left side of a part that has no clear gap, as where one long line goes across all of it: cut where the fewest lines go on. */
 export function roughSide(area: Area, most: number, picture: Measured): Area {
   const { scale, left, top, bottom } = inGreys(area, picture);
@@ -144,7 +178,8 @@ export function wholeRows(area: Area, most: number, picture: Measured): Area {
     const beside = here.plain && spread(Math.max(0, line - Math.round(4 * px)));
     // A rule is one plain line in another shade than the ground above it.
     if (beside && beside.plain && Math.abs(here.low - beside.low) >= 4) return cutAt(line);
-    gap = here.plain ? gap + 1 : 0;
+    // The sides of a card cross every line of it, in a shade near the page's own.
+    gap = here.plain || (here.high - here.low <= SOMETHING && !standing(picture.greys, false, line, ...across)) ? gap + 1 : 0;
     if (inGap === null && gap >= Math.max(3, 8 * px)) inGap = line + gap / 2;
     // The gap after the last whole row that fits is nearer to what was asked than a rule a long way up.
     if (inGap !== null && line < lowest - (lowest - highest) * 0.35) break;
@@ -185,6 +220,33 @@ export function withRoom(area: Area, picture: Measured): Area {
   const [x, y] = [Math.max(0, area.x - grow("left")), Math.max(0, area.y - grow("top"))];
   const [endX, endY] = [Math.min(picture.width, area.x + area.width + grow("right")), Math.min(picture.height, area.y + area.height + grow("bottom"))];
   return { x, y, width: endX - x, height: endY - y };
+}
+
+/**
+ * A part without the empty space before the card that stands in it, at its left side and at its top:
+ * a page in the middle of a wide canvas stands far from the side it was cut to. Where words come
+ * before any card, the space is the card's own, and stays.
+ */
+export function withoutMargins(area: Area, picture: Measured): Area {
+  const { scale, left, top, right, bottom } = inGreys(area, picture);
+  const { greys } = picture;
+  const px = scale * picture.density;
+  /** How far in, from `start` to half way to `end`, the ground changes: the edge of a card. 0 when something stands there first. */
+  const before = (upright: boolean, start: number, end: number, [from, to]: [number, number]): number => {
+    const line = (at: number) => readLine(greys, upright, at, from + Math.round((to - from) * 0.06), from + Math.round((to - from) * 0.94));
+    // Past its own border.
+    const first = start + Math.round(8 * px);
+    const { ground } = line(first);
+    for (let at = first; at < start + (end - start) / 2; at++) {
+      const here = line(at);
+      if (here.standing) return 0;
+      if (Math.abs(here.ground - ground) >= 4) return (at - start) / px;
+    }
+    return 0;
+  };
+  const less = (blank: number) => (blank > FOOT.from ? Math.round((blank - FOOT.left) * picture.density) : 0);
+  const [x, y] = [less(before(true, left, right, [top, bottom])), less(before(false, top, bottom, [left, right]))];
+  return x || y ? { x: area.x + x, y: area.y + y, width: area.width - x, height: area.height - y } : area;
 }
 
 /** A part without the empty space at its foot, but for a small margin. */

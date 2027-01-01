@@ -124,6 +124,13 @@ describe("a carousel's words", () => {
     expect(shown[0]).toMatchObject({ line: "We never rush.", points: ["No shortcuts"] });
   });
 
+  it("have points without the number that the slide draws, but for a date", async () => {
+    const points = ["1. Order online", "2) We bake at four", "24. Dezember: letzter Backtag", "4. You pick it up"];
+    ask.mockResolvedValue(answer(withSlide(3, { kind: "words", headline: "How it works", line: "", points })));
+    const { slides } = (await writeStory(facts({ post: "Order online. We bake at 4. You pick it up. The last day is the 24th of December. Also 1, 2 and 3." }), deps))!;
+    expect(slides[3]!.slide).toMatchObject({ points: ["Order online", "We bake at four", "24. Dezember: letzter Backtag", "You pick it up"] });
+  });
+
   it("are called nothing with a figure nobody gave", async () => {
     ask.mockResolvedValue(answer(good(), "How we cut waste by 40%"));
     const { title, leftOut } = (await writeStory(facts(), deps))!;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseCuts, phoneShows, showable, wideOnPurpose, type CropDeps, type Screen } from "./crops";
+import type { Area } from "../types";
 import { detailsIn } from "./parts";
 import { px, testScreen } from "./testing";
 
@@ -83,6 +84,27 @@ describe("what a slide shows of a screen", () => {
     ask.mockResolvedValueOnce(says([["a1"], ["a4"]])).mockResolvedValueOnce(says([["z9"]]));
     const { cuts, guessed } = (await chooseCuts(slide, [page()], deps))!;
     expect([cuts.length, guessed]).toEqual([2, undefined]);
+  });
+
+  it("can be both ends of a row too wide to read, with its buttons at the far one", async () => {
+    const rows = testScreen([{ name: "the second order", kind: "item", area: px(280, 140, 900, 70) }, { name: "the long table", kind: "table", area: px(280, 480, 1100, 300) }]);
+    ask.mockResolvedValueOnce(says([["a1"]])).mockResolvedValueOnce(says([["a1L"], ["a1R"]]));
+    const { cuts } = (await chooseCuts(slide, [rows], deps))!;
+    expect(ask.mock.calls[0]![0]).toMatch(/a1R \| item \| right side of the second order \| \d\d\dx\d\d at \d\d\d,1\d\d/);
+    expect(ask.mock.calls[0]![0]).not.toContain("a2R");
+    expect(problems()).toContain("What is at its right side can be another crop: a1R.");
+    expect(cuts).toHaveLength(2);
+    const [left, right] = cuts.map(({ area }) => area) as [Area, Area];
+    expect(left.x + left.width).toBeLessThanOrEqual(right.x + 8);
+    expect(right.x + right.width).toBeGreaterThanOrEqual(2 * 1180);
+  });
+
+  it("has no ring round a whole bar of tabs, and one round a button", async () => {
+    const tabs = testScreen([{ name: "the tabs", kind: "choices", area: px(280, 100, 560, 40) }, { name: "the card", kind: "card", area: px(280, 160, 600, 300) }, { name: "a button", kind: "buttons", area: px(300, 180, 160, 40) }]);
+    ask.mockResolvedValueOnce(says([["a1", "a2"]], "a1"));
+    expect((await chooseCuts(slide, [tabs], deps))!.cuts[0]!.ring).toBeUndefined();
+    ask.mockResolvedValueOnce(says([["a1", "a2"]], "a3"));
+    expect((await chooseCuts(slide, [tabs], deps))!.cuts[0]!.ring).toBeDefined();
   });
 
   it("is never only a title beside a real part, and is a title when there's nothing else", async () => {
@@ -190,6 +212,12 @@ describe("what a slide shows of a screen", () => {
     ask.mockResolvedValue(says([["a1", "a2"]]));
     await chooseCuts(slide, [withLine(1200)], deps);
     expect(problems()).toBe("- Crop 1 cuts a line of words off at its right side. Leave out the part with that line, and keep the rest.");
+    // The second answer keeps the crop that was right, and that is enough to see.
+    const list = withLine(1200);
+    list.map.parts.push({ id: "p3", name: "the list", kind: "list", words: "", area: px(700, 200, 620, 200) });
+    ask.mockReset();
+    ask.mockResolvedValueOnce(says([["a1", "a2"], ["a3"]])).mockResolvedValueOnce(says([["a3"]]));
+    expect((await chooseCuts(slide, [list], deps))!.cuts.map(({ area }) => area.x > 1300)).toEqual([true]);
     // One that shows hardly anything is no better than a line cut short.
     ask.mockReset();
     ask.mockResolvedValueOnce(says([["a1", "a2"]])).mockResolvedValueOnce(says([["a2"]]));

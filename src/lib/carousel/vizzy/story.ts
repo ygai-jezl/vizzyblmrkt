@@ -83,8 +83,8 @@ export interface Story {
 
 const KINDS = ["cover", "screens", "phone", "numbers", "words", "close"] as const satisfies readonly SlideKind[];
 const Text = z.string().catch("").transform((text) => text.replace(/[ \t]+/g, " ").trim());
-/** "2. Share the link": a slide has its number in its corner already. Any other number is a date, as in "24. Dezember". */
-const unnumbered = (headline: string, index: number) => headline.replace(/^(\d{1,2})[.)]\s+(?=\S)/, (all, number) => (Number(number) === index || Number(number) === index + 1 ? "" : all));
+/** "2. Share the link": a slide has its number in its corner already, and a point before it. Any other number is a date, as in "24. Dezember". */
+const unnumbered = (words: string, index: number) => words.replace(/^(\d{1,2})[.)]\s+(?=\S)/, (all, number) => (Number(number) === index || Number(number) === index + 1 ? "" : all));
 const SaidSlide = z.object({
   kind: z.enum(KINDS),
   headline: Text,
@@ -238,7 +238,7 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBe
   const headline = (said.headline && own.get(said.headline)) || cut(sentences(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline)), L.headline);
   const screens = said.screens.flatMap((id) => facts.screens.find((_, i) => label(i) === id)?.id ?? []);
   const base = { id: newId(), headline, line: line(said.line, L.line) };
-  const points = said.points.flatMap((point) => line(point, L.point) ?? []).slice(0, L.points);
+  const points = said.points.flatMap((point, i) => line(own.has(point) ? point : unnumbered(point, i), L.point) ?? []).slice(0, L.points);
   const wordsOnly = (): StorySlide | null => (headline || mayBeBlank ? { slide: { ...base, kind: "words", points }, screens: [] } : null);
   switch (said.kind) {
     case "cover":

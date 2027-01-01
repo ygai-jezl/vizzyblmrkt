@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { densityOf } from "../crop";
-import { cutsWords, leftSide, roughSide, wholeLines, wholeRows, withoutFoot, withRoom } from "./gaps";
+import { cutsWords, leftSide, rightSide, roughSide, wholeLines, wholeRows, withoutFoot, withoutMargins, withRoom } from "./gaps";
 import { px, testScreen } from "./testing";
 
 const card = px(280, 140, 1000, 500);
@@ -25,6 +25,36 @@ describe("where a part can be cut", () => {
     // Its rows are 10 tall and start every 40 from 15 down.
     const intoRow = (height / 2 - 15) % 40;
     expect(intoRow).toBeGreaterThan(10);
+  });
+
+  it("is after a whole row of a card in another shade than the page beside it", () => {
+    const soft = testScreen([{ name: "a card", kind: "card", area: card }]);
+    // The page is light grey, and its card white in the middle of it.
+    const { data, width } = soft.greys as unknown as { data: Uint8Array; width: number };
+    const part = px(200, 100, 1160, 600);
+    for (let row = part.y; row < part.y + part.height; row++) for (let at = part.x; at < part.x + part.width; at++) if (at < card.x || at >= card.x + card.width || row < card.y || row >= card.y + card.height) data[row * width + at] = 228;
+    const height = wholeRows(part, 300, soft).height / 2;
+    expect([height > 200, height <= 300]).toEqual([true, true]);
+    expect((height - 40 - 15) % 40).toBeGreaterThan(10);
+  });
+
+  it("is the far end of a row, when more than one small thing stands there", () => {
+    const row = px(280, 140, 900, 60);
+    const at = (...words: [number, number][]) => {
+      const screen = testScreen([]);
+      const { data, width } = screen.greys as unknown as { data: Uint8Array; width: number };
+      for (const [from, to] of words) for (let y = 2 * 160; y < 2 * 172; y++) for (let x = 2 * from; x < 2 * to; x++) if (x % 16 < 8) data[y * width + x] = 40;
+      return screen;
+    };
+    const buttons = rightSide(row, 660, at([290, 800], [1000, 1060], [1080, 1170]))!;
+    expect(buttons.x + buttons.width).toBe(row.x + row.width);
+    expect([buttons.x / 2 > 800, buttons.x / 2 <= 986]).toEqual([true, true]);
+    // Of a tall part only the row they're in.
+    const tall = rightSide({ ...row, y: 2 * 100, height: 2 * 300 }, 660, at([290, 800], [1000, 1060], [1080, 1170]))!;
+    expect([tall.y / 2, tall.height / 2]).toEqual([146, 40]);
+    // One number, or no gap before it.
+    expect(rightSide(row, 660, at([290, 800], [1140, 1170]))).toBeNull();
+    expect(rightSide(row, 660, at([290, 1170]))).toBeNull();
   });
 
   it("is where the fewest lines go on, when one goes all the way across", () => {
@@ -66,6 +96,25 @@ describe("where a part can be cut", () => {
     expect(short.height / 2).toBeLessThan(160);
     expect(short.height / 2).toBeGreaterThan(95);
     expect(withoutFoot(px(280, 140, 1000, 120), empty).height).toBe(240);
+  });
+
+  it("starts a little before the card in it, and never cuts the edge off a card whose words stand far in", () => {
+    const canvas = testScreen([]);
+    const { data, width } = canvas.greys as unknown as { data: Uint8Array; width: number };
+    const fill = ({ x, y, width: wide, height }: ReturnType<typeof px>, grey: number) => {
+      for (let row = y; row < y + height; row++) data.fill(grey, row * width + x, row * width + x + wide);
+    };
+    // A light grey page on a white canvas, its words in the middle of it.
+    const soft = px(420, 200, 500, 300);
+    fill(soft, 232);
+    fill(px(520, 300, 300, 20), 40);
+    expect(withoutMargins(px(280, 140, 640, 360), canvas)).toEqual(px(406, 186, 514, 314));
+    const own = px(416, 196, 508, 308);
+    expect(withoutMargins(own, canvas)).toBe(own);
+    // Nothing at all, and words without a card.
+    expect(withoutMargins(px(0, 600, 640, 200), canvas)).toEqual(px(0, 600, 640, 200));
+    fill(px(200, 700, 300, 20), 40);
+    expect(withoutMargins(px(0, 600, 640, 200), canvas)).toEqual(px(0, 600, 640, 200));
   });
 
   it("has room round words that start at its edge, as far as the picture is empty there", () => {

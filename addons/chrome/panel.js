@@ -35,10 +35,10 @@ const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const { brand, tabId } = await chrome.runtime.sendMessage({ do: "look" });
 
 function ready(before = {}) {
-  show({ brand, ...before, under: W.covered, button: before.words ? W.again : W.take, onButton: run });
+  show({ brand, ...before, under: W.takes, button: before.words ? W.again : W.take, onButton: run });
 }
 async function run() {
-  show({ brand, under: W.covered, button: W.taking });
+  show({ brand, under: W.takes, button: W.taking });
   const out = await chrome.runtime.sendMessage({ do: "take", tabId: tab.id });
   if (out?.taken) show({ brand, words: W.taken, tone: "ok", under: (out.notes ?? []).join(" "), button: W.see, onButton: () => goTo(tabId), second: W.again, onSecond: run });
   else if (out?.open) show({ words: out.say, button: W.openYouGrow, onButton: openYouGrow });

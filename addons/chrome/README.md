@@ -39,10 +39,15 @@ Each copy of YouGrow needs its own, as an add-on names the one address that may 
 
 1. Upload `.local/chrome-addon.zip` at the Chrome Web Store's developer dashboard. It needs a developer
    account, with a fee you pay once.
-2. Copy the public key from the add-on's **Package** page, and run
+2. On its **Privacy practices** page, give the address of your privacy policy. Chrome needs one from an
+   add-on that takes a picture of a page, and a line in it saying you keep to the Chrome Web Store User
+   Data Policy, including the Limited Use requirements. Say why it asks for its two rights: `activeTab`
+   to see the page somebody pressed the button on, and `scripting` to find and cover emails and phone
+   numbers there.
+3. Copy the public key from the add-on's **Package** page, and run
    `npm run addon:build -- --app https://app.example.com --key "<the key>"` to see the store's id for it.
-3. Set that id as `CHROME_ADDON_ID`. YouGrow's **Add to Chrome** button then opens its page in the store.
-4. For a later version, raise `version` in `manifest.json`, build again and upload the new zip.
+4. Set that id as `CHROME_ADDON_ID`. YouGrow's **Add to Chrome** button then opens its page in the store.
+5. For a later version, raise `version` in `manifest.json`, build again and upload the new zip.
 
 ## The files
 
@@ -58,6 +63,8 @@ Each copy of YouGrow needs its own, as an add-on names the one address that may 
 
 ## When you change it
 
+- Keep `takes` in `words.js` true. It's what somebody agrees to by pressing the button, so it has to say
+  what is taken and where it goes (Chrome's rule for add-ons that handle people's data).
 - Ask for no more rights. `scripts/lib/addon-pack.test.ts` fails on any but `activeTab` and `scripting`.
 - Where it can't be sure, it covers, and where it can't cover, it takes no picture.
 - `npm test` runs the tests beside the code. Then run `node addons/chrome/check/run.mjs`, which uses the

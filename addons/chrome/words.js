@@ -3,7 +3,8 @@ export const WORDS = {
   name: "YouGrow",
   for: (brand) => `For ${brand}`,
   take: "Take this page",
-  covered: "Emails and phone numbers are covered first.",
+  // Chrome asks an add-on to say what it takes, and what for, beside the button that agrees to it.
+  takes: "Takes a picture of this page and puts it in your open YouGrow tab, for your posts. Emails and phone numbers are covered first.",
   taking: "Taking it…",
   taken: "Got it. It's in YouGrow, for you to keep or bin.",
   see: "See it in YouGrow",

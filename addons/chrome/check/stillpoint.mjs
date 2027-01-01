@@ -111,11 +111,14 @@ const oddLayers = page(
   <div style="will-change:scroll-position;overflow:auto;height:24px">Jo<i style="position:absolute;top:400px;left:500px">changing@example.com</i></div>
   <main style="z-index:50;background:#fff;height:160px">This week<div style="z-index:20;background:#fff;height:40px;border:1px solid #ccc"></div></main>
   <div style="position:fixed;bottom:80px;left:60px;z-index:10;pointer-events:none"><i>toast@example.com</i></div>
+  <div style="position:absolute;left:800px;top:120px;width:220px"><textarea style="display:block;width:100%;height:60px;box-sizing:border-box">Ask maya@example.com</textarea><div style="margin-top:-52px;height:30px;background:#eee"></div></div>
+  <div style="position:absolute;left:800px;top:220px;width:220px"><div class="tile" style="position:relative;height:60px;background:#eee"></div><i style="position:absolute;top:20px;left:10px;pointer-events:none">tile@example.com</i></div>
   <svg style="position:fixed;bottom:40px;left:0;pointer-events:auto;z-index:20" width="400" height="36"><rect width="400" height="36" style="background:#fff;fill:none"></rect></svg>
   <div style="position:fixed;bottom:44px;left:60px;z-index:10;pointer-events:none"><i>drawn.over@example.com</i></div>
   <div style="position:fixed;bottom:10px;left:500px;width:300px;height:80px;border-radius:40px;background:#eee;z-index:30"></div>
   <div style="position:fixed;bottom:12px;left:500px;z-index:10;pointer-events:none;font-size:11px"><i>corner@example.com</i></div>
   <script>document.getElementById("menu").showPopover()</script>`,
+  { head: '<style>.tile::after { content: ""; position: absolute; inset: 0; z-index: 1; }</style>' },
 );
 
 /** The same again, in what a form shows, a menu that outlives the button it came from, and words a style puts somewhere. */

@@ -155,9 +155,21 @@
       }
     }
     for (const one of perhaps) if (!over.has(one) && isAbove(one, mine)) over.add(one);
+    /** Something can be over its edge and under its words, such as a button pulled up behind a field. Once under is enough to leave it out. */
+    const isOver = (one, { stacks }) => stacks.some((stack) => stack.includes(one)) && !stacks.some((stack) => stack.includes(mine) && stack.lastIndexOf(one) > stack.indexOf(mine));
+    const isIn = ({ x, y }, part) => x > part.left && x < part.right && y > part.top && y < part.bottom;
+    /** Chrome's answer leaves out the words in a field, which show over a plain box behind them. So only something placed over a field hides it. */
+    const isPlaced = (one) => {
+      for (const at of around(one)) {
+        if (isWithin(mine, at)) return false;
+        if (isOnTop(at) || styleOf(at).position !== "static") return true;
+      }
+      return false;
+    };
+    const hides = /^(input|textarea|select|iframe|frame|embed|object|img)$/.test(mine.localName) ? isPlaced : () => true;
     return [...over]
-      .filter((one) => !isWithin(mine, one) && !isWithin(one, mine) && isSolid(one))
-      .flatMap((one) => solidParts(one).filter((part) => points.every(({ x, y, stacks }) => x <= part.left || x >= part.right || y <= part.top || y >= part.bottom || stacks.some((stack) => stack.includes(one)))));
+      .filter((one) => !isWithin(mine, one) && !isWithin(one, mine) && isSolid(one) && hides(one))
+      .flatMap((one) => solidParts(one).filter((part) => points.every((point) => !isIn(point, part) || isOver(one, point))));
   }
   /** Where something solid is solid: its boxes, without their round corners, or those of a box that cuts it off. */
   function solidParts(el) {
@@ -178,8 +190,8 @@
   const showsThrough = (color) => /^rgba|\/|transparent/.test(color);
   function isSolid(el) {
     const own = styleOf(el);
-    // A drawing's shapes can be given a background, and never show it.
-    if (showsThrough(own.backgroundColor) || own.backgroundClip !== "border-box" || !ONE_BOX.test(own.display) || el.namespaceURI !== document.documentElement.namespaceURI || isTurned(el)) return false;
+    // A drawing's shapes can be given a background, and never show it. A fieldset's stops short of its top.
+    if (el.localName === "fieldset" || showsThrough(own.backgroundColor) || own.backgroundClip !== "border-box" || !ONE_BOX.test(own.display) || el.namespaceURI !== document.documentElement.namespaceURI || isTurned(el)) return false;
     for (const at of around(el)) {
       const style = styleOf(at);
       if (style.opacity !== "1" || style.mixBlendMode !== "normal" || style.filter !== "none" || style.maskImage !== "none" || style.clipPath !== "none") return false;
@@ -202,7 +214,7 @@
       if (s.position !== "static" && s.zIndex !== "auto") [least, most] = [level, level];
       else if (/^(fixed|sticky)$/.test(s.position)) [least, most] = [0, 0];
       // The rest starts a layer of its own only on some elements: a z-index needs a flex or a grid around it.
-      else if (s.zIndex !== "auto" || s.opacity !== "1" || s.isolation === "isolate" || s.mixBlendMode !== "normal" || s.willChange !== "auto" || s.contain !== "none" || s.containerType !== "normal" || s.transformStyle !== "flat" || at.getAnimations().length || [s.transform, s.translate, s.scale, s.rotate, s.filter, s.backdropFilter, s.perspective, s.clipPath, s.maskImage, s.offsetPath, s.viewTransitionName].some((v) => v && v !== "none")) [least, most] = [Math.min(least, level, 0), Math.max(most, level, 0)];
+      else if (s.zIndex !== "auto" || s.opacity !== "1" || s.isolation === "isolate" || s.mixBlendMode !== "normal" || s.willChange !== "auto" || s.contain !== "none" || s.contentVisibility !== "visible" || s.containerType !== "normal" || s.transformStyle !== "flat" || at.getAnimations().length || [s.transform, s.translate, s.scale, s.rotate, s.filter, s.backdropFilter, s.perspective, s.clipPath, s.maskImage, s.offsetPath, s.viewTransitionName].some((v) => v && v !== "none")) [least, most] = [Math.min(least, level, 0), Math.max(most, level, 0)];
     }
     return [least, most];
   }
@@ -279,7 +291,9 @@
     }
     const holder = holderOf(el, style.position);
     const inWindow = el.ownerDocument.defaultView;
-    const r = holder?.getBoundingClientRect() ?? (style.position === "fixed" ? { left: 0, top: 0 } : { left: -inWindow.scrollX, top: -inWindow.scrollY });
+    // In words that run over two lines, it's placed by the first.
+    const held = holder && styleOf(holder).display === "inline" ? holder.getClientRects()[0] : holder?.getBoundingClientRect();
+    const r = held ?? (style.position === "fixed" ? { left: 0, top: 0 } : { left: -inWindow.scrollX, top: -inWindow.scrollY });
     const scale = scaleOf(holder);
     // What it's placed by can have been scrolled. When that's the page itself, its own place says so.
     const [across, down] = holder && holder !== el.ownerDocument.scrollingElement ? [holder.scrollLeft, holder.scrollTop] : [0, 0];

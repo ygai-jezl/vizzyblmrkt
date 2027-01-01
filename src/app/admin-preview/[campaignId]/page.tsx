@@ -29,6 +29,7 @@ import {
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { resolveProductName } from "@/lib/types/campaign";
 import { getMessage, getWidgetMessages, formatNumber, pluralText } from "@/lib/i18n/messages";
+import { formQuestions } from "@/lib/waitlist/questions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -170,7 +171,7 @@ export default async function LaunchPreviewPage({
               campaignId={campaign.id}
               requiredContactDetail={campaign.requiredContactDetail}
               usesFirstnameLastname={campaign.usesFirstnameLastname}
-              questions={campaign.questions}
+              questions={formQuestions(campaign.questions)}
               buttonColor={buttonColor}
               successMessage={successMessage}
               joinButtonLabel={joinButtonLabel}
@@ -217,7 +218,7 @@ export default async function LaunchPreviewPage({
             campaignId={campaign.id}
             requiredContactDetail={campaign.requiredContactDetail}
             usesFirstnameLastname={campaign.usesFirstnameLastname}
-            questions={campaign.questions}
+            questions={formQuestions(campaign.questions)}
             buttonColor={buttonColor}
             successMessage={successMessage}
             joinButtonLabel={joinButtonLabel}

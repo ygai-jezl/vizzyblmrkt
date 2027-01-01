@@ -51,11 +51,33 @@ export const BrandToneType = z.enum([
 ]);
 export type BrandToneType = z.infer<typeof BrandToneType>;
 
-/** A configured survey question. `answer_value: null` => render a free-text input. */
+/** The most a question keeps of each, and the longest list of prices or choices people see at once. */
+export const QUESTION_LIMITS = { was: 10, prices: 10, several: 20, amount: 100_000_000 } as const;
+
+/**
+ * The ways to answer that came after a question could only take words or one choice
+ * (IDEA_SIGNALS_ENABLED, Work task 87). Absent: their own words with no `answer_value`, else pick one.
+ */
+export const QuestionAsk = z.enum(["several", "price"]);
+export type QuestionAsk = z.infer<typeof QuestionAsk>;
+
+/**
+ * A configured survey question. `answer_value: null` => render a free-text input. A price holds its
+ * labels there too ("£12"), so a page that knows nothing of prices still asks it as a choice. Find a
+ * question's answers through src/lib/waitlist/questions.ts, never by comparing its words.
+ */
 export const QuestionSchema = z.object({
   question_value: z.string(),
   optional: z.boolean(),
   answer_value: z.array(z.string()).nullable(),
+  /** Never changes, so its words can. Absent on a question nobody has saved since ids came in. */
+  id: z.string().optional(),
+  ask: QuestionAsk.optional(),
+  /** A price's currency (ISO 4217), and its amounts in whole minor units, in the order of `answer_value`. */
+  currency: z.string().optional(),
+  amounts: z.array(z.number().int()).optional(),
+  /** What it used to say, oldest first. For the team only: an answer given to those words still counts. */
+  was: z.array(z.string()).max(QUESTION_LIMITS.was).optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 

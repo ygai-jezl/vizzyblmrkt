@@ -28,6 +28,7 @@ import type { SignupConsent } from "@/components/waitlist/SignupForm";
 import type { buildSharePayload } from "@/lib/waitlist/postSignup";
 import { leaderboardRows } from "./leaderboardRows";
 import { BLOCK_PAGE_WORD_KEYS, type DraftPageParts, type StatusParts } from "./types";
+import { formQuestions } from "@/lib/waitlist/questions";
 
 /** What the idea's address shows now: its waves and product are read only when its status needs them. */
 export async function addressState(ctx: TenantContext, campaign: Campaign): Promise<PageState> {
@@ -127,7 +128,7 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
           campaignId={campaign.id}
           requiredContactDetail={campaign.requiredContactDetail}
           usesFirstnameLastname={campaign.usesFirstnameLastname}
-          questions={campaign.questions}
+          questions={formQuestions(campaign.questions)}
           referredBySignupToken={input.referredBySignupToken}
           buttonColor={buttonColor}
           successMessage={successLine}

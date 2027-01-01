@@ -142,11 +142,17 @@ export function personReadOnly(input: {
   const values: ReadOnlyValue[] = [];
   const voiceChats: VoiceChatSummary[] = [];
   for (const { signup, launchName } of input.signups) {
+    // A question that takes several answers has a row for each: they read as one.
+    const said = new Map<string, ReadOnlyValue>();
     (signup.answers ?? []).forEach((a, i) => {
       const answer = a.answer_value?.trim();
-      if (!a.question_value?.trim() || !answer) return;
-      values.push({ key: `answer:${signup.id}:${i}`, label: a.question_value.trim(), value: answer, source: `Sign-up answer · ${launchName}` });
+      const label = a.question_value?.trim();
+      if (!label || !answer) return;
+      const earlier = said.get(a.question_id ?? label);
+      if (earlier) earlier.value = `${earlier.value}, ${answer}`;
+      else said.set(a.question_id ?? label, { key: `answer:${signup.id}:${i}`, label, value: answer, source: `Sign-up answer · ${launchName}` });
     });
+    values.push(...said.values());
     const chat = signup.aiConversation;
     if (chat && voiceChatDone(chat)) {
       const insights = input.insights;

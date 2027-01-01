@@ -1,5 +1,6 @@
 import type { Signup } from "@/lib/types/signup";
 import { voiceChatDone } from "@/lib/waitlist/voiceChat";
+import { answersNamed } from "@/lib/waitlist/questions";
 import type { Campaign } from "@/lib/types/campaign";
 import type {
   JourneyCondition,
@@ -37,6 +38,11 @@ export interface ConditionField {
     ctx: ConditionContext,
     cond: JourneyCondition,
   ) => number | boolean | string | undefined;
+}
+
+/** The person's answers to the question a rule names, whatever its words are now. */
+function surveyAnswers(c: ConditionContext, cond: JourneyCondition): string[] {
+  return answersNamed(c.campaign.questions ?? [], cond.questionValue ?? "", c.signup.answers).map((a) => a.answer_value);
 }
 
 const NUM: ConditionOperator[] = ["eq", "neq", "gt", "gte", "lt", "lte"];
@@ -87,9 +93,8 @@ export const CONDITION_FIELDS: ConditionField[] = [
     valueType: "string",
     operators: STR,
     needsQuestion: true,
-    read: (c, cond) =>
-      c.signup.answers?.find((a) => a.question_value === cond.questionValue)
-        ?.answer_value,
+    // evaluateCondition reads every answer (a question can take several); this is the first.
+    read: (c, cond) => surveyAnswers(c, cond)[0],
   },
   {
     key: "utmSource",
@@ -173,6 +178,14 @@ export function evaluateCondition(
 ): boolean {
   const field = CONDITION_FIELD_BY_KEY.get(cond.field);
   if (!field) return false;
+  if (field.needsQuestion) {
+    // "is" and "contains" need one of their answers, "is not" needs none of them. With no answer at all
+    // there is one blank, as before.
+    const answers = surveyAnswers(ctx, cond);
+    const fits = (a: string | undefined) => applyOperator(a, cond.operator, cond.value);
+    if (!answers.length) return fits(undefined);
+    return cond.operator === "neq" ? answers.every(fits) : answers.some(fits);
+  }
   return applyOperator(field.read(ctx, cond), cond.operator, cond.value);
 }
 

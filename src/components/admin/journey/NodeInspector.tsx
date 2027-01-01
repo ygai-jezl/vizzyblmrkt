@@ -21,6 +21,7 @@ import {
   CONDITION_FIELD_BY_KEY,
   OPERATOR_LABELS,
 } from "@/lib/journey/conditions";
+import { questionNamed } from "@/lib/waitlist/questions";
 
 /**
  * Slide-out inspector for the selected Journey node. Email nodes host the shared
@@ -775,12 +776,13 @@ function ValueInput({
 
   // Survey answer: pick the question, then the answer (configured options if any).
   if (field.needsQuestion) {
-    const q = questions.find((x) => x.question_value === condition.questionValue);
+    // A rule made before the question was reworded still names it.
+    const q = questionNamed(questions, condition.questionValue ?? "");
     const options = q?.answer_value ?? null;
     return (
       <>
         <select
-          value={condition.questionValue ?? ""}
+          value={q?.question_value ?? condition.questionValue ?? ""}
           onChange={(e) =>
             onChange({ questionValue: e.target.value, value: undefined })
           }

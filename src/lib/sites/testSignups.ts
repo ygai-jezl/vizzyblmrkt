@@ -6,6 +6,7 @@ import type { TestSignup } from "@/lib/types/testSignup";
 import type { SignupInput } from "@/lib/waitlist/signupInput";
 import { deterministicSignupId, generateReferralToken, generateVerificationToken, normalizeEmail } from "@/lib/waitlist/identifiers";
 import { DEFAULT_SHARE_MESSAGE, parseEnabledPlatforms } from "@/lib/waitlist/socialPlatforms";
+import { answersToKeep } from "@/lib/waitlist/questions";
 import type { SharePayload } from "@/lib/waitlist/postSignup";
 import { renderMergeVars } from "@/lib/email/mergeVars";
 
@@ -84,15 +85,7 @@ export async function createTestSignup(
     lastName: input.lastName ?? null,
     email,
     phone,
-    ...(input.answers?.length
-      ? {
-          answers: input.answers.map((a) => ({
-            question_value: a.question_value,
-            optional: campaign.questions.find((q) => q.question_value === a.question_value)?.optional ?? true,
-            answer_value: a.answer_value,
-          })),
-        }
-      : {}),
+    ...(input.answers?.length ? { answers: answersToKeep(campaign.questions, input.answers) } : {}),
     status: "verified_active",
     verificationToken: team ? `${TEST_TOKEN_PREFIX}${generateVerificationToken()}` : null,
     referralToken,

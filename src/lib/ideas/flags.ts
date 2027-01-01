@@ -29,3 +29,13 @@ export function isIdeaWordsEnabled(): boolean {
 export function isIdeaOfferEnabled(): boolean {
   return process.env.IDEA_OFFER_ENABLED === "true" && isIdeasEnabled();
 }
+
+/**
+ * An idea counts what happens after the waitlist (Work task 87): questions that ask a price or take
+ * several answers, answers added up, steps that count real orders or bookings, and counts typed by
+ * hand. Off: none of it shows and no new one can be made. A question of a kind already asked still
+ * signs people up, as its page is live. Needs the idea's lines.
+ */
+export function isIdeaSignalsEnabled(): boolean {
+  return process.env.IDEA_SIGNALS_ENABLED === "true" && isIdeaOfferEnabled();
+}

@@ -36,6 +36,7 @@ import { liveSitePageVersion } from "@/lib/sites/pages/service";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
 import { addressState, blockMetadata, renderBlockPage } from "@/components/sites/blocks/renderBlockPage";
 import { VisitBeacon } from "./VisitBeacon";
+import { formQuestions } from "@/lib/waitlist/questions";
 
 type Search = Record<string, string | string[] | undefined>;
 
@@ -331,7 +332,7 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
               campaignId={campaign.id}
               requiredContactDetail={campaign.requiredContactDetail}
               usesFirstnameLastname={campaign.usesFirstnameLastname}
-              questions={campaign.questions}
+              questions={formQuestions(campaign.questions)}
               referredBySignupToken={referredBySignupToken}
               buttonColor={buttonColor}
               successMessage={statusDescription ?? t("widget.success.onList")}

@@ -15,8 +15,8 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
     <article>
       <H1>Show Vizzy your product</H1>
       <Lead>
-        Posts work better when they show the real thing. Take pictures of your app, your shop or any page of your site, and keep only the ones
-        you want. Vizzy uses them on your carousels.
+        Put the real thing in your posts. Take pictures of your app, your shop or any page of your site, and keep only the ones you want. Vizzy
+        uses them on your carousels.
       </Lead>
       <Meta items={["About 5 minutes", "Anyone on your team", "Uses no AI credits"]} />
 

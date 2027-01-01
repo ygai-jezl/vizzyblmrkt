@@ -46,10 +46,16 @@ export function KeepScreens({ pictures, onKept, onGone }: { pictures: readonly T
   }
 
   return (
-    <div className="space-y-4">
-      <div role="status">{kept ? <Banner tone="ok">{W.kept(kept)}</Banner> : null}</div>
+    <>
+      <div role="status">
+        {kept ? (
+          <div className="mt-5">
+            <Banner tone="ok">{W.kept(kept)}</Banner>
+          </div>
+        ) : null}
+      </div>
       {pictures.length ? (
-        <section aria-label={W.title(pictures.length)} className="space-y-3">
+        <section aria-label={W.title(pictures.length)} className="mt-5 space-y-3">
           <div>
             <h4 className="text-sm font-semibold">{W.title(pictures.length)}</h4>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">{W.hint}</p>
@@ -87,6 +93,6 @@ export function KeepScreens({ pictures, onKept, onGone }: { pictures: readonly T
           </Button>
         </section>
       ) : null}
-    </div>
+    </>
   );
 }

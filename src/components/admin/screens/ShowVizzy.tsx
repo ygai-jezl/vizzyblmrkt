@@ -61,7 +61,7 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
     );
   }
   return (
-    <div className="space-y-5">
+    <div>
       <ul className="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         <TakeYourself options={options} onPicture={({ file, ...more }) => add(file, more)} onScreen={setScreen} />
         {options.links ? <PasteLink links={links} /> : null}
@@ -182,7 +182,7 @@ function PasteLink({ links }: { links: ReturnType<typeof useLinkScreens> }) {
       }
     >
       <form
-        className="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1"
+        className="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1 sm:basis-80"
         onSubmit={async (e) => {
           e.preventDefault();
           setAsking(true);

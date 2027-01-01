@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRegisteredClient, saveClientDocument } from "@/lib/tenant/oauthClients";
 import { createOAuthCode } from "@/lib/tenant/oauthCodes";
-import { saveOAuthTokens } from "@/lib/tenant/oauthTokens";
+import { getOAuthToken, saveOAuthTokens } from "@/lib/tenant/oauthTokens";
 import type { TenantContext } from "@/lib/tenant/types";
 import { listWorkKeysByUser } from "@/lib/tenant";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
@@ -146,8 +146,9 @@ describe("a connection Lovable made by signing in before this", () => {
   const made = (signIn: NonNullable<WorkKey["signIn"]>, server: SignInServer = "sites") =>
     storedConnection(w.control, NINA, LUMEN_US, server, { key: { permissions: ["work", "sites", ...(signIn.builder ? (["products"] as const) : [])], signIn }, token: { clientId: signIn.client } });
   const auth = { account: async () => ({ disabled: false, tenantId: null, role: null }), now: at };
-  const post = (body: Record<string, string>) =>
-    tokenAnswer(new Request(`${ISSUER}/oauth/token`, { method: "POST", headers: { host: "app.example.test", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() }), { db: w.control, now: at, log: () => {}, limited: async () => false });
+  const logged: string[] = [];
+  const post = (body: Record<string, string>, now = at) =>
+    tokenAnswer(new Request(`${ISSUER}/oauth/token`, { method: "POST", headers: { host: "app.example.test", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() }), { db: w.control, now, log: (l) => void logged.push(String(l.event)), limited: async () => false });
 
   it.each(KINDS)("takes a call on either server, or refuses it (%s)", async (_, signIn, works) => {
     for (const mcp of ["true", ""]) {
@@ -167,17 +168,35 @@ describe("a connection Lovable made by signing in before this", () => {
     expect([r.status, ((await r.json()) as { error?: string }).error]).toEqual(works ? [200, undefined] : [400, "invalid_grant"]);
   });
 
-  it.each(KINDS)("trades a code it was already given, or doesn't (%s)", async (_, signIn, works) => {
+  it("keeps its record as it was when its token comes back again and again, and no one is told it was stolen", async () => {
+    const { key } = await made(KINDS[0]![1]);
+    const refresh = newSecret(REFRESH_TOKEN_PREFIX);
+    await saveOAuthTokens([{ id: fingerprint(refresh), token: { kind: "refresh", grantId: key.id, clientId: LOVABLE_APP.clientId, server: "sites", createdAt: T0, expiresAt: new Date(at().getTime() + SIGN_IN_LIMITS.refreshIdleMs).toISOString(), usedAt: null, parent: null } }], w.control);
+    logged.length = 0;
+    for (const minutes of [0, 5, 10]) expect((await post({ grant_type: "refresh_token", refresh_token: refresh, client_id: LOVABLE_APP.clientId }, () => new Date(at().getTime() + minutes * 60_000))).status).toBe(400);
+    expect(logged).toEqual(["oauth_refresh_reused_ended"]);
+    expect(await getOAuthToken(fingerprint(refresh), w.control)).toBeNull();
+    expect((await connections()).map((k) => [k.revokedAt, k.revokedWhy])).toEqual([[key.revokedAt, key.revokedWhy]]);
+  });
+
+  /** A code an app holds for a connection, and what trading it answers. */
+  const trade = async (signIn: NonNullable<WorkKey["signIn"]>, redirectUri: string) => {
     const { key } = await made(signIn);
     const code = newSecret(CODE_PREFIX);
-    const redirectUri = works ? ELSEWHERE : LOVABLE;
     await createOAuthCode(
       fingerprint(code),
       { kind: "code", clientId: signIn.client, redirectUri, challenge: CHALLENGE, server: "sites", state: null, userId: NINA, grantId: key.id, createdAt: T0, expiresAt: new Date(at().getTime() + SIGN_IN_LIMITS.codeMs).toISOString(), usedAt: null },
       w.control,
     );
     const r = await post({ grant_type: "authorization_code", code, code_verifier: VERIFIER, client_id: signIn.client, redirect_uri: redirectUri });
-    expect([r.status, ((await r.json()) as { error?: string }).error]).toEqual(works ? [200, undefined] : [400, "invalid_grant"]);
+    return [r.status, ((await r.json()) as { error?: string }).error];
+  };
+  it.each(KINDS)("trades a code it was already given, or doesn't (%s)", async (_, signIn, works) => {
+    expect(await trade(signIn, works ? ELSEWHERE : LOVABLE)).toEqual(works ? [200, undefined] : [400, "invalid_grant"]);
+  });
+
+  it("trades no code that went to Lovable, even one for a connection the same app made from elsewhere", async () => {
+    expect(await trade(KINDS[2]![1], LOVABLE)).toEqual([400, "invalid_grant"]);
   });
 
   it.each(KINDS)("sends a page with a pass it already holds, or doesn't (%s)", async (_, signIn, works) => {

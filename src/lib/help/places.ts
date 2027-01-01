@@ -46,6 +46,8 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/workspace\/[^/]+\/curate(\/idea-board)?\/?$/, "/help/write-and-schedule#scrapbook"],
   // A post's carousel opens only while CAROUSELS_ENABLED (a server switch) is on, when its page is served.
   [/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/carousel/, "/help/make-a-carousel"],
+  // A press release has a page to open only once one was made, and PRESS_RELEASES_ENABLED (a server switch) was on for that.
+  [/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/release/, "/help/write-a-press-release"],
   [/^\/admin\/workspace\/[^/]+\/(create|templatize|curate)/, "/help/write-and-schedule#write"],
   [/^\/admin\/workspace\/[^/]+/, "/help/write-and-schedule"],
   [/^\/admin\/workspace/, "/help/programmes-and-knowledge#start"],

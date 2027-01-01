@@ -943,14 +943,17 @@ export type CarouselSaved =
   | { ok: true; plan: ContentPlan; carousel: Carousel; old?: CarouselFiles }
   | { ok: false; error: "not_found" | "not_linkedin" | "too_big" }
   /** Somebody saved it since, or took it away: theirs. */
-  | { ok: false; error: "changed"; carousel: Carousel | null };
+  | { ok: false; error: "changed"; carousel: Carousel | null }
+  /** `unless` held for the post as it's stored. */
+  | { ok: false; error: "locked" };
 
 /**
  * Keeps a LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). `base` is the version somebody
  * changed, 0 for a first one. When another is stored by now, somebody else saved in between: nothing
  * is written, and theirs comes back. In a transaction, like every node write. The post was approved
  * with the carousel as it was, so a change takes the approval back, as changed words do, and its
- * files go: they show it as it was.
+ * files go: they show it as it was. `unless` leaves a post alone by how it's stored at that moment, so
+ * what Vizzy is still making can't take back an approval somebody just gave.
  */
 export async function saveCarousel(
   ctx: TenantContext,
@@ -958,6 +961,7 @@ export async function saveCarousel(
   words: CarouselWords,
   base: number,
   db?: FirestoreLike,
+  unless?: (stored: ContentNode) => boolean,
 ): Promise<CarouselSaved> {
   const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
   const ref = database.collection(`workspaces/${post.workspaceId}/${CONTENT_PLANS}`).doc(post.planId);
@@ -974,6 +978,7 @@ export async function saveCarousel(
     // The same already: nothing was changed, or this save got in before and only its answer was lost.
     if (stored && JSON.stringify({ ...carousel, version: stored.version }) === JSON.stringify(stored)) return { ok: true, plan, carousel: stored };
     if ((stored?.version ?? 0) !== base) return { ok: false, error: "changed", carousel: stored };
+    if (unless?.(node)) return { ok: false, error: "locked" };
     const old = node.carouselFiles ?? undefined;
     const nodes = plan.graph.nodes.map((n) => (n === node ? { ...withoutCarousel(n), carousel, status: n.status === "approved" ? ("generated" as const) : n.status } : n));
     const updatedAt = new Date().toISOString();

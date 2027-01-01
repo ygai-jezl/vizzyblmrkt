@@ -135,10 +135,48 @@ describe("Vizzy making a post's carousel", () => {
   it("says which slides show a whole screenshot, because it couldn't be looked at", async () => {
     says.map = null;
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { whole, guessed, screens } = await drafted();
-    expect({ whole, guessed, screens }).toEqual({ whole: [1, 2], guessed: [], screens: "used" });
+    const { unseen, whole, guessed, screens } = await drafted();
+    expect({ unseen, whole, guessed, screens }).toEqual({ unseen: [1, 2], whole: [], guessed: [], screens: "used" });
     says.map = MAP;
-    expect((await drafted({ replace: true })).whole).toEqual([]);
+    expect(await drafted({ replace: true })).toMatchObject({ unseen: [], whole: [] });
+  });
+
+  /** A screen with a list of people on it, and nothing else. */
+  const ONLY_PEOPLE = JSON.stringify({ about: "The customers.", parts: [{ name: "the customers", kind: "list", words: "", people: true, box_2d: [200, 200, 800, 600] }] });
+
+  it("covers somebody's details on a whole screenshot too, when no part of it will do", async () => {
+    says.map = ONLY_PEOPLE;
+    const { whole, unseen, carousel } = await drafted();
+    expect([whole, unseen]).toEqual([[1, 2], []]);
+    expect(carousel.slides[1]).toMatchObject({ cuts: [{ area: px(0, 0, 1440, 900) }] });
+    expect(node().carousel!.covers).toEqual([{ picture: "orders", x: 576, y: 360, width: 1152, height: 1080 }]);
+  });
+
+  it("covers them on a screenshot that can't be opened to choose from, next to one that can", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    says.map = ONLY_PEOPLE;
+    await drafted();
+    says.map = MAP;
+    await seedScreen("ovens", { createdAt: "2026-12-02T09:00:00.000Z" });
+    bucket.files.delete("brand/ten_A/private-screenshots/orders.png");
+    // The cover shows the one that can be opened, whichever of the two it's called.
+    ask.mockImplementationOnce(async () => says.map).mockImplementationOnce(async (prompt) => {
+      const ovens = /(S\d)[^\n]*ovens/.exec(prompt)![1];
+      const each = [ovens, ovens === "S1" ? "S2" : "S1"];
+      return STORY.replace(/"S1"/g, () => `"${each.shift()}"`);
+    });
+    const { carousel } = await drafted({ replace: true });
+    const [cover, second] = carousel.slides as [CarouselSlide & { kind: "cover" }, CarouselSlide & { kind: "screens" }];
+    expect([cover.cut!.picture, second.cuts[0]!.picture]).toEqual(["ovens", "orders"]);
+    expect(carousel.covers!.some(({ picture }) => picture === "orders")).toBe(true);
+  });
+
+  it("keeps what somebody covered by hand when it starts again", async () => {
+    await drafted();
+    const mine = { picture: "orders", x: 700, y: 900, width: 200, height: 40 };
+    const { title, slides } = node().carousel!;
+    await saveCarousel(ctx, post, { title, slides, covers: [mine, { ...mine, picture: "gone" }] }, 2);
+    expect((await drafted({ replace: true })).carousel.covers).toEqual([mine]);
   });
 
   it("still says a crop is a guess after only its words were put right", async () => {
@@ -162,7 +200,8 @@ describe("Vizzy making a post's carousel", () => {
   it("keeps what it has when its slides can't be drawn", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const made = await draftCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", ask: "" }, { ask: ask as never, knowledge: async () => null, pictures: () => async () => { throw new Error("busy"); } });
-    expect(made.ok && [made.value.carousel.version, made.value.fixed, made.value.stopped]).toEqual([2, [], undefined]);
+    expect(made.ok && [made.value.carousel.version, made.value.fixed, made.value.stopped, made.value.unlooked]).toEqual([2, [], undefined, true]);
+    expect((await drafted({ replace: true })).unlooked).toBeUndefined();
   });
 
   it("never writes over a change somebody makes while it works", async () => {
@@ -172,8 +211,23 @@ describe("Vizzy making a post's carousel", () => {
       return says.crops;
     });
     const { stopped, carousel } = await drafted();
-    expect([stopped, carousel.version]).toEqual([true, 1]);
+    expect([stopped, carousel.version]).toEqual(["changed", 1]);
     expect(node().carousel).toMatchObject({ title: "Mine", version: 2 });
+  });
+
+  /** Something happens to the post while Vizzy chooses what its slides show. */
+  const meanwhile = (happens: () => void) => ask.mockImplementationOnce(async () => says.map).mockImplementationOnce(async () => says.story).mockImplementationOnce(async () => (happens(), says.crops));
+
+  it("leaves an approval somebody gives while it works, and says why it stopped", async () => {
+    meanwhile(() => seedPost({ status: "approved", carousel: node().carousel }));
+    const { stopped, carousel } = await drafted();
+    expect([stopped, carousel.version]).toEqual(["post_locked", 1]);
+    expect(node()).toMatchObject({ status: "approved", carousel: { version: 1 } });
+  });
+
+  it("has made nothing when the post is gone before it's done", async () => {
+    meanwhile(() => db().cols.get("workspaces/ws_1/content_plans")!.clear());
+    expect(await draft()).toEqual({ ok: false, error: "not_found" });
   });
 
   it("makes slides of words and numbers when the brand has no screenshots, and says so", async () => {

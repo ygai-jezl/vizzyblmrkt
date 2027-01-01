@@ -15,9 +15,10 @@ import { deleteCarouselFiles } from "../keptFiles";
 import type { SlideBrand } from "../layout";
 import { brandPictures } from "../pictures";
 import { carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover } from "../types";
-import { chooseCuts, peopleIn, phoneShows, type CropDeps, type Screen } from "./crops";
+import { chooseCuts, phoneShows, type CropDeps, type Screen } from "./crops";
 import { fitted } from "./fit";
 import { lookOver } from "./look";
+import { detailsIn } from "./parts";
 import { withCuts } from "./put";
 import { mapOf } from "./screenMap";
 import { gatherSources, openScreen, type SourceDeps } from "./sources";
@@ -69,14 +70,18 @@ export interface Drafted {
   leftOut: string[];
   /** Slides whose crop is only the largest part that fits, by their numbers. */
   guessed: number[];
-  /** Slides that show all of a screenshot, by their numbers: it couldn't be looked at, or no part of it would do. */
+  /** Slides that show all of a screenshot, by their numbers, since no part of it would do. Somebody's details on it are covered. */
   whole: number[];
+  /** Slides with a screenshot that couldn't be looked at, by their numbers: all of it shows, and nobody knows who is on it. */
+  unseen: number[];
   /** Slides Vizzy changed after it looked at them, by their numbers. */
   fixed: number[];
   /** `none`: the brand has no screenshots. `unread`: they couldn't be read just now. */
   screens: "used" | "none" | "unread";
-  /** Somebody changed it while Vizzy worked on, so it stays as they have it. */
-  stopped?: true;
+  /** Vizzy never saw the slides as they came out, so a person is all there is to look. */
+  unlooked?: true;
+  /** Why it stopped before it was done: somebody changed the slides or approved the post meanwhile, so it stays as they have it, or there was no room for more. */
+  stopped?: "changed" | "post_locked" | "too_big";
 }
 
 export type DraftResult = { ok: true; value: Drafted } | { ok: false; error: Refusal };
@@ -90,10 +95,10 @@ export function lockedFor(node: Pick<ContentNode, "channel" | "status" | "distri
   return node.status === "approved" || node.distributionStatus || node.scheduledAt ? "post_locked" : null;
 }
 
-/** Keeps the slides as the post's next version, and the search index and the files that showed the old ones in step. */
-export async function keepSlides(ctx: TenantContext, post: PostRef, words: CarouselWords, base: number, db?: FirestoreLike): Promise<{ ok: true; plan: ContentPlan; carousel: Carousel } | { ok: false; error: "changed" | "too_big" | "not_found" | "not_linkedin" }> {
-  const saved = await saveCarousel(ctx, post, words, base, db);
-  if (!saved.ok) return { ok: false, error: saved.error };
+/** Keeps the slides as the post's next version, and the search index and the files that showed the old ones in step. Not once somebody has approved the post. */
+export async function keepSlides(ctx: TenantContext, post: PostRef, words: CarouselWords, base: number, db?: FirestoreLike): Promise<{ ok: true; plan: ContentPlan; carousel: Carousel } | { ok: false; error: "changed" | "too_big" | "not_found" | "not_linkedin" | "post_locked" }> {
+  const saved = await saveCarousel(ctx, post, words, base, db, (stored) => lockedFor(stored) !== null);
+  if (!saved.ok) return { ok: false, error: saved.error === "locked" ? "post_locked" : saved.error };
   indexPlanAfterSave(ctx, saved.plan);
   if (saved.old) await deleteCarouselFiles(ctx, post.workspaceId, saved.old);
   return saved;
@@ -117,7 +122,9 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   if (!story) return { ok: false, error: "write_failed" };
 
   // The words first, each slide with all of its picture, so that whatever happens next there is something to work on.
-  const plain: CarouselWords = { title: story.title, slides: story.slides.map((each) => wholePictures(each, assets)) };
+  // What was covered on those pictures stays covered: somebody may have done it by hand.
+  const covers = (node.carousel?.covers ?? []).filter(({ picture }) => story.slides.some(({ screens }) => screens.includes(picture)));
+  const plain: CarouselWords = { title: story.title, slides: story.slides.map((each) => wholePictures(each, assets)), ...(covers.length ? { covers } : {}) };
   const first = withCovers(plain, detailsOn(story.slides, assets));
   const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db);
   if (!words.ok) return { ok: false, error: words.error };
@@ -128,45 +135,69 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
 
   let kept: { plan: ContentPlan; carousel: Carousel } = words;
   let guessed: number[] = [];
-  let whole = plain.slides.flatMap((slide, i) => (choosesPart(slide) && cutsOn(slide).length ? [i + 1] : []));
+  let { whole, unseen } = wholeOn(plain.slides, assets);
   let fixed: number[] = [];
-  /** Keeps what Vizzy made of them since. False when somebody has changed them or taken the post away: theirs stays. */
+  let seen = false;
+  const end: { why?: Exclude<Awaited<ReturnType<typeof keepSlides>>, { ok: true }>["error"] } = {};
+  /** Keeps what Vizzy made of them since. False when it can't, as when somebody has changed them: theirs stays. */
   const keep = async (next: CarouselWords): Promise<boolean> => {
     const saved = await keepSlides(ctx, post, next, kept.carousel.version, deps.db);
     if (saved.ok) kept = saved;
+    else end.why = saved.error;
     return saved.ok;
   };
   const model = { ask: deps.ask, region: ctx.region };
   const crops = aiUsage(ctx, "carousel_crops", { db: deps.db, tenant });
-  const finish = async (): Promise<boolean> => {
+  const finish = async (): Promise<void> => {
     const [screens, brand] = await Promise.all([openAll(ctx, story.slides, deps, assets), (deps.brand ?? loadSlideBrand)(ctx, tenant, first.slides.flatMap(wordsOn))]);
     if (screens.size) {
-      const shown = await showScreens({ words: plain, story: story.slides, screens, brand }, { ...model, usage: crops });
-      if (!(await keep(shown.words))) return false;
-      ({ guessed, whole } = shown);
+      const shown = await showScreens({ words: plain, story: story.slides, screens, assets, brand }, { ...model, usage: crops });
+      if (!(await keep(shown.words))) return;
+      ({ guessed, whole, unseen } = shown);
     }
     const before = wordsOf(kept.carousel);
     const looked = await lookOver({ words: before, brand, open: (deps.pictures ?? brandPictures)(ctx), screens, facts }, { ...model, usage: { words: writing.usage, crops }, until: started + FINISH_WITHIN_MS, now: clock });
-    if (!looked.fixed.length) return true;
-    if (!(await keep(looked.words))) return false;
+    ({ seen } = looked);
+    if (!looked.fixed.length || !(await keep(looked.words))) return;
     fixed = looked.fixed;
     const showsTheSame = (number: number) => cutsOn(looked.words.slides[number - 1]!).every((cut, i) => cut === cutsOn(before.slides[number - 1]!)[i]);
     [guessed, whole] = [guessed.filter(showsTheSame), whole.filter(showsTheSame)];
-    return true;
   };
-  const mine = await finish().catch((err) => {
-    // What is kept so far is a carousel already. A person can finish it.
-    console.error("[carousel] Vizzy couldn't finish its slides:", err);
-    return true;
-  });
+  // What is kept so far is a carousel already. A person can finish it.
+  await finish().catch((err) => console.error("[carousel] Vizzy couldn't finish its slides:", err));
+  // The post is gone, or went to another channel, and its slides with it.
+  if (end.why === "not_found" || end.why === "not_linkedin") return { ok: false, error: end.why };
   return {
     ok: true,
-    value: { ...kept, created, left: unfinished(kept.carousel), leftOut: story.leftOut, guessed, whole, fixed, screens: unread ? "unread" : assets.length ? "used" : "none", ...(mine ? {} : { stopped: true }) },
+    value: {
+      ...kept,
+      created,
+      left: unfinished(kept.carousel),
+      leftOut: story.leftOut,
+      guessed,
+      whole,
+      unseen,
+      fixed,
+      screens: unread ? "unread" : assets.length ? "used" : "none",
+      ...(seen ? {} : { unlooked: true }),
+      ...(end.why ? { stopped: end.why } : {}),
+    },
   };
 }
 
 /** A phone shows its screen as it is. Of anything else a slide shows a part. */
 const choosesPart = (slide: CarouselSlide): slide is Extract<CarouselSlide, { kind: "cover" | "screens" }> => slide.kind === "cover" || slide.kind === "screens";
+
+/** Of the slides that still show all of their pictures, by their numbers: the ones nobody has looked at, and the others that should show a part. */
+function wholeOn(slides: readonly (CarouselSlide | null)[], assets: readonly BrandAsset[]): { whole: number[]; unseen: number[] } {
+  const [whole, unseen]: [number[], number[]] = [[], []];
+  slides.forEach((slide, i) => {
+    const pictures = slide ? cutsOn(slide).map(({ picture }) => assets.find(({ id }) => id === picture)) : [];
+    if (pictures.some((asset) => !asset || !mapOf(asset))) unseen.push(i + 1);
+    else if (slide && pictures.length && choosesPart(slide)) whole.push(i + 1);
+  });
+  return { whole, unseen };
+}
 
 /** A slide with all of each picture on it, until its crop is chosen. */
 function wholePictures({ slide, screens }: StorySlide, assets: readonly { id: string; width?: number; height?: number }[]): CarouselSlide {
@@ -192,8 +223,8 @@ async function openAll(ctx: TenantContext, slides: readonly StorySlide[], deps: 
 }
 
 /** Chooses what every slide shows, all at once, and covers somebody's details wherever they are still in a crop. */
-async function showScreens({ words, story, screens, brand }: { words: CarouselWords; story: readonly StorySlide[]; screens: ReadonlyMap<string, Screen>; brand: SlideBrand }, deps: CropDeps): Promise<{ words: CarouselWords; guessed: number[]; whole: number[] }> {
-  const [guessed, whole]: [number[], number[]] = [[], []];
+async function showScreens({ words, story, screens, assets, brand }: { words: CarouselWords; story: readonly StorySlide[]; screens: ReadonlyMap<string, Screen>; assets: readonly BrandAsset[]; brand: SlideBrand }, deps: CropDeps): Promise<{ words: CarouselWords; guessed: number[]; whole: number[]; unseen: number[] }> {
+  const guessed: number[] = [];
   const chosen = await Promise.all(
     words.slides.map(async (slide, i) => {
       const open = story[i]!.screens.flatMap((id) => screens.get(id) ?? []);
@@ -204,14 +235,12 @@ async function showScreens({ words, story, screens, brand }: { words: CarouselWo
   );
   const slides = words.slides.map((slide, i) => {
     const shown = chosen[i];
-    if (!shown) {
-      if (choosesPart(slide) && cutsOn(slide).length) whole.push(i + 1);
-      return slide;
-    }
+    if (!shown) return slide;
     if (shown.guessed) guessed.push(i + 1);
     return fitted(withCuts(slide, shown.cuts), { number: i + 1, of: words.slides.length }, brand, screens);
   });
-  return { words: withCovers({ ...words, slides }, chosen.flatMap((each) => each?.covers ?? [])), guessed, whole };
+  const covers = [...chosen.flatMap((each) => each?.covers ?? []), ...detailsOn(story.filter((_, i) => !chosen[i]), assets)];
+  return { words: withCovers({ ...words, slides }, covers), guessed, ...wholeOn(words.slides.map((slide, i) => (chosen[i] ? null : slide)), assets) };
 }
 
 /** Every screenshot a slide shows all of, with somebody's details on it covered. */
@@ -219,6 +248,6 @@ function detailsOn(slides: readonly StorySlide[], assets: readonly BrandAsset[])
   const shown = new Set(slides.flatMap(({ screens }) => screens));
   return assets.flatMap((asset) => {
     const map = shown.has(asset.id) && mapOf(asset);
-    return map ? peopleIn({ x: 0, y: 0, width: Infinity, height: Infinity }, { map, madeUp: asset.madeUp ?? false }).map(({ area }) => ({ picture: asset.id, ...area })) : [];
+    return map ? detailsIn({ x: 0, y: 0, width: Infinity, height: Infinity }, { map, madeUp: asset.madeUp ?? false, density: 1 }).map((area) => ({ picture: asset.id, ...area })) : [];
   });
 }

@@ -255,6 +255,30 @@ describe("asking Vizzy to change a slide", () => {
     expect([box().value, document.querySelector('form [role="status"]')!.textContent, kept]).toEqual(["", ASK_WORDS.done, null]);
   });
 
+  it("changes only what was asked for on a slide they went on writing", async () => {
+    await open([screens()]);
+    await press(ASK_WORDS.suggest);
+    await write(FIELD_WORDS.headline, "Written meanwhile");
+    const cut = { picture: "people", area: { ...area, width: 700 } };
+    await asks[0]!.answer({ slide: screens({ cuts: [cut] }), covers: [] });
+    expect(await saved()).toMatchObject({ headline: "Written meanwhile", cuts: [cut] });
+  });
+
+  it("keeps what is typed on each slide, and says on any of them that nothing came of it", async () => {
+    await open([second, screens()]);
+    const show = (at: number) => act(async () => document.querySelectorAll<HTMLElement>("ol li button")[at]!.click());
+    await type("Say it shorter");
+    await press(ASK_WORDS.ask);
+    await show(1);
+    await type("Show the till");
+    await asks[0]!.answer({ error: "write_failed" }, 502);
+    expect([box().value, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["Show the till", ASK_WORDS.ofSlide(1, ASK_WORDS.failed)]);
+    await write(FIELD_WORDS.headline, "A change here");
+    expect(document.querySelector('form [role="alert"]')).not.toBeNull();
+    await show(0);
+    expect([box().value, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["Say it shorter", ASK_WORDS.failed]);
+  });
+
   it("suggests the crop of its screenshots, and covers somebody's details on every slide that shows them", async () => {
     await open([screens(), screens({ id: "s3" })]);
     await press(ASK_WORDS.suggest);

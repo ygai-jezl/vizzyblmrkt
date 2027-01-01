@@ -326,9 +326,9 @@ function readings(raw: string, after: string): NumberReading {
   return { joined, parts, sure, likely: sure || /%$/.test(joined) || UNIT_AFTER.test(after) };
 }
 
-/** Each number in a text, as written, with what follows it. */
-function numberReadings(text: string): NumberReading[] {
-  return [...text.matchAll(NUMBERS)].map((m) => readings(m[0], text.slice(m.index! + m[0].length, m.index! + m[0].length + 4)));
+/** Each number in a text, as it may be read, with how it is written and where. */
+function numberReadings(text: string): (NumberReading & { raw: string; at: number })[] {
+  return [...text.matchAll(NUMBERS)].map((m) => ({ ...readings(m[0], text.slice(m.index! + m[0].length, m.index! + m[0].length + 4)), raw: m[0], at: m.index! }));
 }
 
 /** Every number the sources have, as two numbers too where that is the likely reading (6 330ml). */
@@ -361,10 +361,12 @@ export function sourceText(s: PageSources): string {
  * 6 330ml).
  */
 export function unsourcedNumbers(text: string, known: ReadonlySet<string>): string[] {
-  return numberReadings(text)
-    .filter((r) => !known.has(r.joined) && !(r.sure && r.parts.every((p) => known.has(p))))
-    .map((r) => r.joined);
+  return unsourcedAt(text, known).map((r) => r.joined);
 }
+
+/** The same numbers, each with how it is written and where it stands. */
+export const unsourcedAt = (text: string, known: ReadonlySet<string>): { joined: string; raw: string; at: number }[] =>
+  numberReadings(text).filter((r) => !known.has(r.joined) && !(r.sure && r.parts.every((p) => known.has(p))));
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 

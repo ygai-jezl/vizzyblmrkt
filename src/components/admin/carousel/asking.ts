@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { changeSlide, withCovers } from "@/lib/carousel/edit";
+import { changeSlide, withAsked, withCovers } from "@/lib/carousel/edit";
 import type { CarouselSlide, CarouselWords, Cover } from "@/lib/carousel/types";
 import { ASK_WORDS as W, FILE_WORDS } from "@/lib/carousel/words";
 
@@ -15,12 +15,12 @@ export interface Asked {
 }
 
 /** Why nothing came of it, by the server's name for it. Anything else is worth trying again. */
-const WHY: Record<string, string> = { rate_limited: W.rateLimited, not_included: W.notIncluded, busy: FILE_WORDS.busy };
+const WHY: Record<string, string> = { rate_limited: W.rateLimited, not_included: W.notIncluded, screenshots_unread: W.screenshotsUnread, busy: FILE_WORDS.busy };
 
 /**
  * Asks Vizzy to change one slide, one at a time. What comes back goes through `change`, as the
  * person's own changes do, so it is one step of Undo. The slide may have moved meanwhile, and the
- * person may be working on another one.
+ * person may be working on another one, or on the rest of this one: only what was asked for changes.
  */
 export function useAsking(url: string, words: () => CarouselWords, change: (make: (words: CarouselWords) => CarouselWords) => void) {
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -42,12 +42,14 @@ export function useAsking(url: string, words: () => CarouselWords, change: (make
     if (!here.current) return false;
     const fresh = res?.ok ? out?.slide : undefined;
     if (fresh && words().slides.some(({ id }) => id === slide)) {
-      change((now) => withCovers(changeSlide(now, slide, () => fresh), out?.covers ?? []));
+      change((now) => withCovers(changeSlide(now, slide, (each) => withAsked(each, fresh, what)), out?.covers ?? []));
       setAsked({ slide, say: out?.guessed ? W.guessed : W.done });
       return true;
     }
     setAsked(res?.ok && (fresh || out?.same) ? { slide, say: fresh ? W.gone : W.same } : { slide, say: WHY[out?.error ?? ""] ?? W.failed, failed: true });
     return false;
   }
-  return { asked, ask, /** A change by hand has come since, so what was said of Vizzy's is old. */ settle: () => setAsked((now) => (now?.working ? now : null)) };
+  /** A change by hand on `slide` has come since, so what was said of Vizzy's there is old. What failed on another is still to be read. */
+  const settle = (slide?: string) => setAsked((now) => (now?.working || (now?.failed && now.slide !== slide) ? now : null));
+  return { asked, ask, settle };
 }

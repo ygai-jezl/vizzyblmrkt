@@ -51,6 +51,8 @@ export interface Looked {
   words: CarouselWords;
   /** The slides that changed, by their numbers. */
   fixed: number[];
+  /** The model saw them. Without it, a person is all there is to look. */
+  seen: boolean;
 }
 
 type Fix = { index: number; fix: "picture" | "words"; wish: string; /** Code found it, and not the model. */ measured?: true };
@@ -78,11 +80,19 @@ const SCHEMA = {
 export async function lookOver(made: Made, deps: LookDeps): Promise<Looked> {
   const now = deps.now ?? Date.now;
   const fixed = new Set<number>();
+  let seen = false;
   let { words } = made;
   let next = [...words.slides.keys()];
   for (let round = 0; round < ROUNDS && next.length; round++) {
     if (now() + next.length * DRAW_MS + FIX_MS > deps.until) break;
-    const wrong = await findWrong({ ...made, words }, next, deps);
+    // What was put right already stays so when a second look can't be had.
+    const found = await findWrong({ ...made, words }, next, deps).catch((err) => {
+      console.error("[carousel] the slides couldn't be looked at:", err);
+      return null;
+    });
+    if (!found) break;
+    if (!round) seen = found.seen;
+    const wrong = found.fixes;
     const fixes = await Promise.all(wrong.map(async (each) => ({ index: each.index, ...(await putRight({ ...made, words }, each, deps).catch(unfixed)) })));
     next = [];
     for (const { index, slide, covers = [] } of fixes) {
@@ -92,7 +102,7 @@ export async function lookOver(made: Made, deps: LookDeps): Promise<Looked> {
       next.push(index);
     }
   }
-  return { words, fixed: [...fixed].sort((a, b) => a - b) };
+  return { words, fixed: [...fixed].sort((a, b) => a - b), seen };
 }
 
 const unfixed = (err: unknown): { slide: null; covers?: undefined } => {
@@ -100,8 +110,8 @@ const unfixed = (err: unknown): { slide: null; covers?: undefined } => {
   return { slide: null };
 };
 
-/** What would stop a reader, at most one thing a slide. */
-async function findWrong({ words, brand, open, facts }: Made, which: readonly number[], { ask = generateJsonWithSchema, usage, region, until, now = Date.now }: LookDeps): Promise<Fix[]> {
+/** What would stop a reader, at most one thing a slide. `seen`: the model said so, and not only what was measured. */
+async function findWrong({ words, brand, open, facts }: Made, which: readonly number[], { ask = generateJsonWithSchema, usage, region, until, now = Date.now }: LookDeps): Promise<{ fixes: Fix[]; seen: boolean }> {
   const pictures: { image: Uint8Array; mimeType: string }[] = [];
   const measured: (Fix & { wrong: string })[] = [];
   for (const index of which) {
@@ -117,25 +127,27 @@ async function findWrong({ words, brand, open, facts }: Made, which: readonly nu
   });
   const timeoutMs = Math.min(ASK_TIMEOUT_MS, until - now());
   const said = timeoutMs < 3_000 ? null : await ask(prompt, { schema: SCHEMA, timeoutMs, temperature: 0, pictures, thinksLittle: true, usage: usage.words, region });
-  const seen = (Answer.safeParse(said && parseFirstJson(said)).data?.slides ?? []).map(({ slide, fix, wish }): Fix => ({ index: slide - 1, fix, wish }));
+  const answer = Answer.safeParse(said && parseFirstJson(said)).data;
+  const named = (answer?.slides ?? []).map(({ slide, fix, wish }): Fix => ({ index: slide - 1, fix, wish }));
   // What the model says about a slide is about this slide. What was measured is the same sentence every time.
-  return which.flatMap((index) => seen.find((each) => each.index === index) ?? measured.find((each) => each.index === index) ?? []);
+  return { fixes: which.flatMap((index) => named.find((each) => each.index === index) ?? measured.find((each) => each.index === index) ?? []), seen: !!answer };
 }
 
 const lineOf = (index: number, slide: CarouselSlide) =>
   `Slide ${index + 1} | ${cutsOn(slide).length ? "words and a picture" : "words"} | ${plainHeadline(wordsOn(slide)[0] ?? "").replace(/[<>\s]+/g, " ")}`;
 
 /** The slide with its one fix. No slide when the fix doesn't hold: it stays as it was. */
-async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish, measured }: Fix, { ask, usage, region }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
+async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish, measured }: Fix, { ask, usage, region, until, now = Date.now }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
   const slide = words.slides[index]!;
+  const timeoutMs = Math.min(FIX_MS, until - now());
   const open = [...new Set(cutsOn(slide).map(({ picture }) => picture))].flatMap((id) => screens.get(id) ?? []);
   if (fix === "picture" && open.length && (slide.kind === "cover" || slide.kind === "screens")) {
-    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region }, wish);
+    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, wish);
     // The largest part that fits is no better an answer to what was wrong.
     if (!chosen || chosen.guessed) return { slide: null };
     return { slide: fitted(withCuts(slide, chosen.cuts), { number: index + 1, of: words.slides.length }, brand, screens), covers: chosen.covers };
   }
-  const written = fix === "words" ? await rewriteSlide(slide, wish, facts, { ask, usage: usage.words, region }) : null;
+  const written = fix === "words" ? await rewriteSlide(slide, { by: "vizzy", says: wish }, facts, { ask, usage: usage.words, region, timeoutMs }) : null;
   // The headline is a step of the story. Written again to suit its picture, it would tell another one.
   return { slide: written && !measured && open.length && "headline" in written && "headline" in slide ? { ...written, headline: slide.headline } : written };
 }

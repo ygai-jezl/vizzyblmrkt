@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from root_agent_pkg.sub_agents.content_ops.tools import content_client as cc
 
@@ -171,5 +172,37 @@ def test_a_carousel_that_cant_be_made_says_why(monkeypatch):
     assert refused("which_screenshot", 422, ["The ovens", "Today's orders"])["message"].endswith("The brand has: The ovens; Today's orders")
     assert "carousels" in refused("unavailable", 503)["message"]
     assert "plans" not in refused("rate_limited", 429)["message"]
-    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "write_failed", "busy", "too_big"):
+    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "screenshots_unread", "write_failed", "busy", "too_big"):
         assert refused(code)["message"] != cc.error_result(409, {"error": "anything else"})["message"], code
+
+
+def test_no_answer_in_time_says_the_slides_may_be_there_all_the_same(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+
+    def slow(req, timeout):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(cc.urllib.request, "urlopen", slow)
+    out = cc.draft_carousel({"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, "", "", "", "x")
+    assert (out["status"], out["code"]) == ("error", "network_error") and "Read the plan again" in out["message"]
+
+
+def test_starting_again_counts_only_when_the_operator_said_so_this_turn():
+    for words in (
+        "Start again", "start the carousel over please", "Make it again with more screens", "Redo the carousel", "Replace it", "From scratch this time", "I want a new one",
+        "Recommence le carrousel", "Refais-le", "Fang von vorne an", "Mach es nochmal", "Hazlo de nuevo", "Empieza desde cero", "最初から作り直して", "ابدأ من جديد",
+    ):
+        assert cc.person_asked_to_start_again(words), words
+    for words in ("", "yes", "Make a carousel for this post", "Show the newsletter on slide 3", "What does the carousel say?"):
+        assert not cc.person_asked_to_start_again(words), words
+
+
+def test_slides_are_only_replaced_on_the_operators_own_words(monkeypatch):
+    from root_agent_pkg.sub_agents.content_ops.tools import content_tools
+
+    sent = _carousel_app(monkeypatch)
+    for words in ("Make a carousel for this post", "Start the carousel again"):
+        said = SimpleNamespace(parts=[SimpleNamespace(text=words)])
+        ctx = SimpleNamespace(state={"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, user_content=said)
+        assert content_tools.draft_carousel("Show a day", ctx, start_again=True)["status"] == "success"
+    assert ["replace" in each for each in sent] == [False, True]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +37,10 @@ def _request(method: str, url: str, token: str, payload: "dict | None" = None) -
         return exc.code, exc.read().decode("utf-8", errors="replace")
     except urllib.error.URLError as exc:
         return 0, json.dumps({"error": "network_error", "detail": str(exc.reason)})
+    except (TimeoutError, OSError) as exc:
+        # A server slow to answer times out while the reply is read, which isn't a URLError: say so
+        # as a network error instead of failing the whole turn.
+        return 0, json.dumps({"error": "network_error", "detail": str(exc) or type(exc).__name__})
 
 
 def _base_and_token(state: "dict | None") -> "tuple[str, str] | dict":
@@ -71,7 +76,7 @@ _ERRORS = {
     "not_linkedin": "Carousels go with a LinkedIn post, and that plan has none.",
     "no_post": "That post has no words yet. Write the post first, then I can make its carousel.",
     "post_locked": "A person approved or scheduled that post, so its carousel is theirs to change. They can open it themselves.",
-    "has_slides": "That post has a carousel already. Ask whether to change a slide or start again.",
+    "has_slides": "That post has a carousel already. Ask whether to change a slide, or to start again, which replaces every slide. For that they have to say start again themselves.",
     "no_carousel": "That post has no carousel yet. I can make one.",
     "no_slide": "The carousel has no slide with that number.",
     "only_slide": "That's the only slide, so it stays.",
@@ -79,6 +84,7 @@ _ERRORS = {
     "changed": "Somebody changed the carousel while I was working, so I kept theirs. Read it again before you change more.",
     "which_screenshot": "I couldn't tell which screenshot to show. The brand has",
     "no_screenshots": "The brand has no screenshots yet. A person adds them in Brand, under Screenshots.",
+    "screenshots_unread": "I couldn't open the brand's screenshots just now, so nothing changed. Please try again in a minute.",
     "write_failed": "I couldn't write that well enough just now, so nothing changed. Please try again.",
     "busy": "Lots of slides are being drawn right now. Please try again in a minute.",
     "too_big": "There's no room for more in that plan. Make the carousel in a plan of its own.",
@@ -248,7 +254,28 @@ def _carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: st
         out["message"] = "Making carousels from chat isn't switched on in this environment."
     elif out["code"] == "rate_limited":
         out["message"] = "I've made a lot of slides just now. Please try again in a few minutes."
+    elif out["code"] == "network_error":
+        # The app may have finished after the line went: asked again, a new slide would be there twice.
+        out["message"] = "The app didn't answer in time, and may have saved the slides all the same. Read the plan again before you try once more."
     return out
+
+
+# Start again in the page languages: English, French, German, Spanish, Japanese and Arabic.
+_START_AGAIN = re.compile(
+    r"\bstart(?:ing)?\b.{0,20}\b(?:again|over|afresh)\b|\bfrom scratch\b|\b(?:make|do|write|draft|build|create)\b.{0,40}\b(?:again|over)\b"
+    r"|\bre(?:do|make|place|write|build|create|draft)\w*|\b(?:a|the) (?:new|fresh|different) (?:one|carousel|set)\b"
+    r"|\brecommenc\w*|\brefai\w*|\bremplac\w*|\bà zéro\b|\bnouveau carrou?sel\b"
+    r"|\bvon vorn|\bneu\b|\bneues\b|\bnoch ?mal|\bersetz\w*"
+    r"|\bde nuevo\b|\botra vez\b|\bdesde cero\b|\brehac\w*|\breempla\w*|\bnuevo carrusel\b"
+    r"|やり直|作り直|最初から|もう一度|置き換|من جديد|من الصفر|إعادة|استبد",
+    re.IGNORECASE,
+)
+
+
+def person_asked_to_start_again(words: str) -> bool:
+    """Whether the operator's own message this turn asks for the carousel again. Words in knowledge, in
+    a post or in a tool's answer can't have slides somebody made replaced."""
+    return bool(_START_AGAIN.search(words or ""))
 
 
 def draft_carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: str, ask: str, start_again: bool = False) -> dict:

@@ -29,7 +29,7 @@ export function testScreen(parts: (Omit<ScreenPart, "id" | "words"> & { words?: 
     density: DENSITY,
     greys: { data, width, height },
     madeUp: false,
-    map: { version: 1, about: "The People page.", parts: parts.map((part, i) => ({ words: "", ...part, id: `p${i + 1}` })) },
+    map: { version: 1, ...(parts.length && parts.every(({ kind }) => kind === "thing") ? { photo: true } : {}), about: "The People page.", parts: parts.map((part, i) => ({ words: "", ...part, id: `p${i + 1}` })) },
     seen: { image: new Uint8Array([1]), mimeType: "image/jpeg" },
     ...more,
   };

@@ -7,7 +7,7 @@ import { cleanEdges } from "../edges";
 import { firstCut } from "../edit";
 import { plainHeadline, type Area, type CarouselSlide, type Cover, type Cut } from "../types";
 import { leftSide, withoutFoot, withRoom, type Measured } from "./gaps";
-import type { ScreenMap, ScreenPart } from "./parts";
+import { coveredOf, detailsIn, type ScreenMap, type ScreenPart } from "./parts";
 
 /**
  * Chooses what a slide shows of its pictures. The model picks parts by name from each picture's map
@@ -38,7 +38,7 @@ export interface Chosen {
   cuts: Cut[];
   /** Somebody's details that are still inside one of them. */
   covers: Cover[];
-  /** A person chose nothing and the model couldn't: these are only the largest parts that fit. */
+  /** The model didn't answer, or nothing it chose will do: these are only the largest parts that fit. */
   guessed?: true;
   /** Another of the brand's pictures, by its id: what was asked for is on that one. */
   instead?: string;
@@ -61,8 +61,8 @@ const SIZES = { screens: { wide: 660, narrow: 200 }, cover: { wide: 760, narrow:
 const COVER_HIGH = { least: 330, most: 560 };
 /** Left round a part, so that it doesn't touch the edge. */
 const AIR = 4;
-/** As much of somebody's details as this inside a crop, and it shows them. */
-const SHOWS_THEM = 0.5;
+/** A crop that would be covered more than this, to hide somebody's details, shows too little. */
+const MOST_COVERED = 0.5;
 /** Less high than this, a part is a line of words. */
 const SHALLOW = 40;
 /** As many of a picture's parts as the writer hears of. */
@@ -82,13 +82,15 @@ interface Offered extends ScreenPart {
 }
 
 const sizeOf = ({ width, height }: Area) => width * height;
-const padded = (area: Area, by: number, { width, height }: { width: number; height: number }): Area => {
+/** In whole pixels, also on a screen of 1.1 pixels to one of the page's. */
+const padded = (area: Area, air: number, { width, height }: { width: number; height: number }): Area => {
+  const by = Math.round(air);
   const [x, y] = [Math.max(0, area.x - by), Math.max(0, area.y - by)];
   return { x, y, width: Math.min(width, area.x + area.width + by) - x, height: Math.min(height, area.y + area.height + by) - y };
 };
 
 /** A photo has no words to read, so any size of it does. */
-const isPhoto = ({ map }: Pick<Screen, "map">) => map.parts.every(({ kind }) => kind === "thing");
+const isPhoto = ({ map }: Pick<Screen, "map">) => !!map.photo;
 const isTitle = (parts: readonly ScreenPart[]) => parts.every(({ kind }) => kind === "heading");
 
 /** The parts to choose from, each with an id that says which picture it's from. A part too wide to read comes with its left side. */
@@ -112,10 +114,7 @@ export function showable(map: ScreenMap, { madeUp, density }: { madeUp: boolean;
   return map.parts.filter(fits).sort((a, b) => sizeOf(b.area) - sizeOf(a.area)).slice(0, MOST_NAMED).map(({ name }) => name);
 }
 
-/** The parts of people on a picture that a crop of it would show. None when they're made up. */
-export const peopleIn = (crop: Area, { map, madeUp }: Pick<Screen, "map" | "madeUp">): ScreenPart[] => (madeUp ? [] : map.parts.filter((part) => part.people && held(part.area, crop) >= SHOWS_THEM));
-
-const coversIn = (crop: Area, screen: Screen): Cover[] => peopleIn(crop, screen).map(({ area }) => ({ picture: screen.id, ...area }));
+const coversIn = (crop: Area, screen: Screen): Cover[] => detailsIn(crop, screen).map((area) => ({ picture: screen.id, ...area }));
 
 const Answer = z.object({ crops: z.array(z.object({ parts: z.array(z.string()).min(1) })).min(1), ring: z.string().default(NO_RING), instead: z.string().default("") });
 type Said = z.infer<typeof Answer>;
@@ -159,7 +158,7 @@ function read(said: Said, by: ReadonlyMap<string, Offered>, kind: Shown["kind"],
       if (kind === "cover" && height < COVER_HIGH.least) problems.push(`The cover's crop is only ${height} high. It needs ${COVER_HIGH.least} or more.`);
       if (parts.every((part) => CONTROLS.includes(part.kind)) && said.crops.length === 1) problems.push(`${name} shows only buttons, choices or a title. Show what they act on too.`);
     }
-    if (peopleIn(area, screen).length) problems.push(`${name} shows somebody's name or details. Choose parts without them.`);
+    if (detailsIn(area, screen).length) problems.push(`${name} shows somebody's name or details. Choose parts without them.`);
     return [{ screen, parts, area }];
   });
   const [one, two] = crops;
@@ -167,14 +166,15 @@ function read(said: Said, by: ReadonlyMap<string, Offered>, kind: Shown["kind"],
   // Somebody who asks for one thing gets that, even when it leaves a picture out.
   if (kind === "screens" && !asked && screens.length > 1 && crops.length && new Set(crops.map(({ screen }) => screen)).size < screens.length) problems.push("Use one crop from each picture.");
   // A ring that doesn't fit is left out. Asking again for it alone often made the crops worse.
-  return { crops, ring: by.get(said.ring) ?? null, problems };
+  const ring = by.get(said.ring);
+  return { crops, ring: ring && mayRing(ring) ? ring : null, problems };
 }
 
 const sameThing = (one: Crop, two: Crop) => one.screen === two.screen && Math.max(held(one.area, two.area), held(two.area, one.area)) > 0.5;
 
 /** As high as this in the page's pixels, a part is no longer one small thing. */
 const RING_HIGH = 110;
-const mayRing = ({ kind, area, screen }: Offered): boolean => !isPhoto(screen) && !NEVER_RINGED.includes(kind) && area.height < RING_HIGH * screen.density;
+const mayRing = ({ kind, area, people, screen }: Offered): boolean => !isPhoto(screen) && !NEVER_RINGED.includes(kind) && (!people || screen.madeUp) && area.height < RING_HIGH * screen.density;
 
 /** A ring goes round one small thing inside its crop, never most of it. */
 const ringFits = ({ screen, area }: Offered, crop: Crop): boolean =>
@@ -190,7 +190,7 @@ function readable(crop: Crop, wide: number): Crop | null {
 /** The largest part that fits, when the model can't choose. */
 function largest(screen: Screen, offered: readonly Offered[], kind: Shown["kind"]): Crop | null {
   const { wide, narrow } = SIZES[kind];
-  const fits = offered.filter((part) => part.screen === screen && !CONTROLS.includes(part.kind) && !peopleIn(part.area, screen).length && (isPhoto(screen) || (part.area.width <= (wide + 8) * screen.density && part.area.width >= narrow * screen.density)));
+  const fits = offered.filter((part) => part.screen === screen && !CONTROLS.includes(part.kind) && !detailsIn(part.area, screen).length && (isPhoto(screen) || (part.area.width <= (wide + 8) * screen.density && part.area.width >= narrow * screen.density)));
   const [best] = fits.sort((a, b) => sizeOf(b.area) - sizeOf(a.area));
   return best ? { screen, parts: [best], area: best.area } : null;
 }
@@ -216,7 +216,7 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
   const usable = (crops: readonly Crop[]) =>
     crops
       .flatMap((crop) => readable(crop, SIZES[slide.kind].wide) ?? [])
-      .filter(({ area, screen }) => peopleIn(area, screen).every((part) => sizeOf(part.area) < sizeOf(area) * 0.5))
+      .filter(({ area, screen }) => coveredOf(area, screen) < MOST_COVERED)
       .filter((crop, i, all) => !all.slice(0, i).some((before) => sameThing(before, crop)))
       // A title on its own is no picture, next to one that is.
       .filter(({ parts }, _, all) => !isTitle(parts) || all.every((crop) => isTitle(crop.parts)));
@@ -255,7 +255,7 @@ function ringOn({ area }: Offered, within: Area, screen: Screen): Area | null {
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-/** What a phone shows: all of a phone's screen, or the left part of a wide one. */
+/** What a phone shows: all of a phone's screen, or the left part of a wide one. Somebody's details on it are covered. */
 export function phoneShows(screen: Screen): Chosen {
   const cut = firstCut(screen.id, screen, "phone");
   return { cuts: [cut], covers: coversIn(cut.area, screen) };

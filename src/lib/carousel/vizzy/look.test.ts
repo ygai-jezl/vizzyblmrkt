@@ -46,7 +46,7 @@ beforeEach(() => {
 
 describe("looking over the slides Vizzy made", () => {
   it("leaves slides alone that work, after one look at all of them", async () => {
-    expect(await look()).toEqual({ words, fixed: [] });
+    expect(await look()).toEqual({ words, fixed: [], seen: true });
     expect(files.drawSlide.mock.calls.map(([, index]) => index)).toEqual([0, 1, 2]);
     expect(looks()).toHaveLength(1);
     expect(looks()[0]).toContain("Slide 2 | words and a picture | The ovens are on at four.\nSlide 3 | words | We knead by hand.");
@@ -80,7 +80,7 @@ describe("looking over the slides Vizzy made", () => {
   });
 
   it("starts no round there is no time for", async () => {
-    expect(await look({ until: Date.now() + 25_000 })).toEqual({ words, fixed: [] });
+    expect(await look({ until: Date.now() + 25_000 })).toEqual({ words, fixed: [], seen: false });
     expect(files.drawSlide).not.toHaveBeenCalled();
     // Enough for the first, and then the clock has moved on.
     answers.look = [say({ slide: 3, fix: "words", wish: "a" })];
@@ -93,7 +93,8 @@ describe("looking over the slides Vizzy made", () => {
   it("says what code measured, and puts it right even when the model says nothing", async () => {
     draws({ 1: ["tiny_picture", "say_what_it_shows"] }, { 2: ["🥐"] });
     answers.look = ["not an answer"];
-    const { fixed } = await look();
+    const { fixed, seen } = await look();
+    expect(seen).toBe(false);
     expect(looks()[0]).toContain("- Slide 2: the words in its picture come out too small to read on a phone.\n- Slide 3: the brand's letters have no 🥐.");
     expect(fixed).toEqual([2, 3]);
   });
@@ -101,14 +102,35 @@ describe("looking over the slides Vizzy made", () => {
   it("keeps a slide as it was when its fix doesn't hold", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     Object.assign(answers, { crops: null, rewrite: null, look: [say({ slide: 1, fix: "picture", wish: "a" }, { slide: 3, fix: "words", wish: "b" }, { slide: 9, fix: "words", wish: "c" })] });
-    expect(await look()).toEqual({ words, fixed: [] });
+    expect(await look()).toEqual({ words, fixed: [], seen: true });
     // A slide with no picture has nothing else to show.
     answers.look = [say({ slide: 3, fix: "picture", wish: "a" })];
-    expect(await look()).toEqual({ words, fixed: [] });
+    expect(await look()).toEqual({ words, fixed: [], seen: true });
   });
 
-  it("says so when the slides can't be drawn now", async () => {
+  it("says nobody saw them when the slides can't be drawn now, and keeps what it put right before that", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     files.drawSlide.mockRejectedValue(new DrawingBusyError());
-    await expect(look()).rejects.toThrow(DrawingBusyError);
+    expect(await look()).toEqual({ words, fixed: [], seen: false });
+    draws();
+    answers.look = [say({ slide: 3, fix: "words", wish: "a" })];
+    files.drawSlide.mockResolvedValueOnce({ png: Buffer.from([0]), missing: [], gone: [], advice: [] }).mockResolvedValueOnce({ png: Buffer.from([1]), missing: [], gone: [], advice: [] }).mockResolvedValueOnce({ png: Buffer.from([2]), missing: [], gone: [], advice: [] }).mockRejectedValue(new DrawingBusyError());
+    const { words: now, fixed, seen } = await look();
+    expect([now.slides[2], fixed, seen]).toMatchObject([{ headline: "We knead every loaf by hand." }, [3], true]);
+  });
+
+  it("takes no figure from a wish of Vizzy's own, which may come from a picture", async () => {
+    answers.look = [say({ slide: 3, fix: "words", wish: "Say that 436 people signed up." })];
+    answers.rewrite = JSON.stringify({ headline: "436 people signed up.", line: "", points: [], figures: [], ask: "" });
+    expect(await look()).toMatchObject({ words, fixed: [] });
+  });
+
+  it("gives a fix no more time than is left", async () => {
+    answers.look = [say({ slide: 2, fix: "picture", wish: "Show the ovens." })];
+    let at = 0;
+    files.drawSlide.mockImplementation(async (_: unknown, index: number) => ((at += 10_000), { png: Buffer.from([index]), missing: [], gone: [], advice: [] }));
+    await look({ now: () => at, until: 42_000 });
+    const [, options] = ask.mock.calls.find(([prompt]) => prompt.startsWith("You choose"))! as unknown as [string, { timeoutMs: number }];
+    expect(options.timeoutMs).toBeLessThanOrEqual(12_000);
   });
 });

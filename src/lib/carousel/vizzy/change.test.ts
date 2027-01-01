@@ -38,15 +38,15 @@ const seedScreen = async (id: string, title: string, tenantId = "ten_A") => {
 /** A page with a row of something every 100 pixels: a crop ends at the last row in it, so an empty page would be cut to nothing. */
 const ROWS = sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="2880" height="1800"><rect width="2880" height="1800" fill="#fff"/>${Array.from({ length: 17 }, (_, i) => `<rect x="620" y="${i * 100 + 40}" width="900" height="30" fill="#333"/>`).join("")}</svg>`)).png().toBuffer();
 const MAP = JSON.stringify({ about: "The orders page.", parts: [{ name: "the orders", kind: "table", words: "Orders", people: false, box_2d: [200, 200, 700, 600] }, { name: "who ordered", kind: "row", words: "", people: true, box_2d: [300, 210, 400, 590] }] });
-const says = { rewrite: "" as string | null, crops: "" as string | null };
-const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("This picture is") ? MAP : prompt.startsWith("This is one slide") ? says.rewrite : says.crops));
+const says = { map: MAP, rewrite: "" as string | null, crops: "" as string | null };
+const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("This picture is") ? says.map : prompt.startsWith("This is one slide") ? says.rewrite : says.crops));
 const counted = vi.fn(async () => undefined);
 const change = (it: SlideChange, more: object = {}) => changeCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", change: it, ...more }, { ask: ask as never, knowledge: async () => null, counted: counted as never });
 const ids = () => node().carousel!.slides.map(({ id }) => id);
 
 beforeEach(async () => {
   vi.stubEnv("EMAIL_ASSET_BUCKET", "example-assets");
-  Object.assign(says, { rewrite: JSON.stringify({ headline: "We knead every loaf by hand.", line: "", points: [], figures: [], ask: "" }), crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "" }) });
+  Object.assign(says, { map: MAP, rewrite: JSON.stringify({ headline: "We knead every loaf by hand.", line: "", points: [], figures: [], ask: "" }), crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "" }) });
   bucket.empty();
   store.db = new FakeFirestore();
   seedBrand(db(), "ten_A", { tenantName: "Crumbwick" });
@@ -87,6 +87,29 @@ describe("Vizzy changing one slide", () => {
     db().cols.get("brand_assets")!.clear();
     expect(await change({ what: "picture", slide: 2, ask: "Show it" })).toEqual({ ok: false, error: "no_screenshots" });
     expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
+  });
+
+  it("says when the screenshots can't be read, which is not the same as having none", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const list = async () => { throw new Error("unavailable"); };
+    const made = await changeCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", change: { what: "picture", slide: 2, ask: "Show it" } }, { ask: ask as never, knowledge: async () => null, counted: counted as never, list });
+    expect([made, counted.mock.calls.length]).toEqual([{ ok: false, error: "screenshots_unread" }, 0]);
+  });
+
+  it("is free when what it shows is only a guess", async () => {
+    says.crops = null;
+    says.map = JSON.stringify({ about: "The ovens.", parts: [{ name: "the ovens", kind: "table", words: "Ovens", people: false, box_2d: [200, 200, 700, 600] }] });
+    expect(await change({ what: "picture", slide: 2, ask: "Show the ovens", screenshot: "The ovens" })).toMatchObject({ ok: true, value: { guessed: true, changed: true } });
+    expect(counted).not.toHaveBeenCalled();
+    // A new slide's words are written all the same.
+    await change({ what: "add", after: 1, kind: "screens", ask: "The ovens", screenshot: "The ovens" });
+    expect(counted).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a post alone that somebody approves while it works", async () => {
+    ask.mockImplementationOnce(async () => (seedPost({ status: "approved" }), says.rewrite));
+    expect(await change({ what: "words", slide: 2, ask: "a" })).toEqual({ ok: false, error: "post_locked" });
+    expect(node()).toMatchObject({ status: "approved", carousel: { version: 3 } });
   });
 
   it("finds what was asked for on another of the brand's screenshots, without its name", async () => {

@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from google.adk.tools import ToolContext
 
+from ....callbacks.context_envelope import person_words
 from . import content_client as client
 
 
@@ -158,12 +159,15 @@ def draft_carousel(
         plan_id: The plan that holds the post. If empty, the plan on screen is used.
         post_id: The post's piece id, only when the plan has more than one LinkedIn post.
         workspace_id: Its programme. If empty, the programme on screen is used.
-        start_again: True only when the operator asked to start the carousel again. The slides
-            it has are replaced.
+        start_again: True only when the operator asked to start the carousel again in their own
+            message this turn. The slides it has are replaced.
 
     Returns:
         A status dict to relay (includes a card the chat shows with an Open link).
     """
+    if start_again and not client.person_asked_to_start_again(person_words(tool_context)):
+        # Without it, a post that has no slides yet still gets its first ones.
+        start_again = False
     return client.draft_carousel(_state(tool_context), workspace_id, plan_id, post_id, ask, start_again)
 
 

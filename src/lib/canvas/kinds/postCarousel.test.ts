@@ -26,7 +26,7 @@ let db: FakeFirestore;
 const seedPlan = (id: string, nodes: object[], tenantId = "ten_A", ws = "ws_1") =>
   db.seed(`workspaces/${ws}/content_plans`, id, ContentPlanSchema.parse({ id, tenantId, workspaceId: ws, name: "P", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "linkedin" }, graph: { nodes, edges: [] }, createdAt: T, updatedAt: T }));
 
-const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], whole: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread" };
+const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], whole: [] as number[], unseen: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread" };
 const draft = vi.fn();
 const change = vi.fn();
 const granted = vi.fn(async () => true);
@@ -76,8 +76,12 @@ describe("a carousel from the chat", () => {
     expect(await says({ screens: "unread", carousel: wordsOnly })).toContain("couldn't open your screenshots just now");
     expect(await says({ guessed: [2, 4] })).toContain("what to show on slides 2 and 4, so they show");
     expect(await says({ whole: [3] })).toContain("couldn't pick a part to show on slide 3, so it shows the whole screenshot. Crop it");
-    expect(await says({ leftOut: ["40%", "£3"] })).toContain("I left out 40% and £3, because");
-    expect(await says({ stopped: true })).toContain("Somebody changed it while I was working");
+    expect(await says({ unseen: [3] })).toContain("couldn't look at the screenshot on slide 3, so all of it shows and nothing on it is covered.");
+    expect(await says({ leftOut: ["40%", "£3"] })).toContain("I left out 40% and £3, because neither the post nor your brand's facts say them.");
+    expect(await says({ unlooked: true })).toContain("couldn't look over the finished slides");
+    expect(await says({ stopped: "changed", unlooked: true })).toMatch(/Somebody changed it while I was working(?!.*look over)/);
+    expect(await says({ stopped: "post_locked" })).toContain("Somebody approved or scheduled the post");
+    expect(await says({ stopped: "too_big" })).toContain("no room in its plan for my last changes");
     expect(await says({ left: { name: false, slides: [2] } })).toContain("Slide 2 isn't finished yet.");
     expect(await says({ created: false })).toMatch(/^Made the carousel again/);
   });

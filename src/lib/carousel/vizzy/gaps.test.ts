@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { densityOf } from "../crop";
 import { leftSide, withoutFoot, withRoom, wholeRows } from "./gaps";
 import { px, testScreen } from "./testing";
 
@@ -51,6 +52,17 @@ describe("where a part can be cut", () => {
     const card = testScreen([{ name: "a card", kind: "card", area: px(280, 140, 1000, 120) }]);
     expect(withRoom(own, card)).toEqual(own);
     expect(withRoom(px(0, 0, 1440, 900), card)).toEqual(px(0, 0, 1440, 900));
+  });
+
+  it("stays inside a picture whose greys are smaller than it is", () => {
+    // A phone's screen at 3 pixels to one of the page's, seen in 2.
+    const size = { width: 1170, height: 2532 };
+    const greys = { data: new Uint8Array(780 * 1688).fill(255), width: 780, height: 1688 };
+    for (let at = 0; at < 60; at++) {
+      const area = withRoom({ x: at, y: at, width: 600, height: 300 }, { greys, ...size, density: densityOf(size) });
+      const far = withRoom({ x: size.width - 600 - at, y: size.height - 300 - at, width: 600, height: 300 }, { greys, ...size, density: densityOf(size) });
+      for (const { x, y, width, height } of [area, far]) expect([x >= 0, y >= 0, x + width <= size.width, y + height <= size.height, Number.isInteger(x + y + width + height)], String(at)).toEqual([true, true, true, true, true]);
+    }
   });
 
   it("keeps the last bar of a chart, which has no words on its line", () => {

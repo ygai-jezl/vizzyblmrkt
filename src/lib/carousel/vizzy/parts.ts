@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { AreaSchema } from "../types";
+import { held, heldByAll, shared } from "../boxes";
+import { AreaSchema, type Area } from "../types";
 
 /**
  * A screen as named parts, so that a slide's crop is chosen by name ("the Sign-ups card") and never
@@ -28,8 +29,53 @@ export type ScreenPart = z.infer<typeof ScreenPartSchema>;
 export const ScreenMapSchema = z.object({
   /** Which prompt made it. An older one is made again. */
   version: z.number().int().min(1),
+  /** A photo of something, and not a screen. */
+  photo: z.boolean().optional(),
+  /** It was made up when it was looked at, so the names of its parts are as they stand there. */
+  madeUp: z.boolean().optional(),
   /** One sentence: what the screen shows. */
   about: z.string().max(L.about),
   parts: z.array(ScreenPartSchema).max(L.parts),
 });
 export type ScreenMap = z.infer<typeof ScreenMapSchema>;
+
+/** What is known of a screen and who is on it. */
+export interface Seen {
+  map: Pick<ScreenMap, "parts">;
+  /** Its names and numbers are made up, so nobody's details are on it. */
+  madeUp: boolean;
+  density: number;
+}
+
+/** A piece of somebody's details smaller than this, in the page's own pixels, is a letter or two. */
+const A_LETTER = { width: 16, height: 10 };
+
+/**
+ * Where somebody's details are on a picture: all of a part that shows some. A table or a row is
+ * narrowed to the columns that do, when any are named: a column runs from its top to its foot. The
+ * rows of a table never narrow it, since the map may name only the first few.
+ */
+function detailsOn({ map, madeUp }: Seen): Area[] {
+  if (madeUp) return [];
+  const people = map.parts.filter((part) => part.people).map(({ area }) => area);
+  const places = people.flatMap((area) => {
+    const columns = people.flatMap((other) => {
+      const both = other !== area && other.width < area.width * 0.8 ? shared(area, other) : null;
+      return both && both.height >= area.height * 0.8 && both.width >= other.width * 0.6 ? [both] : [];
+    });
+    return columns.length ? columns : [area];
+  });
+  return places.filter((area, i) => !places.some((other, j) => i !== j && held(area, other) === 1 && (held(other, area) < 1 || j < i)));
+}
+
+/** Somebody's details that a crop of a picture would show, even in part. */
+export function detailsIn(crop: Area, screen: Seen): Area[] {
+  return detailsOn(screen).filter((area) => {
+    const seen = shared(area, crop);
+    // All of something small counts, however small it is.
+    return !!seen && (held(area, crop) >= 0.5 || (seen.width >= A_LETTER.width * screen.density && seen.height >= A_LETTER.height * screen.density));
+  });
+}
+
+/** How much of a crop would be covered, from 0 to 1. */
+export const coveredOf = (crop: Area, screen: Seen): number => heldByAll(crop, detailsIn(crop, screen));

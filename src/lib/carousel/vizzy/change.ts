@@ -6,7 +6,7 @@ import type { BrandAsset } from "@/lib/types/brandAsset";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
-import { addSlide, asKind, changeSlide, emptySlide, removeSlide, sameWords, withCovers, wordsOf } from "../edit";
+import { addSlide, asKind, changeSlide, emptySlide, isPhoneScreen, removeSlide, sameWords, withCovers, wordsOf } from "../edit";
 import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type SlideKind } from "../types";
 import { chooseCuts, phoneShows, type Chosen, type Screen } from "./crops";
 import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
@@ -33,6 +33,8 @@ export type AskRefusal =
   /** It isn't clear which screenshot is meant, or the brand has none of that name. `titles` are the ones it has. */
   | "which_screenshot"
   | "no_screenshots"
+  /** The brand's screenshots couldn't be read just now. */
+  | "screenshots_unread"
   /** The model didn't answer, or its answer didn't hold. The slide stays as it was. */
   | "write_failed";
 
@@ -53,12 +55,13 @@ export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** T
 export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, deps: DraftDeps = {}): Promise<AskAnswer> {
   const slide = asked.words.slides.find(({ id }) => id === asked.slide);
   if (!slide) return { ok: false, error: "no_slide" };
-  const { tenant, facts, all } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
+  const { tenant, facts, all, unread } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
   if (asked.what === "words") {
-    const written = await rewriteSlide(slide, asked.ask, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
+    const written = await rewriteSlide(slide, { by: "person", says: asked.ask }, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
     return written ? { ok: true, slide: written, covers: [] } : { ok: false, error: "write_failed" };
   }
 
+  if (unread) return { ok: false, error: "screenshots_unread" };
   const wanted = pick(all, slide, asked.screenshot);
   if (!wanted.length) return all.length ? { ok: false, error: "which_screenshot", titles: all.slice(0, SCREENS_TOLD).map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
   const crops = { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region };
@@ -68,7 +71,7 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
     const [first] = open;
     if (!first) return null;
     // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
-    const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && first.height > first.width) ? slide : asKind(slide, "screens");
+    const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && isPhoneScreen(first)) ? slide : asKind(slide, "screens");
     const chosen = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, crops, asked.ask, others) : phoneShows(first);
     const instead = all.find(({ id }) => id === chosen?.instead);
     return instead ? show([instead], []) : chosen && { showing, open, chosen };
@@ -119,7 +122,7 @@ export interface ChangeDeps extends DraftDeps {
   counted?: typeof countAction;
 }
 
-/** Makes one change to a post's slides and keeps it as their next version. Writing or choosing is a paid action, counted once it's kept. A move or a delete is free. */
+/** Makes one change to a post's slides and keeps it as their next version. Writing or choosing is a paid action, counted once it's kept. A move or a delete is free, and so is a crop that is only a guess. */
 export async function changeCarousel(ctx: TenantContext, { workspace, planId, nodeId, change }: { workspace: Post["workspace"]; planId: string; nodeId: string; change: SlideChange }, deps: ChangeDeps = {}): Promise<ChangeResult> {
   const plan = await getContentPlan(ctx, workspace.id, planId, deps.db);
   const node = plan && plan.status !== "archived" ? plan.graph.nodes.find((n) => n.id === nodeId) : undefined;
@@ -168,6 +171,6 @@ export async function changeCarousel(ctx: TenantContext, { workspace, planId, no
   if (sameWords(next, words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };
   const saved = await keepSlides(ctx, { workspaceId: workspace.id, planId, nodeId }, next, now.version, deps.db);
   if (!saved.ok) return { ok: false, error: saved.error };
-  if (change.what !== "remove" && change.what !== "move") await (deps.counted ?? countAction)(ctx, "carousel_change", 1, { db: deps.db }).catch(() => undefined);
+  if (change.what !== "remove" && change.what !== "move" && !(change.what === "picture" && guessed)) await (deps.counted ?? countAction)(ctx, "carousel_change", 1, { db: deps.db }).catch(() => undefined);
   return { ok: true, value: { plan: saved.plan, carousel: saved.carousel, slide: number, changed: true, ...(guessed ? { guessed } : {}) } };
 }

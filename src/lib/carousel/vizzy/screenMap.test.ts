@@ -54,18 +54,46 @@ describe("a screenshot's map", () => {
         part({ name: "the contact card", words: "ada@example.com joined" }),
         part({ name: "the call list", words: "Call +44 20 7946 0958" }),
         part({ name: "the row for ada@example.com", words: "Joined 3 May" }),
+        part({ name: "Ada Example's row", kind: "row", people: true }),
+        part({ name: "the People table", kind: "table", people: true }),
         part({ words: "Sign-ups 1,204 since 12 May 2026" }),
       ],
       "The page of ada@example.com",
     );
     expect(about).toBe("The page of");
     expect(parts.map(({ name, words, people }) => [name, words, people])).toEqual([
-      ["the newest sign-up", "", true],
-      ["the contact card", "", true],
-      ["the call list", "", true],
-      ["the row for", "", true],
+      ...Array.from({ length: 4 }, () => ["a card with somebody's details", "", true]),
+      ["a row with somebody's details", "", true],
+      ["the People table", "", true],
       ["the Sign-ups card", "Sign-ups 1,204 since 12 May 2026", undefined],
     ]);
+  });
+
+  it("takes the days, hours and steps of a chart for what they are, and a phone number for somebody's", async () => {
+    const words = ["Sign-ups\n436", "Sign-ups  436", "436 512 389 410", "0 10 20 30 40 50", "2026-12-01 09:14", "01.12.2026 14:30", "1 200 000 000"];
+    expect((await mapped(words.map((each) => part({ words: each })))).parts.map(({ people }) => people)).toEqual(words.map(() => undefined));
+    const phones = ["(415) 555-0123", "1-415-555-0123", "020 7946 0958", "06 12 34 56 78", "+49 30 123456", "4155550123"];
+    expect((await mapped(phones.map((each) => part({ words: each })))).parts.map(({ people }) => people)).toEqual(phones.map(() => true));
+  });
+
+  it("is made again when its names turn out to be somebody's after all", async () => {
+    ask.mockResolvedValue(said([part({ name: "Yara's row", kind: "row", people: true })]));
+    const [found] = await withMaps(ctx, [screen({ madeUp: true })], deps);
+    expect(mapOf(found!)!.parts[0]).toMatchObject({ name: "Yara's row", people: true });
+    expect(mapOf({ ...found!, madeUp: false })).toBeNull();
+    expect((await withMaps(ctx, [{ ...found!, madeUp: false }], deps))[0]!.screenMap!.parts[0]!.name).toBe("a row with somebody's details");
+  });
+
+  it("says when it's a photo, and not a screen", async () => {
+    ask.mockResolvedValue(JSON.stringify({ about: "A loaf.", photo: true, parts: [part({ kind: "heading" })] }));
+    expect(mapOf((await withMaps(ctx, [screen()], deps))[0]!)!.photo).toBe(true);
+    // An answer that doesn't say so goes by what is in it.
+    expect([(await mapped([part({ kind: "thing" })])).photo, (await mapped([part()])).photo]).toEqual([true, undefined]);
+  });
+
+  it("keeps the parts that hold when one doesn't, and takes one that doesn't say for somebody's", async () => {
+    const { parts } = await mapped([part({ box_2d: [1, 2, 3] }), "x" as unknown as object, part(), { name: "the list", kind: "list", box_2d: [100, 250, 300, 500] }]);
+    expect(parts.map(({ id, kind, people }) => [id, kind, people])).toEqual([["p1", "card", undefined], ["p2", "list", true]]);
   });
 
   it("leaves out a part with no size or no name, and keeps each box inside the picture", async () => {
@@ -80,11 +108,11 @@ describe("a screenshot's map", () => {
   });
 
   it("is missing when the picture can't be read or the model doesn't answer, and nothing is kept", async () => {
-    ask.mockResolvedValueOnce(null).mockResolvedValueOnce("sorry").mockResolvedValueOnce('{"parts":[{"name":"x"}]}').mockRejectedValueOnce(new Error("down"));
-    for (let i = 0; i < 4; i++) expect((await withMaps(ctx, [screen()], deps))[0]).toEqual(screen());
+    ask.mockResolvedValueOnce(null).mockResolvedValueOnce("sorry").mockResolvedValueOnce('{"parts":[{"name":"x"}]}').mockResolvedValueOnce(said([], "A list of customers.")).mockRejectedValueOnce(new Error("down"));
+    for (let i = 0; i < 5; i++) expect((await withMaps(ctx, [screen()], deps))[0]).toEqual(screen());
     read.mockResolvedValueOnce(null).mockResolvedValueOnce({ bytes: Buffer.from("not a picture") });
     for (let i = 0; i < 2; i++) expect((await withMaps(ctx, [screen()], deps))[0]).toEqual(screen());
-    expect(ask).toHaveBeenCalledTimes(4);
+    expect(ask).toHaveBeenCalledTimes(5);
     expect(save).not.toHaveBeenCalled();
   });
 

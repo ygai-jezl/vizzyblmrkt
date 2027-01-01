@@ -115,8 +115,10 @@ export function withRoom(area: Area, picture: Measured): Area {
     while (inside + more < room && empty(edge + out * (more + 1))) more++;
     return Math.round(more / scale);
   };
-  const [l, t, r, b] = [grow("left"), grow("top"), grow("right"), grow("bottom")];
-  return { x: area.x - l, y: area.y - t, width: Math.min(picture.width - area.x + l, area.width + l + r), height: Math.min(picture.height - area.y + t, area.height + t + b) };
+  // The greys may be smaller than the picture, so one of theirs can be more than is left of it.
+  const [x, y] = [Math.max(0, area.x - grow("left")), Math.max(0, area.y - grow("top"))];
+  const [endX, endY] = [Math.min(picture.width, area.x + area.width + grow("right")), Math.min(picture.height, area.y + area.height + grow("bottom"))];
+  return { x, y, width: endX - x, height: endY - y };
 }
 
 /** A part without the empty space at its foot, but for a small margin. */

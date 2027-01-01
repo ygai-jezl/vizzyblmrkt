@@ -72,14 +72,22 @@ export function coverPicture(words: CarouselWords, picture: string, areas: reado
   return covers.length > L.covers ? words : { ...words, covers: covers.length ? covers : undefined };
 }
 
-/** Somebody's details, covered on every slide that shows their picture. With no room for one more, one cover goes over all of that picture's. */
+/** Somebody's details, covered on every slide that shows their picture. With no room for one more, one cover goes over all of a picture's. */
 export function withCovers(words: CarouselWords, covers: readonly Cover[]): CarouselWords {
   return covers.reduce((now, { picture, ...area }) => {
     const covered = coversOf(now, picture);
     if (covered.some((each) => held(area, each) === 1)) return now;
     const more = coverPicture(now, picture, [...covered, area]);
-    return more === now ? coverPicture(now, picture, [unionOf([...covered, area])]) : more;
+    if (more !== now) return more;
+    const one = [unionOf([...covered, area])];
+    const merged = coverPicture(now, picture, one);
+    return merged === now ? coverPicture(withFewer(now), picture, one) : merged;
   }, words);
+}
+/** One cover over all of them on the picture that has the most. */
+function withFewer(words: CarouselWords): CarouselWords {
+  const most = [...new Set((words.covers ?? []).map(({ picture }) => picture))].map((picture) => ({ picture, areas: coversOf(words, picture) })).sort((a, b) => b.areas.length - a.areas.length)[0];
+  return most ? coverPicture(words, most.picture, [unionOf(most.areas)]) : words;
 }
 
 /** One place earlier (-1) or later (1). At either end it stays. */
@@ -120,6 +128,17 @@ export function asKind(slide: CarouselSlide, kind: SlideKind): CarouselSlide {
   }
 }
 
+/** What Vizzy changed of a slide, put on it as it is now: somebody may have gone on with the rest of it meanwhile. */
+export function withAsked(now: CarouselSlide, made: CarouselSlide, what: "words" | "picture"): CarouselSlide {
+  const like = asKind(now, what === "picture" ? made.kind : now.kind);
+  if (what === "picture") return changeCuts(like, () => cutsOn(made));
+  const said = asKind(made, now.kind);
+  const words = Object.fromEntries(SAID.flatMap((key) => (key in said ? [[key, said[key as keyof CarouselSlide]]] : [])));
+  return { ...like, ...words } as CarouselSlide;
+}
+/** The fields of a slide that are its words. */
+const SAID = ["headline", "title", "line", "points", "figures", "ask"] as const;
+
 /** A slide somebody is trying as other kinds: as they wrote it, and as it is now. */
 export interface Tried {
   slide: CarouselSlide;
@@ -134,10 +153,12 @@ export function tryKind(tried: Tried, slide: CarouselSlide, kind: SlideKind): Tr
 /** A picture's first crop: all of it, or in a phone the left part of a wide one, where a screen's menu and title are. */
 export function firstCut(picture: string, { width, height }: { width: number; height: number }, kind: SlideKind): Cut {
   const all: Area = { x: 0, y: 0, width, height };
-  return { picture, area: kind === "phone" && width > height * PHONE ? { ...all, width: Math.max(1, Math.round(height * PHONE)) } : all };
+  return { picture, area: kind === "phone" && !isPhoneScreen({ width, height }) ? { ...all, width: Math.max(1, Math.round(height * PHONE)) } : all };
 }
 /** How wide a phone's screen is for its height. */
 const PHONE = 0.5;
+/** Tall enough to be all of a phone's screen: an older one is 9 wide to 16 high. */
+export const isPhoneScreen = ({ width, height }: { width: number; height: number }): boolean => height > width * 1.5;
 
 /** Cut at a word when it's too long. */
 function shortened(text: string, most: number): string {

@@ -84,7 +84,10 @@ export function CarouselEditor({
   const slide = words.slides[at];
   const look = slide && looks.slides.get(slide.id);
   const asking = useAsking(`${api}/ask`, () => latest.current.present, (make) => change(make));
-  const workingOn = asking.asked?.working ? words.slides.findIndex(({ id }) => id === asking.asked!.slide) + 1 : null;
+  /** The number of the slide Vizzy was asked about last. 0 for one taken away since. */
+  const askedAt = words.slides.findIndex(({ id }) => id === asking.asked?.slide) + 1;
+  /** What is typed for Vizzy on each slide, by its id: somebody may look at another one before they ask. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
 
   // Vizzy chooses from the brand's screenshots. A phone shows the whole of one, and a third picture would be left out.
   const cuts = slide && (slide.kind === "cover" || slide.kind === "screens") ? cutsOn(slide) : [];
@@ -94,7 +97,7 @@ export function CarouselEditor({
     latest.current = next;
     setHistory(next);
     setCame(null);
-    asking.settle();
+    asking.settle(slide?.id);
   }
   /** Every change goes through here: on screen, into Undo, and to be saved. */
   function change(make: (words: CarouselWords) => CarouselWords, typing?: string): void {
@@ -281,7 +284,16 @@ export function CarouselEditor({
                   {NOT_SHOWN[looks.why] ?? W.notShown}
                 </p>
               ) : null}
-              <AskVizzy key={`ask.${slide.id}`} slide={slide.id} pictures={canSuggest} asked={asking.asked} workingOn={workingOn} onAsk={(what, text) => asking.ask(slide.id, what, text)} />
+              <AskVizzy
+                key={`ask.${slide.id}`}
+                slide={slide.id}
+                pictures={canSuggest}
+                text={typed[slide.id] ?? ""}
+                onText={(make) => setTyped((now) => ({ ...now, [slide.id]: make(now[slide.id] ?? "") }))}
+                asked={asking.asked}
+                askedAt={askedAt}
+                onAsk={(what, text) => asking.ask(slide.id, what, text)}
+              />
               <SlideChecks slide={slide} look={look} brand={looks.brand} madeUp={cutsOn(slide).some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp)} />
             </>
           ) : (
@@ -303,7 +315,7 @@ export function CarouselEditor({
             shelf={shelf}
             tried={tried}
             onSuggest={canSuggest ? () => void asking.ask(slide.id, "picture", "") : undefined}
-            working={workingOn !== null}
+            working={!!asking.asked?.working}
             onChange={(make, typing) => change((now) => changeSlide(now, slide.id, make), typing && `${slide.id}.${typing}`)}
           />
         ) : null}

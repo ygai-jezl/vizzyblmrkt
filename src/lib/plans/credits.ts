@@ -141,7 +141,7 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "room_answer", label: "A question answered in Ask the room", purposes: ["room_chat"], headline: false },
   // One block of an idea page Vizzy changed and saved, counted once it saves; a look change, a refusal or a failure is free.
   { id: "page_block_change", label: "Vizzy changes a page block", purposes: ["site_write"], headline: false },
-  // One slide Vizzy wrote or cropped again, counted once it saves or is handed back. A move, a delete or the same words is free.
+  // One slide Vizzy wrote or cropped again, counted once it saves or is handed back. A move, a delete, the same words or a crop that is only a guess is free.
   { id: "carousel_change", label: "Vizzy changes a slide", purposes: ["carousel_write", "carousel_crops"], headline: false },
   // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },

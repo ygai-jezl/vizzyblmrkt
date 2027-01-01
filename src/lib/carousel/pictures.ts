@@ -33,8 +33,8 @@ async function pictureAsset(ctx: TenantContext, id: string): Promise<BrandAsset 
 }
 
 const pictureOf = ({ shows: said, screenMap, madeUp, density, densityGuessed }: BrandAsset, image: Uint8Array, size: Size): Picture => {
-  // In the brand's words, or else as Vizzy saw it.
-  const shows = said || screenMap?.about;
+  // In the brand's words, or else as Vizzy saw it. It's read out to anyone, so never what was said of a screen with somebody's details on it.
+  const shows = said || (screenMap && (madeUp || !screenMap.parts.some(({ people }) => people)) ? screenMap.about : undefined);
   return {
     image,
     ...size,

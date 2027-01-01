@@ -297,6 +297,9 @@ export const ASK_WORDS = {
   failed: "Vizzy couldn't change this slide. Try again, or say it another way.",
   rateLimited: "That's a lot of changes at once. Try again in a few minutes.",
   notIncluded: "Your brand can't make carousels right now, so Vizzy can't change them.",
+  screenshotsUnread: "Your screenshots couldn't be opened just now, so nothing changed. Try again in a minute.",
+  /** Somebody has gone on to another slide. */
+  ofSlide: (number: number, says: string) => `Slide ${number}: ${says}`,
   /** An open editor, when Vizzy changed this carousel from the chat. */
   fromChat: "Vizzy changed this carousel. Undo takes it back.",
 } as const;
@@ -310,8 +313,14 @@ export const VIZZY_WORDS = {
   unread: "I couldn't open your screenshots just now, so the slides are words and numbers.",
   guessed: (numbers: readonly number[]) => `I couldn't tell what to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the largest part of the screenshot that reads on a phone.`,
   whole: (numbers: readonly number[]) => `I couldn't pick a part to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the whole screenshot. Crop ${numbers.length > 1 ? "them" : "it"} to the part you want.`,
-  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because neither the post nor your brand's facts say it.`,
-  stopped: "Somebody changed it while I was working, so I stopped there and kept theirs.",
+  unseen: (numbers: readonly number[]) => `I couldn't look at the screenshot on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so all of it shows and nothing on it is covered. Crop it, and cover anyone's name or details.`,
+  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because neither the post nor your brand's facts say ${figures.length > 1 ? "them" : "it"}.`,
+  unlooked: "I couldn't look over the finished slides this time, so read each one.",
+  stopped: {
+    changed: "Somebody changed it while I was working, so I stopped there and kept theirs.",
+    post_locked: "Somebody approved or scheduled the post while I was working, so I stopped there. Open the slides to check they're finished.",
+    too_big: "There was no room in its plan for my last changes, so the slides are as they were before those.",
+  },
   changed: (number: number) => `Changed slide ${number}. The others are as they were.`,
   added: (number: number) => `Added a slide. It's slide ${number} now.`,
   moved: (number: number) => `Moved it. It's slide ${number} now.`,

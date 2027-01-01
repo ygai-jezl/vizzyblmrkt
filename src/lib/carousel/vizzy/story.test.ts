@@ -97,7 +97,7 @@ describe("a carousel's words", () => {
     expect(story.slides.map((each) => each.slide.kind)).toEqual(["cover", "numbers", "screens", "close"]);
     expect(story.slides[1]!.slide).toMatchObject({ figures: [{ value: "310" }] });
     expect((story.slides[2]!.slide as { line?: string }).line).toBeUndefined();
-    expect(story.leftOut).toEqual(["75%", "9000", "12000"]);
+    expect(story.leftOut).toEqual(["75%", "9,000", "12,000"]);
   });
 
   it("never have a dash, a lone star, a second cover or more than fits, even when the model won't", async () => {
@@ -112,14 +112,21 @@ describe("a carousel's words", () => {
   });
 
   it("have each of a headline's two sentences on its own line, no number and no stars but a headline's", async () => {
-    const headlines = ["2. Order from us. *We deliver.*", "Fresh bread. Every day. For you.", "Your bread was\nup. Before you.", "3.5 tons of flour"];
+    const headlines = ["4. Order from us. *We deliver.*", "Fresh bread. Every day. For you.", "Your bread was\nup. Before you.", "3.5 tons of flour", "Every loaf is £3.50.", "Meet Dr. Patel.", "24. Dezember: letzter Backtag", "焼きたて。毎日。"];
     const shown = [];
     for (const headline of headlines) {
       ask.mockResolvedValue(answer(withSlide(3, { headline, line: "We *never* rush.", points: ["No *shortcuts*"] })));
-      shown.push((await writeStory(facts({ post: "We use 3.5 tons of flour. The ovens go on at 4 am. We bake 310 loaves a day for 14 cafes." }), deps))!.slides[3]!.slide);
+      shown.push((await writeStory(facts({ post: "We use 3.5 tons of flour. A loaf is £3.50. The ovens rest from the 24th of December. They go on at 4 am. We bake 310 loaves a day for 14 cafes." }), deps))!.slides[3]!.slide);
     }
-    expect(shown.map((each) => (each as { headline: string }).headline)).toEqual(["Order from us.\n*We deliver.*", headlines[1], headlines[2], headlines[3]]);
+    expect(shown.map((each) => (each as { headline: string }).headline)).toEqual(["Order from us.\n*We deliver.*", ...headlines.slice(1, 7), "焼きたて。\n毎日。"]);
     expect(shown[0]).toMatchObject({ line: "We never rush.", points: ["No shortcuts"] });
+  });
+
+  it("are called nothing with a figure nobody gave", async () => {
+    ask.mockResolvedValue(answer(good(), "How we cut waste by 40%"));
+    const { title, leftOut } = (await writeStory(facts(), deps))!;
+    expect(problems()).toContain("Its title says 40%, which isn't in the post or the facts.");
+    expect([title.includes("40"), leftOut]).toEqual([false, ["40%"]]);
   });
 
   it("keep the first answer when the second is worse or never comes", async () => {
@@ -149,31 +156,51 @@ describe("a carousel's words", () => {
 describe("one slide written again", () => {
   const shown: CarouselSlide = { id: "s", kind: "screens", headline: "Order at any hour.", line: "From your phone.", cuts: [{ picture: "pic_ovens", area: { x: 0, y: 0, width: 10, height: 10 } }], tone: "light" };
   const again = (said: object) => JSON.stringify(slide(said));
+  const by = (says: string) => ({ by: "person" as const, says });
 
   it("keeps its kind, its pictures and everything else about it", async () => {
     ask.mockResolvedValue(again({ kind: "words", headline: "Order at 4 am.", line: "Or later." }));
-    expect(await rewriteSlide(shown, "Mention 4 am", facts(), deps)).toEqual({ ...shown, headline: "Order at 4 am.", line: "Or later." });
+    expect(await rewriteSlide(shown, by("Mention 4 am"), facts(), deps)).toEqual({ ...shown, headline: "Order at 4 am.", line: "Or later." });
     expect(ask.mock.calls[0]![0]).toContain("Mention 4 am");
   });
 
   it("may keep the slide's own figures and use those in the wish, and no others", async () => {
     const numbers: CarouselSlide = { id: "n", kind: "numbers", title: "4 am", figures: [{ value: "22", label: "bakers" }] };
     ask.mockResolvedValueOnce(again({ headline: "5 am", figures: [{ value: "22", label: "bakers" }, { value: "7", label: "ovens" }] }));
-    expect(await rewriteSlide(numbers, "We have 7 ovens now and start at 5 am", facts(), deps)).toMatchObject({ title: "5 am", figures: [{ value: "22" }, { value: "7" }] });
+    expect(await rewriteSlide(numbers, by("We have 7 ovens now and start at 5 am"), facts(), deps)).toMatchObject({ title: "5 am", figures: [{ value: "22" }, { value: "7" }] });
     expect(ask).toHaveBeenCalledTimes(1);
     ask.mockResolvedValue(again({ headline: "Loved by 12,000 cafes." }));
-    expect(await rewriteSlide(shown, "Make it bolder", facts(), deps)).toBeNull();
+    expect(await rewriteSlide(shown, by("Make it bolder"), facts(), deps)).toBeNull();
   });
 
   it("changes points and the ask", async () => {
     ask.mockResolvedValueOnce(again({ headline: "How", points: ["Flour", "Time"] }));
-    expect(await rewriteSlide({ id: "w", kind: "words", headline: "How", points: ["Flour"] }, "Add time", facts(), deps)).toMatchObject({ points: ["Flour", "Time"] });
+    expect(await rewriteSlide({ id: "w", kind: "words", headline: "How", points: ["Flour"] }, by("Add time"), facts(), deps)).toMatchObject({ points: ["Flour", "Time"] });
     ask.mockResolvedValueOnce(again({ headline: "Fresh tomorrow.", ask: "Order by Friday." }));
-    expect(await rewriteSlide({ id: "c", kind: "close", headline: "Fresh tomorrow.", more: { title: "Visit us" } }, "Ask for orders", facts(), deps)).toMatchObject({ ask: "Order by Friday.", more: { title: "Visit us" } });
+    expect(await rewriteSlide({ id: "c", kind: "close", headline: "Fresh tomorrow.", more: { title: "Visit us" } }, by("Ask for orders"), facts(), deps)).toMatchObject({ ask: "Order by Friday.", more: { title: "Visit us" } });
+  });
+
+  it("has no title in stars, and can be a chart or a picture with nothing else said", async () => {
+    ask.mockResolvedValueOnce(again({ headline: "*310* a day", figures: [{ value: "310", label: "loaves", source: "" }] }));
+    expect(await rewriteSlide({ id: "n", kind: "numbers", title: "Loaves", figures: [{ value: "310", label: "loaves" }] }, by("a"), facts(), deps)).toMatchObject({ title: "310 a day" });
+    const chart = { id: "n", kind: "numbers" as const, title: "Loaves", figures: [], chart: { title: "A week", bars: [{ label: "Mon", value: 310 }] } };
+    ask.mockClear();
+    ask.mockResolvedValueOnce(again({ headline: "By day", line: "We bake more on Fridays." }));
+    expect(await rewriteSlide(chart, by("Say it's by day"), facts(), deps)).toEqual({ ...chart, title: "By day", line: "We bake more on Fridays." });
+    ask.mockResolvedValueOnce(again({ headline: "", line: "From your phone, at any hour." }));
+    expect(await rewriteSlide({ ...shown, headline: "" }, by("Say when"), facts(), deps)).toMatchObject({ headline: "", line: "From your phone, at any hour." });
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("is never left with nothing said, and a new one needs its headline", async () => {
+    ask.mockResolvedValue(again({ headline: "" }));
+    expect(await rewriteSlide({ ...shown, headline: "" }, by("a"), facts(), deps)).toBeNull();
+    ask.mockResolvedValue(again({ headline: "", line: "Only a line." }));
+    expect(await rewriteSlide({ id: "w", kind: "words", headline: "", points: [] }, by("a"), facts(), deps)).toBeNull();
   });
 
   it("is null when the model doesn't answer", async () => {
     ask.mockResolvedValue(null);
-    expect(await rewriteSlide(shown, "Shorter", facts(), deps)).toBeNull();
+    expect(await rewriteSlide(shown, by("Shorter"), facts(), deps)).toBeNull();
   });
 });

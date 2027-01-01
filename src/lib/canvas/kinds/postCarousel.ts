@@ -64,6 +64,7 @@ const STATUS: Record<Refusal | ChangeRefusal, number> = {
   changed: 409,
   which_screenshot: 422,
   no_screenshots: 422,
+  screenshots_unread: 503,
   write_failed: 502,
   too_big: 413,
 };
@@ -128,16 +129,18 @@ const url = ({ workspace, planId, nodeId }: Post) => carouselHref(workspace.id, 
 async function drafted(ctx: TenantContext, post: Post, { ask, replace }: Req, deps: CarouselKindDeps): Promise<CanvasAuthorOutcome> {
   const made = await (deps.draft ?? draftCarousel)(ctx, { ...post, ask, replace }, deps);
   if (!made.ok) return refused(STATUS[made.error], made.error);
-  const { carousel, created, guessed, whole, leftOut, left, screens, stopped } = made.value;
+  const { carousel, created, guessed, whole, unseen, leftOut, left, screens, unlooked, stopped } = made.value;
   const count = carousel.slides.length;
   const summary = [
     created ? W.drafted(carousel.title, count) : W.again(carousel.title, count),
-    ...(stopped ? [W.stopped] : []),
+    ...(stopped ? [W.stopped[stopped]] : []),
     ...(screens === "none" ? [W.noScreens] : screens === "unread" ? [W.unread] : []),
     ...(guessed.length ? [W.guessed(guessed)] : []),
     ...(whole.length ? [W.whole(whole)] : []),
+    ...(unseen.length ? [W.unseen(unseen)] : []),
     ...(leftOut.length ? [W.leftOut(leftOut)] : []),
     ...(left ? [saysLeft(left)] : []),
+    ...(unlooked && !stopped ? [W.unlooked] : []),
     ...(carousel.slides.some((slide) => cutsOn(slide).length) ? [W.check] : []),
   ].join(" ");
   // Its words count as made under their own kind (carousel_write), so the canvas counts nothing of its own.

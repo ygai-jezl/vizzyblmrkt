@@ -133,7 +133,7 @@ describe("what a slide shows of a screen", () => {
 
   it("is nothing when there is no screen, or no part of it will do", async () => {
     expect(await chooseCuts(slide, [], deps)).toBeNull();
-    expect(await chooseCuts(slide, [testScreen([])], deps)).not.toBeNull();
+    expect(await chooseCuts(slide, [testScreen([])], deps)).toBeNull();
     ask.mockResolvedValue(says([["a1"]]));
     expect(await chooseCuts(slide, [testScreen([{ name: "Save", kind: "button", area: px(10, 10, 300, 30) }, { name: "a tiny card", kind: "card", area: px(10, 80, 60, 30) }])], { ...deps, ask: vi.fn().mockResolvedValue(null) })).toBeNull();
   });
@@ -163,11 +163,45 @@ describe("somebody's details", () => {
   it("are covered when a crop that holds them is all there is, and a crop of nothing else is never used", async () => {
     ask.mockResolvedValue(says([["a1"]]));
     const kept = (await chooseCuts(slide, [withPeople()], deps))!;
-    expect(kept.covers).toEqual([{ picture: "pic", ...px(290, 150, 200, 380) }, { picture: "pic", ...px(290, 200, 200, 30) }]);
+    // All of the names, and not the row of them again.
+    expect(kept.covers).toEqual([{ picture: "pic", ...px(290, 150, 200, 380) }]);
     ask.mockResolvedValue(says([["a2"]]));
     const { cuts, covers, guessed } = (await chooseCuts(slide, [withPeople()], deps))!;
     expect([guessed, covers]).toEqual([true, []]);
     expect(cuts[0]!.area.x).toBeGreaterThan(1000);
+  });
+
+  // A list as wide as the page, each row marked as somebody's, and no column of names by itself.
+  const wide = (more: Partial<Screen> = {}) =>
+    testScreen([{ name: "the customers", kind: "list", area: px(100, 100, 1100, 300), people: true }, ...[0, 1, 2].map((i) => ({ name: "a row", kind: "row" as const, area: px(100, 100 + 40 * i, 1100, 40), people: true })), { name: "the total", kind: "number" as const, area: px(100, 500, 300, 120) }], more);
+
+  it("are never on the left side of something wide, however little of it that is", async () => {
+    for (const answer of [says([["a1L"]]), null]) {
+      ask.mockClear();
+      ask.mockResolvedValue(answer);
+      const { cuts, covers, guessed } = (await chooseCuts(slide, [wide()], deps))!;
+      expect([cuts.length, cuts[0]!.area.y > 900, covers, guessed]).toEqual([1, true, [], true]);
+      if (answer) expect(problems()).toContain("Crop 1 shows somebody's name or details.");
+    }
+    ask.mockResolvedValue(says([["a1L"]]));
+    expect((await chooseCuts(slide, [wide({ madeUp: true })], deps))!.cuts[0]!.area.y).toBeLessThan(220);
+  });
+
+  it("are covered where a crop shows even a part of them, and have no ring", async () => {
+    const card = testScreen([{ name: "the day", kind: "card", area: px(100, 100, 500, 400) }, { name: "who came first", kind: "item", area: px(560, 200, 300, 60), people: true }, { name: "the baker", kind: "item", area: px(120, 400, 200, 50), people: true }]);
+    ask.mockResolvedValue(says([["a1"]], "a3"));
+    const { cuts, covers } = (await chooseCuts(slide, [card], deps))!;
+    expect(covers).toEqual([{ picture: "pic", ...px(560, 200, 300, 60) }, { picture: "pic", ...px(120, 400, 200, 50) }]);
+    expect([cuts[0]!.ring, (ask.mock.calls[0]![1] as { schema: { properties: { ring: { enum: string[] } } } }).schema.properties.ring.enum]).toEqual([undefined, ["none"]]);
+  });
+
+  it("are only in the column that has them, when the map names one", async () => {
+    const table = testScreen([{ name: "the orders", kind: "table", area: px(100, 100, 640, 300), people: true }, { name: "a row", kind: "row", area: px(100, 140, 640, 40), people: true }, { name: "who", kind: "column", area: px(100, 100, 180, 300), people: true }, { name: "what they bought", kind: "column", area: px(300, 100, 430, 300) }]);
+    ask.mockResolvedValue(says([["a4"]]));
+    expect((await chooseCuts(slide, [table], deps))!.covers).toEqual([]);
+    expect(ask).toHaveBeenCalledTimes(1);
+    ask.mockResolvedValue(says([["a1"]]));
+    expect((await chooseCuts(slide, [table], deps))!.covers).toEqual([{ picture: "pic", ...px(100, 100, 180, 300) }]);
   });
 
   it("may show when they're made up", async () => {
@@ -199,6 +233,20 @@ describe("a photo", () => {
     expect((await chooseCuts(cover, [photo()], deps))!.cuts).toEqual([{ picture: "pic", area: px(0, 0, 1440, 900) }]);
     expect(ask).toHaveBeenCalledTimes(1);
   });
+
+  it("is still a photo with a sign in it", async () => {
+    const signed = testScreen([{ name: "the sourdough", kind: "thing", area: px(200, 100, 1100, 700) }, { name: "the price sign", kind: "heading", area: px(900, 600, 200, 60) }]);
+    ask.mockResolvedValue(says([["a1"]]));
+    const { cuts } = (await chooseCuts(slide, [{ ...signed, map: { ...signed.map, photo: true } }], deps))!;
+    expect([cuts, ask.mock.calls.length]).toEqual([[{ picture: "pic", area: px(200, 100, 1100, 700) }], 1]);
+  });
+});
+
+it("a crop is in whole pixels, whatever the browser was zoomed to", async () => {
+  for (const density of [1.1, 2.2, 2.625]) {
+    const { cuts } = (await chooseCuts(slide, [page({ density })], deps))!;
+    for (const { area, ring = area } of cuts) expect([...Object.values(area), ...Object.values(ring)].every(Number.isInteger), String(density)).toBe(true);
+  }
 });
 
 it("a phone shows all of a phone's screen, and the left part of a wide one", () => {

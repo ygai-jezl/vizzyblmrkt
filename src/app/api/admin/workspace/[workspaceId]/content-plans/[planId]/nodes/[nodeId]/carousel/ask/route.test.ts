@@ -70,10 +70,13 @@ describe("asking Vizzy to change the slide on screen", () => {
   it("counts nothing for a slide that came out as it was, or didn't come out", async () => {
     vizzy.askForSlide.mockResolvedValueOnce({ ok: true, slide: carousel.slides[0], covers: [] });
     expect(await ask()).toEqual([200, { same: true }]);
-    for (const [error, status] of [["write_failed", 502], ["which_screenshot", 422], ["no_screenshots", 422], ["no_slide", 409]] as const) {
+    for (const [error, status] of [["write_failed", 502], ["which_screenshot", 422], ["no_screenshots", 422], ["screenshots_unread", 503], ["no_slide", 409]] as const) {
       vizzy.askForSlide.mockResolvedValueOnce({ ok: false, error });
       expect(await ask()).toEqual([status, { error }]);
     }
+    // A crop that is only a guess is there to put right, not to pay for.
+    vizzy.askForSlide.mockResolvedValueOnce({ ok: true, slide: SHORTER, covers: [], guessed: true });
+    expect(await ask()).toEqual([200, { slide: SHORTER, covers: [], guessed: true }]);
     vizzy.askForSlide.mockRejectedValueOnce(new DrawingBusyError());
     expect(await ask()).toEqual([429, { error: "busy" }]);
     expect(meter.countAction).not.toHaveBeenCalled();

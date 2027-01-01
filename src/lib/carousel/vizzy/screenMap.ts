@@ -14,8 +14,8 @@ import { PART_KINDS, PART_LIMITS as L, type ScreenMap, type ScreenPart } from ".
  * Looks at each of the brand's screenshots once and writes down what is on it: one line about it, and
  * its parts by name, each with its box. The story is written from the lines, and crops are chosen by
  * the names (crops.ts). It's kept with the screenshot in Brand, and made again only when the prompt
- * changes. What is kept never holds a person's name, email address or phone number: a part that shows
- * one says so, and none of its words are kept.
+ * changes, or what the brand says of its names does. Nobody's email address or phone number is kept,
+ * and nothing that a part with somebody's details on it says: only that they are there.
  */
 
 const PROMPT = "carousel.map_screen";
@@ -31,16 +31,16 @@ export interface MapDeps {
   save?: typeof updateBrandAsset;
 }
 
-const Answer = z.object({
-  about: z.string().default(""),
-  parts: z.array(z.object({ name: z.string(), kind: z.string(), words: z.string().default(""), people: z.boolean().default(false), box_2d: z.array(z.number()).length(4) })),
-});
+const Answer = z.object({ about: z.string().catch(""), photo: z.boolean().optional().catch(undefined), parts: z.array(z.unknown()) });
+/** One that doesn't say whether it shows somebody may. */
+const Part = z.object({ name: z.string(), kind: z.string().catch(""), words: z.string().catch(""), people: z.boolean().catch(true), box_2d: z.array(z.number()).length(4) });
 
 /** With the most parts named here as well, Gemini refuses the schema as too much to hold it to. The prompt says it, and the rest are cut. */
 const SCHEMA = {
   type: "object",
   properties: {
     about: { type: "string" },
+    photo: { type: "boolean" },
     parts: {
       type: "array",
       items: {
@@ -56,11 +56,11 @@ const SCHEMA = {
       },
     },
   },
-  required: ["about", "parts"],
+  required: ["about", "photo", "parts"],
 };
 
-/** The map a screenshot has, when it's from the prompt of today. */
-export const mapOf = ({ screenMap }: Pick<BrandAsset, "screenMap">): ScreenMap | null => (screenMap?.version === getPrompt(PROMPT).version ? screenMap : null);
+/** The map a screenshot has, when it's from the prompt of today and from what the brand says of it now. */
+export const mapOf = ({ screenMap, madeUp = false }: Pick<BrandAsset, "screenMap" | "madeUp">): ScreenMap | null => (screenMap?.version === getPrompt(PROMPT).version && (screenMap.madeUp ?? false) === madeUp ? screenMap : null);
 
 /** The same screenshots, each with its map. One that couldn't be looked at comes back without. */
 export async function withMaps(ctx: TenantContext, screens: readonly BrandAsset[], deps: MapDeps = {}): Promise<BrandAsset[]> {
@@ -83,23 +83,31 @@ async function mapScreen(ctx: TenantContext, screen: BrandAsset, { ask = generat
   const size = await uprightSize(file.bytes);
   const picture = await forModel(file.bytes, SEEN_AT);
   const said = await ask(renderPrompt(PROMPT, { most: L.parts }), { schema: SCHEMA, timeoutMs: MAP_TIMEOUT_MS, temperature: 0, pictures: [picture], thinksLittle: true, usage: aiUsage(ctx, "carousel_crops"), region: ctx.region });
-  const answer = said && Answer.safeParse(parseFirstJson(said));
-  if (!answer || !answer.success) return null;
-  const map: ScreenMap = { version: getPrompt(PROMPT).version, about: withoutContacts(answer.data.about).slice(0, L.about), parts: partsFrom(answer.data.parts, size) };
+  const answer = said && Answer.safeParse(parseFirstJson(said)).data;
+  const madeUp = screen.madeUp ?? false;
+  const parts = answer ? partsFrom(answer.parts.flatMap((part) => Part.safeParse(part).data ?? []), size, madeUp) : [];
+  // With no part named, nobody can say who is on it. That is no map, so it's looked at again next time.
+  if (!answer || !parts.length) return null;
+  const photo = answer.photo ?? parts.every(({ kind }) => kind === "thing");
+  const map: ScreenMap = { version: getPrompt(PROMPT).version, ...(photo ? { photo } : {}), ...(madeUp ? { madeUp } : {}), about: withoutContacts(answer.about).slice(0, L.about), parts };
   // Looking again costs a little. Losing this carousel for it would cost more.
   await save(ctx, screen.id, { screenMap: map }).catch((err) => console.error("[carousel] what a screenshot shows couldn't be kept:", err));
   return map;
 }
 
+/** What holds many of something is named for that, and not for somebody in it. */
+const MANY: readonly ScreenPart["kind"][] = ["table", "column", "list", "chart"];
+
 /** The parts with their boxes in the picture's own pixels. One too thin to be anything is left out. */
-function partsFrom(said: z.infer<typeof Answer>["parts"], picture: { width: number; height: number }): ScreenPart[] {
+function partsFrom(said: readonly z.infer<typeof Part>[], picture: { width: number; height: number }, madeUp: boolean): ScreenPart[] {
   const parts = said.flatMap(({ name, kind, words, people, box_2d }) => {
     const area = areaOf(box_2d, picture);
-    const shown = withoutContacts(name).slice(0, L.name);
-    if (!area || !shown) return [];
+    const [named, says] = [tidy(name), tidy(words)];
+    if (!area || !named) return [];
     const known = PART_KINDS.find((each) => each === kind) ?? "thing";
-    const somebody = people || shown !== name.trim().slice(0, L.name) || withoutContacts(words) !== words.trim();
-    return [{ name: shown, kind: known, words: somebody ? "" : words.trim().slice(0, L.words), area, ...(somebody ? { people: true } : {}) }];
+    const somebody = people || withoutContacts(named) !== named || withoutContacts(says) !== says;
+    const shown = somebody && !madeUp && !MANY.includes(known) ? `a ${known} with somebody's details` : withoutContacts(named) || `a ${known}`;
+    return [{ name: shown.slice(0, L.name), kind: known, words: somebody ? "" : says.slice(0, L.words), area, ...(somebody ? { people: true } : {}) }];
   });
   return parts.slice(0, L.parts).map((part, i) => ({ id: `p${i + 1}`, ...part }));
 }
@@ -112,7 +120,13 @@ function areaOf(box: readonly number[], { width, height }: { width: number; heig
   return { x, y, width: Math.min(width, Math.ceil(right * width)) - x, height: Math.min(height, Math.ceil(bottom * height)) - y };
 }
 
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+/g;
-/** Nine digits or more, as people write a phone number. */
-const PHONE = /\+?\(?\d(?:[\s().-]?\d){8,}/g;
-const withoutContacts = (text: string) => text.replace(EMAIL, "").replace(PHONE, "").replace(/\s+/g, " ").trim();
+/** Nine digits or more, as a phone number has. So do the days and hours of a log, and the steps of a chart. */
+const DIGITS = /\+?\(?\d(?:[\s().-]{0,2}\d){8,}/g;
+function isPhone(digits: string): boolean {
+  if (/\d{4}-\d\d-\d\d|\d\d?\.\d\d?\.\d{4}/.test(digits)) return false;
+  const groups = digits.match(/\d+/g)!.map(({ length }) => length);
+  return /^[+(]|^0\d/.test(digits) || groups.some((length) => length >= 9) || /^(?:1,)?3,3,4$/.test(groups.join());
+}
+const withoutContacts = (text: string) => tidy(text.replace(EMAIL, "").replace(DIGITS, (digits) => (isPhone(digits) ? "" : digits)));

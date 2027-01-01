@@ -8,10 +8,12 @@ import { eachAddress, plainAddress, siteOf } from "./links";
  */
 
 /** Scripts that write straight on: Korean puts a name's particle right after it. */
-const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+export const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
 
-/** Words as they are compared: no capitals, no punctuation, one space between each. */
-const plain = (text: string) => ` ${text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()} `;
+/** A text's words with no punctuation, and one space round each. */
+export const wordsOf = (text: string) => ` ${text.normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()} `;
+/** Words as they are compared: no capitals either. */
+export const plain = (text: string) => wordsOf(text).toLowerCase();
 
 /** Whether a name is in the text, whole: "Ida Marsh" in "Ida Marsh's van", and never "Ida Mar". */
 export function isNamed(name: string, given: string): boolean {

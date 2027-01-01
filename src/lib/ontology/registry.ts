@@ -1414,8 +1414,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
         brandPath("saveRelease", WORKSPACE_CONTENT, "someone takes a quote out of a press release: the name and role of who said it, from its words"),
       ],
       gaps: [
-        "the user id of who approved a press release, or said a quote was agreed, stays until the release is changed or deleted; it stays an id and shows as Former team member",
-        "a name somebody typed in a press release's news, or in what they asked Vizzy for, stays on its workflow until the release is written again from news without it or the workflow is deleted",
+        "the user id of who approved a press release, or said a quote was agreed, stays until the release is changed or deleted; it stays an id, and no screen shows whose",
+        "a name somebody typed in a press release's news stays on its workflow until the release is written again from news without it, and one in what they asked Vizzy for until the workflow is deleted",
       ],
     },
     export: { none: "the brand's own work; the people a press release quotes are named in it to be published, by choice" },

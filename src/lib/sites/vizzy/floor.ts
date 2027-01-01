@@ -162,7 +162,7 @@ const sayingThenName = (s: string) => {
  *   (‘24 hours later it grew’ says Jane), or a mark after s that a verb of saying follows (‘10 out
  *   of 10 for these seeds’ says Jane).
  */
-function* singleQuoted(text: string): Generator<string> {
+export function* singleQuoted(text: string): Generator<string> {
   const c = [...text];
   for (let i = 0; i < c.length; i++) {
     const closers = SINGLE_CLOSE[c[i]!];

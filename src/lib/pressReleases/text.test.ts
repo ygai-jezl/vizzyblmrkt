@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { newRelease } from "./brand";
 import { wrenfold } from "./testing/wrenfold";
-import { around, dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown } from "./text";
+import { around, dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown, releaseToFind } from "./text";
+import { RELEASE_GAPS } from "./words";
 
 const [quote] = wrenfold().blocks;
 const unticked = (over: object = {}) => wrenfold({ blocks: [{ ...quote!, agreed: null, ...over } as never] });
@@ -86,7 +87,17 @@ describe("the text search, Review and Vizzy read", () => {
 
   it("is empty until something is written", () => {
     const blank = newRelease({ company: "Wrenfold Cycles", language: "en" }, "Since 2009.");
-    expect([releaseBody(blank), releaseDraft(blank)]).toEqual(["", ""]);
+    expect([releaseBody(blank), releaseDraft(blank), releaseToFind(blank)]).toEqual(["", "", ""]);
+  });
+
+  it("is found by no words that nobody is known to have said", () => {
+    expect(releaseToFind(wrenfold())).toBe(releaseMarkdown(wrenfold()));
+    expect(releaseToFind(unticked())).not.toContain("People told us");
+    const put = `Ida Marsh said “ride more”. ${RELEASE_GAPS.said}`;
+    const everywhere = wrenfold({ headline: put, opening: put, about: put, blocks: [{ kind: "words", id: "w1", text: put }, { kind: "words", id: "w2", text: "The van is red." }] });
+    expect(releaseToFind(everywhere)).not.toContain("ride more");
+    expect(releaseToFind(everywhere)).toContain("The van is red.");
+    for (const part of [{ headline: put }, { opening: put }, { about: put }]) expect(releaseToFind(wrenfold(part)), Object.keys(part)[0]).not.toContain("ride more");
   });
 });
 

@@ -10,7 +10,8 @@ const NEWS = "From Monday our repair van stops in 12 villages with no bike shop.
 /** A second quote, which nobody has agreed to. B1 is Ida Marsh's agreed quote, B2 a paragraph. */
 const SUGGESTED = { kind: "quote", id: "q2", words: "I drive it every day.", person: "Nell Quill", role: "driver", agreed: null } as const;
 const stored = (over: Partial<Release> = {}) => wrenfold({ blocks: [...wrenfold().blocks, SUGGESTED], ...over });
-const material = (over: Partial<ChangeMaterial> = {}): ChangeMaterial => ({ company: "Wrenfold Cycles", news: NEWS, background: "", facts: "", brandVoice: null, skills: "", today: "2027-02-01", stored: stored(), change: "Say that the van is red.", ...over });
+/** A person wrote the news, unless a test says otherwise (`own`). */
+const material = ({ news = NEWS, ...over }: Partial<ChangeMaterial> = {}): ChangeMaterial => ({ company: "Wrenfold Cycles", news, own: news, background: "", facts: "", brandVoice: null, skills: "", today: "2027-02-01", stored: stored(), change: "Say that the van is red.", ...over });
 const edited = (edits: unknown[], over: Partial<ChangeMaterial> = {}) => releaseFromEdits({ edits }, material(over))!;
 const was = releaseWordsOf(stored());
 const ids = ({ words }: ReturnType<typeof edited>) => words.blocks.map((b) => (["q1", "w1", "q2"].includes(b.id) ? b.id : b.kind === "words" ? b.text : b.words));
@@ -115,7 +116,7 @@ describe("what a change is held to", () => {
     expect(says(ride).text).toBe(ride + GAP);
     // Vizzy wrote the change down, and may have written the news down too.
     expect(says(ride, { change: `Say that ${ride}` }).text).toBe(ride + GAP);
-    expect([says(ride, { news: `${NEWS} ${ride}` }).text, says(ride, { news: `${NEWS} ${ride}`, passedOn: true }).text]).toEqual([ride, ride + GAP]);
+    expect([says(ride, { news: `${NEWS} ${ride}` }).text, says(ride, { news: `${NEWS} ${ride}`, own: "" }).text]).toEqual([ride, ride + GAP]);
     // Nell Quill hasn't agreed to her quote. Ida Marsh has agreed to hers.
     expect(says("Nell Quill said “I drive it every day.”").text).toBe(`Nell Quill said “I drive it every day.”${GAP}`);
     expect(says("“So we're coming to them”, said Ida Marsh.").text).toBe("“So we're coming to them”, said Ida Marsh.");
@@ -134,9 +135,11 @@ describe("what a change is held to", () => {
     expect(of("The van has mended 900 bikes.", { facts: "900 bikes mended." })).toEqual([]);
     // The news gives 2 vans. When Vizzy wrote the news down too, that isn't settled.
     const news = `${NEWS} We have 2 vans.`;
-    expect([of("There are 2 vans.", { news }), of("There are 2 vans.", { news, passedOn: true })]).toEqual([[], ["2"]]);
+    expect([of("There are 2 vans.", { news }), of("There are 2 vans.", { news, own: "" })]).toEqual([[], ["2"]]);
     // One still waiting stays on the list, whatever the change is about.
     expect(of("The van is red.", { stored: stored({ unsure: ["12", "48"] }) })).toEqual(["48"]);
+    // It vouches for nothing, itself included, until somebody says it is right.
+    expect(of("Half of them came back.", { stored: stored({ opening: "50% of riders came back.", unsure: ["50%"] }) })).toEqual(["half", "50%"]);
   });
 });
 

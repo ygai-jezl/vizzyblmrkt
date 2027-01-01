@@ -107,12 +107,13 @@ export async function changeFromChat(ctx: TenantContext, { nodeIds, change, ...f
   if (!done.ok) return LOCKED[done.error] ? locked([LOCKED[done.error]!]) : { ok: false, status: done.status, error: done.error };
 
   const now = { workspace, plan: done.plan };
-  const stays = "stays" in done && done.stays ? [SAY.stays] : [];
-  // Nothing was saved: no new draft waits for anybody, and an approval stands.
-  if (was && done.release === was) return answer(ctx, now, [SAY.same, ...stays], { saved: "none", notBuilt: "unchanged" }, deps);
-  await updateContentPlan(ctx, workspace.id, plan.id, { agentRevision: (plan.agentRevision ?? 0) + 1 }, deps.db);
-  await recordPlanDraft(ctx, workspace.id, done.plan, "vizzy", { db: deps.db });
+  const { wrote, stays } = { wrote: true, stays: false, ...done };
+  // When nothing was saved no new draft waits for anybody, and an approval stands.
+  if (wrote) {
+    await updateContentPlan(ctx, workspace.id, plan.id, { agentRevision: (plan.agentRevision ?? 0) + 1 }, deps.db);
+    await recordPlanDraft(ctx, workspace.id, done.plan, "vizzy", { db: deps.db });
+  }
   if (!was) return draftedRelease(ctx, now, deps);
   const changed = whatChanged(was, done.release);
-  return answer(ctx, now, [...(changed.length ? [...changed, SAY.rest] : [SAY.same]), ...stays, ...(was.approved && !done.release.approved ? [SAY.again] : [])], { saved: "rewritten" }, deps);
+  return answer(ctx, now, [...(changed.length ? [...changed, SAY.rest] : [SAY.same]), ...(stays ? [SAY.stays] : []), ...(was.approved && !done.release.approved ? [SAY.again] : [])], wrote ? { saved: "rewritten" } : { saved: "none", notBuilt: "unchanged" }, deps);
 }

@@ -34,11 +34,15 @@ type InTime = Words & Pick<Release, "date" | "language">;
 /** The numbers a release gives. Its own day isn't one of them, wherever it is said. */
 const numbersIn = (release: InTime) => numbersSaid(release.date ? withoutDay(everything(release), release.date, release.language) : everything(release), release.language);
 
-/** The numbers in a release that what it was written from doesn't have. The year it goes out in is no news. */
-export function numbersNotGiven(release: InTime, given: string): string[] {
-  const known = numbersGiven(given, release.language);
+/**
+ * The numbers in a release that what it was written from doesn't have. What it says already (`stands`)
+ * gives only the very numbers in it: one still waiting for somebody can't vouch for another way to say
+ * it. The year it goes out in is no news, where it is written as a year.
+ */
+export function numbersNotGiven(release: InTime, given: string, stands = ""): string[] {
+  const known = new Set([...numbersGiven(given, release.language), ...numbersSaid(stands, release.language, true).flatMap(({ is }) => is)]);
   const year = release.date.slice(0, 4);
-  return [...new Set(numbersIn(release).flatMap(({ is }) => is.filter((n) => n !== year && !known.has(n))))].slice(0, RELEASE_LIMITS.unsure);
+  return [...new Set(numbersIn(release).flatMap(({ is, plain }) => is.filter((n) => !known.has(n) && !(plain && n === year))))].slice(0, RELEASE_LIMITS.unsure);
 }
 
 /** The ones on its list that the release still gives, each as it writes it: "£1,200" for 1200. */

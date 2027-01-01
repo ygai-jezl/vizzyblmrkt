@@ -13,10 +13,12 @@ import { withoutAddresses } from "./links";
 export interface NumberSaid {
   /** As it is written, with what is written onto it: "£1.2m", "R350", "330ml". A short one comes with the words beside it: "1" says little, and "Monday 1 February" says which. */
   said: string;
-  /** What it comes to: "1200000", "20%", "9:30", or "hundreds". A day in figures is three numbers. */
+  /** What it comes to: "1200000", "20%", "17:30", or "hundreds". A day in figures is three numbers. */
   is: string[];
-  /** What it gives besides, to whoever writes from it: 300 riders are hundreds of them. */
+  /** Other ways to say just that, for whoever writes from it: 50% is half, and 5pm is 5. Never a round one: 300 doesn't give "hundreds". */
   gives: string[];
+  /** Written as a year is: digits alone, or a day in figures. */
+  plain?: boolean;
 }
 
 /** The longest a number is kept (types.ts). */
@@ -29,41 +31,74 @@ const END = "(?![\\p{L}\\p{M}\\p{N}])";
 const NUMBER = `(?:\\p{Nd}{1,3}(?:${GAP}\\p{Nd}{3})+(?!\\p{Nd})(?:[${MARKS}]\\p{Nd}+)*|\\p{Nd}+(?:[${MARKS}]\\p{Nd}+)*)`;
 /** "3/2/2027", "2027-02-03" or "03.02.2027". */
 const DAY = "(?<!\\p{Nd})(?<d1>\\p{Nd}{1,4})(?<dot>[./-])(?<d2>\\p{Nd}{1,2})\\k<dot>(?<d3>\\p{Nd}{1,4})(?!\\p{Nd})";
-const TIME = "(?<!\\p{Nd})(?<h>\\p{Nd}{1,2}):(?<min>\\p{Nd}{2})(?!\\p{Nd})";
+/** "9:30", and "9h30" as French writes it. */
+const TIME = `(?<!\\p{Nd})(?<h>\\p{Nd}{1,2})(?::|${GAP}?h${GAP}?)(?<min>\\p{Nd}{2})(?!\\p{Nd})`;
+/** "5pm", "9.30 a.m.". In English only: "am" is a word in German. */
+const HALF_DAY = `${GAP}?[ap]\\.?m${END}`;
+/** What stands between the two ends of a range: "10-15%", "between 5 and 10 million", "5 bis 10 Prozent". */
+const TO = new RegExp(`^${GAP}?(?:[\\p{Pd}~\uff5e]|to|and|or|bis|und|à|et|a|y|e|do|i|до|и|tot)${GAP}?$`, "iu");
 /** One that starts as a phone number does, with enough digits to be one. */
 const PHONE = `(?<!\\p{Nd})(?<phone>\\(?(?:\\+|(?=0))\\p{Nd}(?:[ \\u00a0()./-]{0,2}\\p{Nd}){7,13})(?!\\p{Nd})`;
 /** A currency sign after its number, and not before the next one: "35 £". */
 const SIGN = `${GAP}?\\p{Sc}(?!${GAP}?\\p{Nd})`;
-/** A name with a digit in the middle: B2B, H2O. */
-const NAME = `(?<![\\p{Script=Latin}\\p{Nd}])(?<name>\\p{Script=Latin}{1,3}\\p{Nd}(?![km]${END})\\p{Script=Latin}{1,2}${END})`;
+/** A name with a digit in the middle: B2B, H2O. "USD5bn" is money. */
+const NAME = `(?<![\\p{Script=Latin}\\p{Nd}])(?<name>\\p{Script=Latin}{1,3}\\p{Nd}(?!(?:k|m|bn|mn)${END})\\p{Script=Latin}{1,2}${END})`;
 
+const ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
 const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
-const ONES = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
-const NTHS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth"];
-const COUNT = new Map<string, number>([...ONES.map((w, i) => [w, i + 1] as const), ...NTHS.map((w, i) => [w, i + 1] as const), ...TENS.flatMap((w, i) => [[w, 20 + i * 10], [w.replace(/y$/, "ieth"), 20 + i * 10]] as const), ["half", 0.5]]);
+const NTHS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"];
+const TEENTHS = ["tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth"];
+const TIETHS = TENS.map((w) => w.replace(/y$/, "ieth"));
+const COUNT = new Map<string, number>([ONES, NTHS].flatMap((all) => all.map((w, i) => [w, i + 1] as const)).concat([TEENS, TEENTHS].flatMap((all) => all.map((w, i) => [w, i + 10] as const)), [TENS, TIETHS].flatMap((all) => all.map((w, i) => [w, i * 10 + 20] as const))));
 const TIMES = new Map<string, number>([["dozen", 12], ["hundred", 100], ["thousand", 1e3], ["million", 1e6], ["billion", 1e9], ["trillion", 1e12]]);
-const TIMES_WORDS = [...TIMES.keys()].join("|");
-const WORD = [...[...COUNT.keys()].filter((w) => w !== "half").sort((a, b) => b.length - a.length), TIMES_WORDS].join("|");
-/** "Twelve", "a dozen", "half a million", "two hundred and fifty thousand", "one and a half million", "twenty per cent". */
-const IN_WORDS = `(?<words>(?:(?:half )?an? (?=(?:${TIMES_WORDS})${END}))?(?:${WORD})(?:(?:[ -]|(?<=hundred|thousand|million|billion) and )(?:${WORD})${END})*(?: and a half${END}(?: (?:${TIMES_WORDS})${END})?)?)(?<share> per ?cent)?${END}`;
+/** Years by the ten or the hundred, which are as much a number: "two decades", "over a century". */
+const AGES = new Map<string, number>([["decade", 10], ["decades", 10], ["century", 100], ["centuries", 100]]);
+const MANY = new Map<string, number>([...TIMES, ...[...TIMES].slice(1).map(([w, n]) => [`${w}th`, n] as const), ...AGES]);
+const either = (words: Iterable<string>) => `(?:${[...words].join("|")})${END}`;
+const [A_TIMES, AN_AGE, UP_TO_99] = [either(TIMES.keys()), either(AGES.keys()), `(?:${either(TENS)}(?:[ -]${either(ONES)})?|${either(TEENS)}|${either(ONES)})`];
+/** "Twenty first-time riders" are twenty. */
+const AN_NTH = `(?:${either(TENS)}(?:-${either(NTHS)}| ${either(NTHS)}(?!-\\p{L}))|${either([...TIETHS, ...TEENTHS, ...NTHS, ...[...TIMES.keys()].slice(1).map((w) => `${w}th`)])})`;
+const AFTER_TIMES = `(?<=${[...TIMES.keys()].join("|")})`;
+const AND_A_HALF = `(?: and a half${END})`;
+/** "Twelve", "a dozen", "half a million", "two hundred and fifty thousand", "one and a half million", "two decades", "its twenty-first". What follows a number adds to it only after a hundred, a thousand and so on: "three five-year deals" are two numbers, and so are "a hundred one-off repairs". */
+const IN_WORDS = [
+  AN_NTH,
+  `(?:half )?an? ${AN_AGE}${AND_A_HALF}?`,
+  `(?:(?:half an? |(?:an? )?half[ -]|an? )?${A_TIMES}|${UP_TO_99}${AND_A_HALF}?)(?:[ -]${A_TIMES}|${AFTER_TIMES}(?:[ -]${UP_TO_99}(?!-\\p{L})| and ${UP_TO_99}))*(?:[ -]${AN_AGE}|[ -]${either([...TIMES.keys()].slice(1).map((w) => `${w}th`))}|${AFTER_TIMES}(?:[ -]| and )${AN_NTH})?${AND_A_HALF}?`,
+].join("|");
 /** On their own these are seldom a number: "one of the riders", "the first village". */
 const SELDOM = /^(?:one|first|second|third)$/i;
 
-/** How many, said without a number. Each is given by a text that says it too, or has a number it fits. */
-const ABOUT: ReadonlyArray<readonly [is: string, said: string, fits: (n: number, percent: boolean) => boolean]> = [
-  ["dozens", "dozens", (n, percent) => !percent && n >= 24 && n < 200],
-  ["hundreds", "hundreds", (n, percent) => !percent && n >= 200 && n < 2e3],
-  ["thousands", "thousands", (n, percent) => !percent && n >= 2e3 && n < 2e6],
-  ["millions", "millions", (n, percent) => !percent && n >= 2e6],
-  ["double", "doubled|doubling|twice|twofold", () => false],
-  ["triple", "tripled|tripling|trebled|trebling|threefold", () => false],
-  ["half", "halved|halving|half (?:of|the|its|our|their|all)", (n, percent) => percent && n === 50],
-  ["two thirds", "two[ -]thirds of", (n, percent) => percent && n >= 66 && n <= 67],
-  ["a third", "(?:a|one)[ -]third of", (n, percent) => percent && n >= 33 && n < 34],
-  ["three quarters", "three[ -]quarters of", (n, percent) => percent && n === 75],
-  ["a quarter", "(?:a|one)[ -]quarter of", (n, percent) => percent && n === 25],
+const OUR = "(?:the|its|our|their|his|her|that|what)";
+const MORE = "(?:of|more|less|fewer)";
+const WILL = "(?<=(?:to|will|would|can|could|may|might) )";
+/** How many, said without a number, and the per cent it is where that is the same. */
+const ABOUT: ReadonlyArray<readonly [is: string, said: string, percent?: readonly number[]]> = [
+  ...["dozens", "hundreds", "thousands", "millions", "billions", "decades", "centuries"].map((w) => [w, w] as const),
+  ["scores", "scores of"],
+  ["0", "zero"],
+  ["30", "half an hour"],
+  ["double", `doubled|doubling|twice|two-?fold|double(?= (?:${OUR}|last) )|${WILL}double`],
+  ["triple", `tripled|tripling|trebled|trebling|three-?fold|(?:triple|treble)(?= ${OUR} )|${WILL}(?:triple|treble)`],
+  ["quadruple", `quadrupled|quadrupling|four-?fold|quadruple(?= ${OUR} )|${WILL}quadruple`],
+  ["fivefold", "five-?fold"],
+  ["tenfold", "ten-?fold"],
+  ["a hundredfold", "(?:a )?hundred-?fold"],
+  ["half", "halved|halving|(?:by|in) half|half[ -](?:of|the|its|our|their|all|as|price)", [50]],
+  ["two thirds", "two[ -]thirds", [66, 67]],
+  ["a third", `by (?:a|one)[ -]third|(?:a|one)[ -]third ${MORE}`, [33]],
+  ["three quarters", "three[ -]quarters", [75]],
+  ["a quarter", `by (?:a|one)[ -]quarter|(?:a|one)[ -]quarter ${MORE}`, [25]],
 ];
-const IN_ENGLISH = `(?<![\\p{L}\\p{N}])(?:(?<about>${ABOUT.map(([, said]) => said).join("|")})${END}|${IN_WORDS})`;
+const IN_ENGLISH = `(?<![\\p{L}\\p{N}])(?:(?<about>${ABOUT.map(([, said]) => said).join("|")})${END}|(?<words>${IN_WORDS})(?<share> per ?cent)?${END})`;
+/** Which of those stands at a place in a text. */
+const ABOUT_AT = ABOUT.map(([is, said, percent = []]) => ({ is: [is], gives: percent.map((n) => `${n}%`), here: new RegExp(`(?:${said})${END}`, "iuy") }));
+const aboutAt = (text: string, at: number) =>
+  ABOUT_AT.find(({ here }) => {
+    here.lastIndex = at;
+    return here.test(text);
+  });
 
 /** Scripts that put no space after a word. In any other, a word ends where its letters do. */
 const STRAIGHT_ON = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Katakana}\p{Script=Thai}]$/u;
@@ -108,12 +143,16 @@ function readerFor(language: string, english: boolean): Reader {
       for (const way of [said, said.replace(/^(p(?:e|o|ou)r) ?/, "$1 "), said.replace(/^(p(?:e|o|ou)r) /, "$1")]) percents.add(way);
     }
   }
+  // "5千万円" is 50 million: a hundred and a thousand of them come before a ten thousand.
+  const tenThousands = [...times].filter(([w, by]) => by >= 1e4 && STRAIGHT_ON.test(w));
+  for (const [few, n] of [["百", 100], ["千", 1e3], ["백", 100], ["천", 1e3]] as const) for (const [w, by] of [["", 1] as const, ...tenThousands]) times.set(few + w, n * by);
   const figure = [
     `(?:(?<![\\p{Script=Latin}\\p{Nd}])(?<front>\\p{Script=Latin}*\\p{Sc}${GAP}?|\\p{Script=Latin}+|[%٪]))?(?<n>${NUMBER})`,
     `(?:(?:${GAP}|-)?(?<times>${anyOf(times.keys())})|(?<gap>${GAP}?)(?<letter>bn|mn|k|m|b)(?=(?<sign>${SIGN})?)(?![\\p{L}\\p{N}²³]))?`,
-    `(?:(?<percent>${GAP}?(?:${anyOf(percents)}))|${SIGN}|(?<unit>\\p{Script=Latin}+))?`,
+    `(?:(?<percent>${GAP}?(?:${anyOf(percents)}))|${SIGN}|${english ? `(?<half>${HALF_DAY})|` : ""}(?<unit>\\p{Script=Latin}+))?`,
   ].join("");
-  const made = { find: new RegExp([DAY, TIME, PHONE, NAME, figure, ...(english ? [IN_ENGLISH] : [])].join("|"), "giu"), times };
+  const time = english ? `${TIME}(?<halfday>${HALF_DAY})?` : TIME;
+  const made = { find: new RegExp([DAY, time, PHONE, NAME, figure, ...(english ? [IN_ENGLISH] : [])].join("|"), "giu"), times };
   readers.set(key, made);
   return made;
 }
@@ -142,22 +181,45 @@ const multiplied = (digits: string, by: number) => String(Number((Number(digits)
 function wordsAsNumber(said: string): number {
   let all = 0;
   let part = 0;
+  /** What a half after this is half of: "two and a half", "a decade and a half". */
+  let one = 1;
   for (const w of said.toLowerCase().split(/[ -]/)) {
-    const times = TIMES.get(w);
-    if (!times) part += COUNT.get(w) ?? 0;
+    const times = MANY.get(w);
+    if (w === "half") part += one / 2;
+    else if (!times) part += COUNT.get(w) ?? 0;
     else if (times < 1e3) part = (part || 1) * times;
     else {
       all += (part || 1) * times;
       part = 0;
     }
+    if (times) one = times;
   }
   return all + part;
 }
-const fitting = (n: number, percent = false) => ABOUT.flatMap(([is, , fits]) => (fits(n, percent) ? [is] : []));
+/** What the times and hundreds at its end come to: 1,000,000 for "ten million". */
+const timesAtItsEnd = (said: string) => (new RegExp(`(?:(?:^|[ -])(?:${[...TIMES.keys()].join("|")}))+$`, "i").exec(said)?.[0].match(/\p{L}+/gu) ?? []).reduce((all, w) => all * TIMES.get(w.toLowerCase())!, 1);
+/** A share in words: 50% is half. */
+const inParts = (percent: number): string[] => ABOUT.flatMap(([is, , as]) => (as?.includes(Math.floor(percent)) ? [is] : []));
+/** The ways to write a time, the first as it is: 17:30, 17.30, 5:30 and 5.30 are one, and so are 17:00, 5pm and 5. */
+const timeWays = (hour: number, minutes: string, half = ""): string[] =>
+  [hour, half ? (hour % 12) + (/p/i.test(half) ? 12 : 0) : hour % 12 || 12].flatMap((h) => (minutes === "00" ? [String(h)] : [`${h}:${minutes}`, oneWay(`${h}.${minutes}`)]));
+
+/** One number as it is found. */
+interface Found extends Pick<NumberSaid, "is" | "gives"> {
+  /** How much it is before its million or its per cent, and those. The first number of a range shares them. */
+  n?: number;
+  by?: number;
+  share?: string;
+  /** What follows adds to it: "1万" before "2000人". */
+  goesOn?: boolean;
+  /** Its letter is a unit, or a word of its own: "5 m long". */
+  apart?: boolean;
+}
+type Groups = Record<string, string | undefined>;
 
 const LETTERS: Readonly<Record<string, number>> = { k: 1e3, m: 1e6, mn: 1e6, b: 1e9, bn: 1e9 };
 /** What a figure comes to, and what else it can be taken for when it is what somebody gave. */
-function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, unit }: Record<string, string | undefined>, words: Reader["times"]): { is: string[]; gives: string[]; /** Its letter is a unit, or a word of its own: "5 m long". */ apart: boolean } {
+function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, half, unit }: Groups, words: Reader["times"]): Found {
   const isMoney = /\p{Sc}/u.test(front) || Boolean(sign);
   // "5m" is 5 million, "5 m" 5 metres unless it is money, and "5b" a door.
   const byLetter = letter && (isMoney || (!gap && !/^b$/i.test(letter))) ? LETTERS[letter.toLowerCase()]! : 0;
@@ -169,20 +231,49 @@ function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, unit 
   if (pieces.length === 2 && /^\p{Nd}\P{Nd}/u.test(n) && unit) return { is: pieces, gives: [], apart };
   const share = percent || /[%٪]/.test(front) ? "%" : "";
   const value = by ? multiplied(digits, by) : oneWay(digits);
-  const time = by ? null : /^(1?\d|2[0-4])\.([0-5]\d)$/.exec(digits);
+  const time = by || share ? null : /^(1?\d|2[0-4])(?:\.([0-5]\d))?$/.exec(digits);
+  const ways = time && (time[2] || half) ? timeWays(Number(time[1]), time[2] ?? "00", half) : [];
   return {
-    is: [`${value}${share}`],
+    // "9.30" may be a price, and "9.30am" can't.
+    is: [half && time ? ways[0]! : `${value}${share}`],
     gives: [
-      ...fitting(Number(value), Boolean(share)),
+      ...ways,
+      ...(share ? inParts(Number(value)) : []),
       // A race of 5k, or a pole of 5m.
       ...(byLetter && !isMoney ? [oneWay(digits)] : []),
-      // "9.30" can be a time.
-      ...(time ? [`${Number(time[1])}:${time[2]}`] : []),
       // "12 250g" may be 12 of them.
       ...(pieces.length > 1 && (unit || share) ? pieces : []),
     ],
+    ...(!unit && !half && { n: Number(digits) }),
+    by: by || 1,
+    share,
+    goesOn: Boolean(times && STRAIGHT_ON.test(times)),
     apart,
   };
+}
+
+/** What one number comes to. Null for what only looks like one. */
+function ofGroups(g: Groups, times: Reader["times"], text: string, at: number): Found | null {
+  if (g.name) return null;
+  if (g.d1) return { is: [g.d1, g.d2!, g.d3!].map((n) => oneWay(plainDigits(n))), gives: [] };
+  if (g.h) {
+    const ways = timeWays(Number(plainDigits(g.h)), plainDigits(g.min!), g.halfday);
+    return { is: [ways[0]!], gives: ways };
+  }
+  if (g.phone) return { is: [plainDigits(g.phone).replace(/\D/g, "")], gives: [] };
+  if (g.about) return aboutAt(text, at) ?? null;
+  if (!g.words) return ofFigure(g, times);
+  const [n, by, share] = [wordsAsNumber(g.words), timesAtItsEnd(g.words), g.share ? "%" : ""];
+  return share || !SELDOM.test(g.words) ? { is: [`${n}${share}`], gives: share ? inParts(n) : [], n: n / by, by, share } : null;
+}
+
+/** A number as it is shown. A short one comes with the words beside it, and German writes a day as "12. Februar". */
+function shown(text: string, at: number, end: number, inEnglish: boolean): string {
+  const said = text.slice(at, end);
+  if (!/^\p{Nd}{1,2}$/u.test(said)) return said;
+  const before = /(?<![\p{L}\p{N}])\p{L}+ $/u.exec(text.slice(Math.max(0, at - MOST), at))?.[0] ?? "";
+  const after = (inEnglish ? /^ \p{L}+(?![\p{L}\p{N}])/u : /^\.? \p{L}+(?![\p{L}\p{N}])/u).exec(text.slice(end, end + MOST))?.[0] ?? "";
+  return `${before}${said}${after}`;
 }
 
 /** Every number in a text, in order. `inEnglish`: read the English words for one too. */
@@ -190,29 +281,31 @@ export function numbersSaid(text: string, language: string, inEnglish = !isNotEn
   const { find, times } = readerFor(language, inEnglish);
   const read = withoutAddresses(text);
   const out: NumberSaid[] = [];
+  let last: (Found & { at: number; end: number }) | null = null;
   for (const found of read.matchAll(find)) {
     const g = found.groups!;
-    const add = (is: string[], gives: string[] = [], said = found[0]) => void out.push({ said, is: is.map((n) => n.slice(0, MOST)), gives });
-    if (g.name) continue;
-    if (g.d1) add([g.d1, g.d2!, g.d3!].map((n) => oneWay(plainDigits(n))));
-    else if (g.h) {
-      const [hour, minutes] = [Number(plainDigits(g.h)), plainDigits(g.min!)];
-      add([`${hour}:${minutes}`], [minutes === "00" ? String(hour) : oneWay(`${hour}.${minutes}`)]);
-    } else if (g.phone) add([plainDigits(g.phone).replace(/\D/g, "")]);
-    else if (g.about) add([ABOUT.find(([, said]) => new RegExp(`^(?:${said})$`, "i").test(g.about!))![0]]);
-    else if (g.words) {
-      const n = wordsAsNumber(g.words);
-      if (g.share || !SELDOM.test(g.words)) add([`${n}${g.share ? "%" : ""}`], fitting(n, Boolean(g.share)));
-    } else {
-      const { is, gives, apart } = ofFigure(g, times);
-      const said = apart ? `${g.front ?? ""}${g.n}` : found[0];
-      const end = found.index + said.length;
-      const short = /^\p{Nd}{1,2}$/u.test(said);
-      const before = short ? (/(?<![\p{L}\p{N}])\p{L}+ $/u.exec(read.slice(Math.max(0, found.index - MOST), found.index))?.[0] ?? "") : "";
-      // German writes a day as "12. Februar".
-      const after = short ? ((inEnglish ? /^ \p{L}+(?![\p{L}\p{N}])/u : /^\.? \p{L}+(?![\p{L}\p{N}])/u).exec(read.slice(end, end + MOST))?.[0] ?? "") : "";
-      add(is, gives, `${before}${said}${after}`);
+    let at = found.index;
+    const before = last;
+    last = null;
+    const one = ofGroups(g, times, read, at);
+    if (!one) continue;
+    const end = at + (one.apart ? `${g.front ?? ""}${g.n}` : found[0]).length;
+    const { n, by = 1, share = "" } = one;
+    if (before?.n !== undefined && n !== undefined) {
+      const between = read.slice(before.end, at);
+      if (before.goesOn && between.trim() === "" && n * by < before.by!) {
+        // "1万2000人" is 12,000 of them.
+        one.is = [`${Number(before.is[0]) + n * by}${share}`];
+        at = before.at;
+        out.pop();
+      } else if (before.by === 1 && !before.share && (by > 1 || share) && before.n < n && TO.test(between)) {
+        // The first of "5 to 10 million" is five million, and of "10-15%" ten per cent.
+        const first = out.pop()!;
+        out.push({ said: read.slice(before.at, end), is: [`${multiplied(String(before.n), by)}${share}`], gives: [...first.is, ...first.gives, ...(share ? inParts(before.n) : [])] });
+      }
     }
+    last = { ...one, at, end };
+    out.push({ said: shown(read, at, end, inEnglish), is: one.is.map((is) => is.slice(0, MOST)), gives: one.gives, ...((g.d1 || /^\p{Nd}+$/u.test(read.slice(at, end))) && { plain: true }) });
   }
   return out;
 }

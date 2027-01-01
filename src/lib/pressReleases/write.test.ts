@@ -8,7 +8,8 @@ import { releaseFromAnswer, releasePrompt, writeRelease, type ReleaseMaterial } 
 
 const NEWS =
   "From Monday our repair van stops in 12 villages with no bike shop. A service costs £35. Ida Marsh, our founder, is behind it. We tell the press on 3 February, from Hexley. Book at https://wrenfold.example/van.";
-const material = (over: Partial<ReleaseMaterial> = {}): ReleaseMaterial => ({ company: "Wrenfold Cycles", language: "en", news: NEWS, background: "", facts: "", about: "", brandVoice: null, skills: "", today: "2027-02-01", stored: null, ...over });
+/** A person wrote the news, unless a test says otherwise (`own`). */
+const material = ({ news = NEWS, ...over }: Partial<ReleaseMaterial> = {}): ReleaseMaterial => ({ company: "Wrenfold Cycles", language: "en", news, own: news, background: "", facts: "", about: "", brandVoice: null, skills: "", today: "2027-02-01", stored: null, ...over });
 const QUOTE = { kind: "quote", text: "People stopped riding because a puncture meant a day out.", person: "Ida Marsh", role: "founder" };
 const ANSWER = {
   headline: "Wrenfold Cycles Sends a Repair Van to 12 Villages",
@@ -80,10 +81,25 @@ describe("somebody it quotes", () => {
     expect(words({ headline: "“We Want Everyone to Ride”, Says Ida Marsh", opening: put, about: put })).toMatchObject({ headline: `“We Want Everyone to Ride”, Says Ida Marsh${GAP}`, opening: put + GAP, about: put + GAP });
     // The company's own words in the news are given, and so is a name in marks.
     expect(says("They call it “the bike shop that comes to you”.", { news: `${NEWS} We call it "the bike shop that comes to you".` })).toBe("They call it “the bike shop that comes to you”.");
-    expect(says("The van is called “Gert”.")).toBe("The van is called “Gert”.");
+    expect(says("The van is called “Gert”.", { news: `${NEWS} The van is called Gert.` })).toBe("The van is called “Gert”.");
     // When Vizzy wrote the news down, nobody is known to have said what it quotes.
     expect(says(put, { news: `${NEWS} ${put}` })).toBe(put);
-    expect(says(put, { news: `${NEWS} ${put}`, passedOn: true })).toBe(put + GAP);
+    expect(says(put, { news: `${NEWS} ${put}`, own: "" })).toBe(put + GAP);
+    // A dash that opens what somebody says comes off, and it is read before that.
+    expect(says("— Jeździmy do was, mówi Ida Marsh.")).toBe(`Jeździmy do was, mówi Ida Marsh.${GAP}`);
+  });
+
+  it("isn't known to have said what an earlier draft put in their mouth", () => {
+    const GAP = " [Check they said this]";
+    const put = "Ida Marsh said “we want everyone to ride again”.";
+    const paragraph = (text: string) => ({ stored: stored({ blocks: [{ kind: "words", id: "w1", text }] }) });
+    // Still marked it isn't settled. With the mark taken off by hand, somebody has checked it.
+    expect([says(put, paragraph(put + GAP)), says(put, paragraph(put))]).toEqual([put + GAP, put]);
+    // A suggested quote is nobody's words, and an agreed one is only theirs who agreed to it.
+    const { words: agreed } = agreedQuote as { words: string };
+    const nobody = { stored: stored({ blocks: [{ ...agreedQuote!, agreed: null } as never] }) };
+    const to = (person: string) => `“${agreed}” said ${person}.`;
+    expect([says(to("Ida Marsh"), { stored: stored() }), says(to("Tom Ashby"), { stored: stored() }), says(to("Ida Marsh"), nobody)]).toEqual([to("Ida Marsh"), to("Tom Ashby") + GAP, to("Ida Marsh") + GAP]);
   });
 });
 
@@ -150,8 +166,22 @@ describe("what nobody gave", () => {
   });
 
   it("may be one Vizzy wrote down from a chat, so somebody checks those too", () => {
-    expect(from({}, { passedOn: true })!.unsure).toEqual(["12", "35"]);
-    expect(from({}, { passedOn: true, facts: "12 villages. £35." })!.unsure).toEqual([]);
+    expect(from({}, { own: "" })!.unsure).toEqual(["12", "35"]);
+    expect(from({}, { own: "", facts: "12 villages. £35." })!.unsure).toEqual([]);
+    // What a person wrote counts, and only what Vizzy adds to it is to be checked.
+    expect(from({ opening: "The van stops in 12 villages on 5 days." }, { news: `${NEWS} Say 5 days.`, own: NEWS })!.unsure).toEqual(["5"]);
+  });
+
+  it("isn't new where the release says it already, and vouches only for itself", () => {
+    const said = (opening: string, over: Partial<ReleaseMaterial>) => from({ headline: "Wrenfold Cycles Sends a Repair Van", opening, blocks: [] }, { own: "", ...over })!.unsure;
+    const of = (opening: string, over: Partial<Release>) => said(opening, { stored: stored({ opening: "It has 3,000 riders, half of them new.", ...over }) });
+    // Somebody has looked: it came off the list, and stays off it.
+    expect(of("The van has 3,000 riders, half of them new.", {})).toEqual([]);
+    expect(of("The van has thousands of riders.", {})).toEqual(["thousands"]);
+    // Nobody has, so it is still on the list, and 50% is no more sure than half is.
+    expect(of("The van has 3,000 riders, 50% of them new.", { unsure: ["3000", "half"] })).toEqual(["50%", "3000", "half"]);
+    // The AI's own line about the company is no more than that.
+    expect(said("It has mended thousands of bikes, 4,000 in all.", { about: "It mends 4,000 bikes." })).toEqual(["thousands"]);
   });
 
   it("stays on the list while nobody has looked, until the news gives it", () => {

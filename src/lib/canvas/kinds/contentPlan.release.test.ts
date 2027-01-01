@@ -148,6 +148,15 @@ describe("a press release changed from the chat", () => {
     expect(db.dump("agent_actions")).toMatchObject([{ action: "content_plan.draft" }]);
   });
 
+  it("is changed once when the same is asked for twice at once, and says what it was both times", async () => {
+    await keep();
+    model.mockImplementation(async () => JSON.stringify({ edits: [RED] }));
+    const both = await Promise.all([change("Say that the van is red."), change("Say that the van is red.")]);
+    const summary = "Changed the headline. Everything else stays word for word. It was approved, so it needs approving again. An admin can approve it on its page. Nothing is published.";
+    expect(both).toMatchObject([{ saved: "rewritten", summary }, { saved: "none", notBuilt: "unchanged", summary }]);
+    expect(stored().agentRevision).toBe(1);
+  });
+
   it("can be changed again and again, where drafting plan after plan can't", async () => {
     await keep();
     __resetRateLimitState();

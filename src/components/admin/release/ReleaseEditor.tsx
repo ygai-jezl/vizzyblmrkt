@@ -205,7 +205,7 @@ export function ReleaseEditor({
   }
   function approvedOrNot(now: Release): void {
     keep(now);
-    // Review, its count and the drafts list were made before this.
+    // Review and the drafts list were made before this.
     router.refresh();
   }
   /** No answer came to a press, so only the server knows what came of it. `approved`: what an admin pressed. */

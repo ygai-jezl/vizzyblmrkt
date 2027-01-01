@@ -1,7 +1,7 @@
 import { getMessage } from "@/lib/i18n/messages";
 import { eachLink } from "./links";
 import { hasWords, type Release } from "./types";
-import { RELEASE_MISSING_WORDS as MISSING, SUGGESTED_QUOTE } from "./words";
+import { RELEASE_GAPS, RELEASE_MISSING_WORDS as MISSING, SUGGESTED_QUOTE } from "./words";
 
 /**
  * How a release reads, from its parts: every copy of it, and the text search, Review and Vizzy read,
@@ -111,12 +111,22 @@ export function markdownOf(parts: readonly ReleasePart[], { suggested, lead = tr
  */
 export const releaseBody = (release: Release): string => (hasWords(release) ? releaseMarkdown(release, { suggested: SUGGESTED_QUOTE }) : "");
 
+/** Words that don't still ask somebody to check whether a person said them. */
+export const isSeenTo = (words: string): boolean => !words.includes(RELEASE_GAPS.said);
+
 /**
- * The words search finds it by. A result shows a few of them with nothing around them, so a quote
- * nobody has agreed to isn't among them at all.
+ * The words search finds it by. A result shows a few of them with nothing around them, so words
+ * nobody is known to have said, in a quote or anywhere else, aren't among them at all.
  */
 export const releaseToFind = (release: Release): string => {
-  const said = { ...release, blocks: release.blocks.filter((b) => b.kind === "words" || b.agreed) };
+  const seen = (words: string) => (isSeenTo(words) ? words : "");
+  const said = {
+    ...release,
+    headline: seen(release.headline),
+    opening: seen(release.opening),
+    about: seen(release.about),
+    blocks: release.blocks.filter((b) => (b.kind === "words" ? isSeenTo(b.text) : b.agreed)),
+  };
   return hasWords(said) ? releaseMarkdown(said) : "";
 };
 

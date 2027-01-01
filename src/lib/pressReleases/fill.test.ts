@@ -9,7 +9,7 @@ import { seedBrand } from "@/lib/newsletter/testing/seed";
 import { usageMeterId } from "@/lib/plans/meter";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { approveRelease, saveRelease } from "@/lib/tenant/workspaceContent";
+import { approveRelease, keepReleaseNews, saveRelease } from "@/lib/tenant/workspaceContent";
 import { ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { stillUnsure } from "./checks";
 import { rememberAbout, savePressContact } from "./details";
@@ -199,6 +199,30 @@ describe("changing one the way somebody asked Vizzy to", () => {
     expect(counted()[1]).toEqual({ press_release: 1 });
   });
 
+  it("is made once when it is asked for twice at once", async () => {
+    await write();
+    const ask = revise;
+    model.mockImplementation(async () => JSON.stringify({ edits: [red] }));
+    expect(await Promise.all([ask(), ask()])).toMatchObject([{ ok: true, wrote: true }, { ok: true, wrote: false }]);
+    expect(piece().release).toMatchObject({ version: 2, headline: red.text });
+    expect(counted()[1]).toEqual({ press_release: 2 });
+  });
+
+  it("doesn't take off an approval an admin gave meanwhile", async () => {
+    await write();
+    const first = piece().release!;
+    await person(first, { place: "Hexley", date: "2027-02-03", blocks: [{ ...quoteIn(first)!, agreed: true }] });
+    for (const ask of [() => revise(), () => write()]) {
+      await approveRelease(admin, at, { version: 2, approved: false }, {}, db);
+      model.mockImplementationOnce(async () => {
+        await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+        return JSON.stringify({ ...ANSWER, edits: [red] });
+      });
+      expect(await ask()).toMatchObject({ ok: false, status: 409, error: "changed", release: { version: 2, approved: { by: "usr_owner" } } });
+      expect(piece()).toMatchObject({ status: "approved", release: { version: 2 } });
+    }
+  });
+
   it("goes by the change first, and keeps the language the release is in", async () => {
     await write();
     db.seed("tenants", "ten_wrenfold", { ...db.raw("tenants", "ten_wrenfold")!, defaultLocale: "de" });
@@ -248,17 +272,48 @@ describe("the numbers in news Vizzy wrote down", () => {
     return done.ok && done.release.unsure;
   };
 
-  it("are somebody's to look at, until they have the AI write from that news themselves", async () => {
-    db.seed(PLANS, "plan_1", { ...stored(), authoredBy: "agent" });
+  /** As Vizzy made it from a chat, with its own words for the news. */
+  const byVizzy = () => db.seed(PLANS, "plan_1", { ...stored(), authoredBy: "agent", graph: releaseGraph({ name: "Repair van", spark: NEWS, byAgent: true }) });
+
+  it("are somebody's to look at until they say they're right, however often it is written again", async () => {
+    byVizzy();
     expect(await unsure({ by: "vizzy" })).toEqual(["12"]);
-    // On the page the news is in front of them, and they press Write.
+    // Pressing Write on the page says nothing about the news.
+    expect(await unsure()).toEqual(["12"]);
+    await person(piece().release!, { unsure: [] });
     expect(await unsure()).toEqual([]);
   });
 
-  it("count as given when a person wrote the news, but not what Vizzy adds to it", async () => {
+  it("are still somebody's to look at once Vizzy has changed something else", async () => {
+    byVizzy();
+    await write({ by: "vizzy" });
+    model.mockResolvedValue(JSON.stringify({ edits: [{ do: "change", part: "B1", text: "The van is green." }] }));
+    const done = await reviseRelease(admin, { workspace: { id: "ws_1" }, plan: stored(), node: piece(), stored: piece().release!, change: "The van is green." }, { db, model, retrieve });
+    expect(done).toMatchObject({ ok: true, release: { version: 2, unsure: ["12"] } });
+  });
+
+  it("count as given once a person has written the news themselves", async () => {
+    byVizzy();
+    expect(await unsure({ by: "vizzy" })).toEqual(["12"]);
+    await keepReleaseNews(admin, at, `${NEWS} Nell Quill drives it.`, 1, db);
+    expect(await unsure()).toEqual([]);
+  });
+
+  it("count as given when a person wrote the news in Create, and what Vizzy adds to it doesn't", async () => {
     expect(await unsure({ by: "vizzy" })).toEqual([]);
-    expect(await unsure({ by: "vizzy", asked: "Lead with the 12 villages." })).toEqual(["12"]);
-    expect(asked()).toContain(`<news>\n${NEWS}\n\nLead with the 12 villages.\n</news>`);
+    model.mockResolvedValue(JSON.stringify({ ...ANSWER, opening: "A van stops in 12 villages on 3 days." }));
+    expect(await unsure({ by: "vizzy", asked: "Say it runs on 3 days." })).toEqual(["3"]);
+    expect(asked()).toContain(`<news>\n${NEWS}\n\nSay it runs on 3 days.\n</news>`);
+  });
+
+  it("have a quote beside them that nobody is known to have said", async () => {
+    const put = 'Ida Marsh said "everyone should ride".';
+    db.seed(PLANS, "plan_1", { ...stored(), scope: { ...stored().scope, spark: put }, graph: releaseGraph({ name: "Repair van", spark: put, byAgent: true }) });
+    model.mockResolvedValue(JSON.stringify({ ...ANSWER, blocks: [{ kind: "words", text: put }] }));
+    const says = async () => { await write(); return piece().release!.blocks; };
+    expect(await says()).toMatchObject([{ text: `${put} [Check they said this]` }]);
+    await keepReleaseNews(admin, at, `${put} She started the van.`, 1, db);
+    expect(await says()).toMatchObject([{ text: put }]);
   });
 });
 

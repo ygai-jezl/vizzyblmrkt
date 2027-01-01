@@ -6,10 +6,9 @@ import { newId } from "@/lib/carousel/edit";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { askForRelease, type AskDeps } from "./ask";
 import { givesDay, isPlaceGiven } from "./given";
-import { holdTo, onOneLine, suggestedQuote } from "./hold";
+import { agreedIn, holdTo, onOneLine, seenTo, suggestedQuote } from "./hold";
 import { dayWords, releaseDraft } from "./text";
 import { RELEASE_LIMITS as L, ReleaseWordsSchema, releaseWordsOf, type Release, type ReleaseWords } from "./types";
-import { RELEASE_GAPS } from "./words";
 import { MOST_QUOTES, numbersToCheck, Said, section, skillsSection, type ReleaseMaterial, type WrittenRelease } from "./write";
 
 /**
@@ -85,10 +84,6 @@ const Edit = z.object({ do: z.enum(["change", "add", "move", "remove"]), part: S
 /** More than a release has parts. */
 const MOST_EDITS = 2 * L.blocks;
 
-/** What a release says that somebody has seen to: no quote still waiting for its person's yes, and nothing still marked for somebody to check. */
-const seenTo = ({ headline, opening, blocks, about }: Release): string =>
-  [headline, opening, ...blocks.map((b) => (b.kind === "words" ? b.text : b.agreed ? b.words : "")), about].filter((words) => !words.includes(RELEASE_GAPS.said)).join("\n");
-
 /** The release with the AI's list put in. Null when it gave no list. */
 export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedRelease | null {
   const read = Answer.safeParse(raw);
@@ -99,9 +94,15 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
   const asked = [m.change, m.news].join("\n");
   const standing = releaseDraft(stored);
   const quoted = stored.blocks.flatMap((b) => (b.kind === "quote" ? [`${b.person}, ${b.role}`] : []));
-  /** Vizzy wrote the change down, so nobody is known to have said what it quotes. */
-  const counted = m.passedOn ? "" : m.news;
-  const hold = holdTo([asked, facts, standing].join("\n"), { people: [asked, facts, stored.about, ...quoted].join("\n"), said: [counted, facts, seenTo(stored)].join("\n") });
+  /** Vizzy wrote the change down, so nobody is known to have said what it quotes, or to have given its numbers. */
+  const told = [m.own, facts].join("\n");
+  const hold = holdTo({
+    company: m.company,
+    given: [asked, facts, standing].join("\n"),
+    people: [asked, facts, stored.about, ...quoted].join("\n"),
+    said: [told, seenTo(stored)].join("\n"),
+    agreed: agreedIn(stored),
+  });
 
   const words = releaseWordsOf(stored);
   const named = new Map(stored.blocks.map((b, i) => [nameOf(i), b.id]));
@@ -127,8 +128,8 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
     const { do: what, part, after, kind } = edit.data;
     if (what === "add") {
       if (words.blocks.length - gone.size >= L.blocks) continue;
-      const told = kind === "words" ? hold.told(edit.data.text, L.words) : "";
-      const block = kind === "quote" && quotes < MOST_QUOTES ? suggestedQuote(hold, edit.data) : told ? { kind: "words" as const, id: newId(), text: told } : null;
+      const text = kind === "words" ? hold.told(edit.data.text, L.words) : "";
+      const block = kind === "quote" && quotes < MOST_QUOTES ? suggestedQuote(hold, edit.data) : text ? { kind: "words" as const, id: newId(), text } : null;
       if (!block) continue;
       if (block.kind === "quote") quotes += 1;
       put(block, after);
@@ -169,7 +170,7 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
   if (!after.success) return null;
   return {
     words: after.data,
-    unsure: numbersToCheck(after.data, { language: stored.language, given: [counted, facts, standing].join("\n"), known: [counted, facts].join("\n"), before: stored.unsure }),
+    unsure: numbersToCheck(after.data, { language: stored.language, given: told, stands: standing, before: stored.unsure }),
     stays,
   };
 }

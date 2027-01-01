@@ -47,11 +47,17 @@ describe("its numbers", () => {
   it("count in a currency's own letters, and said without a figure", () => {
     expect(own("It costs R350, or EUR1.2m, CHF900 and Rs500.")).toEqual(["350", "1200000", "900", "500"]);
     expect(own("Hundreds of riders came, dozens of villages asked, and sales doubled.", "A van.")).toEqual(["hundreds", "dozens", "double"]);
-    expect(own("Hundreds of riders came and sales doubled.", "We had 340 riders, twice as many as last year.")).toEqual([]);
+    expect(own("Hundreds of riders came and sales doubled.", "Hundreds of riders came, twice as many as last year.")).toEqual([]);
+    // A year, a price or a postcode is no reason to say how many there were.
+    expect(own("Thousands of riders and dozens of villages.", "Founded in 2017, in NE46. A service costs £45.")).toEqual(["thousands", "dozens"]);
+    expect(own("Half of riders are new, from 10% to 15% last year. It opens at 5pm.", "50% of riders are new, from 10-15% last year. It opens at 17:00.")).toEqual([]);
   });
 
   it("aren't its own day and year, an address or a name, and a number like one of those is", () => {
     expect(own("It starts on 3 February 2027. See https://wrenfold.example/van/7 or [the plan](https://wrenfold.example/24). A B2B service.", "")).toEqual([]);
+    // Its year is only ever a year.
+    expect(own("The plan for 2027, from 1/3/2027.", "On 1/3.")).toEqual([]);
+    for (const words of ["A £2,027 grant.", "2,027 riders came.", "It raised $2027.", "It weighs 2027kg."]) expect(own(words, ""), words).toEqual(["2027"]);
     // It goes out on the 3rd, and nobody said 3 vans.
     expect(own("It has 3 vans from 3 February.", "")).toEqual(["3"]);
     expect(own("It has 3 vans.", "", { date: "" })).toEqual(["3"]);
@@ -67,6 +73,14 @@ describe("its numbers", () => {
     ]);
     const inWords = { opening: "It has mended Nine Hundred bikes for hundreds of riders.", unsure: ["900", "hundreds"] };
     expect(look(inWords)).toEqual(["Nine Hundred", "hundreds"].map((said) => `Check “${said}”. The AI wrote it, and YouGrow can't tell where it came from.`));
+  });
+});
+
+describe("what a release says already", () => {
+  it("isn't new, and isn't a reason to say it another way", () => {
+    const now = (words: string, stands: string) => numbersNotGiven(wrenfold({ ...text(words), opening: "", about: "" }), "", stands);
+    expect(now("3,000 riders and 3000 miles", "It has 3,000 riders.")).toEqual([]);
+    expect(now("Half of its riders, and 50% of its vans.", "50% of its riders.")).toEqual(["half"]);
   });
 });
 

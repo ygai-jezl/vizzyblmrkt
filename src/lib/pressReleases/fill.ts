@@ -21,7 +21,7 @@ import { brandToday, releaseBrand } from "./brand";
 import { changeRelease } from "./change";
 import { pressAbout } from "./details";
 import { isKept } from "./edit";
-import { isRelease, newsOf } from "./kind";
+import { isRelease, newsOf, ownNews } from "./kind";
 import { releaseDraft } from "./text";
 import type { Release } from "./types";
 import { RELEASE_PROMPT_ID, writeRelease } from "./write";
@@ -36,8 +36,8 @@ import { RELEASE_PROMPT_ID, writeRelease } from "./write";
 
 type Refused = { ok: false; status: number; error: string; /** Somebody else's, saved meanwhile. */ release?: Release };
 export type ReleaseFilled = { ok: true; node: ContentNode; plan: ContentPlan; release: Release } | Refused;
-/** `stays`: some of what was asked is about words that only change on the release's own page. */
-export type ReleaseRevised = { ok: true; plan: ContentPlan; was: Release; release: Release; stays: boolean } | Refused;
+/** `wrote`: false when nothing was saved, as the release says all of it already. `stays`: some of what was asked is about words that only change on the release's own page. */
+export type ReleaseRevised = { ok: true; plan: ContentPlan; was: Release; release: Release; wrote: boolean; stays: boolean } | Refused;
 
 export interface FillReleaseDeps extends Pick<FillDeps, "db" | "quick" | "deadlineMs" | "by" | "skills"> {
   /** What somebody asked Vizzy for beside the news, for a release with nothing written yet. */
@@ -108,16 +108,16 @@ export async function fillRelease(ctx: TenantContext, where: Where, deps: FillRe
   const no = await whyNot(ctx, node, db);
   if (no) return no;
   const stored = node.release ?? null;
+  // What Vizzy was asked for is in Vizzy's words, so it is no news a person wrote.
   const news = [newsOf(plan, node), deps.asked].filter(Boolean).join("\n\n");
   const [about, { brand, ideas, knowledge, skills, proof, counted, ms, material }] = await Promise.all([stored?.about || pressAbout(ctx, db), gather(ctx, where, news, deps)]);
-  const passedOn = deps.by === "vizzy" && (plan.authoredBy === "agent" || Boolean(deps.asked));
-  const written = await writeRelease({ ...material, ...brand, news, passedOn, about, stored }, { usage: counted.usage, timeoutMs: timeFor(deps), ...(deps.model ? { generate: deps.model } : {}) });
+  const written = await writeRelease({ ...material, ...brand, news, own: ownNews(plan, node), about, stored }, { usage: counted.usage, timeoutMs: timeFor(deps), ...(deps.model ? { generate: deps.model } : {}) });
   if (!written) return { ok: false, status: 502, error: "generation_failed" };
 
   const made = (await learnedFor(ctx, "press_release_write", { promptId: RELEASE_PROMPT_ID, ...(deps.by ? { by: deps.by } : {}) }, { db })).stamp;
   const warnings: PostGap[] = ideas ? [] : ["ideas_unread"];
-  const drafted = { news: newsOf(plan, node), made, warnings, skills: await skillsOnPiece(ctx, node, skills && { skills, ms: ms(), tokens: counted.tokens() }, { db }) };
-  const saved = await saveRelease(ctx, { workspaceId: workspace.id, planId: plan.id }, written.words, stored?.version ?? 0, brand, { unsure: written.unsure, drafted }, db);
+  const drafted = { news: newsOf(plan, node), newsBy: node.newsBy, made, warnings, skills: await skillsOnPiece(ctx, node, skills && { skills, ms: ms(), tokens: counted.tokens() }, { db }) };
+  const saved = await saveRelease(ctx, { workspaceId: workspace.id, planId: plan.id }, written.words, stored?.version ?? 0, brand, { unsure: written.unsure, approved: stored?.approved ?? null, drafted }, db);
   if (!saved.ok) return notSaved(saved);
 
   const { release } = saved;
@@ -157,12 +157,14 @@ export async function reviseRelease(ctx: TenantContext, where: Where & { stored:
   if (no) return no;
   const news = newsOf(plan, node);
   const { brand, counted, material } = await gather(ctx, where, `${change}\n\n${news}`, deps);
-  const changed = await changeRelease({ ...material, company: brand.company, news, passedOn: plan.authoredBy === "agent", stored, change }, { usage: counted.usage, timeoutMs: timeFor(deps), ...(deps.model ? { generate: deps.model } : {}) });
+  const changed = await changeRelease({ ...material, company: brand.company, news, own: ownNews(plan, node), stored, change }, { usage: counted.usage, timeoutMs: timeFor(deps), ...(deps.model ? { generate: deps.model } : {}) });
   if (!changed) return { ok: false, status: 502, error: "generation_failed" };
   const { words, unsure, stays } = changed;
-  if (isKept(words, stored)) return { ok: true, plan, was: stored, release: stored, stays };
-  const saved = await saveRelease(ctx, { workspaceId: workspace.id, planId: plan.id }, words, stored.version, { ...brand, language: stored.language }, { unsure }, db);
+  if (isKept(words, stored)) return { ok: true, plan, was: stored, release: stored, wrote: false, stays };
+  const saved = await saveRelease(ctx, { workspaceId: workspace.id, planId: plan.id }, words, stored.version, { ...brand, language: stored.language }, { unsure, approved: stored.approved }, db);
   if (!saved.ok) return notSaved(saved);
-  await countAction(ctx, "press_release", 1, { db });
-  return { ok: true, plan: saved.plan, was: stored, release: saved.release, stays };
+  // The same change asked for twice at once is made once.
+  const wrote = saved.plan !== saved.before;
+  if (wrote) await countAction(ctx, "press_release", 1, { db });
+  return { ok: true, plan: saved.plan, was: stored, release: saved.release, wrote, stays };
 }

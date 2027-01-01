@@ -76,8 +76,8 @@ describe("saving a press release", () => {
   });
 
   it("stays in the language it was started in, and goes by the brand's name as it is now", async () => {
-    await saveRelease(member, at, words, 0, { company: "Wrenfold Cycles", language: "de" }, { unsure: [] }, db);
-    const renamed = await saveRelease(member, at, { ...words, place: "Ashby" }, 1, { company: "Wrenfold", language: "en" }, { unsure: [] }, db);
+    await saveRelease(member, at, words, 0, { company: "Wrenfold Cycles", language: "de" }, { unsure: [], approved: null }, db);
+    const renamed = await saveRelease(member, at, { ...words, place: "Ashby" }, 1, { company: "Wrenfold", language: "en" }, { unsure: [], approved: null }, db);
     expect(renamed).toMatchObject({ ok: true, release: { language: "de", company: "Wrenfold" } });
     expect(piece().body).toContain("## Über Wrenfold");
   });
@@ -111,6 +111,19 @@ describe("saving a press release", () => {
     expect(db.raw(PATH, "plan_1")).toMatchObject({ name: "Van", graph: raw.graph });
   });
 
+  it("is never written over either when there are parts it can't read and no words yet", async () => {
+    await save({ ...words, headline: "", opening: "", blocks: [] }, 0);
+    const raw = structuredClone(db.raw(PATH, "plan_1")) as { graph: { nodes: [{ body: string; release: { blocks: object[] } }] } };
+    raw.graph.nodes[0].release.blocks.push({ kind: "picture", id: "p1" });
+    db.seed(PATH, "plan_1", raw as never);
+    expect([raw.graph.nodes[0].body, piece().release]).toEqual(["", undefined]);
+    expect(await save(words, 0)).toEqual({ ok: false, error: "unreadable" });
+    expect(await keepReleaseNews(member, at, "Other news.", 0, db)).toEqual({ ok: false, error: "unreadable" });
+    expect(await updateContentPlanNode(admin, "ws_1", "plan_1", "hub_release", { brief: "Other news.", made: { unstamped: "person_wrote" } }, db)).toBeNull();
+    expect(await setNotForPiece(admin, { ...at, nodeId: "hub_release" }, "bs_1", db)).toBe(false);
+    expect(db.raw(PATH, "plan_1")).toEqual(raw);
+  });
+
   it("finds nothing in another brand", async () => {
     await save(words, 0);
     const before = structuredClone(db.raw(PATH, "plan_1"));
@@ -124,7 +137,7 @@ describe("saving a press release", () => {
 describe("a release an AI wrote whole", () => {
   const made = { made: "m1.press_release_write.0.n", kind: "press_release_write", scope: "press_release_write", v: 0, arm: "none", items: [], prompt: null, tokens: { rules: 0, examples: 0 }, at: T } as const;
   const skills = PieceSkillsSchema.parse({ used: [{ skillId: "bs_1", version: 1, name: "House style" }], from: "x" });
-  const byAi = (said: ReleaseWords, base: number, over: object = {}, language = "en") => saveRelease(member, at, said, base, { ...brand, language }, { unsure: [], drafted: { news: "The van stops in Hexley.", made: { ...made, items: [] }, skills, warnings: [], ...over } }, db);
+  const byAi = (said: ReleaseWords, base: number, over: object = {}, language = "en") => saveRelease(member, at, said, base, { ...brand, language }, { unsure: [], approved: null, drafted: { news: "The van stops in Hexley.", newsBy: undefined, made: { ...made, items: [] }, skills, warnings: [], ...over } }, db);
   beforeEach(() => vi.stubEnv("LOOPS_ENABLED", "true"));
   afterEach(() => vi.unstubAllEnvs());
 
@@ -147,6 +160,11 @@ describe("a release an AI wrote whole", () => {
     // Somebody's own change to the words is no news.
     await save({ ...words, headline: "Shorter" }, 1);
     expect(news()).toEqual(["Ida's news.", "Ida's news."]);
+    // With Vizzy's news back, it is still Vizzy's.
+    await byAi(words, 2, { news: "Vizzy's news.", newsBy: "agent" });
+    expect([...news(), piece().newsBy]).toEqual(["Vizzy's news.", "Vizzy's news.", "agent"]);
+    await byAi({ ...words, headline: "Anew" }, 3, { news: "Ida's news." });
+    expect(piece()).not.toHaveProperty("newsBy");
   });
 
   it("is in the brand's language as it is now, and keeps what somebody said isn't for it", async () => {
@@ -154,6 +172,28 @@ describe("a release an AI wrote whole", () => {
     db.seed(PATH, "plan_1", planOf({ graph: { nodes: [{ ...piece(), skills: { not: ["bs_2"] } }], edges: [] } }));
     await byAi(words, 1, {}, "de");
     expect(piece()).toMatchObject({ release: { version: 2, language: "de" }, skills: { used: [{ skillId: "bs_1" }], not: ["bs_2"] } });
+  });
+});
+
+describe("an approval an admin gives while an AI writes", () => {
+  const byAi = (headline: string, approved: Release["approved"]) => saveRelease(member, at, { ...words, headline }, 1, brand, { unsure: [], approved }, db);
+  it("stands, and the AI's words aren't kept", async () => {
+    await save(words, 0);
+    await approveRelease(admin, at, { version: 1, approved: true }, clock("2027-02-02"), db);
+    const before = structuredClone(db.raw(PATH, "plan_1"));
+    expect(await byAi("The AI's", null)).toMatchObject({ ok: false, error: "changed", release: { version: 1, approved: { by: "usr_owner" } } });
+    // Taken back and given again meanwhile, it is a new one.
+    expect(await byAi("The AI's", { by: "usr_owner", at: "2027-02-01T09:00:00.000Z" })).toMatchObject({ ok: false, error: "changed" });
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
+  });
+
+  it("goes when it was there before the AI began, as with any change", async () => {
+    await save(words, 0);
+    await approveRelease(admin, at, { version: 1, approved: true }, {}, db);
+    expect(await byAi("The AI's", piece().release!.approved)).toMatchObject({ ok: true, release: { version: 2, headline: "The AI's", approved: null } });
+    await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+    await approveRelease(admin, at, { version: 2, approved: false }, {}, db);
+    expect(await saveRelease(member, at, words, 2, brand, { unsure: [], approved: { by: "usr_owner", at: T } }, db)).toMatchObject({ ok: true });
   });
 });
 
@@ -192,6 +232,19 @@ describe("what a release is about", () => {
     await save(words, 0);
     expect(await keep("Other news.", 0)).toMatchObject({ ok: false, error: "changed", release: { version: 1 } });
     expect(plan().scope.spark).toBe(NEWS);
+  });
+
+  it("is Vizzy's for as long as nobody writes it, and no longer", async () => {
+    const made = await createContentPlan(admin, "ws_1", planOf({ graph: undefined, scope: { spark: "The van stops in Hexley." }, authoredBy: "agent" }), db);
+    db.seed(PATH, "plan_1", { ...made, id: "plan_1" } as never);
+    expect(piece().newsBy).toBe("agent");
+    // Pressing Write with nothing changed makes it nobody's own words.
+    await keep("The van stops in Hexley.", 0);
+    expect(piece().newsBy).toBe("agent");
+    await keep("The van stops in Hexley and Ashby.", 0);
+    expect(piece()).not.toHaveProperty("newsBy");
+    // A person's own in Create, and in a canvas save, can't be made Vizzy's.
+    expect((await createContentPlan(admin, "ws_1", planOf({ graph: undefined, scope: { spark: "The van stops in Hexley." } }), db)).graph.nodes[0]).not.toHaveProperty("newsBy");
   });
 
   it("finds nothing in another brand, or in a workflow that isn't a release", async () => {
@@ -234,7 +287,7 @@ describe("a quote's tick", () => {
 
   it("is never Vizzy's or the AI's to give, and they can't keep one on other words", async () => {
     const asVizzy = (said: ReleaseWords, base: number) => saveRelease(vizzy, at, said, base, brand, { byPerson: true }, db);
-    const asWriter = (said: ReleaseWords, base: number) => saveRelease(member, at, said, base, brand, { unsure: [] }, db);
+    const asWriter = (said: ReleaseWords, base: number) => saveRelease(member, at, said, base, brand, { unsure: [], approved: null }, db);
     for (const writes of [asVizzy, asWriter]) {
       db.seed(PATH, "plan_1", planOf());
       await writes(words, 0);
@@ -253,7 +306,7 @@ describe("a quote's tick", () => {
 
 describe("a number nobody gave", () => {
   const unsure = () => piece().release!.unsure;
-  const byAi = (said: ReleaseWords, base: number, numbers: string[]) => saveRelease(member, at, said, base, brand, { unsure: numbers }, db);
+  const byAi = (said: ReleaseWords, base: number, numbers: string[]) => saveRelease(member, at, said, base, brand, { unsure: numbers, approved: null }, db);
 
   it("is on the list until somebody says it's right", async () => {
     await byAi(words, 0, ["12", "35"]);

@@ -546,7 +546,7 @@ describe("a press whose answer never came", () => {
     expect(text()).toContain(W.noAnswer);
     await pressKey(W.lookAgain);
     expect([text().includes(W.notYet), keyboardOn()]).toEqual([true, W.lookAgain]);
-    await saveRelease(member, at, { ...releaseWordsOf(wrenfold()), headline: "The AI's" }, 1, { company: "Wrenfold Cycles", language: "en" }, { unsure: [] }, db);
+    await saveRelease(member, at, { ...releaseWordsOf(wrenfold()), headline: "The AI's" }, 1, { company: "Wrenfold Cycles", language: "en" }, { unsure: [], approved: null }, db);
     await pressKey(W.lookAgain);
     expect([said(W.headline), text().includes(W.newest), keyboardOn()]).toEqual(["The AI's", true, "Press release"]);
   });
@@ -696,7 +696,9 @@ describe("two people at once", () => {
 describe("a change Vizzy made in the chat beside the page", () => {
   /** Vizzy's save, and the page asked for again, as the chat does once its card comes. */
   const byVizzy = async (headline: string) => {
-    await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(stored().release!), headline }, stored().release!.version, { company: "Wrenfold Cycles", language: "en" }, { unsure: ["12"] }, db);
+    const { version, approved } = stored().release!;
+    const saved = await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(stored().release!), headline }, version, { company: "Wrenfold Cycles", language: "en" }, { unsure: ["12"], approved }, db);
+    expect(saved).toMatchObject({ ok: true });
     await open();
   };
   beforeEach(async () => {

@@ -394,7 +394,7 @@ export async function createContentPlan(
   const id = opts.id ?? randomUUID();
   const now = new Date().toISOString();
   // A press release has its one piece from the start, whoever makes it: from then on only its own saves change that piece.
-  const graph = isReleasePlan(input) ? releaseGraph({ name: input.name, spark: input.scope.spark ?? "" }) : input.graph;
+  const graph = isReleasePlan(input) ? releaseGraph({ name: input.name, spark: input.scope.spark ?? "", byAgent: input.authoredBy === "agent" }) : input.graph;
   const plan = ContentPlanSchema.parse({
     ...input,
     // A new plan's nodes have made nothing yet: only updateContentPlanNode stamps a node. The plan
@@ -886,7 +886,7 @@ export async function updateContentPlanNode(
     if (plan.tenantId !== ctx.tenantId || plan.workspaceId !== workspaceId) return null;
     const idx = plan.graph.nodes.findIndex((n) => n.id === nodeId);
     if (idx < 0) return null;
-    if (isUnreadableRelease(plan)) return null;
+    if (isUnreadableRelease(plan, snap.data())) return null;
     const stored = plan.graph.nodes[idx]!;
     const { made, ...patch } = write;
     // A press release's words and approval are saveRelease's and approveRelease's alone.
@@ -967,7 +967,7 @@ export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: s
     const parsed = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
     if (!parsed?.success || parsed.data.tenantId !== ctx.tenantId || parsed.data.workspaceId !== piece.workspaceId) return false;
     const nodes = parsed.data.graph.nodes;
-    if (!nodes.some((n) => n.id === piece.nodeId) || isUnreadableRelease(parsed.data)) return false;
+    if (!nodes.some((n) => n.id === piece.nodeId) || isUnreadableRelease(parsed.data, snap.data())) return false;
     tx.update(ref, { "graph.nodes": nodes.map((n) => (n.id !== piece.nodeId ? n : piece.part ? { ...n, carouselSkills: { ...CarouselSkillsSchema.parse(n.carouselSkills ?? {}), ...withNotForPiece(n.carouselSkills, skillId) } } : { ...n, skills: withNotForPiece(n.skills, skillId) })), updatedAt: new Date().toISOString() });
     return true;
   });
@@ -1073,15 +1073,19 @@ export type ReleaseApproved = ReleaseKept | ReleaseRefused | ReleaseChanged | { 
 /** What goes on the piece when an AI wrote the whole release: what made its words, the skills they followed (null leaves the line there as it is), what it was written without, and the news it was written from, which somebody else may have changed meanwhile. */
 export interface ReleaseDrafted {
   news: string;
+  newsBy: ContentNode["newsBy"];
   made: Made;
   skills: PieceSkills | null;
   warnings: string[];
 }
-/** Who is saving one: somebody on its page, or an AI that wrote in it, with the numbers nobody gave it (numbersNotGiven). */
-export type ReleaseBy = { byPerson: true } | { byPerson?: false; unsure: readonly string[]; drafted?: ReleaseDrafted };
+/** Who is saving one: somebody on its page, or an AI that wrote in it, with the numbers nobody gave it (numbersNotGiven) and the approval it had when the AI read it. */
+export type ReleaseBy = { byPerson: true } | { byPerson?: false; unsure: readonly string[]; approved: Release["approved"]; drafted?: ReleaseDrafted };
 
-/** A press release whose words are there, and whose parts this copy of the app can't read: a write to its piece would lose them. */
-const isUnreadableRelease = (plan: ContentPlan): boolean => plan.graph.nodes.some((n) => isRelease(plan, n) && Boolean(n.body) && !n.release);
+/** A press release whose words or parts are there, and whose parts this copy of the app can't read: a write to its piece would lose them. `stored` is the plan as the database has it. */
+function isUnreadableRelease(plan: ContentPlan, stored: unknown): boolean {
+  const raw = (stored as { graph: { nodes: Array<{ id: string; release?: unknown }> } }).graph.nodes;
+  return plan.graph.nodes.some((n) => isRelease(plan, n) && !n.release && Boolean(n.body || raw.find(({ id }) => id === n.id)?.release));
+}
 
 /** One write to a press release's workflow, in a transaction as every write to a piece is: `act` gets it once it is found, theirs and readable. */
 async function onRelease<T>(ctx: TenantContext, at: ReleasePlace, act: (before: ContentPlan, node: ContentNode, write: (fields: Record<string, unknown>) => void) => T, db?: FirestoreLike): Promise<T | ReleaseRefused> {
@@ -1095,7 +1099,7 @@ async function onRelease<T>(ctx: TenantContext, at: ReleasePlace, act: (before: 
     if (!isReleasePlan(before)) return { ok: false, error: "not_a_release" };
     const node = before.graph.nodes.find((n) => isRelease(before, n));
     if (!node) return { ok: false, error: "not_found" };
-    if (isUnreadableRelease(before)) return { ok: false, error: "unreadable" };
+    if (isUnreadableRelease(before, snap.data())) return { ok: false, error: "unreadable" };
     return act(before, node, (fields) => tx.update(ref, fields));
   });
 }
@@ -1136,6 +1140,12 @@ async function changeRelease<No extends { ok: false }>(
 
 /** The start of the news, for everything else that reads briefs. The workflow's angle has all of it (newsOf). */
 const briefOf = (news: string): string => news.slice(0, 2000);
+/** The piece with who put its news down, and no note of it when a person did. */
+function withNewsBy(node: ContentNode, newsBy: ContentNode["newsBy"]): ContentNode {
+  const { newsBy: _was, ...rest } = node;
+  void _was;
+  return newsBy ? { ...rest, newsBy } : rest;
+}
 
 /**
  * Keeps what somebody says a release is about, before anything is written from it, so their words
@@ -1149,7 +1159,7 @@ export async function keepReleaseNews(ctx: TenantContext, at: ReleasePlace, news
     (before, node, write) => {
       if (node.release && node.release.version !== base) return { ok: false, error: "changed", release: node.release };
       if (newsOf(before, node) === news) return { ok: true, plan: before, node };
-      const piece = { ...node, brief: briefOf(news) };
+      const piece = withNewsBy({ ...node, brief: briefOf(news) }, undefined);
       const plan = { ...before, scope: { ...before.scope, spark: news }, graph: { ...before.graph, nodes: before.graph.nodes.map((n) => (n === node ? piece : n)) }, updatedAt: new Date().toISOString() };
       write({ "scope.spark": news, "graph.nodes": plan.graph.nodes, updatedAt: plan.updatedAt });
       return { ok: true, plan, node: piece };
@@ -1167,7 +1177,8 @@ export async function keepReleaseNews(ctx: TenantContext, at: ReleasePlace, news
  * one (`byPerson`), and the server notes who and when. It stays while the words, the person and what
  * they do stay: the AI and Vizzy can keep one, and never make one. A number nobody gave is the other way round: an
  * AI's save lists it (`unsure`), and only a person can say it is right, or take that back. One an AI wrote whole
- * (`drafted`) says on its piece what made its words, as every piece does.
+ * (`drafted`) says on its piece what made its words, as every piece does. When an admin approved the words
+ * while an AI was writing over them, theirs stay, as they would if somebody had changed one.
  */
 export async function saveRelease(
   ctx: TenantContext,
@@ -1205,12 +1216,12 @@ export async function saveRelease(
         const same = (but: Partial<Release>) => JSON.stringify({ ...release, version: stored.version, approved: stored.approved, ...but }) === JSON.stringify(stored);
         // Nothing was changed, or this save got in before and only its answer was lost.
         if (same({ company: stored.company })) return "same";
-        if (stored.version !== base) return { ok: false, error: "changed", release: stored };
+        if (stored.version !== base || (!opts.byPerson && stored.approved && stored.approved.at !== opts.approved?.at)) return { ok: false, error: "changed", release: stored };
         // Saying that a number is right changes no word, so what an admin approved still stands.
         if (same({ unsure: stored.unsure })) release.approved = stored.approved;
       }
       const piece = drafted && {
-        ...withoutStamps(node),
+        ...withNewsBy(withoutStamps(node), drafted.newsBy),
         ...nodeStampsAfter(node, drafted.made, { body: true, image: false }),
         warnings: drafted.warnings,
         // A "Not for this" pressed while it was being written stays.

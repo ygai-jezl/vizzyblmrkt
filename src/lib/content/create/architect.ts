@@ -19,7 +19,6 @@ import type {
 } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { OWN_POST } from "./ownPost";
-import { PRESS_RELEASE, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
 
 /**
  * The Architect — stage 1 of the Create pillar. One Gemini call turns the intake +
@@ -362,15 +361,6 @@ export function architectPost(input: PostArchitectInput): ArchitectGraph {
   const topics = input.topicLabels.length ? ` Topics: ${input.topicLabels.join(", ")}.` : "";
   const brief = input.spark.trim() ? "" : `One LinkedIn post about “${input.name.trim()}”.${topics}`;
   return { nodes: [emptyNode("hub", "linkedin", OWN_POST, "full-post", brief, { x: 0, y: 0 }, template?.id ?? null, null)], edges: [] };
-}
-
-// ── One press release ───────────────────────────────────────────────────────
-// A press release (PRESS_RELEASES_ENABLED) is a single piece too, written on a page of its own. Its
-// brief is the news as somebody put it in Create, or the workflow's name when they gave no angle:
-// the page shows it and asks for the rest before anything is written. No template fits one.
-
-export function architectRelease({ name, spark }: { name: string; spark: string }): ArchitectGraph {
-  return { nodes: [emptyNode("hub", PRESS_RELEASE_CHANNEL, PRESS_RELEASE, "full-post", spark.trim() || name.trim(), { x: 0, y: 0 }, null, null)], edges: [] };
 }
 
 // ── eBook architect ─────────────────────────────────────────────────────────

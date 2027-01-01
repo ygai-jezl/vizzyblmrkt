@@ -4,7 +4,7 @@ import { EbookDocSchema } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { listTemplates } from "@/lib/tenant/workspaceContent";
 import { activeBrandVoiceText } from "./activeBrandVoice";
-import { architectEbookPlan, architectPlan, architectPost, architectRelease, architectSequence } from "./architect";
+import { architectEbookPlan, architectPlan, architectPost, architectSequence } from "./architect";
 import { isEbookEnabled } from "./ebook";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import { contentMatrixLabel } from "@/lib/content/contentMatrix";
@@ -12,7 +12,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import type { Made } from "@/lib/types/loopStamp";
-import { PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { PRESS_RELEASE_CHANNEL, releaseGraph } from "@/lib/pressReleases/kind";
 
 /**
  * The Architect: a plan's graph skeleton (one grounded Gemini call). Shared by the
@@ -41,7 +41,7 @@ export async function runArchitect(
   }
 
   // So is one press release (PRESS_RELEASES_ENABLED).
-  if (hubChannel === PRESS_RELEASE_CHANNEL) return { ok: true, graph: architectRelease({ name: plan.name, spark: plan.scope.spark }) };
+  if (hubChannel === PRESS_RELEASE_CHANNEL) return { ok: true, graph: releaseGraph({ name: plan.name, spark: plan.scope.spark }) };
 
   // Ground the architect: query = spark + topics; scoped → pre-filter by first topic.
   const scopedTopic = plan.knowledge.groundingScope === "scoped" ? plan.scope.topics[0] : undefined;

@@ -10,7 +10,6 @@ import { cameFromOf } from "@/lib/content/blog/cameFrom";
 import { isCitableBlogPlan } from "@/lib/content/blog/hubActions";
 import { buildPlanPage } from "@/lib/content/blog/pageRow";
 import { examplePieceOf } from "@/lib/content/create/approvedExamples";
-import { architectRelease } from "@/lib/content/create/architect";
 import { isOwnPost, isPostPlan } from "@/lib/content/create/ownPost";
 import { carouselOf } from "@/lib/carousel/types";
 import { programmeOverview } from "@/lib/content/programmeOverview";
@@ -23,7 +22,8 @@ import { planListedFor, planReviewId } from "@/lib/review/ids";
 import { agentContentPlanItem, contentHubItem } from "@/lib/review/summary";
 import { contentPlanSources } from "@/lib/search/feeders";
 import { ScheduledPostChannel } from "@/lib/types/scheduledPost";
-import { PRESS_RELEASE_CHANNEL, isRelease, isReleasePlan } from "./kind";
+import { PRESS_RELEASE_CHANNEL, isRelease, isReleasePlan, releaseGraph } from "./kind";
+import { wrenfold } from "./testing/wrenfold";
 
 /**
  * A press release takes the hub's place in its workflow, so every place that looks for a newsletter,
@@ -36,7 +36,7 @@ const T = "2027-02-01T09:00:00.000Z";
 const BODY = "# A Repair Van for Villages With No Bike Shop\n\nFrom Monday, a repair van stops in 12 villages.";
 
 const planOf = (over: Partial<ContentPlan> = {}, hub: Partial<ContentNode> = {}): ContentPlan => {
-  const graph = architectRelease({ name: "Repair van", spark: "A repair van for villages with no bike shop." });
+  const graph = releaseGraph({ name: "Repair van", spark: "A repair van for villages with no bike shop." });
   graph.nodes[0] = { ...graph.nodes[0]!, id: "hub_1", body: BODY, status: "generated", ...hub };
   return ContentPlanSchema.parse({
     id: "plan_1",
@@ -86,6 +86,10 @@ describe("a press release", () => {
   it("is found by search as a press release, never as the newsletter whose place it takes", () => {
     expect(contentPlanSources(planOf())).toEqual([{ kind: "press_release", ref: "plan_1", title: "Repair van", body: BODY, format: "markdown", url: "/admin/workspace/ws_1/create/plan_1" }]);
     expect(contentPlanSources(planOf({}, { body: "" }))).toEqual([]);
+    // Once it has a headline, that is what it's called.
+    const release = wrenfold({ headline: " A repair van for villages with no bike shop " });
+    expect(contentPlanSources(planOf({}, { release })).map((s) => s.title)).toEqual(["A repair van for villages with no bike shop"]);
+    expect(contentPlanSources(planOf({}, { release: { ...release, headline: " " } })).map((s) => s.title)).toEqual(["Repair van"]);
   });
 
   it("is never offered as a newsletter to send, or counted as an issue", () => {
@@ -129,10 +133,10 @@ describe("a press release", () => {
 
 describe("laying one out", () => {
   it("is one empty piece with nothing around it, and its brief is the news as somebody put it", () => {
-    const { nodes, edges } = architectRelease({ name: " Repair van ", spark: " A repair van for villages. " });
+    const { nodes, edges } = releaseGraph({ name: " Repair van ", spark: " A repair van for villages. " });
     expect(edges).toEqual([]);
     expect(nodes).toHaveLength(1);
-    expect(nodes[0]).toMatchObject({ type: "hub", channel: PRESS_RELEASE_CHANNEL, role: "Press release", status: "empty", body: "", brief: "A repair van for villages.", templateId: null });
-    expect(architectRelease({ name: " Repair van ", spark: "  " }).nodes[0]!.brief).toBe("Repair van");
+    expect(nodes[0]).toMatchObject({ type: "hub", channel: PRESS_RELEASE_CHANNEL, role: "Press release", status: "empty", body: "", brief: "A repair van for villages." });
+    expect(releaseGraph({ name: " Repair van ", spark: "  " }).nodes[0]!.brief).toBe("Repair van");
   });
 });

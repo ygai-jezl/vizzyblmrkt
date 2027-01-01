@@ -29,6 +29,7 @@ import { indexPlanAfterSave, removePlanAfterDelete } from "@/lib/search/writeThr
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { closePlanDraft } from "@/lib/agentRecord/drafts";
 import { keepAppliedCopy } from "@/lib/content/blog/refreshKeep";
+import { isReleasePlan } from "@/lib/pressReleases/kind";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -87,6 +88,9 @@ export async function PUT(req: Request, { params }: RouteParams) {
       { status: 400 },
     );
   }
+  // A press release is written and approved through its own routes (PRESS_RELEASES_ENABLED), where only an
+  // admin can approve: its name may change here, and nothing in it.
+  if (parsed.data.graph && isReleasePlan(plan)) return NextResponse.json({ error: "press_release" }, { status: 409 });
   // The address is only taken with its switch on; off, a save is exactly as before.
   const { hubUrl, ...rest } = parsed.data;
   const address = hubUrl !== undefined && isBrandMapPagesEnabled() ? (hubUrl?.trim() || null) : undefined;

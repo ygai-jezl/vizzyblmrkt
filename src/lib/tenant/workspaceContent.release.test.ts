@@ -1,0 +1,226 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { releaseGraph } from "@/lib/pressReleases/kind";
+import { wrenfold } from "@/lib/pressReleases/testing/wrenfold";
+import { releaseWordsOf, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
+import { ContentGraphSchema, ContentPlanSchema } from "@/lib/types/contentPlan";
+import { approveRelease, createContentPlan, saveRelease, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
+import { FakeFirestore } from "./testing/fakeFirestore";
+import type { TenantContext } from "./types";
+
+/** A press release's versions, its quotes' ticks and its approval. Wrenfold Cycles and its people are made up. */
+
+const PATH = "workspaces/ws_1/content_plans";
+const T = "2027-02-01T09:00:00.000Z";
+const admin: TenantContext = { tenantId: "ten_wrenfold", region: "us", source: "idtoken", userId: "usr_owner", role: "admin" };
+const member: TenantContext = { ...admin, userId: "usr_member", role: "member" };
+const vizzy: TenantContext = { ...admin, source: "agent" };
+const at = { workspaceId: "ws_1", planId: "plan_1" };
+const brand = { company: "Wrenfold Cycles", language: "en" };
+const clock = (day: string) => ({ now: () => new Date(`${day}T09:00:00.000Z`) });
+
+const words = releaseWordsOf(wrenfold());
+const withQuote = (over: Partial<Extract<ReleaseWords["blocks"][number], { kind: "quote" }>>): ReleaseWords => ({ ...words, blocks: [{ ...(words.blocks[0] as Extract<ReleaseWords["blocks"][number], { kind: "quote" }>), ...over }] });
+
+let db: FakeFirestore;
+const planOf = (over: object = {}) =>
+  ContentPlanSchema.parse({ id: "plan_1", tenantId: "ten_wrenfold", workspaceId: "ws_1", name: "Repair van", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "press_release" }, graph: releaseGraph({ name: "Repair van", spark: "" }), createdAt: T, updatedAt: T, ...over });
+const piece = () => ContentPlanSchema.parse(db.raw(PATH, "plan_1")).graph.nodes[0]!;
+/** As a person saves it from its page. */
+const save = (said: ReleaseWords, base: number, who = member, day = "2027-02-01") => saveRelease(who, at, said, base, brand, { byPerson: true, ...clock(day) }, db);
+const quoteOf = (release: Release | undefined) => release?.blocks.find((b) => b.kind === "quote");
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  db.seed(PATH, "plan_1", planOf());
+});
+
+describe("saving a press release", () => {
+  it("counts its versions, and keeps its words as text beside its parts", async () => {
+    expect(await save(words, 0)).toMatchObject({ ok: true, release: { version: 1, language: "en", company: "Wrenfold Cycles", approved: null } });
+    expect(piece()).toMatchObject({ status: "generated", release: { version: 1 }, body: expect.stringContaining("HEXLEY, 3 February 2027. From Monday") });
+    expect(await save({ ...words, place: "Ashby" }, 1)).toMatchObject({ ok: true, release: { version: 2, place: "Ashby" } });
+  });
+
+  it("never lets one person write over another", async () => {
+    await save(words, 0);
+    // Both opened version 1. Ida saves first.
+    await save({ ...words, headline: "Ida's" }, 1);
+    expect(await save({ ...words, headline: "Sam's" }, 1)).toMatchObject({ ok: false, error: "changed", release: { version: 2, headline: "Ida's" } });
+    expect(piece().release).toMatchObject({ version: 2, headline: "Ida's" });
+    // Two people opening a new one at once are the same.
+    db.seed(PATH, "plan_1", planOf());
+    await save({ ...words, headline: "Ida's" }, 0);
+    expect(await save({ ...words, headline: "Sam's" }, 0)).toMatchObject({ ok: false, error: "changed", release: { version: 1, headline: "Ida's" } });
+  });
+
+  it("takes a save whose answer was lost as done, and doesn't count it again", async () => {
+    await save(words, 0);
+    expect(await save(words, 0)).toMatchObject({ ok: true, release: { version: 1 } });
+    await approveRelease(admin, at, { version: 1, approved: true }, {}, db);
+    // The same words sent again change nothing, so they don't take the approval off.
+    expect(await save(words, 1)).toMatchObject({ ok: true, release: { version: 1, approved: { by: "usr_owner" } } });
+    expect(piece().status).toBe("approved");
+  });
+
+  it("takes the approval off with any change, whoever makes it", async () => {
+    const changes: ReleaseWords[] = [{ ...words, headline: "Shorter" }, { ...words, date: "2027-02-04" }, { ...words, about: "" }, { ...words, blocks: [...words.blocks].reverse() }, withQuote({ agreed: false }), withQuote({ role: "co-founder" })];
+    for (const change of changes) {
+      db.seed(PATH, "plan_1", planOf());
+      await save(words, 0);
+      expect(await approveRelease(admin, at, { version: 1, approved: true }, {}, db)).toMatchObject({ ok: true });
+      expect(await save(change, 1, admin)).toMatchObject({ ok: true, release: { version: 2, approved: null } });
+      expect(piece().status).toBe("generated");
+    }
+  });
+
+  it("stays in the language it was started in, and goes by the brand's name as it is now", async () => {
+    await saveRelease(member, at, words, 0, { company: "Wrenfold Cycles", language: "de" }, {}, db);
+    const renamed = await saveRelease(member, at, { ...words, place: "Ashby" }, 1, { company: "Wrenfold", language: "en" }, {}, db);
+    expect(renamed).toMatchObject({ ok: true, release: { language: "de", company: "Wrenfold" } });
+    expect(piece().body).toContain("## Über Wrenfold");
+  });
+
+  it("is empty again once its words are taken out", async () => {
+    await save(words, 0);
+    await save({ ...words, headline: "", opening: "", blocks: [] }, 1);
+    expect(piece()).toMatchObject({ status: "empty", body: "", release: { version: 2, place: "Hexley" } });
+  });
+
+  it("is refused when it is too long to keep, and for a workflow that isn't one", async () => {
+    const long = { ...words, blocks: Array.from({ length: 8 }, (_, i) => ({ kind: "words" as const, id: `w${i}`, text: "x".repeat(2900) })) };
+    expect(await save(long, 0)).toEqual({ ok: false, error: "too_long" });
+    db.seed(PATH, "plan_1", planOf({ topology: { hubChannel: "newsletter" } }));
+    expect(await save(words, 0)).toEqual({ ok: false, error: "not_a_release" });
+    expect(piece()).toMatchObject({ body: "", status: "empty" });
+  });
+
+  it("is never written over when this copy of the app can't read its parts", async () => {
+    await save(words, 0);
+    const raw = structuredClone(db.raw(PATH, "plan_1")) as { graph: { nodes: [{ release: { blocks: object[] } }] } };
+    raw.graph.nodes[0].release.blocks.push({ kind: "picture", id: "p1" });
+    db.seed(PATH, "plan_1", raw as never);
+    expect(piece().release).toBeUndefined();
+    expect(await save({ ...words, headline: "New" }, 0)).toEqual({ ok: false, error: "unreadable" });
+    expect(db.raw(PATH, "plan_1")).toEqual(raw);
+  });
+
+  it("finds nothing in another brand", async () => {
+    await save(words, 0);
+    const before = structuredClone(db.raw(PATH, "plan_1"));
+    const other = { ...admin, tenantId: "ten_other" };
+    expect(await save({ ...words, headline: "Mine" }, 1, other)).toEqual({ ok: false, error: "not_found" });
+    expect(await approveRelease(other, at, { version: 1, approved: true }, {}, db)).toEqual({ ok: false, error: "not_found" });
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
+  });
+});
+
+describe("a quote's tick", () => {
+  it("names who gave it and when, and stays with the words it was given for", async () => {
+    await save(words, 0);
+    const given = { by: "usr_member", at: "2027-02-01T09:00:00.000Z" };
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: given });
+    // Somebody else changes another part, or what the person does: the tick is still the first one.
+    expect(await save({ ...withQuote({ role: "co-founder" }), headline: "Shorter" }, 1, admin, "2027-02-02")).toMatchObject({ ok: true });
+    expect(quoteOf(piece().release)).toMatchObject({ role: "co-founder", agreed: given });
+  });
+
+  it("is a new one when the words or the person are new", async () => {
+    await save(words, 0);
+    await save(withQuote({ words: "We're coming to them." }), 1, admin, "2027-02-02");
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_owner", at: "2027-02-02T09:00:00.000Z" } });
+    await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya" }), 2, member, "2027-02-03");
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_member", at: "2027-02-03T09:00:00.000Z" } });
+    await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya", agreed: false }), 3);
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: null });
+  });
+
+  it("needs words and somebody to have said them", async () => {
+    for (const nothing of [{ words: "" }, { person: "" }]) {
+      db.seed(PATH, "plan_1", planOf());
+      await save(withQuote(nothing), 0);
+      expect(quoteOf(piece().release)).toMatchObject({ agreed: null });
+    }
+  });
+
+  it("is never Vizzy's or the AI's to give, and they can't keep one on other words", async () => {
+    const asVizzy = (said: ReleaseWords, base: number) => saveRelease(vizzy, at, said, base, brand, { byPerson: true }, db);
+    const asWriter = (said: ReleaseWords, base: number) => saveRelease(member, at, said, base, brand, {}, db);
+    for (const writes of [asVizzy, asWriter]) {
+      db.seed(PATH, "plan_1", planOf());
+      await writes(words, 0);
+      expect(quoteOf(piece().release)).toMatchObject({ agreed: null });
+      await save(words, 1);
+      await writes({ ...words, headline: "Shorter" }, 2);
+      expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_member" } });
+      await writes({ ...withQuote({ words: "Mine." }), headline: "Shorter" }, 3);
+      expect(quoteOf(piece().release)).toMatchObject({ words: "Mine.", agreed: null });
+    }
+  });
+});
+
+describe("approving a press release", () => {
+  it("is an admin's, signed in, for the version they read", async () => {
+    await save(words, 0);
+    for (const who of [member, vizzy, { ...admin, source: "system" as const }, { ...admin, source: "work_key" as const }, { ...admin, role: undefined }]) {
+      expect(await approveRelease(who, at, { version: 1, approved: true }, {}, db)).toEqual({ ok: false, error: "forbidden" });
+    }
+    await save({ ...words, place: "Ashby" }, 1);
+    expect(await approveRelease(admin, at, { version: 1, approved: true }, {}, db)).toMatchObject({ ok: false, error: "changed", release: { version: 2 } });
+    expect(piece().status).toBe("generated");
+    expect(await approveRelease(admin, at, { version: 2, approved: true }, clock("2027-02-02"), db)).toMatchObject({ ok: true, release: { version: 2, approved: { by: "usr_owner", at: "2027-02-02T09:00:00.000Z" } } });
+    expect(piece().status).toBe("approved");
+    // Pressed twice, it is still the first approval.
+    expect(await approveRelease({ ...admin, userId: "usr_second" }, at, { version: 2, approved: true }, {}, db)).toMatchObject({ ok: true, release: { approved: { by: "usr_owner" } } });
+    expect(await approveRelease(admin, at, { version: 2, approved: false }, {}, db)).toMatchObject({ ok: true, release: { version: 2, approved: null } });
+    expect(piece().status).toBe("generated");
+  });
+
+  it("waits for every part, every quote's yes and every gap", async () => {
+    const unfinished: [ReleaseWords, string][] = [
+      [{ ...words, headline: "" }, "Add a headline."],
+      [{ ...words, place: "" }, "Add the place."],
+      [{ ...words, date: "" }, "Add the date."],
+      [{ ...words, opening: "" }, "Write the first paragraph."],
+      [withQuote({ agreed: false }), "Ida Marsh hasn't agreed to this quote yet."],
+      [withQuote({ person: "" }), "Add who said this."],
+      [{ ...words, opening: "It costs [Add the price]." }, "Fill in “[Add the price]”, or take out its square brackets."],
+    ];
+    for (const [said, missing] of unfinished) {
+      db.seed(PATH, "plan_1", planOf());
+      await save(said, 0);
+      expect(await approveRelease(admin, at, { version: 1, approved: true }, {}, db)).toEqual({ ok: false, error: "not_ready", missing: [missing] });
+      expect(piece().status).toBe("generated");
+    }
+    db.seed(PATH, "plan_1", planOf());
+    expect(await approveRelease(admin, at, { version: 1, approved: true }, {}, db)).toMatchObject({ ok: false, error: "not_ready" });
+  });
+});
+
+describe("a press release through every other write", () => {
+  it("keeps its piece whole through a canvas save, whatever is sent", async () => {
+    await save(words, 0);
+    const before = piece();
+    const sent = [{ ...before, status: "approved", body: "Mine.", release: { ...before.release!, approved: { by: "me", at: T } } }, { ...before, id: "n2", type: "spoke", channel: "x" }];
+    for (const nodes of [sent, []]) {
+      await updateContentPlan(admin, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes, edges: [] }), name: "Van", status: "ready" }, db);
+      expect(ContentPlanSchema.parse(db.raw(PATH, "plan_1"))).toMatchObject({ name: "Van", status: "ready", graph: { nodes: [before], edges: [] } });
+    }
+  });
+
+  it("keeps its words and its approval through a write to its piece, which may change the rest", async () => {
+    await save(words, 0);
+    const before = piece();
+    await updateContentPlanNode(admin, "ws_1", "plan_1", before.id, { body: "Mine.", status: "approved", brief: "The van's second month.", made: { unstamped: "person_wrote" } }, db);
+    expect(piece()).toEqual({ ...before, brief: "The van's second month." });
+  });
+
+  it("can't be put into another workflow, or into a new one", async () => {
+    const release = wrenfold();
+    const plain = { id: "hub", type: "hub" as const, channel: "newsletter", role: "Hub", position: { x: 0, y: 0 }, body: "News." };
+    db.seed(PATH, "plan_1", planOf({ topology: {}, graph: { nodes: [plain], edges: [] } }));
+    await updateContentPlan(admin, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: [{ ...plain, release }, { ...plain, id: "n2", release }], edges: [] }) }, db);
+    expect(ContentPlanSchema.parse(db.raw(PATH, "plan_1")).graph.nodes.map((n) => n.release)).toEqual([undefined, undefined]);
+    const made = await createContentPlan(admin, "ws_1", planOf({ graph: { nodes: [{ ...plain, release }], edges: [] } }), db);
+    expect(made.graph.nodes[0]).not.toHaveProperty("release");
+  });
+});

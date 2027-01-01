@@ -123,7 +123,7 @@ describe("its row in the list", () => {
   };
 
   it("says what it is and where it stands, not how many spokes it has", async () => {
-    expect(await rowOf(plan([{ type: "hub", status: "generated" }]))).toContain("Press release · written");
+    expect(await rowOf(plan([{ type: "hub", status: "generated" }]))).toContain("Press release · not approved yet");
     expect(await rowOf(plan([{ type: "hub", status: "approved" }]))).toContain("Press release · approved");
     expect(await rowOf(plan([{ type: "hub", status: "empty" }]))).toContain("Press release · not written yet");
     expect(await rowOf(plan([]))).toContain("Press release · not written yet");

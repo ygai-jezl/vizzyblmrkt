@@ -5,6 +5,7 @@ import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
 import { BRAND_SKILL_LIMITS, CarouselSkillsSchema, PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { CarouselFilesSchema, CarouselSchema } from "@/lib/carousel/types";
+import { ReleaseSchema } from "@/lib/pressReleases/types";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -1106,6 +1107,10 @@ export const ContentNodeSchema = z.object({
   /** The files made of that carousel, private to the workspace. Server-owned too: written by
    *  keepCarouselFiles, and gone with the next change of a slide. */
   carouselFiles: CarouselFilesSchema.optional().catch(undefined),
+  /** A press release's parts (PRESS_RELEASES_ENABLED, Work task 116), on the one piece of its workflow:
+   *  `body` is the same words as text. Server-owned, as its `body` and `status` are: written only by
+   *  saveRelease and approveRelease. It may hold a quote nobody has agreed to yet, and says which. */
+  release: ReleaseSchema.optional().catch(undefined),
   // ── eBook hub (only on the `hub` node of an "ebook" plan; null elsewhere). The
   //    authored book is copied here from `ContentPlan.ebookDraft` at finalize so the
   //    canvas hub node IS the eBook. Additive + nullable so old/other plans parse. ──

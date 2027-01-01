@@ -9,7 +9,7 @@ import { isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
-import { PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { PRESS_RELEASE_CHANNEL, releaseGraph } from "@/lib/pressReleases/kind";
 
 /**
  * A new content plan's intake — shared by the Create wizard's route and Vizzy's
@@ -144,7 +144,8 @@ export function planFromIntake(input: Intake): NewPlanFields {
       spokeChannels,
       ...(input.topology.hubChannel === "blog" && input.topology.languages ? { languages: [...new Set(input.topology.languages)] } : {}),
     },
-    graph: { nodes: [], edges: [] },
+    // A press release is one piece that code lays out, so it has it from the start.
+    graph: hubChannel === PRESS_RELEASE_CHANNEL ? releaseGraph({ name: input.name, spark: input.scope.spark }) : { nodes: [], edges: [] },
     // Only a blog hub has a brief; an empty one is left off (research starts it).
     ...(blogBrief ? { blog: blogBrief } : {}),
     ...(whatsNewFrom ? { whatsNewFrom } : {}),

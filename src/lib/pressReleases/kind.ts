@@ -1,4 +1,4 @@
-import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { ContentGraph, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 
 /**
  * A press release (PRESS_RELEASES_ENABLED, Work task 116): a workflow that is one release, with
@@ -19,6 +19,34 @@ type Made = { topology?: Pick<ContentPlan["topology"], "hubChannel"> | null };
 
 /** Whether the workflow was made as a press release. It stays one: its channel is the server's to keep. */
 export const isReleasePlan = (plan: Made): boolean => plan.topology?.hubChannel === PRESS_RELEASE_CHANNEL;
+
+/** Its piece always has this id, so laying the workflow out twice can't make two. */
+export const RELEASE_PIECE = "hub_release";
+
+/**
+ * The whole workflow: the one piece, with nothing written yet. Its brief is the news as somebody put
+ * it in Create, or the workflow's name when they gave no angle. Its page shows that and asks for the
+ * rest before anything is written. No model is asked, and no template fits one.
+ */
+export const releaseGraph = ({ name, spark }: { name: string; spark: string }): ContentGraph => ({
+  nodes: [
+    {
+      id: RELEASE_PIECE,
+      type: "hub",
+      channel: PRESS_RELEASE_CHANNEL,
+      blockType: "full-post",
+      role: PRESS_RELEASE,
+      position: { x: 0, y: 0 },
+      brief: (spark.trim() || name.trim()).slice(0, 2000),
+      body: "",
+      placeholderValues: {},
+      status: "empty",
+      warnings: [],
+      subjectVariants: [],
+    },
+  ],
+  edges: [],
+});
 
 /** Whether this is the release itself. */
 export const isRelease = (plan: Made, node: Pick<ContentNode, "type">): boolean => isReleasePlan(plan) && node.type === "hub";

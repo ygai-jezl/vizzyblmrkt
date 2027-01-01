@@ -32,6 +32,11 @@ import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
 import { CarouselSkillsSchema, withNotForPiece, type CarouselSkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
+import { isRelease, isReleasePlan } from "@/lib/pressReleases/kind";
+import { whatIsMissing } from "@/lib/pressReleases/missing";
+import { releaseBody } from "@/lib/pressReleases/text";
+import { hasWords, ReleaseSchema, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
+import type { ReleaseBrand } from "@/lib/pressReleases/brand";
 
 /**
  * Tenant-layer access for a workspace's Content OS subcollections:
@@ -392,7 +397,7 @@ export async function createContentPlan(
     ...input,
     // A new plan's nodes have made nothing yet: only updateContentPlanNode stamps a node. The plan
     // keeps no stamp of its own (learning loops step 5): it gathers pieces, which keep theirs.
-    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map((n) => withoutCarousel(withoutSkills(withoutStamps(n)))) } } : {}),
+    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map((n) => withoutRelease(withoutCarousel(withoutSkills(withoutStamps(n))))) } } : {}),
     id,
     tenantId: ctx.tenantId,
     workspaceId,
@@ -495,7 +500,11 @@ export async function getContentPlan(
  * single writer of those fields. Vizzy's draft (`aiDraft`), the node's stamps (`made`,
  * `imageMade`, learning loops step 5) and its `carousel` with its files are server-owned the same way:
  * a Save keeps the stored ones and can never set, change or clear them. Only a post that isn't stored
- * any more comes back with the slides it's sent with. The files of a post it takes away are deleted. */
+ * any more comes back with the slides it's sent with. The files of a post it takes away are deleted.
+ *
+ * A press release's piece is the server's whole (PRESS_RELEASES_ENABLED): its words, its quotes'
+ * ticks and its approval are saveRelease's and approveRelease's alone, so a Save leaves its graph as
+ * it is stored, whatever it sends. */
 export async function updateContentPlan(
   ctx: TenantContext,
   workspaceId: string,
@@ -588,9 +597,9 @@ export async function updateContentPlan(
             imageMade: ContentNode["imageMade"];
           }
         >();
-    const graph = {
+    const graph = current?.success && isReleasePlan(current.data) ? current.data.graph : {
       ...incoming,
-      nodes: incoming.nodes.map((n) => {
+      nodes: incoming.nodes.map(withoutRelease).map((n) => {
         const keep = owned.get(n.id);
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
@@ -671,6 +680,14 @@ function withoutCarouselRecord<N extends { carouselFiles?: unknown; carouselSkil
   const { carouselFiles: _files, carouselSkills: _skills, ...rest } = node;
   void _files;
   void _skills;
+  return rest as N;
+}
+
+/** The node without a `release`: only a press release's own workflow has one, and only saveRelease writes it. */
+function withoutRelease<N extends { release?: unknown }>(node: N): N {
+  if (!("release" in node)) return node;
+  const { release: _drop, ...rest } = node;
+  void _drop;
   return rest as N;
 }
 
@@ -862,6 +879,11 @@ export async function updateContentPlanNode(
     if (idx < 0) return null;
     const stored = plan.graph.nodes[idx]!;
     const { made, ...patch } = write;
+    // A press release's words and approval are saveRelease's and approveRelease's alone.
+    if (isRelease(plan, stored)) {
+      delete patch.body;
+      delete patch.status;
+    }
     // A "Not for this" pressed while the piece was being written again stays.
     if (patch.skills) patch.skills = (stored.skills?.not ?? []).reduce(withNotForPiece, patch.skills);
     const stamps = nodeStampsAfter(stored, made, { body: "body" in patch, image: "imageAssetRef" in patch });
@@ -1024,6 +1046,126 @@ export async function keepCarouselFiles(
     tx.update(ref, { "graph.nodes": plan.data.graph.nodes.map((n) => (n === node ? { ...n, carouselFiles: files } : n)) });
     return { files, spare: kept };
   });
+}
+
+/** Where a press release is: the workflow that is one. */
+export interface ReleasePlace {
+  workspaceId: string;
+  planId: string;
+}
+type ReleaseRefused = { ok: false; error: "not_found" | "not_a_release" | "unreadable" | "too_long" | "too_big" | "forbidden" };
+/** Somebody saved it since: theirs. */
+type ReleaseChanged = { ok: false; error: "changed"; release: Release };
+/** `before` and `plan` are the workflow as it was and as it is now, for whoever follows an approval. */
+type ReleaseKept = { ok: true; before: ContentPlan; plan: ContentPlan; release: Release };
+export type ReleaseSaved = ReleaseKept | ReleaseRefused | ReleaseChanged;
+export type ReleaseApproved = ReleaseKept | ReleaseRefused | ReleaseChanged | { ok: false; error: "not_ready"; missing: string[] };
+
+/**
+ * One change to a press release, in a transaction as every write to a piece is. `change` gets the
+ * release as it is stored, null before its first save, and gives what to store, "same" when that
+ * is what is stored already, or why not.
+ */
+async function changeRelease<No extends { ok: false }>(
+  ctx: TenantContext,
+  at: ReleasePlace,
+  change: (stored: Release | null) => { release: Release; status: ContentNode["status"] } | "same" | No,
+  db?: FirestoreLike,
+): Promise<ReleaseKept | ReleaseRefused | No> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${at.workspaceId}/${CONTENT_PLANS}`).doc(at.planId);
+  return database.runTransaction(async (tx): Promise<ReleaseKept | ReleaseRefused | No> => {
+    const snap = await tx.get(ref);
+    const parsed = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    if (!parsed?.success || parsed.data.tenantId !== ctx.tenantId || parsed.data.workspaceId !== at.workspaceId) return { ok: false, error: "not_found" };
+    const before = parsed.data;
+    if (!isReleasePlan(before)) return { ok: false, error: "not_a_release" };
+    const node = before.graph.nodes.find((n) => isRelease(before, n));
+    if (!node) return { ok: false, error: "not_found" };
+    // Its words are there, and this copy of the app can't read the parts they came from: a save would lose them.
+    if (node.body && !node.release) return { ok: false, error: "unreadable" };
+    const next = change(node.release ?? null);
+    if (next === "same") return { ok: true, before, plan: before, release: node.release! };
+    if ("ok" in next) return next;
+    const body = releaseBody(next.release);
+    if (body.length > CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) return { ok: false, error: "too_long" };
+    const nodes = before.graph.nodes.map((n) => (n === node ? { ...n, release: next.release, body, status: next.status } : n));
+    const updatedAt = new Date().toISOString();
+    const plan = { ...before, graph: { ...before.graph, nodes }, updatedAt };
+    if (Buffer.byteLength(JSON.stringify(plan), "utf8") > PLAN_BYTES) return { ok: false, error: "too_big" };
+    tx.update(ref, { "graph.nodes": nodes, updatedAt });
+    return { ok: true, before, plan, release: next.release };
+  });
+}
+
+/**
+ * Keeps what somebody wrote in a press release (PRESS_RELEASES_ENABLED, Work task 116). `base` is the
+ * version they changed, 0 for a first one. When another is stored by now, somebody else saved in
+ * between: nothing is written, and theirs comes back. Any change takes the approval off.
+ *
+ * A quote's tick says that the person agreed to these very words. Only somebody signed in can give
+ * one (`byPerson`), and the server notes who and when. It stays while the words and the person do:
+ * the AI and Vizzy can keep one, and never make one.
+ */
+export async function saveRelease(
+  ctx: TenantContext,
+  at: ReleasePlace,
+  words: ReleaseWords,
+  base: number,
+  brand: ReleaseBrand,
+  opts: { byPerson?: boolean; now?: () => Date } = {},
+  db?: FirestoreLike,
+): Promise<ReleaseSaved> {
+  const now = (opts.now ?? (() => new Date()))().toISOString();
+  return changeRelease<ReleaseChanged>(
+    ctx,
+    at,
+    (stored) => {
+      const agreed = (quote: Extract<ReleaseWords["blocks"][number], { kind: "quote" }>) => {
+        if (!quote.agreed || !quote.words || !quote.person) return null;
+        const was = stored?.blocks.find((b) => b.id === quote.id);
+        if (was?.kind === "quote" && was.agreed && was.words === quote.words && was.person === quote.person) return was.agreed;
+        return opts.byPerson && ctx.source === "idtoken" ? { by: ctx.userId ?? null, at: now } : null;
+      };
+      const release = ReleaseSchema.parse({
+        ...words,
+        blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: agreed(b) } : b)),
+        version: base + 1,
+        // It stays in the language it was started in, whatever the brand's is by now.
+        language: stored?.language ?? brand.language,
+        company: brand.company,
+      });
+      // The same already: nothing was changed, or this save got in before and only its answer was lost.
+      if (stored && JSON.stringify({ ...release, version: stored.version, company: stored.company, approved: stored.approved }) === JSON.stringify(stored)) return "same";
+      if (stored && stored.version !== base) return { ok: false, error: "changed", release: stored };
+      return { release: stored ? release : { ...release, version: 1 }, status: hasWords(release) ? "generated" : "empty" };
+    },
+    db,
+  );
+}
+
+/**
+ * An admin approves a press release, or takes that back (`approved` false). `version` is the one
+ * they read: when it has changed since, theirs isn't the one that would be approved, so nothing is
+ * and the newer one comes back. Nobody else can: not a member, not Vizzy, and nothing that runs by
+ * itself. It has to be finished first (whatIsMissing).
+ */
+export async function approveRelease(ctx: TenantContext, at: ReleasePlace, { version, approved }: { version: number; approved: boolean }, opts: { now?: () => Date } = {}, db?: FirestoreLike): Promise<ReleaseApproved> {
+  if (ctx.role !== "admin" || ctx.source !== "idtoken") return { ok: false, error: "forbidden" };
+  return changeRelease<ReleaseChanged | { ok: false; error: "not_ready"; missing: string[] }>(
+    ctx,
+    at,
+    (stored) => {
+      if (!stored) return { ok: false, error: "not_ready", missing: [] };
+      if (stored.version !== version) return { ok: false, error: "changed", release: stored };
+      if (Boolean(stored.approved) === approved) return "same";
+      if (!approved) return { release: { ...stored, approved: null }, status: "generated" };
+      const missing = whatIsMissing(stored);
+      if (missing.length) return { ok: false, error: "not_ready", missing: missing.map((m) => m.say) };
+      return { release: { ...stored, approved: { by: ctx.userId ?? null, at: (opts.now ?? (() => new Date()))().toISOString() } }, status: "approved" };
+    },
+    db,
+  );
 }
 
 /**

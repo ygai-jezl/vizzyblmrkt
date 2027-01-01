@@ -130,7 +130,7 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
     if (body.trim() || draft?.title) out.push({ kind: "ebook", ref: plan.id, title: draft?.title || plan.name, body, format: chapters ? "html" : "markdown", url: `${base}/ebook` });
   } else if (hub && isRelease(plan, hub)) {
     // Never as the newsletter whose place it takes.
-    if (hub.body.trim()) out.push({ kind: "press_release", ref: plan.id, title: plan.name, body: hub.body, format: "markdown", url: base });
+    if (hub.body.trim()) out.push({ kind: "press_release", ref: plan.id, title: hub.release?.headline || plan.name, body: hub.body, format: "markdown", url: base });
   } else if (hub && isOwnPost(plan, hub)) {
     // A post on its own is found as a post, never as the newsletter whose place it takes.
     const body = postWords(hub);

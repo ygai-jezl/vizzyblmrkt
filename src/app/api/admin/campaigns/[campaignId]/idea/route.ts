@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
  * route didn't exist), sign-in (401), admin (403), a strict body (400). Another brand's launch is
  * not found.
  *
- * Body: any of `{ hypothesis, outcome, status, productConnectionId, justAList, closeWaitlist }`.
+ * Body: any of `{ hypothesis, outcome, status, productConnectionId, justAList, closeWaitlist, offer }`.
+ * `offer` holds any of the idea's five lines and is refused while IDEA_OFFER_ENABLED is off.
  * Answers `{ ok, idea, changed, archived }`; `archived` is null unless closing was asked for, and
  * false when the status saved but the waitlist didn't close.
  */

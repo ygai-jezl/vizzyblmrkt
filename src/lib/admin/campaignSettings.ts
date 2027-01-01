@@ -4,6 +4,7 @@ import {
   CampaignGoalType,
   ConfigurationStyleSchema,
   RequiredContactDetail,
+  STARTING_TARGET,
   StrategySchema,
   TargetAudienceType,
   strategyPicks,
@@ -104,7 +105,7 @@ const StyleSettingsSchema = ConfigurationStyleSchema.extend({
 const StrategySettingsSchema = z
   .object({
     campaignGoal: CampaignGoalType.default("PRE_LAUNCH_WAITLIST"),
-    targetCount: z.number().int().min(0).max(1_000_000_000).default(10_000),
+    targetCount: z.number().int().min(0).max(1_000_000_000).default(STARTING_TARGET),
     targetAudience: TargetAudienceType.optional(),
     brandTone: BrandToneType.optional(),
     chosen: StrategySchema.shape.chosen,
@@ -294,7 +295,7 @@ export function defaultCampaignSettings(): CampaignSettings {
     },
     strategy: {
       campaignGoal: "PRE_LAUNCH_WAITLIST",
-      targetCount: 10000,
+      targetCount: STARTING_TARGET,
       defaultLocale: DEFAULT_LOCALE,
       supportedLocales: [DEFAULT_LOCALE],
     },
@@ -403,7 +404,7 @@ export function toCampaignSettings(campaign: Campaign): CampaignSettings {
     // audience and tone have none: only what a person picked comes back.
     strategy: {
       campaignGoal: campaign.strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST",
-      targetCount: campaign.strategy?.targetCount ?? 10000,
+      targetCount: campaign.strategy?.targetCount ?? STARTING_TARGET,
       ...strategyPicks(campaign.strategy),
       customToneInstructions: campaign.strategy?.customToneInstructions,
       // Normalise stored codes and guarantee the default is in the supported set.

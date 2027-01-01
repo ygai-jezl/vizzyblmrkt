@@ -37,6 +37,14 @@ describe("createHubs", () => {
     expect(createHubs({ here: true, newsletter: NL }, true).defaultHub).toBe("blog");
   });
 
+  it("offers a LinkedIn post on its own last, wherever it is, and never ticks it first", () => {
+    for (const view of [null, { here: true, newsletter: NL }, { here: false, newsletter: NL }, { here: false, newsletter: null }]) {
+      const before = createHubs(view, false);
+      const hubs = createHubs(view, false, true);
+      expect(hubs).toEqual({ ...before, hubs: [...before.hubs, "linkedin"] });
+    }
+  });
+
   it("keeps the house style in its words", () => {
     const words = [CREATE_WORDS.elsewhere("Acme weekly"), CREATE_WORDS.noNewsletter, CREATE_WORDS.fromSettings, CREATE_WORDS.blogOrEbook, CREATE_WORDS.openThisWeek, CREATE_WORDS.goToContent, ...Object.values(ISSUES_WORDS)];
     for (const w of words) {

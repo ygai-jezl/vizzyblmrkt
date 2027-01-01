@@ -14,6 +14,8 @@ import { issueWritten } from "@/lib/newsletter/issuesTab";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
+import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
+import { OWN_POST_WORDS } from "@/lib/carousel/words";
 import { FRESHNESS_STATE } from "./blog/FreshnessCard";
 
 /**
@@ -50,6 +52,7 @@ export function CreatePanel({
   suggestAngle = false,
   newsletter = null,
   figuresHref = null,
+  ownPosts = false,
 }: {
   workspaceId: string;
   initialPlans: ContentPlan[];
@@ -81,6 +84,8 @@ export function CreatePanel({
   newsletter?: CreateNewsletterView | null;
   /** Where the brand's product figures are approved (BRAND_FIGURES_ENABLED); null with none to point to. */
   figuresHref?: string | null;
+  /** The brand may make a LinkedIn post that stands on its own (CAROUSELS_ENABLED). */
+  ownPosts?: boolean;
 }) {
   const router = useRouter();
   const [plans] = useState<ContentPlan[]>(initialPlans);
@@ -147,6 +152,7 @@ export function CreatePanel({
           suggestAngle={suggestAngle}
           newsletter={newsletter}
           figuresHref={figuresHref}
+          ownPosts={ownPosts}
           onCreated={onCreated}
           onCancel={() => setShowWizard(false)}
         />
@@ -203,9 +209,13 @@ export function CreatePanel({
                         <>📖 eBook · {p.ebookDraft?.chapters.length ?? 0} chapters · resume in studio</>
                       ) : written !== null ? (
                         ISSUES_WORDS.issue
+                      ) : isPostPlan(p) && nodes <= 1 ? (
+                        <>
+                          {OWN_POST} · {!nodes ? OWN_POST_WORDS.notBuilt : done ? OWN_POST_WORDS.written : OWN_POST_WORDS.notWritten}
+                        </>
                       ) : (
                         <>
-                          {p.topology.hubChannel} hub · {p.topology.spokeChannels.length} spoke
+                          {isPostPlan(p) ? OWN_POST : `${p.topology.hubChannel} hub`} · {p.topology.spokeChannels.length} spoke
                           {p.topology.spokeChannels.length === 1 ? "" : "s"}
                           {nodes ? ` · ${done}/${nodes} generated` : " · not built yet"}
                         </>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseChapterImagePlaceholders, fallbackChapterHtml } from "./ebookChapter";
+import { buildChapterPrompt, parseChapterImagePlaceholders, fallbackChapterHtml } from "./ebookChapter";
 import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
 
 // Deterministic ids for assertions.
@@ -48,5 +48,17 @@ describe("fallbackChapterHtml", () => {
     const out = fallbackChapterHtml("The Shift", "Why it matters");
     expect(out).toContain("<h2>The Shift</h2>");
     expect(out).toContain("Why it matters");
+  });
+});
+
+describe("buildChapterPrompt", () => {
+  const input = { bookTitle: "Milk", spark: "", industryLens: "", priorChapterTitles: [], chapterTitle: "The farm", chapterSummary: "", knowledgeContext: "", proofAssets: ["We milk 40 cows."] };
+
+  it("puts the brand's own ideas after its proof, and reads the same with none", () => {
+    const ideas = "What the brand is making\n<brand_ideas>\n- Milkshakes\n</brand_ideas>";
+    const prompt = buildChapterPrompt({ ...input, ideas });
+    expect(prompt).toContain(`We milk 40 cows.\n</proof_assets>\n\n${ideas}`);
+    expect(buildChapterPrompt({ ...input, ideas: "" })).toBe(buildChapterPrompt(input));
+    expect(buildChapterPrompt({ ...input, proofAssets: [], ideas })).toContain(ideas);
   });
 });

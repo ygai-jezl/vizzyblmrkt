@@ -31,6 +31,21 @@ describe("content plan intake", () => {
     vi.unstubAllEnvs();
   });
 
+  it("takes a LinkedIn post on its own only while carousels are on, and gives it nothing around it", () => {
+    const post = { topology: { hubChannel: "linkedin", spokeChannels: ["x", "linkedin"], languages: ["fr"] }, whatsNewFrom: "pcn_app", blog: { primaryQuestion: "Why 4am?" } };
+    // Off: refused as any word that isn't a hub channel is.
+    expect(IntakeSchema.safeParse({ ...intake(), ...post }).error?.issues.map((i) => i.path.join("."))).toEqual(["topology.hubChannel"]);
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    const plan = planFromIntake(intake(post));
+    expect(plan.topology).toEqual({ hubChannel: "linkedin", spokeChannels: [] });
+    expect(plan).not.toHaveProperty("blog");
+    expect(plan).not.toHaveProperty("whatsNewFrom");
+    // An email sequence has no hub, so it is never one post.
+    expect(planFromIntake(intake({ ...post, strategy: { objective: "email_sequence" } })).topology.hubChannel).toBe("newsletter");
+    vi.unstubAllEnvs();
+  });
+
   it("defaults an email sequence to a welcome sequence, and drops the type otherwise", () => {
     expect(planFromIntake(intake({ strategy: { objective: "email_sequence" } })).strategy.sequenceType).toBe("welcome");
     expect(planFromIntake(intake({ strategy: { objective: "newsletter_signups", sequenceType: "win_back" } })).strategy.sequenceType).toBeNull();

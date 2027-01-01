@@ -22,6 +22,8 @@ export const OUTLINE_MAKING = "Making the outline…";
 export const OUTLINE_CHANGE = "Change it";
 export const OUTLINE_WRITE = "Write from this outline";
 export const OUTLINE_MADE = "The outline is ready. Write from it, or change it first.";
+/** The same, when the brand's own ideas couldn't be read (IDEA_OFFER_ENABLED). */
+export const OUTLINE_WITHOUT_IDEAS = "The outline is ready, but your ideas couldn't be read just now. It was made without what they are, what they cost and which claims have no proof yet. Make it again in a minute, or check those yourself.";
 /** Once a person's change to it is kept. */
 export const OUTLINE_SAVED = "Your changes are saved. The next draft is written from them.";
 export const OUTLINE_PLANNING = "Planning the article, then writing it…";

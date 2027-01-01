@@ -30,7 +30,7 @@ import { CITE_TAG, isCiteSourcesUiEnabled } from "@/lib/knowledge/cite";
 import { isBlogHeroUiEnabled } from "@/lib/content/imageStyle/flags";
 import { EMPTY_BLOG_BRIEF } from "@/lib/content/blog/brief";
 import { isFreshOutline, type FigureEvidence } from "@/lib/content/blog/outlineEvidence";
-import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
+import { OUTLINE_MADE, OUTLINE_MAKING, OUTLINE_NOT_MADE, OUTLINE_NOT_SAVED, OUTLINE_PLANNING, OUTLINE_SAVED, OUTLINE_WITHOUT_IDEAS, outlineError, type OutlineEdit } from "@/lib/content/blog/outlineView";
 import {
   HubNode,
   PromoNode,
@@ -49,9 +49,11 @@ import { EditModeView } from "@/components/admin/editor/EditModeView";
 import { isEditModeEnabled } from "@/lib/content/editor/flags";
 import { CitableChecklist } from "./blog/CitableChecklist";
 import { splitBlogTitle } from "./preview/contentPreviewHelpers";
-import { hubSaid } from "./hubSaid";
+import { hubSaid, type HubWord } from "./hubSaid";
 import { isIssuePlan } from "@/lib/newsletter/issuesTab";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
+import { isPostPlan } from "@/lib/content/create/ownPost";
+import { EDITOR_WORDS, OWN_POST_WORDS } from "@/lib/carousel/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
@@ -149,6 +151,7 @@ export function ContentCanvas({
   skillsOn = false,
   outlineSkillsChangedAt,
   openHub = false,
+  carouselsOn = false,
   editorialOn = false,
   seenOn = false,
   seenQuestionsOn = false,
@@ -196,6 +199,8 @@ export function ContentCanvas({
   outlineSkillsChangedAt?: string;
   /** Open with the hub selected (a link to an article's Freshness card). */
   openHub?: boolean;
+  /** The brand may give its LinkedIn posts a carousel (CAROUSELS_ENABLED). */
+  carouselsOn?: boolean;
   /** Blog articles are written in the editorial shape (CREATE_BLOG_EDITORIAL_ENABLED). */
   editorialOn?: boolean;
   /** Articles draw on the brand's notes (BRAND_NOTES_ENABLED with the editorial writer). */
@@ -327,7 +332,8 @@ export function ContentCanvas({
   // refreshed snapshot into canvas state — body/brief/status/subject/layout are left
   // untouched so an unsaved edit is never clobbered — and routes through applyNodes so a
   // concurrent save() reads the merged value (nodesRef discipline). Node identity is
-  // preserved when nothing changed, so a node mid-drag stays put.
+  // preserved when nothing changed, so a node mid-drag stays put. A post's carousel is the
+  // server's too, as its own page saves it: newer slides come in, and take back an approval.
   useEffect(() => {
     const byId = new Map(initial.graph.nodes.map((n) => [n.id, n] as const));
     applyNodes((nds) =>
@@ -335,11 +341,13 @@ export function ContentCanvas({
         const fresh = byId.get(n.id);
         if (!fresh) return n;
         const cur = (n.data as ContentNodeData).cn;
+        const newSlides = (fresh.carousel?.version ?? 0) > (cur.carousel?.version ?? 0);
         if (
+          !newSlides &&
           (cur.distributionStatus ?? null) === (fresh.distributionStatus ?? null) &&
           (cur.scheduledAt ?? null) === (fresh.scheduledAt ?? null)
         ) {
-          return n; // no distribution change → keep identity
+          return n; // nothing of the server's changed → keep identity
         }
         return {
           ...n,
@@ -349,6 +357,7 @@ export function ContentCanvas({
               ...cur,
               distributionStatus: fresh.distributionStatus ?? null,
               scheduledAt: fresh.scheduledAt ?? null,
+              ...(newSlides ? { carousel: fresh.carousel, ...(cur.status === "approved" ? { status: fresh.status } : {}) } : {}),
             },
           },
         };
@@ -1048,9 +1057,9 @@ export function ContentCanvas({
           method: "POST",
           headers: { "Content-Type": "application/json" },
         });
-        const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; error?: string };
+        const data = (await res.json().catch(() => ({}))) as { outline?: BlogOutline; ideasUnread?: boolean; error?: string };
         if (res.ok && data.outline) setBlogBrief({ ...blogBriefRef.current, outline: data.outline });
-        said = res.ok && data.outline ? OUTLINE_MADE : outlineError(data.error, OUTLINE_NOT_MADE);
+        said = res.ok && data.outline ? (data.ideasUnread ? OUTLINE_WITHOUT_IDEAS : OUTLINE_MADE) : outlineError(data.error, OUTLINE_NOT_MADE);
       }
     } catch {
       said = OUTLINE_NOT_MADE;
@@ -1114,7 +1123,7 @@ export function ContentCanvas({
     const ok = await save();
     patchNode(id, { busy: false });
     if (ok) {
-      setMsg("Approved & saved.");
+      setMsg(slidesChangedRef.current.includes(id) ? EDITOR_WORDS.slidesChanged : "Approved & saved.");
     } else {
       updateCn(id, { status: prevStatus });
       setMsg("Approve failed to save — check your connection and retry.");
@@ -1177,6 +1186,9 @@ export function ContentCanvas({
   // An issue of the brand's newsletter is only its hub: there is nothing after it to generate.
   const hasRest = nodes.some((n) => cnOf(n).type !== "hub");
   const isIssue = isIssuePlan(planId);
+  // A LinkedIn post on its own is only its hub too, until someone adds to it.
+  const isPost = isPostPlan(initial);
+  const hubWord: HubWord = isIssue ? "issue" : isPost ? "post" : "hub";
 
   async function genHub() {
     if (!hubCn) return;
@@ -1186,13 +1198,13 @@ export function ContentCanvas({
     const ok = await save();
     if (!ok) {
       setBusy(false);
-      setMsg(`Saving failed, so the ${isIssue ? "issue" : "hub"} wasn't generated.`);
+      setMsg(`Saving failed, so the ${hubWord} wasn't generated.`);
       return;
     }
     if (citableBlog && hubCn.channel === "blog") await writeBlogHub(hubCn.id);
     else await generateOne(hubCn.id);
     setBusy(false);
-    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, isIssue));
+    setMsg(hubSaid((nodesRef.current.find((n) => n.id === hubCn.id)?.data as ContentNodeData | undefined)?.cn, hasRest, hubWord));
   }
 
   async function genRest() {
@@ -1241,6 +1253,7 @@ export function ContentCanvas({
   // any save — brief pipeline, toolbar Save, generate — persists the latest committed graph
   // and can't clobber a concurrently-written brief/body. `nodesOverride` still lets the
   // layout editor persist a just-computed list.
+  const slidesChangedRef = useRef<string[]>([]);
   async function save(nodesOverride?: Node[], edgesOverride?: Edge[]): Promise<boolean> {
     // A refresh Apply in flight changes the copy on the server: wait for it, so this save sends the applied copy.
     while (applyingRef.current) await applyingRef.current.catch(() => undefined);
@@ -1269,7 +1282,13 @@ export function ContentCanvas({
     });
     if (!res.ok) return false;
     // The server kept a refresh Apply's copy over the older one this page sent (keepAppliedCopy): take it.
-    const data = (await res.json().catch(() => null)) as { plan?: ContentPlan; kept?: string[] } | null;
+    const data = (await res.json().catch(() => null)) as { plan?: ContentPlan; kept?: string[]; slidesChanged?: string[] } | null;
+    // A post's slides changed after this page was opened, so its approval didn't count: show them.
+    slidesChangedRef.current = data?.slidesChanged ?? [];
+    for (const id of slidesChangedRef.current) {
+      const node = data?.plan?.graph.nodes.find((n) => n.id === id);
+      if (node) updateCn(id, { carousel: node.carousel, status: node.status });
+    }
     for (const id of data?.kept ?? []) {
       const node = data?.plan?.graph.nodes.find((n) => n.id === id);
       if (node) patchNode(id, { cn: node });
@@ -1283,7 +1302,16 @@ export function ContentCanvas({
     setMsg(null);
     const ok = await save();
     setBusy(false);
-    setMsg(ok ? "Saved." : "Save failed.");
+    setMsg(ok ? (slidesChangedRef.current.length ? EDITOR_WORDS.slidesChanged : "Saved.") : "Save failed.");
+  }
+
+  /** To a post's carousel, once what's on the canvas is saved: it opens on a page of its own. */
+  async function openCarousel(id: string) {
+    setBusy(true);
+    setMsg(null);
+    if (await save()) return router.push(`/admin/workspace/${workspaceId}/create/${planId}/carousel?post=${encodeURIComponent(id)}`);
+    setBusy(false);
+    setMsg(EDITOR_WORDS.cardNotSaved);
   }
 
   const selectedRf = selectedId ? nodes.find((n) => n.id === selectedId) : undefined;
@@ -1397,14 +1425,14 @@ export function ContentCanvas({
             disabled={busy}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-60 dark:bg-white dark:text-neutral-900"
           >
-            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : "✨ Generate hub"}
+            {busy ? "Generating…" : isIssue ? `✨ ${ISSUES_WORDS.generate}` : isPost ? `✨ ${OWN_POST_WORDS.generate}` : "✨ Generate hub"}
           </button>
         ) : !hasRest ? null : (
           <button
             type="button"
             onClick={genRest}
             disabled={busy || !hubApproved}
-            title={hubApproved ? "" : "Approve the hub first"}
+            title={hubApproved ? "" : `Approve the ${isPost ? "post" : "hub"} first`}
             className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
           >
             {busy ? "Generating…" : "✨ Generate spokes & promos"}
@@ -1425,7 +1453,7 @@ export function ContentCanvas({
           <span className="text-xs text-neutral-500">{blogNote.text}</span>
         ) : !isSequence && hasRest && hubHasBody && !hubApproved ? (
           <span className="text-xs text-amber-600 dark:text-amber-400">
-            Review &amp; approve the hub to generate the rest.
+            Review &amp; approve the {isPost ? "post" : "hub"} to generate the rest.
           </span>
         ) : msg ? (
           <span className="text-xs text-neutral-500">{msg}</span>
@@ -1488,6 +1516,7 @@ export function ContentCanvas({
               : undefined
           }
           blog={blogControls}
+          onOpenCarousel={carouselsOn && selectedCn.channel === "linkedin" ? () => void openCarousel(selectedCn.id) : undefined}
           onOpenPreview={
             selectedCn.type === "trigger" ||
             selectedCn.type === "wait" ||

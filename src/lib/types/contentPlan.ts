@@ -4,6 +4,7 @@ import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/type
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
 import { BRAND_SKILL_LIMITS, PieceSkillsSchema } from "@/lib/types/brandSkill";
+import { CarouselFilesSchema, CarouselSchema } from "@/lib/carousel/types";
 
 /**
  * A ContentPlan — the "Create" pillar's saved, recallable workflow. An operator
@@ -1096,6 +1097,12 @@ export const ContentNodeSchema = z.object({
   imageFormat: ImageFormatIdSchema.optional().catch(undefined),
   imageFormatInputs: FormatInputsSchema.optional().catch(undefined),
   imageChart: ChartSchema.optional().catch(undefined),
+  /** A LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). Server-owned: written only by
+   *  saveCarousel; a canvas Save keeps the stored one. Ask carouselOf whether the post has one. */
+  carousel: CarouselSchema.nullable().optional().catch(undefined),
+  /** The files made of that carousel, private to the workspace. Server-owned too: written by
+   *  keepCarouselFiles, and gone with the next change of a slide. */
+  carouselFiles: CarouselFilesSchema.optional().catch(undefined),
   // ── eBook hub (only on the `hub` node of an "ebook" plan; null elsewhere). The
   //    authored book is copied here from `ContentPlan.ebookDraft` at finalize so the
   //    canvas hub node IS the eBook. Additive + nullable so old/other plans parse. ──
@@ -1151,7 +1158,8 @@ export const ContentKnowledgeSchema = z.object({
 export type ContentKnowledge = z.infer<typeof ContentKnowledgeSchema>;
 
 export const ContentTopologySchema = z.object({
-  hubChannel: z.enum(["newsletter", "blog", "ebook"]).default("newsletter"),
+  /** "linkedin": the workflow is one LinkedIn post on its own (CAROUSELS_ENABLED, src/lib/content/create/ownPost.ts). */
+  hubChannel: z.enum(["newsletter", "blog", "ebook", "linkedin"]).default("newsletter"),
   /** Social/channel ids to generate spokes for. */
   spokeChannels: z.array(z.string().max(40)).max(8).default([]),
   /**

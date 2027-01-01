@@ -17,7 +17,10 @@ import {
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { keepStylePick } from "@/lib/content/imageStyle/picks";
 import { laidOverArt } from "@/lib/content/imageStyle/resolve";
-import { countBrandAssetsUpTo } from "@/lib/admin/brandAssets";
+import { listBrandAssets } from "@/lib/admin/brandAssets";
+import { mayMakeCarousels } from "@/lib/carousel/access";
+import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { mayBeInImages } from "@/lib/types/brandAsset";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
 import { IMAGE_MODEL_SLUGS } from "@/lib/content/create/imageModels";
@@ -136,12 +139,14 @@ export async function POST(req: Request, { params }: RouteParams) {
     choice.resolved.requires.includes("screenshots") &&
     parsed.data.withoutScreenshot !== true
   ) {
-    const count = await countBrandAssetsUpTo(ctx, "screenshot", 1).catch(() => null);
-    if (count === 0) {
+    const screenshots = await listBrandAssets(ctx, "screenshot").catch(() => null);
+    if (screenshots && !screenshots.some(mayBeInImages)) {
       return NextResponse.json(
         {
           error: "needs_screenshots",
-          message: `${choice.resolved.label} is built from screens of your product. Add one or two screenshots, or make it without one.`,
+          message: screenshots.length && (await mayMakeCarousels(ctx))
+            ? SCREENSHOT_WORDS.noneForImages(choice.resolved.label)
+            : `${choice.resolved.label} is built from screens of your product. Add one or two screenshots, or make it without one.`,
         },
         { status: 409 },
       );

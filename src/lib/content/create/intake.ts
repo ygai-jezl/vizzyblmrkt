@@ -7,6 +7,7 @@ import { isContentMatrixTopic } from "@/lib/content/contentMatrix";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
 
 /**
  * A new content plan's intake — shared by the Create wizard's route and Vizzy's
@@ -42,7 +43,11 @@ export const IntakeSchema = z.object({
     proofAssets: z.array(z.string().max(4000)).max(10).default([]),
   }),
   topology: z.object({
-    hubChannel: z.enum(["newsletter", "blog", "ebook"]).default("newsletter"),
+    /** "linkedin" is one post on its own (CAROUSELS_ENABLED): refused with the switch off, as any other word is. */
+    hubChannel: z
+      .enum(["newsletter", "blog", "ebook", "linkedin"])
+      .default("newsletter")
+      .refine((c) => c !== "linkedin" || isCarouselsEnabled(), "not a hub channel"),
     spokeChannels: z.array(z.string().max(40)).max(8).default([]),
     /** A blog article's other languages, chosen in Create (PAGE_LANGUAGES_ENABLED); absent: decided on approval. */
     languages: z.array(z.string().max(10)).max(24).optional(),
@@ -81,12 +86,11 @@ export type NewPlanFields = Omit<ContentPlan, "id" | "tenantId" | "workspaceId" 
 /** The new plan's fields from a validated intake. The graph is empty: the architect builds it next. */
 export function planFromIntake(input: Intake): NewPlanFields {
   const topics = [...new Set(input.scope.topics.filter(isContentMatrixTopic))];
-  // Spokes must be real, non-hub social channels (never the hub channel or "standalone").
-  const spokeChannels = [
-    ...new Set(
-      input.topology.spokeChannels.filter((c) => isChannel(c) && c !== input.topology.hubChannel && c !== "standalone"),
-    ),
-  ];
+  // An email sequence has no hub, so one that names a LinkedIn post keeps the default, as the wizard sends.
+  const hubChannel = input.strategy.objective === "email_sequence" && input.topology.hubChannel === "linkedin" ? "newsletter" : input.topology.hubChannel;
+  // Spokes must be real, non-hub social channels (never the hub channel or "standalone"). A post on its own has none.
+  const spokeChannels =
+    hubChannel === "linkedin" ? [] : [...new Set(input.topology.spokeChannels.filter((c) => isChannel(c) && c !== hubChannel && c !== "standalone"))];
   const primaryQuestion = input.blog?.primaryQuestion.trim() ?? "";
   const buyerQuestions = input.blog?.buyerQuestions.trim() ?? "";
   // The brand map's subject and question ride along only while articles are written from the map.
@@ -131,7 +135,7 @@ export function planFromIntake(input: Intake): NewPlanFields {
       proofAssets: input.knowledge.proofAssets,
     },
     topology: {
-      hubChannel: input.topology.hubChannel,
+      hubChannel,
       spokeChannels,
       ...(input.topology.hubChannel === "blog" && input.topology.languages ? { languages: [...new Set(input.topology.languages)] } : {}),
     },

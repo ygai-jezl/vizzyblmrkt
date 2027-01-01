@@ -8,6 +8,7 @@ import { LIVE_MODEL } from "./modelConfig";
 import { renderPrompt } from "./prompts/registry";
 import { ideaSection } from "./prompts/compose";
 import type { IdeaAudience } from "@/lib/ideas/audience";
+import { offerToTell } from "@/lib/ideas/offer";
 import { resolveProductName, type Campaign } from "@/lib/types/campaign";
 
 /**
@@ -63,7 +64,7 @@ export function buildLiveSystemInstruction(campaign: Campaign, { audience, brand
     conversation_goal:
       c?.conversationGoal?.trim() ||
       "Understand why this person joined the waitlist and what problem they want solved.",
-    idea: ideaSection({ strategy: campaign.strategy, audience, brandVoice }),
+    idea: ideaSection({ strategy: campaign.strategy, audience, offer: offerToTell(campaign), brandVoice }),
     probe_topics:
       topics ||
       "- Why they signed up\n- What they use today\n- What would make this a must-have",

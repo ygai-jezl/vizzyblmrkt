@@ -202,3 +202,46 @@ describe("writePrompt", () => {
     expect(prompt).not.toContain("<script>");
   });
 });
+
+describe("an idea that says what it is (IDEA_OFFER_ENABLED)", () => {
+  const offer = { what: "Organic milkshakes in glass bottles", audience: "Cafés", price: "£42 a crate", yes: { count: 5, words: "cafés take a crate" }, then: [{ id: "st_abcdefgh", label: "First crate" }], claims: [{ word: "organic", proof: null, by: "usr_ana", at: "2026-12-31T10:00:00.000Z" }] };
+  const milk = (): FirestoreLike => {
+    const db = new FakeFirestore();
+    db.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Organic milkshakes", hideCounts: false, configurationStyleJson: { joinButtonLabel: "Join the list" }, createdAt: "2026-12-31T00:00:00Z", idea: { status: "testing", offer } });
+    return db as unknown as FirestoreLike;
+  };
+  const says = { ...answer, hero: { eyebrow: "", heading: "Organic milkshakes", lede: "Organic milkshakes for cafés, £42 a crate.", button: "Join the list" }, faq: [], proof: [] };
+
+  it("keeps the price, leaves the claim out of all but the name, and says so", async () => {
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    try {
+      const db = milk();
+      const generate = vi
+        .fn<typeof generateJsonWithSchema>()
+        .mockResolvedValueOnce(JSON.stringify(says))
+        .mockResolvedValueOnce(JSON.stringify({ "hero.lede": "Milkshakes in glass bottles for cafés, £42 a crate." }));
+      const r = await writeIdeaPage(A, { campaignId: "box", look: "paper" }, deps(db, { generate }));
+      expect(r).toMatchObject({ ok: true, value: { leftOut: ["organic"], floor: { rewritten: ["hero.lede"], fellBack: [] } } });
+      const hero = blockOf((await getSitePage(A, "box", { db }))!.draft, "hero");
+      expect(hero).toMatchObject({ heading: "Organic milkshakes", lede: "Milkshakes in glass bottles for cafés, £42 a crate." });
+      const [first, again] = generate.mock.calls.map((c) => c[0]);
+      expect(first).toContain('\n7. Keep to each field\'s limit in characters.\n8. Never make these claims or hint at them');
+      expect(first).toContain("What it is: milkshakes in glass bottles");
+      expect(again).toMatch(/\n- "claim": Never make these claims[^\n]*"organic"/);
+      expect(again).toContain("hero.lede (up to 240, claim): Organic milkshakes for cafés, £42 a crate.");
+      for (const prompt of [first, again]) expect(prompt).not.toMatch(/cafés take a crate|First crate|\[\[/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("writes as it did while the switch is off", async () => {
+    const plain = milk();
+    const generate = fakeGenerate({ ...says, hero: { ...says.hero, lede: "Organic milkshakes for cafés." } });
+    const r = await writeIdeaPage(A, { campaignId: "box", look: "paper" }, deps(plain, { generate }));
+    expect(r).toMatchObject({ ok: true, value: { leftOut: [], floor: { rewritten: [], fellBack: [] } } });
+    expect(generate.mock.calls[0]![0]).toContain("7. Keep to each field's limit in characters.\n\nFields:");
+    expect(generate.mock.calls[0]![0]).not.toMatch(/£42|glass bottles|\[\[/);
+  });
+});

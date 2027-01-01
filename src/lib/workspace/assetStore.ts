@@ -51,6 +51,12 @@ export const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024; // 8 MB
 /** A stored screenshot filename: `<uuid>.<ext>` — no path separators / traversal. */
 export const SCREENSHOT_FILENAME = /^[A-Za-z0-9-]+\.(png|jpe?g|webp)$/;
 
+/** A carousel's document. The longest, 20 slides full of photos, comes to 40 million bytes. */
+export const MAX_PDF_BYTES = 40 * 1024 * 1024;
+/** Its filename. Kept out of the pattern above, which logos and uploads share: they must never take a PDF. */
+const PDF_FILENAME = /^[A-Za-z0-9-]+\.pdf$/;
+const isStoredName = (filename: string) => SCREENSHOT_FILENAME.test(filename) || PDF_FILENAME.test(filename);
+
 export function isAllowedScreenshotType(mime: string): boolean {
   return ALLOWED_MIME.has(mime);
 }
@@ -92,13 +98,23 @@ export async function storeWorkspaceImage(
   // Trust the SNIFFED type, not the client-declared content-type.
   const sniffed = sniffImageMime(bytes);
   if (!sniffed || !isAllowedScreenshotType(mimeType)) return { ok: false, reason: "bad_type" };
+  return store(tenantId, workspaceId, `${randomUUID()}.${EXT[sniffed] ?? "png"}`, bytes, sniffed);
+}
+
+/** A PDF YouGrow made itself, such as a carousel's. No route takes one from outside. */
+export async function storeWorkspacePdf(tenantId: string, workspaceId: string, bytes: Buffer): Promise<StoreResult> {
+  if (bytes.length > MAX_PDF_BYTES) return { ok: false, reason: "too_large" };
+  if (bytes.toString("latin1", 0, 5) !== "%PDF-") return { ok: false, reason: "bad_type" };
+  return store(tenantId, workspaceId, `${randomUUID()}.pdf`, bytes, "application/pdf");
+}
+
+async function store(tenantId: string, workspaceId: string, filename: string, bytes: Buffer, contentType: string): Promise<StoreResult> {
   const bucketName = process.env.EMAIL_ASSET_BUCKET;
   if (!bucketName) return { ok: false, reason: "no_asset_bucket" };
-  const filename = `${randomUUID()}.${EXT[sniffed] ?? "png"}`;
   try {
     const file = getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename));
     await file.save(bytes, {
-      contentType: sniffed,
+      contentType,
       resumable: false,
       metadata: { cacheControl: "private, max-age=86400" },
     });
@@ -153,14 +169,14 @@ export async function readWorkspaceAsset(
   workspaceId: string,
   filename: string,
 ): Promise<WorkspaceAsset | null> {
-  if (!SCREENSHOT_FILENAME.test(filename)) return null;
+  if (!isStoredName(filename)) return null;
   const bucketName = process.env.EMAIL_ASSET_BUCKET;
   if (!bucketName) return null;
   try {
     const file = getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename));
     const [bytes] = await file.download();
     const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-    return { bytes, contentType: CONTENT_TYPE[ext] ?? "application/octet-stream" };
+    return { bytes, contentType: ext === "pdf" ? "application/pdf" : (CONTENT_TYPE[ext] ?? "application/octet-stream") };
   } catch (err) {
     console.warn("[workspaceAsset] read failed:", err);
     return null;
@@ -172,12 +188,13 @@ export async function deleteWorkspaceAsset(
   workspaceId: string,
   filename: string,
 ): Promise<void> {
-  if (!SCREENSHOT_FILENAME.test(filename)) return;
+  if (!isStoredName(filename)) return;
   const bucketName = process.env.EMAIL_ASSET_BUCKET;
   if (!bucketName) return;
   try {
-    await getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename)).delete();
-  } catch {
-    /* best-effort */
+    await getStorage(adminApp()).bucket(bucketName).file(keyFor(tenantId, workspaceId, filename)).delete({ ignoreNotFound: true });
+  } catch (err) {
+    // Best effort, but said: nothing points at the file any more, and it can show a customer's name.
+    console.error(`[workspaceAsset] couldn't delete ${filename}, which nothing uses any more:`, err);
   }
 }

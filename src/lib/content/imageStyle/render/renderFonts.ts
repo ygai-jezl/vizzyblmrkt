@@ -33,7 +33,7 @@ export interface FontPlan {
   bundledOnly: boolean;
 }
 
-type Role = "heading" | "body";
+export type Role = "heading" | "body";
 const ROLE_STYLES: Record<Role, TextStyleRole[]> = {
   heading: ["title", "heading", "subtitle"],
   body: ["body", "subheading", "caption"],
@@ -50,7 +50,7 @@ const BUNDLED_FILES = {
 } as const;
 const bundledCache = new Map<string, Buffer>();
 
-async function bundled(family: "Inter" | "Lora", weight: 400 | 700): Promise<Buffer> {
+export async function bundled(family: "Inter" | "Lora", weight: 400 | 700): Promise<Buffer> {
   const key = `${family}-${weight}` as keyof typeof BUNDLED_FILES;
   const hit = bundledCache.get(key);
   if (hit) return hit;
@@ -74,9 +74,10 @@ export async function bundledFontPlan(): Promise<FontPlan> {
 
 // ── the chain ──────────────────────────────────────────────────────────────────────────────────
 
-function roleFamily(tenant: Tenant | null, role: Role): string | null {
+/** The family Brand's text styles name for some words. */
+function namedFamily(tenant: Tenant | null, roles: TextStyleRole[]): string | null {
   const styles = tenant?.brandTypography?.styles ?? [];
-  for (const r of ROLE_STYLES[role]) {
+  for (const r of roles) {
     const fam = styles.find((s) => s.role === r)?.fontFamily?.trim();
     if (fam && fam.toLowerCase() !== "system") return fam;
   }
@@ -106,13 +107,17 @@ async function siteFontsOf(tenant: Tenant | null) {
   return found;
 }
 
-export async function fontsForRender(input: {
+/** Where a brand's fonts may come from, read once for all of them. */
+export interface FontSources {
   ctx: TenantContext;
   tenant: Tenant | null;
-  /** Every character the image will draw. */
-  text: string;
-}): Promise<FontPlan> {
-  const { ctx, tenant, text } = input;
+  uploads: BrandFont[];
+  site: Awaited<ReturnType<typeof siteFontsOf>>;
+  /** An uploaded file, read the first time something asks for it. Null when it can't be. */
+  read: (filename: string) => Promise<Buffer | null>;
+}
+
+export async function fontSources(ctx: TenantContext, tenant: Tenant | null): Promise<FontSources> {
   let uploads: BrandFont[] = [];
   try {
     uploads = await listBrandFonts(ctx);
@@ -124,52 +129,79 @@ export async function fontsForRender(input: {
   } catch {
     uploads = [];
   }
+  const files = new Map<string, Promise<Buffer | null>>();
+  const read = (filename: string) => {
+    let file = files.get(filename);
+    if (!file) files.set(filename, (file = readBrandFont(ctx.tenantId, filename).then((found) => found?.bytes ?? null, () => null)));
+    return file;
+  };
+  return { ctx, tenant, uploads, site: await siteFontsOf(tenant), read };
+}
+
+/**
+ * The brand's own font files for some words, best first: steps 1 and 2 above. A file is only read
+ * when the one before it wouldn't do. `roles` are the text styles to look under, first to last.
+ */
+export async function* brandFontFiles(
+  { tenant, uploads, site, read }: FontSources,
+  role: Role,
+  weight: number,
+  roles: TextStyleRole[] = ROLE_STYLES[role],
+): AsyncGenerator<{ bytes: Buffer; weight?: number }> {
   const families = [...new Set(uploads.map((f) => f.family.toLowerCase()))];
-  const site = await siteFontsOf(tenant);
+  const named = namedFamily(tenant, roles);
+
+  // 1. An uploaded font for this role.
+  const uploadFamily = named && families.includes(named.toLowerCase()) ? named.toLowerCase() : families.length === 1 ? families[0]! : null;
+  if (uploadFamily) {
+    const file = bestFile(uploads.filter((f) => f.family.toLowerCase() === uploadFamily), weight);
+    const filename = file ? renderableFilename(file) : null;
+    const bytes = filename ? await read(filename) : null;
+    if (file && bytes) yield { bytes, weight: file.weight };
+  }
+
+  // 2. A free Google family: the one the text styles name, else the one found on the site.
+  if (!isSiteFontsEnabled()) return;
+  const candidates: string[] = [];
+  if (named && !families.includes(named.toLowerCase())) candidates.push(freeMatchFor(named)?.family ?? named);
+  const fromSite = site?.[role]?.family ?? site?.body?.family ?? site?.heading?.family;
+  if (fromSite) candidates.push(fromSite);
+  for (const fam of new Set(candidates)) {
+    const bytes = await googleFontTtf(fam, weight);
+    if (bytes) yield { bytes, weight };
+  }
+}
+
+/** The bundled family that comes closest: Lora when the brand reads as serif, else Inter. */
+export function bundledFamily(tenant: Tenant | null, role: Role): "Inter" | "Lora" {
+  const named = namedFamily(tenant, ROLE_STYLES[role]) ?? "";
+  return /serif|lora|garamond|baskerville|caslon|playfair|merriweather|georgia|times/i.test(named) && !/sans/i.test(named) ? "Lora" : "Inter";
+}
+
+export async function fontsForRender(input: {
+  ctx: TenantContext;
+  tenant: Tenant | null;
+  /** Every character the image will draw. */
+  text: string;
+}): Promise<FontPlan> {
+  const { ctx, tenant, text } = input;
+  const sources = await fontSources(ctx, tenant);
   const fonts: RenderFont[] = [];
   const chosen: Record<Role, string | null> = { heading: null, body: null };
 
   for (const role of ["heading", "body"] as const) {
-    const named = roleFamily(tenant, role);
-    const name = `Brand ${role}`;
-
-    // 1. An uploaded font for this role.
-    const uploadFamily = named && families.includes(named.toLowerCase()) ? named.toLowerCase() : families.length === 1 ? families[0]! : null;
-    if (uploadFamily) {
-      const file = bestFile(uploads.filter((f) => f.family.toLowerCase() === uploadFamily), WANT[role]);
-      const filename = file ? renderableFilename(file) : null;
-      const bytes = filename ? (await readBrandFont(ctx.tenantId, filename).catch(() => null))?.bytes : null;
-      if (file && bytes && draws(bytes, text)) {
-        fonts.push({ name, data: bytes, weight: toFontWeight(file.weight), style: "normal" });
-        chosen[role] = name;
-        continue;
-      }
-    }
-
-    // 2. A free Google family: the one the text styles name, else the one found on the site.
-    if (isSiteFontsEnabled()) {
-      const candidates: string[] = [];
-      if (named && !families.includes(named.toLowerCase())) candidates.push(freeMatchFor(named)?.family ?? named);
-      const fromSite = site?.[role]?.family ?? site?.body?.family ?? site?.heading?.family;
-      if (fromSite) candidates.push(fromSite);
-      for (const fam of [...new Set(candidates)]) {
-        const bytes = await googleFontTtf(fam, WANT[role]);
-        if (bytes && draws(bytes, text)) {
-          fonts.push({ name, data: bytes, weight: WANT[role], style: "normal" });
-          chosen[role] = name;
-          break;
-        }
-      }
-      if (chosen[role]) continue;
+    for await (const file of brandFontFiles(sources, role, WANT[role])) {
+      if (!draws(file.bytes, text)) continue;
+      chosen[role] = `Brand ${role}`;
+      fonts.push({ name: `Brand ${role}`, data: file.bytes, weight: toFontWeight(file.weight), style: "normal" });
+      break;
     }
   }
 
-  // 3. Bundled: Lora when the brand reads as serif, else Inter. Inter always goes last.
-  const serif = /serif|lora|garamond|baskerville|caslon|playfair|merriweather|georgia|times/i;
-  const wantsSerif = (role: Role) => !!roleFamily(tenant, role)?.match(serif) && !/sans/i.test(roleFamily(tenant, role)!);
+  // 3. Bundled. Inter always goes last.
   for (const role of ["heading", "body"] as const) {
     if (chosen[role]) continue;
-    const family = wantsSerif(role) ? "Lora" : "Inter";
+    const family = bundledFamily(tenant, role);
     fonts.push({ name: `Bundled ${family}`, data: await bundled(family, WANT[role]), weight: WANT[role], style: "normal" });
     chosen[role] = `Bundled ${family}`;
   }

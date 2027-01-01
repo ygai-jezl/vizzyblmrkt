@@ -5,10 +5,10 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { computeGrowth } from "@/lib/nav/growth";
+import { growthOptions } from "@/lib/nav/growthOptions";
 import { loadGrowthSignals } from "@/lib/nav/growthSignals";
 import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { growSidebarReveal } from "@/lib/onboarding/revealFacts";
 import { getTenantById } from "@/lib/tenant";
@@ -41,7 +41,7 @@ export async function GET(req: Request) {
     // One more read, only while getting to know you is on. A blip leaves the sidebar as the page drew it.
     isOnboardingEnabled() ? getTenantById(ctx.tenantId).catch(() => null) : Promise.resolve(null),
   ]);
-  const growth = computeGrowth(signals, { ideas: isIdeaWordsEnabled() });
+  const growth = computeGrowth(signals, growthOptions(signals, tenant?.businessProfile?.answers));
   const stored = tenant?.sidebarReveal;
   const reveal = stored
     ? await growSidebarReveal(ctx, { sidebarReveal: stored, businessProfile: tenant.businessProfile }, signals).catch(() => null)

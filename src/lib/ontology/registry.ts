@@ -199,11 +199,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "idea",
     name: "Idea",
     description:
-      "A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.",
+      "A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.",
     place: "idea",
     status: "built",
-    // confirm_by_region: a new idea's starting double opt-in in an EU brand (piece F3).
-    madeBy: ["translation", "confirm_by_region"],
+    // confirm_by_region: a new idea's starting double opt-in in an EU brand (piece F3). idea_offer, idea_start_words: its five lines (Work task 87).
+    madeBy: ["translation", "confirm_by_region", "idea_offer", "idea_start_words"],
     home: "brand",
     personal: "none",
     stores: [regional("campaigns"), regional("translations", "its launch page's words in other languages")],
@@ -1390,22 +1390,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "content_plan",
     name: "Content",
     description:
-      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. Public pages and names, never a person.",
+      "An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. With CAROUSELS_ENABLED, a LinkedIn post also keeps its carousel (`carousel`): what each slide says, which part of which of the brand's pictures it shows and what is covered on them, with a number that goes up on each save. Public pages and names, never a person.",
     place: "content",
     status: "built",
-    madeBy: ["blog_research", "autopilot_research", "blog_outline", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources", "newsletter_clippings"],
+    madeBy: ["blog_research", "autopilot_research", "blog_outline", "blog_write", "fact_check", "seen_notes", "architect", "content_write", "content_email", "content_hub", "content_brief", "content_angle", "ebook", "email_layout", "edit_mode", "canvas.content_plan", "blog_refresh", "autopilot", "pattern_holdout", "freshness_clock", "refresh_due", "found_live", "translation", "competitor_points", "press_sources", "newsletter_clippings", "slide_look", "slide_checks"],
     home: "brand",
     personal: "none",
     stores: [
       side("content_plans", WORKSPACE_CONTENT, { path: "workspaces/{workspaceId}/content_plans" }),
       regional("translations", "an article in other languages, with its draft, approved words, address and live check"),
+      gcs("workspace/{tenantId}/{workspaceId}/{file}", "src/lib/carousel/files.ts", "a LinkedIn carousel as a PDF, and each of its slides as a picture, private (CAROUSELS_ENABLED)"),
     ],
     links: [
       { to: "workspace", via: "workspaceId", many: false },
       { to: "publisher", via: "the press on an article's brief (PUBLISHER_SOURCES_ENABLED)", many: true },
     ],
     events: [],
-    erase: { paths: [brandPath("deleteContentPlan", WORKSPACE_CONTENT), brandPath("removePlanPage", "src/lib/content/blog/pageActions.ts")] },
+    erase: {
+      paths: [
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT),
+        brandPath("removePlanPage", "src/lib/content/blog/pageActions.ts"),
+        brandPath("forgetCarouselFiles", "src/lib/carousel/keptFiles.ts", "its post is taken off the canvas, or its plan or its programme is deleted: the files made of a carousel"),
+      ],
+    },
     export: { none: NOT_PERSONAL },
     search: { kinds: ["article", "newsletter", "ebook", "post", "journey_email"] },
     numbers: { none: "a post's numbers are post results" },
@@ -1587,7 +1594,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
       regional("brand_assets"),
       gcs("brand/{tenantId}/logos/{file}", "src/lib/tenant/brandLogo.ts", "logo files"),
       gcs("brand/{tenantId}/fonts/{file}", "src/lib/tenant/brandFontStore.ts", "font files"),
-      gcs("brand/{tenantId}/{category}/{file}", "src/lib/tenant/brandAssetStore.ts", "icons, graphics, screenshots, email header images and idea page pictures"),
+      gcs("brand/{tenantId}/{category}/{file}", "src/lib/tenant/brandAssetStore.ts", "icons, graphics, screenshots added before they were private, email header images and idea page pictures"),
+      gcs("brand/{tenantId}/private-screenshots/{file}", "src/lib/tenant/brandAssetStore.ts", "screenshots, private: only the brand's own team can open one (CAROUSELS_ENABLED)"),
       gcs("brand/{tenantId}/{file}", "src/lib/tenant/brandAsset.ts", "brand guideline files, read only on the server"),
       control(
         "tenants",

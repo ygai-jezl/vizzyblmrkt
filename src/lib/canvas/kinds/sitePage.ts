@@ -208,11 +208,12 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
   if (req.mode === "write") {
     const r = await writeIdeaPage(ctx, { campaignId, look: req.look!, ask: req.ask, replace: req.replace }, deps);
     if (!r.ok) return refused(r.status, r.error);
-    const { page, idea, created, checks, floor } = r.value;
+    const { page, idea, created, checks, floor, leftOut } = r.value;
     const summary = [
       SAY_WORDS.drafted(idea, lookName(page.draft.look), checks.length),
       ...(floor.droppedQuotes.length ? [SAY_WORDS.droppedQuotes(floor.droppedQuotes.length)] : []),
       ...(floor.fellBack.length ? [SAY_WORDS.fellBack] : []),
+      ...(leftOut.length ? [SAY_WORDS.leftOut(leftOut)] : []),
     ].join(" ");
     // A new page is a new draft; a draft written over is Vizzy's new words on one already there.
     return saved(page, pageCard(page, CARD_WORDS.drafted(idea), checks), summary, created ? "created" : "rewritten");
@@ -220,17 +221,18 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
 
   const r = await changeIdeaPage(ctx, { campaignId, block: vizzyBlock, ask: req.ask, look: vizzyBlock ? null : req.look }, deps);
   if (!r.ok) return refused(r.status, r.error);
-  const { page, idea, what, block, changed, checks } = r.value;
+  const { page, idea, what, block, changed, checks, leftOut } = r.value;
   if (what === "look") {
     const look = lookName(page.draft.look);
-    const card = pageCard(page, CARD_WORDS.lookChanged(look, idea), checks);
+    const card = pageCard(page, changed ? CARD_WORDS.lookChanged(look, idea) : CARD_WORDS.lookSame(look, idea), checks);
     return saved(page, card, changed ? SAY_WORDS.lookChanged(look, idea) : SAY_WORDS.lookSame(look, idea), changed ? "rewritten" : "none");
   }
   const name = blockName(block!);
-  if (!changed) return saved(page, pageCard(page, CARD_WORDS.changed(name, idea), checks), SAY_WORDS.unchanged(name), "none");
+  const but = leftOut.length ? ` ${SAY_WORDS.leftOut(leftOut)}` : "";
+  if (!changed) return saved(page, pageCard(page, CARD_WORDS.unchanged(name, idea), checks), `${SAY_WORDS.unchanged(name)}${but}`, "none");
   // A block change is one paid action, counted once it saved: never for a refusal, a failure or the same words.
   await (deps.counted ?? ((c, a) => countAction(c, a, 1, { db: deps.db })))(ctx, "page_block_change").catch(() => undefined);
-  return saved(page, pageCard(page, CARD_WORDS.changed(name, idea), checks), SAY_WORDS.changed(name, idea, checks.length), "rewritten");
+  return saved(page, pageCard(page, CARD_WORDS.changed(name, idea), checks), `${SAY_WORDS.changed(name, idea, checks.length)}${but}`, "rewritten");
 }
 
 export const sitePageCanvasKind: CanvasKind<"site_page"> = {

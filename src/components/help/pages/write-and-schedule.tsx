@@ -4,7 +4,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled, isNotesRemovedRestOn } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled, isBlogOutlineEnabled } from "@/lib/content/blog/flags";
-import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
+import { OUTLINE_CHANGE, OUTLINE_MAKE, OUTLINE_MAKE_AGAIN, OUTLINE_STALE, OUTLINE_TITLE, OUTLINE_WITHOUT_IDEAS, OUTLINE_WRITE } from "@/lib/content/blog/outlineView";
 import { BAR_TITLE } from "@/lib/competitors/barView";
 import {
   isEditModeEnabled,
@@ -25,6 +25,7 @@ import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { POST_GAP_WORDS } from "@/lib/content/create/postGapWords";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { CARD_WORDS, CREATE_WORDS, GENERATE_AGAIN_NOTE, ISSUE_GAP_WORDS, ISSUES_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
@@ -49,6 +50,8 @@ import { ideaWord } from "@/lib/nav/terms";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { OWN_POST } from "@/lib/content/create/ownPost";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
 /** The reasons the Refresh clock may ask about, in its own words: "losing clicks, old figures, a competitor's new points and a newer source". */
@@ -67,6 +70,8 @@ const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).t
  * offered as look soon and what that changes.
  * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people
  * in, and where the box is while a brand picks its one number (BRAND_RESULT_ENABLED, `brandResult`).
+ * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says that a LinkedIn post can stand on
+ * its own, and points to Make a carousel.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -79,6 +84,7 @@ export default function WriteAndScheduleHelp({
   refreshReasons = isRefreshReasonLearningEnabled(),
   linkTags = isLinkTagsEnabled(),
   brandResult = isBrandResultEnabled(),
+  carousels = isCarouselsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -173,6 +179,12 @@ export default function WriteAndScheduleHelp({
           says so.
         </li>
       </Steps>
+      {carousels ? (
+        <P>
+          To write one post with nothing round it, pick <strong>{OWN_POST}</strong> as the <strong>Hub channel</strong>. Any LinkedIn post can
+          have slides too: see <Open href="/help/make-a-carousel">Make a carousel</Open>.
+        </P>
+      ) : null}
       {isOneNewsletterEnabled() ? (
         <P>
           Newsletter issues are written in <Open href="/help/write-and-schedule#your-newsletter">your newsletter</Open>. In any other
@@ -1038,6 +1050,12 @@ export default function WriteAndScheduleHelp({
           [POST_GAP_WORDS.post_link_left_out, "Nothing is broken: the post was written without its link. Blog hubs have Article address. For any other, add the link to the post yourself."],
           [POST_GAP_WORDS.post_detail_left_out, "Read the post. It is complete without that sentence."],
           [POST_GAP_WORDS.promo_missing_link, "Read the post before you schedule it, as its job is to send people to the hub."],
+          ...(isIdeaOfferEnabled()
+            ? ([
+                [POST_GAP_WORDS.ideas_unread, "Nothing is broken. Read the piece for a price or a claim such as organic, or press Regenerate in a minute."],
+                [OUTLINE_WITHOUT_IDEAS, `Nothing is broken. Press ${OUTLINE_MAKE_AGAIN} in a minute, or read the outline for a price or a claim such as organic.`],
+              ] as Array<[string, string]>)
+            : []),
           [
             "Connect LinkedIn in Settings › Connections first",
             "Ask an admin to connect it in Settings › Connections, then press Schedule again.",

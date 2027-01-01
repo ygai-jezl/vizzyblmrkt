@@ -77,6 +77,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   whats_new: "New What's new drafts are refused. Drafts and sections already approved are kept, and still go into newsletters.",
   // src/lib/brandSkills/api.ts (every route asks), src/app/admin/brand-kit/skills (the pages), src/lib/brandSkills/vizzy.ts
   brand_skills: "The Skills page is hidden, skills can't be written or changed, and Vizzy stops using them. Skills already written are kept.",
+  // src/lib/carousel/access.ts (the editor and every carousel route ask)
+  carousels: "The carousel editor is hidden and no carousels are made or changed. Carousels already made stay on their posts.",
 };
 
 export interface FeatureChange {

@@ -4,6 +4,51 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0067 · A LinkedIn carousel is kept as words and parts of pictures, and drawn from the brand's own font files (2026-12-31)
+
+**Context.** The best posts we made for ourselves were made outside YouGrow: slides with real screens of the product, cropped to the part that matters, in the brand's own type. Nothing in YouGrow could make them. The carousel builder it has lays text over a picture. Work task 90.
+
+**Decision.**
+- A carousel is data on its post: what each slide says, and which part of which picture it shows. It never says where things go or what they look like. `src/lib/carousel/layout.ts` works that out from those words and Brand, the same way for every brand. So a changed word can't break a slide, a changed font reaches every slide that isn't posted yet, and an agent reads the same words a person does.
+- One piece of code decides how a slide looks. The server draws its files with it, and the editor shows what it answers. What somebody sees while they work is what LinkedIn gets.
+- Words are drawn as shapes read from the brand's own font files. The library that paints a slide keeps one list of fonts for a whole server, so the second brand to draw could get the first one's font, or a plain one, and nothing would say so. A font that can't draw a letter is swapped for one that can, for that text, and scripts this can't join up yet count as ones it can't draw.
+- A slide keeps a crop in the picture's own pixels, never as a picture of its own. It can be moved later, the full picture stays sharp, and swapping an older screen for a newer one is one change.
+- What is covered, such as a customer's name, belongs to the picture in that carousel and not to one slide. Another slide with the same picture can't show it by mistake. The files have the cover painted in, with nothing under it.
+- For a brand that may make carousels, new screenshots are private. They used to be public files, like a logo. A product's screen can have a customer on it, so only the brand's own team can open one, and nothing is public until a person posts it. An image in a style such as Product noir is a public file and shows the whole screen, so it uses a private one only when somebody has ticked that it may. When a page says a new one stays private and it can't, as when the brand's record can't be read, nothing is stored. Those added before stay as they are, and the screen says which.
+- A picture of another tab is taken by the browser's own share window, which asks which tab each time and shows that it is sharing. YouGrow never sees the tab before somebody picks it.
+- Every save has a version, so two people can't overwrite each other. The second is told, and picks whose to keep.
+- Beside each slide the editor says what a phone can't show: small words, a soft picture, an edge that runs through a word, and what a reader should be told is made up. That is advice. A slide with nothing in it is not: a carousel isn't drawn as files until every slide is finished and it has a name.
+- The files are made when somebody asks for them, and kept beside the post, private, until something on a slide changes. They go with the post, its plan or its programme.
+- One switch, `CAROUSELS_ENABLED`. A copy can open it for some brands first.
+
+**Why not a web page and a browser that takes a picture of it.** That is how the ones outside YouGrow were made, and it needs a service of its own with a browser in it, slow to start and heavy on memory. Drawing takes a fraction of a second a slide in the app that is already there. The ones made that way were the test: all eight slides of the first carousel come out the same to the eye from a brand's settings alone.
+
+**Why not have an image model make them.** It redraws a screen instead of showing it, so the words on it change. Somebody deciding whether to try a product should see the product.
+
+**Consequences.** A new kind of slide needs a layout here, not a template a brand uploads. Emoji aren't drawn yet, and neither are Arabic, Hebrew, Hindi or Thai: such a slide leaves them out and says so. Pictures count toward the server's memory, so slides are drawn one at a time, a brand can only ask for so many at once, and the size of a picture is held to a limit. Vizzy reads a carousel's words with the rest of a post's plan and can't change one yet. LinkedIn can't be sent one yet either: until it can, somebody downloads the PDF and posts it, and the card says so.
+
+---
+
+## ADR-0066 · An idea says what it is in the founder's own words, and a word that needs proof waits for it (2026-12-31)
+
+**Context.** YouGrow grew up around software. An idea had a goal, a target count and an audience picked from a list of software buyers, and nothing that said what it was. So a page for vegan dog biscuits, a milk shake or a jumper was written from its name and whatever the brand map held, and the page's own check took its price off, as nothing we had read said it. We looked at a form for each kind of thing: ingredients for food, sizes for clothes, a stack for software. Work task 87.
+
+**Decision.** With `IDEA_OFFER_ENABLED` (needs `LAUNCH_IDEAS_ENABLED`):
+- An idea keeps five lines at `campaign.idea.offer`: What it is, Who it's for, What it costs, A yes is and Then we count. All are text in the founder's own words, and all can stay empty. No field belongs to one kind of thing, so nothing has to be added for the next kind.
+- App, shop or service is asked as Closest to, and None of these is an answer. It picks the examples the lines start with, and nothing we write reads it. The one thing it decides is what an app needs: a brand whose ideas are all a shop, a service or none of these has no app to launch, so the last two stages leave its track on Home, and an idea with none isn't asked to invite people into one, until something is connected.
+- One sentence is enough to start. Vizzy sorts it into the lines, and code keeps a line only when its words are in the sentence, so it never adds a price or a number nobody gave. The part of the sentence that says a yes is left out of What it is, which writers read. It works before the idea exists, saves nothing, and is free, up to 30 times a day for each brand.
+- A yes and the steps after the waitlist stay inside the team. Nothing of ours that writes for the public is given them. A coding agent that builds an idea's page works for the team, and has always been given its target count: it now gets the yes's number there, told that it never goes on a page.
+- A claim that needs proof by law, such as organic, is picked out by AI and answered by a person. The law differs by country and changes, so we keep no list, and the screen says that it isn't legal advice. With no proof, writers are told never to make the claim or hint at it, and the word is taken out of the idea's own lines wherever AI reads them. Where an idea's page, emails, picture or voice chat are written it is taken out of the brand's words too, and on a page code takes it out of what was written. Code finds the word with or without its accents, with whatever ending it was typed with or is written with, and as one word or two, and leaves a word that only looks like it: "ecommerce" is no claim to be eco. A number inside such a claim, as in "100% natural", is no number a page or an article may use either. It stands in three places: the idea's own name as a title, the brand's name, and a longer phrase that has proof, so "organic cotton" can stay while "organic" can't. A line a person typed on a page stays as it is until somebody changes that line. Asked for a word it can't use, Vizzy says which one its words leave out and where to say what proves it. Vizzy's own chat and a person's coding agent work for the team, so they get a line as it was typed, with the words nothing proves listed apart and the same rule beside them.
+- When the lines change and Vizzy can't look at them, they save all the same and say that nobody has looked. What Vizzy looked at is kept as the words themselves, not as a yes or no, so a new name typed in Settings asks for another look too. Nothing passes quietly for checked.
+- Saving sends only the lines that changed, so two people on the same idea don't undo each other.
+- The brand's articles, their outlines, its posts, its content emails and the chapters of its books are told of its ideas too, beside what it can prove: the five changed last that are being tested, validated or launched. Research for an article and the check of its facts read the same words, so a price the founder gave isn't marked as one to check. When the ideas can't be read, a piece is still written and says so, as does an outline a person asked for, and an article isn't checked.
+- Vizzy gets one tool that reads, `get_ideas`. It talks to the team, so it's told a yes and the steps, and that they stay there.
+- A buying situation has a third side, personal, for somebody buying for themselves or their home.
+
+**Consequences.** Off, every prompt reads word for word as it did and nothing new is stored. An idea that had an audience picked from the old list keeps it, and it is used until somebody writes Who it's for. A hint, or the same claim in another language, is only asked for in the prompt, so a person still reads what goes out. An article, a post and a newsletter read the brand map's own sentence whole, with the rule beside it. Updating an old article, Vizzy in Edit mode and What's new aren't told of the ideas yet. An idea's emails, picture and voice chat don't know the brand's name, so a claim inside that name is cut from a line there. An idea with no status isn't told to the brand's articles until somebody gives it one. Counting a yes, and the steps after the waitlist, is the next change.
+
+---
+
 ## ADR-0065 · Somebody new gets in with a link, into a brand of their own and no other (2026-12-29)
 
 **Context.** Two lists let people in, and both put them in the copy's main brand. So a founder from outside could only be let in by showing them somebody else's work. The people who run a copy want to hand a founder a brand of their own, a few at a time. Work task 81.

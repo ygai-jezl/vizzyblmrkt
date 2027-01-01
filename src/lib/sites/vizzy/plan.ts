@@ -6,7 +6,7 @@ import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
 import type { SitePage } from "@/lib/types/sitePage";
 import { textPairs } from "../blocks/layouts";
 import { BLOCK_LIMITS, isVizzyBlockKind, VIZZY_BLOCK_KINDS, type VizzyBlockKind } from "../blocks/schema";
-import { holdsContact, NOUN_TOO, SAYS_WORDS } from "./floor";
+import { holdsContact, NOUN_TOO, SAYS_WORDS, unprovenIn } from "./floor";
 import { SITE_EDITOR_WORDS } from "../words";
 import type { PageSources, Passage } from "./sources";
 import { LOOK_REASONS, PLAN_WORDS } from "./words";
@@ -226,15 +226,22 @@ function contentWords(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !STOP.has(w)));
 }
 
+/** The quotes a page may show: none that makes a claim nothing proves yet, as showing it makes the claim too. */
+export function quotesToOffer(sources: Pick<PageSources, "brand" | "idea" | "offer" | "knowledge">): QuoteCandidate[] {
+  return findQuotes(sources.knowledge, Number.MAX_SAFE_INTEGER)
+    .filter((q) => unprovenIn(`${q.quote}\n${q.name}`, sources).length === 0)
+    .slice(0, BLOCK_LIMITS.quotes);
+}
+
 /**
  * The brand map's questions that the knowledge or the idea seems to answer: two or more meaning
  * words in common, the most in common first, at most PLAN_QUESTIONS. The draft answers only from
- * the sources, and a question it can't answer is left out.
+ * the sources, and a question it can't answer is left out, as is one about a claim nothing proves yet.
  */
-export function answerableQuestions(sources: Pick<PageSources, "brand" | "idea" | "knowledge">, max: number = PLAN_QUESTIONS): string[] {
-  const known = contentWords([sources.idea.name, sources.idea.product, sources.idea.hypothesis, ...sources.knowledge.map((k) => k.text)].join(" "));
+export function answerableQuestions(sources: Pick<PageSources, "brand" | "idea" | "offer" | "knowledge">, max: number = PLAN_QUESTIONS): string[] {
+  const known = contentWords([sources.idea.name, sources.idea.product, sources.offer?.what ?? "", sources.idea.hypothesis, ...sources.knowledge.map((k) => k.text)].join(" "));
   const scored = sources.brand.questions
-    .filter((q) => q.length <= BLOCK_LIMITS.question)
+    .filter((q) => q.length <= BLOCK_LIMITS.question && unprovenIn(q, sources).length === 0)
     .map((q, i) => ({ q, i, n: [...contentWords(q)].filter((w) => known.has(w)).length }))
     .filter((s) => s.n >= 2)
     .sort((a, b) => b.n - a.n || a.i - b.i);
@@ -289,7 +296,7 @@ export function dealLooks(theme: ThemeInput, brandLook: PageLookKey | null, kind
 
 /** The plan for an idea's page, from its sources, the page it has (if any) and the brand's colours. */
 export function planPage(sources: PageSources, page: SitePage | null, theme: ThemeInput, readable?: (key: PageLookKey) => boolean): PagePlan {
-  const quotes = findQuotes(sources.knowledge);
+  const quotes = quotesToOffer(sources);
   const questions = answerableQuestions(sources);
   const firstQuoteFrom = quotes.find((q) => q.source)?.source;
   const says: Record<VizzyBlockKind, { says: string; shown: boolean }> = {

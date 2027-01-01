@@ -36,6 +36,8 @@ export const JUST_A_LIST = "Just a list";
 export const IDEA_MESSAGES = {
   /** New launch: the launch exists, the second call (its hypothesis) failed. */
   hypothesisNotSaved: "Your launch is made. Add the hypothesis on its Overview.",
+  /** The same, when what it is was typed too (IDEA_OFFER_ENABLED). */
+  restNotSaved: "Your launch is made, but the rest didn't save. Try again, or add it on its Overview.",
   notSaved: "Couldn't save that. Try again.",
   notLaunched: "Set the status to Launched first, then hand it off.",
   productGone: "That product isn't connected any more. Pick another one.",
@@ -49,6 +51,7 @@ export const IDEA_MESSAGES = {
  */
 export const IDEA_MESSAGES_AS_IDEAS: Record<keyof typeof IDEA_MESSAGES, string> = {
   hypothesisNotSaved: "Your idea is made. Add the hypothesis on its Overview.",
+  restNotSaved: "Your idea is made, but the rest didn't save. Try again, or add it on its Overview.",
   notSaved: IDEA_MESSAGES.notSaved,
   notLaunched: IDEA_MESSAGES.notLaunched,
   productGone: IDEA_MESSAGES.productGone,
@@ -113,6 +116,15 @@ export const WHO_WORDS = {
   ownTone: "Use your brand voice",
   noVoice: "Your brand voice isn't written yet, so we have no tone to keep to.",
 } as const;
+
+/** What our writing uses for Who it's for until somebody says, under that line on the card. */
+export function standInLine({ audience, unread }: { audience: IdeaAudience | null; unread: boolean }): string {
+  if (unread) return "We couldn't read your brand map just now, so what we write leaves it out.";
+  if (!audience) return "What we write leaves it out until you do.";
+  if (audience.from === "brand_line") return "For now, what we write uses the sentence about your brand on your brand map.";
+  if (audience.from === "brand_map") return `For now, what we write uses ${peopleLine(audience)}, from your brand map.`;
+  return `For now, what we write uses ${peopleLine(audience)}, picked in Settings.`;
+}
 
 /** The people an idea is for, as Settings names them: "Dog owners, Groomers, Vets and 2 more". */
 export function peopleLine(audience: IdeaAudience): string {

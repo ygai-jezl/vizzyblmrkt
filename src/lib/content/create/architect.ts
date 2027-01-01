@@ -18,6 +18,7 @@ import type {
   SequenceType,
 } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
+import { OWN_POST } from "./ownPost";
 
 /**
  * The Architect — stage 1 of the Create pillar. One Gemini call turns the intake +
@@ -338,6 +339,28 @@ export async function architectPlan(input: ArchitectInput): Promise<ArchitectGra
   }
 
   return { nodes, edges };
+}
+
+// ── One post ────────────────────────────────────────────────────────────────
+// A LinkedIn post that stands on its own (CAROUSELS_ENABLED) always has one shape, a single piece, so
+// it is laid out here and no model is asked. With an angle, its brief starts empty for a person to
+// fill in or not; without one, the workflow's name and topics say what it is about, because the
+// writer would otherwise have to make a subject up.
+
+export interface PostArchitectInput {
+  name: string;
+  spark: string;
+  topicLabels: string[];
+  templates?: TemplateRef[];
+}
+
+export function architectPost(input: PostArchitectInput): ArchitectGraph {
+  const onLinkedIn = (input.templates ?? []).filter((t) => t.channel === "linkedin");
+  // A template saved to stand on its own first, else any saved for LinkedIn.
+  const template = onLinkedIn.find((t) => t.tier === "standalone") ?? onLinkedIn[0];
+  const topics = input.topicLabels.length ? ` Topics: ${input.topicLabels.join(", ")}.` : "";
+  const brief = input.spark.trim() ? "" : `One LinkedIn post about “${input.name.trim()}”.${topics}`;
+  return { nodes: [emptyNode("hub", "linkedin", OWN_POST, "full-post", brief, { x: 0, y: 0 }, template?.id ?? null, null)], edges: [] };
 }
 
 // ── eBook architect ─────────────────────────────────────────────────────────

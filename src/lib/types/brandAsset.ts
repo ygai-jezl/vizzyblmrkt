@@ -40,6 +40,8 @@ export function isLibraryAsset(kind: BrandAssetKind): kind is BrandAssetCategory
   return BrandAssetCategorySchema.safeParse(kind).success;
 }
 
+export const SCREENSHOT_SHOWS_MAX = 200;
+
 export const BrandAssetSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -53,6 +55,21 @@ export const BrandAssetSchema = z.object({
   /** The file's pixel size, read from its own header at upload. Header, screenshot and page rows only. */
   width: z.number().int().min(1).optional(),
   height: z.number().int().min(1).optional(),
+  /** A screenshot's: what it shows, in the brand's own words. Slides that show it carry them, for people who can't see it and for agents. */
+  shows: z.string().max(SCREENSHOT_SHOWS_MAX).optional(),
+  /** A screenshot's: its names and numbers are made up, so every slide that shows it says so. */
+  madeUp: z.boolean().optional(),
+  /** Kept where only the brand's own people can open it. Every screenshot a brand that may make carousels adds is; links to earlier ones still open. */
+  private: z.boolean().optional(),
+  /** A private screenshot's: an image style such as Product noir may show it. Those show it whole, with nothing covered, in images anyone can see. */
+  inImages: z.boolean().optional(),
+  /** A screenshot's: how many of its pixels across make one of the page's, when its file or the browser that took it said so. */
+  density: z.number().min(1).max(4).optional(),
+  /** The browser only knows the screen it was on itself, and what it took may have been on another one. */
+  densityGuessed: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type BrandAsset = z.infer<typeof BrandAssetSchema>;
+
+/** Whether an image may show this screenshot: a private one only when somebody has said so. */
+export const mayBeInImages = (asset: Pick<BrandAsset, "private" | "inImages">): boolean => !asset.private || asset.inImages === true;

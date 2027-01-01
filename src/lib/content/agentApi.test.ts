@@ -65,6 +65,15 @@ describe("content agent API", () => {
     expect(JSON.stringify(r.body)).not.toContain("@");
   });
 
+  it("offers a LinkedIn post on its own only to a brand that may make carousels", async () => {
+    const hubs = async () => ((await agentContentContext(ctx, {}, world())).body as { allowed: { hubChannels: string[] } }).allowed.hubChannels;
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    expect(await hubs()).toEqual(["newsletter", "blog", "linkedin"]);
+    // Held back to granted brands, and this one isn't one of them.
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    expect(await hubs()).toEqual(["newsletter", "blog"]);
+  });
+
   it("offers the brand map's questions to write next, with its chat switch on", async () => {
     const db = world();
     db.seed("brand_maps", "bm_ten_A", {
@@ -102,6 +111,36 @@ describe("content agent API", () => {
     ]);
     expect((await agentContentPlan(ctx, "wsB", "p1", db)).status).toBe(404);
     expect((await agentContentPlan(ctx, "ws1", "missing", db)).status).toBe(404);
+  });
+
+  it("reads what a post's carousel says, slide by slide, and what each slide still needs", async () => {
+    const db = world();
+    const slides = [
+      { id: "a", kind: "cover", headline: "Dinner in\n*15 minutes*", line: "Five to try this week.", corner: "", alt: "A pan of lemon pasta" },
+      { id: "b", kind: "phone", headline: "", cut: undefined },
+      { id: "c", kind: "numbers", title: "Quick", figures: [{ value: "5", label: "dinners", source: "This week's plan" }] },
+    ];
+    const plan = db.raw("workspaces/ws1/content_plans", "p1") as { graph: { nodes: Array<Record<string, unknown>> } };
+    const withCarousel = (carousel: unknown) => db.seed("workspaces/ws1/content_plans", "p1", { ...plan, graph: { ...plan.graph, nodes: plan.graph.nodes.map((n) => (n.id === "s1" ? { ...n, carousel } : n)) } });
+    const pieces = async () => ((await agentContentPlan(ctx, "ws1", "p1", db)).body as { pieces: Array<Record<string, unknown>> }).pieces;
+    withCarousel({ version: 3, title: "Five quick dinners", slides, firstComment: "The recipes are on our site." });
+    expect((await pieces())[1]).not.toHaveProperty("carousel");
+
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    const [hub, post] = await pieces();
+    expect(hub).not.toHaveProperty("carousel");
+    expect(post!.carousel).toEqual({
+      name: "Five quick dinners",
+      slides: [
+        { number: 1, kind: "cover", words: ["Dinner in 15 minutes", "Five to try this week."], shows: "A pan of lemon pasta", stillNeeds: [] },
+        { number: 2, kind: "phone", words: [], shows: null, stillNeeds: ["picture"] },
+        { number: 3, kind: "numbers", words: ["Quick", "5 dinners"], shows: null, stillNeeds: [] },
+      ],
+      firstComment: "The recipes are on our site.",
+    });
+    // Somebody took every slide away: the post has no carousel.
+    withCarousel({ version: 4, title: "Five quick dinners", slides: [] });
+    expect((await pieces())[1]).not.toHaveProperty("carousel");
   });
 
   it("gives a live blog article's true dates with true dates on, and nothing more with them off", async () => {

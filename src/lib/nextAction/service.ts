@@ -4,13 +4,13 @@ import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { isNavV2Enabled, isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { computeGrowth, type GrowthSignals } from "@/lib/nav/growth";
+import { growthOptions } from "@/lib/nav/growthOptions";
 import { loadGrowthSignals, type SetupOptions } from "@/lib/nav/growthSignals";
 import { suggestBusinessFact, type SuggestFactError } from "@/lib/onboarding/factSuggestions";
 import { tidyFactText } from "@/lib/onboarding/learn";
@@ -165,13 +165,15 @@ export async function loadNextActionState(
     readNextActionCard(ctx, { db: deps.db, nowMs }),
   ]);
   const now = isIdeaStartEnabled() ? await startNow(ctx, tenant, signals.firstLaunchId, deps.db) : null;
-  const env: ActionEnv = { ...actionEnv(ctx, signals), ...(now ? { start: now.start } : {}) };
+  const growth = computeGrowth(signals, growthOptions(signals, tenant?.businessProfile?.answers));
+  const noProduct = signals.lifecycle && !growth.stages.some((s) => s.key === "product");
+  const env: ActionEnv = { ...actionEnv(ctx, signals), ...(now ? { start: now.start } : {}), ...(noProduct ? { noProduct } : {}) };
   const allowed = allowedActions(env);
   const inputs: NextActionInputs = {
     brandName: tenant?.tenantName ?? "",
     answers: tenant?.businessProfile?.answers,
     facts: facts.map((f) => ({ id: f.id, kind: f.kind, text: f.text })),
-    growth: computeGrowth(signals, { ideas: isIdeaWordsEnabled() }),
+    growth,
     signals,
     outcomes: record?.outcomes ?? [],
     allowed,

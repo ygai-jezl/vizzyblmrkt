@@ -37,6 +37,7 @@ import { ChartEditor } from "@/components/admin/imageStyle/ChartEditor";
 import { EMPTY_DRAFT, chartFromDraft, draftFromChart, type ChartDraft } from "@/components/admin/imageStyle/chartDraft";
 import type { Chart, Figure, FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import { EditModeSwitch } from "@/components/admin/editor/EditModeSwitch";
+import { CarouselCard } from "@/components/admin/carousel/CarouselCard";
 import { BlogHubBrief, BlogHubReview } from "./blog/BlogHubPanel";
 import type { BlogHubControls } from "./blog/types";
 import type { TemplateOption } from "./types";
@@ -69,6 +70,7 @@ export function ContentNodeInspector({
   onOpenLayout,
   onOpenEditMode,
   onOpenPreview,
+  onOpenCarousel,
   onImageBusyChange,
   blog,
 }: {
@@ -99,6 +101,8 @@ export function ContentNodeInspector({
   onOpenEditMode?: () => void;
   /** Content nodes — open the channel-native WYSIWYG preview (feed / opened). */
   onOpenPreview?: () => void;
+  /** LinkedIn posts of a brand that may make carousels (CAROUSELS_ENABLED) — open this one's. */
+  onOpenCarousel?: () => void;
   /** Blog hub written to the CITABLE structure — the plan's brief plus the research and
    *  fact-check actions (the canvas owns both). Absent = a blog hub as it always was. */
   blog?: BlogHubControls;
@@ -459,6 +463,8 @@ export function ContentNodeInspector({
         />
       ) : null}
 
+      {onOpenCarousel ? <CarouselCard node={node} onOpen={onOpenCarousel} disabled={busy} /> : null}
+
       {warnings.length ? (
         <div className="mb-4 space-y-1 rounded-md border border-amber-200 bg-amber-50/60 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
           {warnings.map((w) => (
@@ -736,6 +742,7 @@ function SocialImageControls({
       for (const file of files) {
         const fd = new FormData();
         fd.append("category", "screenshot");
+        fd.append("inImages", "true"); // It's added for this image.
         fd.append("file", file);
         const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: fd });
         if (res.ok) saved += 1;

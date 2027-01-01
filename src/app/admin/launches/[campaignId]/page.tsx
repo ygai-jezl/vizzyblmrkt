@@ -14,7 +14,10 @@ import { loadInviteSetup } from "@/lib/invites/waves";
 import { loadFunnel } from "@/lib/invites/funnel";
 import { LaunchChecklist } from "@/components/admin/LaunchChecklist";
 import { IdeaCard } from "@/components/admin/ideas/IdeaCard";
-import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { readIdeaAudience } from "@/lib/ideas/audience";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { hasNoApp } from "@/lib/ideas/offer";
+import { standInLine } from "@/lib/ideas/words";
 import { loadHandoff } from "@/lib/ideas/handoff";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { teamMemberNames } from "@/lib/team/names";
@@ -26,6 +29,7 @@ import { PageCard } from "@/components/admin/PageCard";
 import { isSitesPagesEnabled } from "@/lib/sites/flags";
 import { pageDaysOf, pageResults } from "@/lib/sites/pageResults";
 import { pagePath } from "@/lib/sites/pages/paths";
+import { resolveProductName } from "@/lib/types/campaign";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +63,11 @@ export default async function LaunchOverviewPage({
         idea.justAList ? null : loadHandoff(ctx, campaignId).catch(() => null),
       ])
     : [{}, null];
+  // What the idea is (IDEA_OFFER_ENABLED), and what stands in for who it's for until somebody says.
+  const says =
+    campaign && idea && !idea.justAList && isIdeaOfferEnabled()
+      ? { name: resolveProductName(campaign), standIn: standInLine(await readIdeaAudience(ctx, { strategy: campaign.strategy })) }
+      : null;
   const themes = isVoiceInsightsThemesEnabled() && campaign ? await themesForLaunch(ctx, campaign.id).catch(() => null) : null;
   const showThemes = !!campaign && (themes !== null || (isVoiceInsightsThemesEnabled() && launchReadsWithAi(campaign)));
   const pageDays = pageDaysOf((await searchParams)?.pageDays);
@@ -78,6 +87,7 @@ export default async function LaunchOverviewPage({
           names={names}
           handoff={handoff}
           productLinks={isLifecycleEnabled()}
+          says={says}
         />
       ) : null}
       {checklist ? <LaunchChecklist steps={checklist} ideas={isIdeaWordsEnabled()} /> : null}
@@ -122,7 +132,8 @@ async function loadChecklist(ctx: Awaited<ReturnType<typeof requireAdminContext>
     welcomeLive: welcome.status === "active",
     spotsPerReferral: campaign?.spotsToMoveUponReferral ?? 0,
     newslettersSent: launchEmails(welcome, broadcasts).newsletters.sent,
-    invites: inviteSetup
+    // Invites go to an app's own sign-up, so a shop or a festival isn't asked for them until it connects one (IDEA_OFFER_ENABLED).
+    invites: inviteSetup && !(campaign && hasNoApp(campaign) && inviteSetup.lock === "no_product" && !funnel?.invited)
       ? {
           lockText: inviteSetup.lock ? inviteLockText(inviteSetup.lock, isIdeaWordsEnabled()) : null,
           invited: funnel?.invited ?? 0,

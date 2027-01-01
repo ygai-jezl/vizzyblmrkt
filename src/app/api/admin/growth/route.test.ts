@@ -115,4 +115,18 @@ describe("GET /api/admin/growth", () => {
     expect(body.allRunning).toBe(true);
     expect(body.reveal.shown).toEqual(["content", "journeys", "insights"]);
   });
+
+  it("has no dots for the product stages of a shop with nothing connected (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_LIFECYCLE_ENABLED", "true");
+    vi.stubEnv("LIFECYCLE_ENABLED", "true");
+    seedBrand("ten_A", { businessProfile: { ...withReveal.businessProfile, answers: { run: "shop" } } });
+    const keys = async () => ((await (await GET(req())).json()) as { stages: { key: string }[] }).stages.map((s) => s.key);
+    const before = await keys();
+    expect(before).toEqual(expect.arrayContaining(["product", "retain"]));
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    expect(await keys()).toEqual(before.filter((k) => k !== "product" && k !== "retain"));
+    db.seed("product_connections", "pc_1", { tenantId: "ten_A", kind: "custom", status: "active", createdAt: AT });
+    expect(await keys()).toEqual(before);
+  });
 });

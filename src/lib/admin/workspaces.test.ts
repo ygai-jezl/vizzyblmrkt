@@ -15,6 +15,9 @@ vi.mock("@/lib/content/create/approvedExamples", () => examples);
 const figures = vi.hoisted(() => ({ forgetWorkspaceArticles: vi.fn() }));
 vi.mock("@/lib/brandFigures/articles", () => figures);
 
+const carousels = vi.hoisted(() => ({ forgetWorkspaceCarouselFiles: vi.fn() }));
+vi.mock("@/lib/carousel/keptFiles", () => carousels);
+
 const { deleteWorkspace } = await import("./workspaces");
 
 const ctx = { tenantId: "ten_A", region: "eu", source: "idtoken", userId: "usr_1" } as const;
@@ -26,6 +29,7 @@ beforeEach(() => {
   workspaces.delete.mockImplementation(async () => void order.push("workspace"));
   examples.forgetWorkspaceExamples.mockImplementation(async () => (order.push("examples"), 2));
   figures.forgetWorkspaceArticles.mockImplementation(async () => void order.push("figures"));
+  carousels.forgetWorkspaceCarouselFiles.mockImplementation(async () => void order.push("carousels"));
   articleResults.deleteWhere.mockImplementation(async () => (order.push("results"), 1));
 });
 
@@ -35,7 +39,9 @@ describe("deleting a programme", () => {
     expect(examples.forgetWorkspaceExamples).toHaveBeenCalledWith(ctx, "ws1");
     expect(figures.forgetWorkspaceArticles).toHaveBeenCalledWith(ctx, "ws1");
     expect(articleResults.deleteWhere).toHaveBeenCalledWith([["workspaceId", "==", "ws1"]]);
-    expect(order).toEqual(["examples", "figures", "workspace", "results"]);
+    // The files of its posts' carousels go once nobody can open the programme, so none is missing from one that's still there.
+    expect(carousels.forgetWorkspaceCarouselFiles).toHaveBeenCalledWith(ctx, "ws1");
+    expect(order).toEqual(["examples", "figures", "workspace", "carousels", "results"]);
   });
 
   it("forgets nothing for a programme that isn't there", async () => {
@@ -44,5 +50,6 @@ describe("deleting a programme", () => {
     expect(examples.forgetWorkspaceExamples).not.toHaveBeenCalled();
     expect(figures.forgetWorkspaceArticles).not.toHaveBeenCalled();
     expect(articleResults.deleteWhere).not.toHaveBeenCalled();
+    expect(carousels.forgetWorkspaceCarouselFiles).not.toHaveBeenCalled();
   });
 });

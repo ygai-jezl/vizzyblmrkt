@@ -14,6 +14,7 @@ import { useWords } from "./nav/WordsProvider";
 import { READ_WITH_AI } from "@/lib/voiceInsights/words";
 import type { Idea } from "@/lib/types/campaign";
 import type { OwnWords } from "@/lib/ideas/audience";
+import { OFFER_COPY, settingsTarget } from "@/lib/ideas/offerWords";
 import { WHO_WORDS, peopleLine } from "@/lib/ideas/words";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
 import { LaunchWhatsNew } from "./whatsNew/NewsletterWhatsNew";
@@ -88,6 +89,7 @@ export function CampaignSettingsForm({
   pageLanguages,
   voiceInsights = false,
   confirmWhy = null,
+  saysOnOverview = false,
   idea,
   newsletter = null,
 }: {
@@ -110,6 +112,11 @@ export function CampaignSettingsForm({
    * is in the EU), said under the toggle while it is on. Null: nothing is said, as before.
    */
   confirmWhy?: string | null;
+  /**
+   * The idea says who it's for and what a yes is on its Overview (IDEA_OFFER_ENABLED, Work task 87), so
+   * the audience list and Target count leave here. What they hold is kept as it is.
+   */
+  saysOnOverview?: boolean;
   /**
    * The launch's idea: given, Communication shows the product its newsletter takes What's new from,
    * with that product's toggle (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39). It saves on its own.
@@ -382,20 +389,28 @@ export function CampaignSettingsForm({
               options={CAMPAIGN_GOAL_OPTIONS}
             />
           </div>
-          <NumberField
-            label="Target count"
-            value={form.strategy.targetCount}
-            onChange={(v) => setStrategy("targetCount", v)}
-            min={0}
-          />
+          {saysOnOverview ? null : (
+            <NumberField
+              label="Target count"
+              value={form.strategy.targetCount}
+              onChange={(v) => setStrategy("targetCount", v)}
+              min={0}
+            />
+          )}
         </div>
-        <SelectField
-          label={WHO_WORDS.audience}
-          value={form.strategy.targetAudience ?? ""}
-          onChange={(v) => setPick("audience", v)}
-          options={TARGET_AUDIENCE_OPTIONS}
-          hint={form.strategy.targetAudience ? null : <OwnAudienceHint {...ownWords} />}
-        />
+        {saysOnOverview ? (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {[OFFER_COPY.settingsMoved, settingsTarget(form.strategy.targetCount)].filter(Boolean).join(" ")} <HintLink href={`/admin/launches/${campaignId}`}>Open it</HintLink>
+          </p>
+        ) : (
+          <SelectField
+            label={WHO_WORDS.audience}
+            value={form.strategy.targetAudience ?? ""}
+            onChange={(v) => setPick("audience", v)}
+            options={TARGET_AUDIENCE_OPTIONS}
+            hint={form.strategy.targetAudience ? null : <OwnAudienceHint {...ownWords} />}
+          />
+        )}
         <SelectField
           label={WHO_WORDS.tone}
           value={form.strategy.brandTone ?? ""}

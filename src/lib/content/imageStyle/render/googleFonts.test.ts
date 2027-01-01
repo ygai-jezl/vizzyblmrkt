@@ -45,6 +45,20 @@ describe("googleFontTtf", () => {
     expect(d.fetchCss.mock.calls[1]![0]).toBe("https://fonts.googleapis.com/css2?family=Anton");
   });
 
+  it("asks for bold before the default when a slide's black or semibold isn't there", async () => {
+    const asked = async (weight: number, ...missing: number[]) => {
+      clearGoogleFontMemory();
+      const d = deps({ fetchCss: vi.fn(async (url: string) => (missing.some((w) => url.endsWith(`@${w}`)) ? { status: 400, text: "" } : { status: 200, text: css(TTF_URL) })) });
+      expect(await googleFontTtf("Anton", weight, d)).toBe(FONT);
+      expect(d.writeCache).toHaveBeenCalledWith(`anton-${weight}.ttf`, FONT);
+      return d.fetchCss.mock.calls.map(([url]) => url.split("Anton")[1]);
+    };
+    expect(await asked(900)).toEqual([":wght@900"]);
+    expect(await asked(900, 900)).toEqual([":wght@900", ":wght@700"]);
+    expect(await asked(600, 600, 700)).toEqual([":wght@600", ":wght@700", ""]);
+    expect(await asked(400, 400, 700)).toEqual([":wght@400", ""]);
+  });
+
   it("only takes fonts.gstatic.com, only real fonts, and retries after a network failure", async () => {
     expect(gstaticUrl(css("https://evil.example.com/x.ttf"))).toBeNull();
     expect(gstaticUrl(css("http://fonts.gstatic.com/x.ttf"))).toBeNull();

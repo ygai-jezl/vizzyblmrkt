@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeGrowth, nextStepOf, SIGNUP_GOAL, type GrowthSignals } from "./growth";
+import { computeGrowth, homeStage, nextStepOf, SIGNUP_GOAL, type GrowthSignals } from "./growth";
 
 const NOTHING: GrowthSignals = {
   activeLaunches: 0,
@@ -76,6 +76,34 @@ describe("computeGrowth", () => {
 
   it("drops the product stages where lifecycle journeys don't exist", () => {
     expect(computeGrowth({ ...NOTHING, lifecycle: false }).stages.map((s) => s.key)).toEqual(["launch", "grow"]);
+  });
+});
+
+describe("what the brand runs (IDEA_OFFER_ENABLED)", () => {
+  const keys = (s: GrowthSignals, run?: "app" | "shop" | "service") => computeGrowth(s, run ? { run } : {}).stages.map((v) => v.key);
+
+  it("a shop or a service has no product stages until it connects something or builds a journey", () => {
+    for (const run of ["shop", "service"] as const) {
+      expect(keys(LAUNCHED, run)).toEqual(["launch", "grow"]);
+      expect(keys({ ...LAUNCHED, products: 1 }, run)).toEqual(["launch", "grow", "product", "retain"]);
+      expect(keys({ ...LAUNCHED, journeys: 1 }, run)).toEqual(["launch", "grow", "product", "retain"]);
+    }
+  });
+
+  it("an app, and a brand that hasn't said, have them as before", () => {
+    expect(computeGrowth(LAUNCHED, { run: "app" })).toEqual(computeGrowth(LAUNCHED));
+    expect(keys(LAUNCHED)).toEqual(["launch", "grow", "product", "retain"]);
+    expect(keys({ ...LAUNCHED, lifecycle: false }, "app")).toEqual(["launch", "grow"]);
+  });
+
+  it("a shop that did both is all running, and Home keeps to its audience, not to journeys it doesn't have", () => {
+    const both = { ...LAUNCHED, workspaces: 1, postsScheduled: 2 };
+    const shop = computeGrowth(both, { run: "shop" });
+    expect(shop).toMatchObject({ allRunning: true, current: null });
+    expect(homeStage(shop, { run: "shop" })).toBe("grow");
+    expect(homeStage(computeGrowth(both), {})).toBe("product");
+    const app = { ...both, products: 1, catalogReady: true, eventsReceived: true, journeys: 1, journeyPublished: true, journeyLive: true };
+    expect([homeStage(computeGrowth(app), {}), homeStage(computeGrowth(app, { run: "shop" }), { run: "shop" })]).toEqual([null, null]);
   });
 });
 

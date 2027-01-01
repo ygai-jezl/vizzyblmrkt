@@ -90,6 +90,7 @@ export const RULE_DECISIONS = {
   consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
   idea_audience: { label: "Who an idea is for until a person picks", file: "src/lib/ideas/audience.ts" },
+  idea_start_words: { label: "Words an idea's lines start with", file: "src/lib/ideas/offerWords.ts" },
   data_region: { label: "Where a founder's data is suggested to live", file: "src/lib/signupLinks/region.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
@@ -101,6 +102,8 @@ export const RULE_DECISIONS = {
   newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
   newsletter_clippings: { label: "Clippings a newsletter's opening is written from", file: "src/lib/newsletter/clippings.ts" },
   figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
+  slide_look: { label: "How a carousel's slides look", file: "src/lib/carousel/layout.ts" },
+  slide_checks: { label: "What to look at on a carousel's slides", file: "src/lib/carousel/checks.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -394,6 +397,7 @@ export const LOOPS = {
   vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES, { also: [{ switch: "WORK_DECISION_LEARNING_ENABLED", scopes: WORK_DECISION_SCOPES }] }),
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
+  idea_offer: gap("Each line is the founder's own words and they change it before it is saved, but what they changed is not kept beside what Vizzy read, so nothing learns from it yet.", EDITS_LATER),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
   raise_write: gap(
     "Vizzy keeps its own draft of each slide beside the version a person saves, but a deck has no moment when the team says it is done, so nothing can tell a finished change from one made halfway.",
@@ -610,6 +614,10 @@ export const LOOPS = {
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
   idea_audience: none("Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn."),
+  idea_start_words: gap(
+    "An app, a shop and a service each start with the same example words and two steps for every brand, and which of them founders keep or change is not counted yet.",
+    PICKS_LATER,
+  ),
   data_region: none("Where a founder's data is suggested to live is the region nearest their time zone, which they can change before they make their brand, so there is no taste or result in it to learn from."),
   page_first_draft: none(
     "The first draft, and a block added from Add a block, put what the idea or its founder already said or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
@@ -637,6 +645,13 @@ export const LOOPS = {
     "The opening is written from the clippings your team saved since the last issue, newest first, so your team already picks what goes in by saving it, and there is nothing to learn.",
   ),
   figures_offered: none("The figures are offered by how often each thing happened, most frequent first, and an admin approves each one before an article may state it, so there is no choice in it to learn."),
+  slide_look: gap(
+    "Colours, fonts and the logo come from Brand, and where things go, how large the words are and which kinds of slide are dark follow one rule for every brand, and which carousels people read to the end is not counted yet.",
+    LATER,
+  ),
+  slide_checks: none(
+    "The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.",
+  ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

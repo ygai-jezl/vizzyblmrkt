@@ -253,6 +253,7 @@ export function creditActionLabel(id: string): string {
  */
 export const FREE_PURPOSES: Partial<Record<ResourcePurpose, string>> = {
   onboarding: "Getting to know you is part of setting up.",
+  idea_offer: "Reading what an idea is, and which of its words need proof, is part of setting up.",
   onboarding_voice: "Talk with Vizzy is part of setting up.",
   brand_voice: "Your brand voice is part of setting up.",
   brand_kit: "Your brand kit is part of setting up.",

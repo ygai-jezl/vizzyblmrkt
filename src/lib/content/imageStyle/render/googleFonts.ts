@@ -70,7 +70,7 @@ export function gstaticUrl(css: string): string | null {
 
 export async function googleFontTtf(
   family: string,
-  weight: 400 | 700,
+  weight: number,
   deps: GoogleFontDeps = defaultDeps,
 ): Promise<Buffer | null> {
   const clean = family.replace(/[^A-Za-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -88,9 +88,12 @@ export async function googleFontTtf(
   if (cached && fontInfo(cached)) return remember(cached);
 
   const name = encodeURIComponent(clean).replace(/%20/g, "+");
-  // Ask for the weight; a family without it answers 400, so ask for its default instead.
-  let css = await deps.fetchCss(`https://fonts.googleapis.com/css2?family=${name}:wght@${weight}`);
-  if (css && css.status === 400) css = await deps.fetchCss(`https://fonts.googleapis.com/css2?family=${name}`);
+  // Ask for the weight; a family without it answers 400, so ask for bold when it was near that, and then for its default.
+  let css: Awaited<ReturnType<GoogleFontDeps["fetchCss"]>> = null;
+  for (const wanted of weight > 400 && weight !== 700 ? [weight, 700, null] : [weight, null]) {
+    css = await deps.fetchCss(`https://fonts.googleapis.com/css2?family=${name}${wanted ? `:wght@${wanted}` : ""}`);
+    if (css?.status !== 400) break;
+  }
   // Don't remember a network failure: the next render may get through.
   if (!css) return null;
   const url = css.status === 200 ? gstaticUrl(css.text) : null;

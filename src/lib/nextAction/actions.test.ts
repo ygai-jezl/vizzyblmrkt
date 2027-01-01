@@ -91,6 +91,9 @@ describe("the next action allowlist", () => {
     for (const id of ["page.create_launch", "page.sending", "page.start_programme", "ask.plan_idea", "ask.waitlist_page"]) expect(empty.has(id as never), id).toBe(true);
     // Invites need lifecycle as well as the invites switch.
     expect(resolveAction("page.invite_waitlist", { ...FULL, signals: { ...FULL.signals, lifecycle: false } })).toBeNull();
+    // A shop with nothing connected has no product to connect, build a journey for or invite people into.
+    const shop = new Set(allowedActions({ ...FULL, noProduct: true }));
+    for (const id of ["page.connect_product", "page.journeys", "page.invite_waitlist"]) expect(shop.has(id as never), id).toBe(false);
     expect(allowedActions(FULL)).toEqual([...PAGE_ACTION_IDS, ...ASK_ACTION_IDS]);
   });
 

@@ -22,6 +22,7 @@ export const WRITER_SOURCES = [
   "context_pack",
   "proof",
   "own_figures",
+  "ideas",
   "brief",
   "exemplars",
   "post_patterns",

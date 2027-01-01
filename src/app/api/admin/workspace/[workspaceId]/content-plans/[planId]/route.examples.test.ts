@@ -21,6 +21,9 @@ vi.mock("@/lib/autopilot/answers", () => ({ closeDraftRows: vi.fn(), draftDoneWi
 const embeddings = vi.hoisted(() => ({ embedDocument: vi.fn(async () => [0.1, 0.2, 0.3]) }));
 vi.mock("@/lib/agents/embeddings", () => embeddings);
 
+const store = vi.hoisted(() => ({ deleteWorkspaceAsset: vi.fn(async () => undefined) }));
+vi.mock("@/lib/workspace/assetStore", () => store);
+
 const { PUT, DELETE } = await import("./route");
 
 const admin = { tenantId: "ten_A", region: "eu", source: "idtoken", userId: "usr_admin", role: "member" };
@@ -134,5 +137,27 @@ describe("deleting a plan", () => {
     const del = new Request("http://localhost/api/admin/workspace/ws1/content-plans/plan_1", { method: "DELETE" });
     expect((await DELETE(del, params)).status).toBe(200);
     expect(tenant.deletePerformanceExemplars).toHaveBeenCalledWith(admin, ["pex:ten_A:approved:ws1:plan_1:hub_1", "pex:ten_A:approved:ws1:plan_1:email_old"], undefined);
+  });
+});
+
+describe("the files made of a post's carousel", () => {
+  const post = (id: string) => ({ id, type: "spoke", channel: "linkedin", status: "generated", body: "Post", carouselFiles: { key: "k", pdf: `${id}.pdf`, slides: [`${id}-1.png`, `${id}-2.png`] } });
+  const deleted = () => (store.deleteWorkspaceAsset.mock.calls as unknown as string[][]).map((call) => call.join("/")).sort();
+
+  it("are the business of whoever saves the canvas, which only says which posts it couldn't approve", async () => {
+    const carousel = (version: number) => ({ version, title: "Bread", slides: [{ id: "a", kind: "words", headline: "Hi", points: [] }] });
+    const node = (id: string, status: string, version: number) => ({ ...post(id), role: "Post", position: { x: 0, y: 0 }, status, carousel: carousel(version) });
+    content.getContentPlan.mockResolvedValueOnce(plan([node("li_1", "generated", 2), node("li_2", "generated", 2)])).mockResolvedValue(plan([node("li_1", "generated", 2), node("li_2", "approved", 2)]));
+    const res = await PUT(save({ graph: { nodes: [node("li_1", "approved", 1), node("li_2", "approved", 2)], edges: [] } }), params);
+    expect(await res.json()).toMatchObject({ slidesChanged: ["li_1"] });
+    content.getContentPlan.mockResolvedValue(plan([node("li_2", "approved", 2)]));
+    expect(await (await PUT(save({ graph: { nodes: [node("li_2", "approved", 2)], edges: [] } }), params)).json()).not.toHaveProperty("slidesChanged");
+  });
+
+  it("go with the plan", async () => {
+    content.getContentPlan.mockResolvedValue(plan([post("li_1"), hub("generated")]));
+    const del = new Request("http://localhost/api/admin/workspace/ws1/content-plans/plan_1", { method: "DELETE" });
+    expect((await DELETE(del, params)).status).toBe(200);
+    expect(deleted()).toEqual(["ten_A/ws1/li_1-1.png", "ten_A/ws1/li_1-2.png", "ten_A/ws1/li_1.pdf"]);
   });
 });

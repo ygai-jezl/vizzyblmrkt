@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { readIdeaAudience } from "@/lib/ideas/audience";
+import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
+import { offerOf, offerToTell } from "@/lib/ideas/offer";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
+import { isUnchecked } from "@/lib/ideas/wordsKey";
 import { lookViewOf } from "@/lib/looks/view";
 import { pageLookOf } from "@/lib/looks/looks";
 import { NO_LOOK_YET } from "@/lib/looks/words";
@@ -14,7 +17,7 @@ import { searchBrand, type SearchHit } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
 import { forTenant, getPageTakedown } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { strategyPicks, type Campaign } from "@/lib/types/campaign";
+import { resolveProductName, STARTING_TARGET, strategyPicks, type Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
@@ -247,7 +250,7 @@ const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
   description:
-    "One idea in full: what the team expects and for whom, its goal, who it's for and its tone in plain words with where each came from, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
+    "One idea in full: what the team expects and for whom, what it is, its price and the claims it can and can't prove (lines, where the idea says), its goal, who it's for and its tone in plain words with where each came from, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {
@@ -256,13 +259,35 @@ const getIdea = sitesTool({
     const [pages, hostedPage, { audience, unread }] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), readIdeaAudience(call.ctx, c, dbOf(call))]);
     const s = c.strategy;
     const tone = strategyPicks(s).brandTone;
+    // An idea's own lines (IDEA_OFFER_ENABLED). Its yes comes before the target Settings had: one somebody
+    // typed there stands until it says, and the one every idea started with is nobody's. A plain list keeps its target.
+    const saysYes = isIdeaOfferEnabled() && !c.idea?.justAList;
+    const typed = s?.targetCount ?? null;
+    const target = saysYes ? (offerOf(c)?.yes?.count ?? (typed === STARTING_TARGET ? null : typed)) : typed;
+    // Lines that say only who it's for still say when nobody has looked at them.
+    const unchecked = isUnchecked(offerOf(c), resolveProductName(c));
+    const lines = offerToTell(c) ?? (unchecked ? { what: null, price: null, proven: [], unproven: [] } : null);
     return sitesDone({
       ...ideaLine(c, hostedPage === undefined ? undefined : Boolean(hostedPage?.liveVersion)),
       hypothesis: c.idea?.hypothesis ?? null,
       outcome: c.idea?.outcome ?? null,
+      ...(lines
+        ? {
+            lines: {
+              what: lines.what,
+              price: lines.price,
+              proven: lines.proven,
+              notProven: lines.unproven,
+              use: W.linesUse,
+              ...(lines.unproven.length ? { notProvenUse: W.notProvenUse } : {}),
+              ...(unchecked ? { notChecked: W.notChecked } : {}),
+            },
+          }
+        : {}),
       plan: {
         goal: s ? GOAL_WORDS[s.campaignGoal] : null,
-        target: s?.targetCount ?? null,
+        target,
+        ...(saysYes && target !== null ? { targetUse: W.targetUse } : {}),
         audience: audience?.words.join("; ") ?? null,
         audienceFrom: SITES_AUDIENCE_FROM[unread ? "unread" : (audience?.from ?? "nobody")],
         tone: tone ? TONE_WORDS[tone] : null,

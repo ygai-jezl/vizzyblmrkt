@@ -27,6 +27,7 @@ import type { BuilderFlags } from "@/lib/connect/builders";
 import { isBase44ConnectEnabled, isLovableConnectEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isBrandResultEnabled } from "@/lib/results/flags";
 
 /**
@@ -50,7 +51,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result" | "signup_links";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result" | "signup_links" | "carousels";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -243,6 +244,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   workRules?: boolean;
   /** Writers follow a brand's skills for the jobs ticked on them (isBrandSkillsWritersEnabled(), a server switch, from the shell too). */
   skillsWriters?: boolean;
+  /** LinkedIn posts on their own, carousels and private screenshots (isCarouselsEnabled(), a server switch, from the shell too). */
+  carousels?: boolean;
   /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
   workSessionLearning?: boolean;
   /** A product's What we can say tab, and articles that state its approved figures (isBrandFiguresEnabled(), a server switch, from the shell too). */
@@ -261,6 +264,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   signupLinks?: boolean;
   /** A founder's sentence becomes their first idea, and research reads the pages of a brand with no website (isIdeaStartEnabled(), Work task 81, a server switch, from the shell too). */
   ideaStart?: boolean;
+  /** An idea says what it is, who it's for, its price and what a yes is (isIdeaOfferEnabled(), Work task 87, a server switch, from the shell too). */
+  ideaOffer?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -475,6 +480,7 @@ export const HELP_PAGES: HelpPage[] = [
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
   page("skills", "Skills", "grow", "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.", "brand_skills"),
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
+  page("make-a-carousel", "Make a carousel", "grow", "Give a LinkedIn post slides with screens of your product or photos of what you sell, in your brand's own look.", "carousels"),
   page(
     "see-what-moved",
     "See what moved",
@@ -693,6 +699,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
   if (p.onlyWhen === "brand_result") return isBrandResultEnabled();
+  if (p.onlyWhen === "carousels") return isCarouselsEnabled();
   return true;
 }
 

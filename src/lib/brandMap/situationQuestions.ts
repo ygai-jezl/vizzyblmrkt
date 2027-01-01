@@ -13,6 +13,7 @@ import { embedSubjects, nearestSubjects, situationText, type EmbedDeps } from ".
 import { questionKey } from "./keys";
 import { proposedQuestion, proposedSubject } from "./proposals";
 import { parseQuestion, parseSubject } from "./records";
+import { STAKE_WORDS } from "./situationSides";
 import { parseSituation, recountSituations } from "./situations";
 import { readBrandMap } from "./store";
 import { clean, fence, hasAddress, oneLine } from "./lineChecks";
@@ -140,7 +141,7 @@ export async function askSituationQuestions(ctx: TenantContext, situationId: str
         `“${situation.text}”`,
         situation.wText ? `${SITUATION_W_LABEL[situation.w]}: ${situation.wText}` : "",
         situation.who ? `Who: ${situation.who}` : "",
-        `Whose stake: ${situation.side === "professional" ? "their own (professional)" : "the business's"}`,
+        `Whose stake: ${STAKE_WORDS[situation.side]}`,
         situation.want ? `What they want: ${situation.want}` : "",
         situation.feel ? `How it feels: ${situation.feel}` : "",
       ]

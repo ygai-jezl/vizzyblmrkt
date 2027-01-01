@@ -11,6 +11,7 @@ import {
   type BlogTheirCoverage,
   type BlogOutline,
 } from "@/lib/types/contentPlan";
+import { lessNotProven } from "@/lib/ideas/claimWords";
 import { trimEndOf } from "@/lib/text/trimEndOf";
 import { isTheirFiguresEnabled } from "./flags";
 import type { FigureReference } from "./figures";
@@ -371,7 +372,8 @@ export function blogReference(args: {
   const { plan, brief } = args;
   const own = [
     args.knowledgeContext,
-    args.proofBlock,
+    // Less the claims it is told never to make, which are no source for a figure.
+    lessNotProven(args.proofBlock),
     ...usableSources(brief, { press: args.press }).map((s) => `${s.fact} ${s.year ?? ""} ${s.title}`),
     plan.strategy.subscriberCount != null ? String(plan.strategy.subscriberCount) : "",
     args.extra ?? "",

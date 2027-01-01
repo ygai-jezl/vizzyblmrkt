@@ -16,7 +16,7 @@ import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isHoldOnPauseEnabled } from "@/lib/journey/flags";
 import { countWaitingForLaunch } from "@/lib/journey/service";
-import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ownWords } from "@/lib/ideas/audience";
 import { ideaWord } from "@/lib/nav/terms";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -70,6 +70,7 @@ export default async function LaunchSettingsPage({
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
         confirmWhy={confirmWhy(ctx)}
+        saysOnOverview={isIdeaOfferEnabled() && !campaign.idea?.justAList}
         idea={(await brandHasWhatsNew(ctx)) ? (campaign.idea ?? null) : undefined}
         newsletter={await launchNewsletterOf(ctx, campaign.id).catch(() => null)}
       />

@@ -7,6 +7,7 @@ import { getMessage } from "@/lib/i18n/messages";
 import { renderPrompt } from "./prompts/registry";
 import { ideaPictureSection, ideaSection } from "./prompts/compose";
 import type { IdeaAudience } from "@/lib/ideas/audience";
+import { offerToTell } from "@/lib/ideas/offer";
 import { generateText, generateImage, generateBlockImage, generateEbookImage, isUsageLimited, type AiUsage, type UsageLimited } from "./gemini";
 import { BLOCK_IMAGE_MODEL } from "./modelConfig";
 import { storeEmailImage } from "./imageStore";
@@ -90,7 +91,7 @@ export async function draftCopy(input: DraftCopyInput): Promise<DraftCopyResult>
   // English, as before, when the switch is off or the brand has none).
   const locale = input.locale ?? resolveCampaignLocale(input.campaign, { defaultLocale: await writingLanguage(input.usage) });
   const prompt = renderPrompt("creative.draft_copy", {
-    idea: ideaSection({ strategy: input.campaign.strategy, audience: input.audience, brandVoice: input.brandVoice }),
+    idea: ideaSection({ strategy: input.campaign.strategy, audience: input.audience, offer: offerToTell(input.campaign), brandVoice: input.brandVoice }),
     response_language_directive: languageDirective(locale),
     performance: input.performance ?? "No prior sends yet.",
     knowledge_context: input.knowledgeContext?.trim()
@@ -184,7 +185,7 @@ export async function generateHeroImage(
   // At the image cap nothing is spent, the brief included.
   if (await input.usage.check("images")) return { imageUrl: null, source: "unavailable", reason: "image_limit" };
   const expandPrompt = renderPrompt("creative.image_brief", {
-    idea: ideaPictureSection({ strategy: input.campaign.strategy, audience: input.audience, brandVoice: input.brandVoice }),
+    idea: ideaPictureSection({ strategy: input.campaign.strategy, audience: input.audience, offer: offerToTell(input.campaign), brandVoice: input.brandVoice }),
     brief: briefWithLook(briefWithDirection(input.brief, input.direction ?? null), input.learnedImageStyle),
   });
   // Expand the brief into a richer image prompt; fall back to the raw brief.

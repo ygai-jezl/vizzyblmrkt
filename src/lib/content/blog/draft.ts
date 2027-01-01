@@ -26,6 +26,7 @@ import {
   ownHosts,
   usableSources,
 } from "./brief";
+import { brandRole } from "./brandRole";
 import { answeredQuestions, citableGaps, evaluateCitable, seenNotes, type CitableReport } from "./citable";
 import { unsupportedFigures, type FigureReference } from "./figures";
 import { blogWriterThinkingBudget, isBlogBarEnabled, isBlogEditorialEnabled } from "./flags";
@@ -507,6 +508,7 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
       ? {
           byline: byline ? `\nPublished under: ${byline.slice(3)}, at ${input.brandName.replace(/["\n]/g, " ").slice(0, 120)}` : "",
           seen: seenBlock(brief),
+          brand_role: brandRole(),
         }
       : {}),
   });

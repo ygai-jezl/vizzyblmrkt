@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf } from "@/lib/sites/blocks/schema";
+import { setIdea } from "@/lib/ideas/service";
 import { setHidden } from "@/lib/sites/blocks/order";
 import { getSitePage, makeSitePage, saveSitePageDraft } from "@/lib/sites/pages/service";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
@@ -30,7 +31,7 @@ const knowledge = [
   { text: 'A tester said: "The care notes meant my calathea finally stopped dying." Sam, Leeds', title: "Tester calls, March" },
   { text: "Damaged plants are replaced free within 14 days.", title: "Delivery" },
 ];
-const brandMap = { identity: { name: "Fernhill", category: "Plant shop", statement: "", isNot: [], avoid: [] }, subjects: [{ id: "sub_1", name: "Delivery", questions: [{ id: "q_1", text: "What if damaged plants arrive?" }] }] };
+const brandMap = { names: [], identity: { name: "Fernhill", category: "Plant shop", statement: "", isNot: [], avoid: [] }, subjects: [{ id: "sub_1", name: "Delivery", questions: [{ id: "q_1", text: "What if damaged plants arrive?" }] }] };
 const answer = {
   hero: { eyebrow: "Fernhill Plants", heading: "One rare plant a month", lede: "Each plant comes with care notes, so it lives.", button: "Join the list" },
   waitlist: { heading: "Get the first box", line: "Join and we'll write when boxes open." },
@@ -216,6 +217,28 @@ describe("site_page canvas kind", () => {
     expect(after).toMatchObject({ id: faq.id, hidden: true, items: [{ answer: "We replace it free within 14 days." }] });
   });
 
+  it("says which claims nothing proves were left out, and where to prove them (IDEA_OFFER_ENABLED)", async () => {
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("IDEA_OFFER_ENABLED", "true");
+    expect((await setIdea(A, "box", { status: "testing", offer: { what: "A rare plant each month", claims: [{ word: "organic", proof: null }] } }, { db })).ok).toBe(true);
+    const says = "Vizzy's words leave out “organic”, as nothing proves it yet. To use it, say what proves it on the idea's Overview, then ask again.";
+    const drafted = await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } });
+    expect(drafted.ok && drafted.summary).toContain(says);
+    generate.mockResolvedValue(JSON.stringify({ heading: "Be first", line: "We'll write when boxes open." }));
+    const block = { mode: "change", block: "waitlist", scope: { campaignId: "box" } };
+    const asked = await call(A, { ...block, ask: "say they're organic" });
+    expect(asked.ok && asked.summary).toContain(says);
+    const same = await call(A, { ...block, ask: "say they're organic" });
+    expect(asked.ok && asked.card.title).toMatch(/^Waitlist changed: /);
+    expect(same.ok && same.summary).toMatch(/^The Waitlist stays as it was.*Vizzy's words leave out “organic”/);
+    // The card above those words doesn't say the block changed.
+    expect(same.ok && same.card.title).toMatch(/^Waitlist stays as it was: /);
+    // An ask that makes no claim says nothing of one.
+    generate.mockResolvedValue(JSON.stringify({ heading: "Be the first", line: "We'll write when boxes open." }));
+    const plain = await call(A, { ...block, ask: "shorter" });
+    expect(plain.ok && plain.summary).not.toContain("organic");
+  });
+
   it("passes a failed write through, saving and counting nothing", async () => {
     generate.mockResolvedValue(null);
     expect(await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } })).toMatchObject({ ok: false, status: 502, error: "write_failed" });
@@ -255,6 +278,9 @@ describe("site_page canvas kind", () => {
     const look = await call(A, { mode: "change", look: "bold", scope: { campaignId: "box" } });
     expect(look).toMatchObject({ ok: true, saved: "rewritten" });
     if (look.ok) expect(look.summary).toContain("now in the Bold look. No credits used.");
+    // The look it's in already: the card says so, and nothing is saved.
+    const again = await call(A, { mode: "change", look: "bold", scope: { campaignId: "box" } });
+    expect(again).toMatchObject({ ok: true, saved: "none", card: { title: "Already in the Bold look: Rare plant box" } });
     expect(generate).not.toHaveBeenCalled();
     expect(counted).toEqual(["page_block_change"]);
   });

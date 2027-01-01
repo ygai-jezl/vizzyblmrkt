@@ -46,6 +46,7 @@ const PATHS: Record<string, Path> = {
   [`${PLAN}/nodes/[nodeId]/blog/hero/upload/route.ts`]: { own: "A person's own photo as an article's hero is cropped and stored, with no library row." },
   [`${PLAN}/ebook/images/upload/route.ts`]: { own: "A person's own photo in an eBook is stored as they gave it, with no library row." },
   [`${API}/workspace/[workspaceId]/idea-items/route.ts`]: { own: "A screenshot a person adds to an idea is stored as they gave it, with no library row." },
+  "src/lib/carousel/files.ts": { own: "A carousel's slides are drawn from a person's own words and pictures, with no image model and no library row." },
 };
 
 /** Where a path reads learnedFor for its kind, however the call is laid out. */

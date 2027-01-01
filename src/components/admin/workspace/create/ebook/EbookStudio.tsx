@@ -217,7 +217,7 @@ export function EbookStudio({
             setEbook((prev) =>
               prev ? { ...prev, chapters: prev.chapters.map((c) => (c.id === chapterId ? ch : c)) } : prev,
             );
-          } else if (ev.type === "error") {
+          } else if (ev.type === "error" || ev.type === "warning") {
             setErr(ev.message ?? "Chapter generation failed.");
           }
         }

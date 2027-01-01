@@ -199,6 +199,20 @@ describe("one slide written again", () => {
     expect(await rewriteSlide({ id: "w", kind: "words", headline: "", points: [] }, by("a"), facts(), deps)).toBeNull();
   });
 
+  it("never cuts a figure short, which would be another one", async () => {
+    const figure = { value: "12 500 000 000 kr", label: "sold", source: "" };
+    ask.mockResolvedValue(answer(withSlide(1, { kind: "numbers", headline: "Sold", figures: [figure], screens: [] })));
+    const { slides, leftOut } = (await writeStory(facts({ post: "We sold 12 500 000 000 kr. We bake 310 loaves a day." }), deps))!;
+    expect([slides[1]!.slide, leftOut]).toMatchObject([{ kind: "words", headline: "Sold", points: ["12 500 000 000 kr sold"] }, []]);
+  });
+
+  it("leaves somebody's slide as it was, when what would take a line's place doesn't hold", async () => {
+    ask.mockResolvedValue(again({ headline: "Any hour.", line: "Loved by 9,000 cafes." }));
+    expect(await rewriteSlide(shown, by("Shorter headline"), facts(), deps)).toBeNull();
+    // A new one has nothing to lose but that line.
+    expect(await rewriteSlide({ id: "w", kind: "words", headline: "", points: [] }, by("a"), facts(), deps)).toMatchObject({ headline: "Any hour.", line: undefined });
+  });
+
   it("is null when the model doesn't answer", async () => {
     ask.mockResolvedValue(null);
     expect(await rewriteSlide(shown, by("Shorter"), facts(), deps)).toBeNull();

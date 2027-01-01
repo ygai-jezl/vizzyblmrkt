@@ -7,11 +7,11 @@ import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
 import { addSlide, asKind, changeSlide, emptySlide, isPhoneScreen, removeSlide, sameWords, withCovers, wordsOf } from "../edit";
-import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type SlideKind } from "../types";
+import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type Cut, type SlideKind } from "../types";
 import { chooseCuts, phoneShows, type Chosen, type Screen } from "./crops";
 import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
 import { fitted } from "./fit";
-import { withCuts } from "./put";
+import { besides, withCuts } from "./put";
 import { withMaps } from "./screenMap";
 import { gatherSources, openScreen, SCREENS_TOLD } from "./sources";
 import { rewriteSlide, type StoryScreen } from "./story";
@@ -33,6 +33,8 @@ export type AskRefusal =
   /** It isn't clear which screenshot is meant, or the brand has none of that name. `titles` are the ones it has. */
   | "which_screenshot"
   | "no_screenshots"
+  /** A phone shows all of its screen, and this one shows the screenshot that was meant already. */
+  | "phone_shows_all"
   /** The brand's screenshots couldn't be read just now. */
   | "screenshots_unread"
   /** The model didn't answer, or its answer didn't hold. The slide stays as it was. */
@@ -64,10 +66,14 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
   if (unread) return { ok: false, error: "screenshots_unread" };
   const wanted = pick(all, slide, asked.screenshot);
   if (!wanted.length) return all.length ? { ok: false, error: "which_screenshot", titles: all.slice(0, SCREENS_TOLD).map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
+  // Anything else would only undo what somebody did to its crop.
+  if (slide.kind === "phone" && slide.cut && wanted.length === 1 && wanted[0]!.id === slide.cut.picture && isPhoneScreen(sizeOf(wanted[0]!))) return { ok: false, error: "phone_shows_all" };
   const crops = { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region };
+  const opened = new Set<string>();
   const show = async (assets: readonly BrandAsset[], others: readonly StoryScreen[]): Promise<{ showing: CarouselSlide; open: Screen[]; chosen: Chosen } | null> => {
     const mapped = await withMaps(ctx, assets, { ask: deps.ask, read: deps.read });
     const open = (await Promise.all(mapped.map((asset) => openScreen(ctx, asset, deps)))).flatMap((screen) => screen ?? []);
+    open.forEach(({ id }) => opened.add(id));
     const [first] = open;
     if (!first) return null;
     // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
@@ -83,8 +89,13 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
   const { showing, open, chosen } = shown;
   const brand = await (deps.brand ?? loadSlideBrand)(ctx, tenant, wordsOn(showing));
   const place = { number: asked.words.slides.indexOf(slide) + 1, of: asked.words.slides.length };
-  return { ok: true, slide: fitted(withCuts(showing, chosen.cuts), place, brand, new Map(open.map((screen) => [screen.id, screen]))), covers: chosen.covers, ...(chosen.guessed ? { guessed: true } : {}) };
+  // A picture nobody asked about stays as it is: a badge, a screenshot that couldn't be opened, and, when it was only to choose, one with no part that will do.
+  const stays = ({ picture }: Cut) => !all.some(({ id }) => id === picture) || (wanted.some(({ id }) => id === picture) && (!opened.has(picture) || !asked.ask));
+  const cuts = showing.kind === "screens" ? besides(showing.cuts, chosen.cuts, stays) : chosen.cuts;
+  return { ok: true, slide: fitted(withCuts(showing, cuts), place, brand, new Map(open.map((screen) => [screen.id, screen]))), covers: chosen.covers, ...(chosen.guessed ? { guessed: true } : {}) };
 }
+
+const sizeOf = ({ width = 1, height = 1 }: BrandAsset) => ({ width, height });
 
 /** The screenshot somebody named, by its id, its title or the one title that holds their words. Without a name, the slide's own. */
 function pick(assets: readonly BrandAsset[], slide: CarouselSlide, named?: string): BrandAsset[] {

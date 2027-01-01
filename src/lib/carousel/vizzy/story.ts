@@ -238,10 +238,10 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBe
     case "phone":
       return screens.length ? { slide: { ...base, kind: "phone" }, screens: screens.slice(0, 1) } : wordsOnly();
     case "numbers": {
-      const figures = said.figures
-        .filter(({ value, label: what }) => value && holds(`${value} ${what}`))
-        .slice(0, L.figures)
-        .map(({ value, label: what, source }) => ({ value: cut(value, L.figure), label: cut(undash(what), L.label), ...(source ? { source: cut(source, L.source) } : {}) }));
+      const given = said.figures.filter(({ value, label: what }) => value && holds(`${value} ${what}`)).slice(0, L.figures);
+      // Cut short, a figure is another one. With words round it there is room for all of it.
+      if (given.some(({ value }) => value.length > L.figure)) return headline ? { slide: { ...base, kind: "words", points: given.map(({ value, label: what }) => cut(undash(`${value} ${what}`.trim()), L.point)) }, screens: [] } : null;
+      const figures = given.map(({ value, label: what, source }) => ({ value, label: cut(undash(what), L.label), ...(source ? { source: cut(source, L.source) } : {}) }));
       if (!figures.length) return wordsOnly();
       const title = shortTitle(headline);
       return { slide: { id: base.id, kind: "numbers", title: title ?? "", line: title === null ? base.line || cut(plainHeadline(headline).replace(/\s+/g, " "), L.line) : base.line, figures }, screens: [] };
@@ -272,7 +272,8 @@ function shortTitle(headline: string): string | null {
 function cut(words: string, most: number): string {
   if (words.length <= most) return words;
   const short = words.slice(0, most);
-  const end = short.lastIndexOf(" ");
+  // Never between the groups of one number: 12 500 is another figure than 12 500 000.
+  const end = Math.max(...[...short.matchAll(/ /g)].map(({ index }) => index).filter((at) => !/\p{Nd}$/u.test(short.slice(0, at)) || !/^\p{Nd}/u.test(words.slice(at + 1))), -1);
   return short.slice(0, end > most / 2 ? end : most).trim();
 }
 
@@ -331,8 +332,10 @@ export async function rewriteSlide(slide: CarouselSlide, wish: { by: "person" | 
   }
   // What it shows stays as it is, so only its words are read.
   const shown = cutsOn(slide).length > 0 || slide.kind === "screens" || slide.kind === "phone" || chart;
-  const written = slideOf(shown && said.kind !== "cover" ? { ...said, kind: "words" } : said, known, new Set(), mayBeBlank)?.slide;
-  if (!written) return null;
+  const leftOut = new Set<string>();
+  const written = slideOf(shown && said.kind !== "cover" ? { ...said, kind: "words" } : said, known, leftOut, mayBeBlank)?.slide;
+  // What doesn't hold is taken out of a new slide. Out of somebody's, it would take their own line with it.
+  if (!written || (leftOut.size && wordsOn(slide).length)) return null;
   const line = written.line;
   switch (slide.kind) {
     case "numbers":

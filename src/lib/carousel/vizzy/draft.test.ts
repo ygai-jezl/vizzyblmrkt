@@ -175,8 +175,9 @@ describe("Vizzy making a post's carousel", () => {
     await drafted();
     const mine = { picture: "orders", x: 700, y: 900, width: 200, height: 40 };
     const { title, slides } = node().carousel!;
-    await saveCarousel(ctx, post, { title, slides, covers: [mine, { ...mine, picture: "gone" }] }, 2);
-    expect((await drafted({ replace: true })).carousel.covers).toEqual([mine]);
+    await saveCarousel(ctx, post, { title, slides, covers: [mine, { ...mine, picture: "ovens" }] }, 2);
+    // Also on a picture this story doesn't show: somebody may ask for it next.
+    expect((await drafted({ replace: true })).carousel.covers).toEqual([mine, { ...mine, picture: "ovens" }]);
   });
 
   it("still says a crop is a guess after only its words were put right", async () => {

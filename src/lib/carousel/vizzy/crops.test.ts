@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseCuts, phoneShows, showable, type CropDeps, type Screen } from "./crops";
+import { detailsIn } from "./parts";
 import { px, testScreen } from "./testing";
 
 const ask = vi.fn();
@@ -185,6 +186,14 @@ describe("somebody's details", () => {
     }
     ask.mockResolvedValue(says([["a1L"]]));
     expect((await chooseCuts(slide, [wide({ madeUp: true })], deps))!.cuts[0]!.area.y).toBeLessThan(220);
+  });
+
+  it("are covered with all of the row or card they're on, when the map names only the picture in it", async () => {
+    const row = (kind: "row" | "card", inside: "thing" | "column") => testScreen([{ name: "one of them", kind, area: px(100, 100, 600, 48), people: true }, { name: "the profile picture", kind: inside, area: px(104, 104, 40, 40), people: true }]);
+    const all = { x: 0, y: 0, width: 2880, height: 1800 };
+    expect(detailsIn(all, row("row", "thing"))).toEqual([px(100, 100, 600, 48)]);
+    expect(detailsIn(all, row("card", "column"))).toEqual([px(100, 100, 600, 48)]);
+    expect(detailsIn(all, row("row", "column"))).toEqual([px(104, 104, 40, 40)]);
   });
 
   it("are covered where a crop shows even a part of them, and have no ring", async () => {

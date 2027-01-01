@@ -122,8 +122,8 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   if (!story) return { ok: false, error: "write_failed" };
 
   // The words first, each slide with all of its picture, so that whatever happens next there is something to work on.
-  // What was covered on those pictures stays covered: somebody may have done it by hand.
-  const covers = (node.carousel?.covers ?? []).filter(({ picture }) => story.slides.some(({ screens }) => screens.includes(picture)));
+  // What is covered stays covered, also on pictures this story doesn't show: somebody may have done it by hand, and may show them again.
+  const covers = node.carousel?.covers ?? [];
   const plain: CarouselWords = { title: story.title, slides: story.slides.map((each) => wholePictures(each, assets)), ...(covers.length ? { covers } : {}) };
   const first = withCovers(plain, detailsOn(story.slides, assets));
   const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db);

@@ -84,6 +84,7 @@ _ERRORS = {
     "changed": "Somebody changed the carousel while I was working, so I kept theirs. Read it again before you change more.",
     "which_screenshot": "I couldn't tell which screenshot to show. The brand has",
     "no_screenshots": "The brand has no screenshots yet. A person adds them in Brand, under Screenshots.",
+    "phone_shows_all": "That slide is a phone, which shows its whole screen, so there's no part to choose and nothing changed. To show another screen, name its screenshot. A person can change the kind of slide, or the crop, in the editor.",
     "screenshots_unread": "I couldn't open the brand's screenshots just now, so nothing changed. Please try again in a minute.",
     "write_failed": "I couldn't write that well enough just now, so nothing changed. Please try again.",
     "busy": "Lots of slides are being drawn right now. Please try again in a minute.",

@@ -172,7 +172,7 @@ def test_a_carousel_that_cant_be_made_says_why(monkeypatch):
     assert refused("which_screenshot", 422, ["The ovens", "Today's orders"])["message"].endswith("The brand has: The ovens; Today's orders")
     assert "carousels" in refused("unavailable", 503)["message"]
     assert "plans" not in refused("rate_limited", 429)["message"]
-    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "screenshots_unread", "write_failed", "busy", "too_big"):
+    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "phone_shows_all", "screenshots_unread", "write_failed", "busy", "too_big"):
         assert refused(code)["message"] != cc.error_result(409, {"error": "anything else"})["message"], code
 
 

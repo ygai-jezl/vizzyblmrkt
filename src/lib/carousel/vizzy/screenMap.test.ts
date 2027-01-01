@@ -9,13 +9,15 @@ const screen = (more: Partial<BrandAsset> = {}): BrandAsset => ({ id: "s1", tena
 const part = (more: object = {}) => ({ name: "the Sign-ups card", kind: "card", words: "Sign-ups 436", people: false, box_2d: [100, 250, 300, 500], ...more });
 const said = (parts: object[], about = "The People page, with everyone who signed up.") => JSON.stringify({ about, parts });
 
+const blank = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#fff" } }).png().toBuffer();
+
 const ask = vi.fn();
 const read = vi.fn();
 const save = vi.fn();
 const deps = { ask, read, save } as unknown as MapDeps;
 beforeEach(async () => {
   ask.mockResolvedValue(said([part()]));
-  read.mockResolvedValue({ bytes: await sharp({ create: { width: 2880, height: 1800, channels: 3, background: "#fff" } }).png().toBuffer() });
+  read.mockResolvedValue({ bytes: await blank(2880, 1800) });
   save.mockResolvedValue(null);
 });
 afterEach(() => vi.resetAllMocks());
@@ -74,6 +76,25 @@ describe("a screenshot's map", () => {
     expect((await mapped(words.map((each) => part({ words: each })))).parts.map(({ people }) => people)).toEqual(words.map(() => undefined));
     const phones = ["(415) 555-0123", "1-415-555-0123", "020 7946 0958", "06 12 34 56 78", "+49 30 123456", "4155550123"];
     expect((await mapped(phones.map((each) => part({ words: each })))).parts.map(({ people }) => people)).toEqual(phones.map(() => true));
+  });
+
+  it("never leaves out somebody's details for being thin, or for being one too many", async () => {
+    read.mockResolvedValueOnce({ bytes: await blank(2880, 6000) });
+    ask.mockResolvedValue(said([part({ box_2d: [500, 100, 504, 300] }), part({ box_2d: [500, 100, 504, 300], people: true }), part({ box_2d: [999, 999, 1000, 1000], people: true })]));
+    const [found] = await withMaps(ctx, [screen({ width: 2880, height: 6000 })], deps);
+    const areas = mapOf(found!)!.parts.map(({ area }) => area);
+    expect(areas).toHaveLength(2);
+    for (const { x, y, width, height } of areas) {
+      expect([width >= 40, height >= 40, x + width <= 2880, y + height <= 6000]).toEqual([true, true, true, true]);
+    }
+    const many = await mapped([...Array.from({ length: 40 }, () => part()), part({ people: true })]);
+    expect([many.parts.length, many.parts.at(-1)!.people]).toEqual([36, true]);
+  });
+
+  it("isn't asked for when the page is so long that nobody could read it", async () => {
+    read.mockResolvedValueOnce({ bytes: await blank(1440, 12_000) });
+    const [found] = await withMaps(ctx, [screen({ width: 1440, height: 12_000 })], deps);
+    expect([mapOf(found!), ask.mock.calls.length]).toEqual([null, 0]);
   });
 
   it("takes the example in an empty box for nobody's address, and one that somebody typed for theirs", async () => {

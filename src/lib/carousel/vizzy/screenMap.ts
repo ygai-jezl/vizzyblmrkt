@@ -6,6 +6,7 @@ import { aiUsage } from "@/lib/plans/meter";
 import { folderOf, readBrandAsset } from "@/lib/tenant/brandAssetStore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
+import { densityOf } from "../crop";
 import { forModel, uprightSize } from "../draw/images";
 import type { Area } from "../types";
 import { PART_KINDS, PART_LIMITS as L, type ScreenMap, type ScreenPart } from "./parts";
@@ -23,6 +24,8 @@ const PROMPT = "carousel.map_screen";
 export const MAPS_AT_ONCE = 8;
 /** As wide as the model needs a computer's screen to be to read its smallest words. */
 const SEEN_AT = 2880;
+/** The fewest pixels the model needs for one of the page's own. */
+const READABLE = 0.6;
 const MAP_TIMEOUT_MS = 40_000;
 
 export interface MapDeps {
@@ -81,6 +84,8 @@ async function mapScreen(ctx: TenantContext, screen: BrandAsset, { ask = generat
   const file = await read(ctx.tenantId, folderOf(screen), screen.filename);
   if (!file) return null;
   const size = await uprightSize(file.bytes);
+  // Made small enough to send, a very long page has words nobody can read, so nobody can say who is on it.
+  if ((Math.min(1, SEEN_AT / Math.max(size.width, size.height)) * (screen.density ?? densityOf(size))) < READABLE) return null;
   const picture = await forModel(file.bytes, SEEN_AT);
   const said = await ask(renderPrompt(PROMPT, { most: L.parts }), { schema: SCHEMA, timeoutMs: MAP_TIMEOUT_MS, temperature: 0, pictures: [picture], thinksLittle: true, usage: aiUsage(ctx, "carousel_crops"), region: ctx.region });
   const answer = said && Answer.safeParse(parseFirstJson(said)).data;
@@ -101,23 +106,38 @@ const MANY: readonly ScreenPart["kind"][] = ["table", "column", "list", "chart"]
 /** The parts with their boxes in the picture's own pixels. One too thin to be anything is left out. */
 function partsFrom(said: readonly z.infer<typeof Part>[], picture: { width: number; height: number }, madeUp: boolean): ScreenPart[] {
   const parts = said.flatMap(({ name, kind, words, people, box_2d }) => {
-    const area = areaOf(box_2d, picture);
     const known = PART_KINDS.find((each) => each === kind) ?? "thing";
     const [named, says] = [name, words].map((text) => tidy(known === "field" && !people ? text.replace(EMAIL, (address) => (EXAMPLE.test(address) ? "" : address)) : text)) as [string, string];
-    if (!area || !named) return [];
+    if (!named) return [];
     const somebody = people || withoutContacts(named) !== named || withoutContacts(says) !== says;
+    const area = areaOf(box_2d, picture, somebody);
+    if (!area) return [];
     const shown = somebody && !madeUp && !MANY.includes(known) ? `a ${known} with somebody's details` : withoutContacts(named) || `a ${known}`;
     return [{ name: shown.slice(0, L.name), kind: known, words: somebody ? "" : says.slice(0, L.words), area, ...(somebody ? { people: true } : {}) }];
   });
-  return parts.slice(0, L.parts).map((part, i) => ({ id: `p${i + 1}`, ...part }));
+  // With more than can be kept, the ones with somebody's details on them are the last to go.
+  const most = L.parts - Math.min(L.parts, parts.filter(({ people }) => people).length);
+  let others = 0;
+  return parts.filter(({ people }) => people || ++others <= most).slice(0, L.parts).map((part, i) => ({ id: `p${i + 1}`, ...part }));
 }
 
-/** The model gives [top, left, bottom, right], each from 0 to 1,000. */
-function areaOf(box: readonly number[], { width, height }: { width: number; height: number }): Area | null {
-  const [top, left, bottom, right] = box.map((n) => Math.min(1000, Math.max(0, n)) / 1000) as [number, number, number, number];
-  if (right - left < 0.01 || bottom - top < 0.01) return null;
+/** The model gives [top, left, bottom, right], each from 0 to 1,000. Too thin to show by itself is null, but for somebody's details: a name is that thin on a tall page, and gets a box it fits in. */
+function areaOf(box: readonly number[], { width, height }: { width: number; height: number }, somebody: boolean): Area | null {
+  let [top, left, bottom, right] = box.map((n) => Math.min(1000, Math.max(0, n)) / 1000) as [number, number, number, number];
+  if (somebody) [[left, right], [top, bottom]] = [atLeast(left, right, width), atLeast(top, bottom, height)];
+  else if (right - left < 0.01 || bottom - top < 0.01) return null;
   const [x, y] = [Math.floor(left * width), Math.floor(top * height)];
   return { x, y, width: Math.min(width, Math.ceil(right * width)) - x, height: Math.min(height, Math.ceil(bottom * height)) - y };
+}
+
+/** As high as a line of words on a sharp screen, in pixels, and as far as the model's own steps may be out. */
+const A_LINE = { pixels: 40, share: 0.004 };
+/** The same side of a box, wide enough to hold a line of words, and inside the picture. */
+function atLeast(from: number, to: number, size: number): [number, number] {
+  const least = Math.min(1, Math.max(A_LINE.share, A_LINE.pixels / size));
+  if (to - from >= least) return [from, to];
+  const start = Math.min(1 - least, Math.max(0, (from + to - least) / 2));
+  return [start, start + least];
 }
 
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();

@@ -63,6 +63,7 @@ const STATUS: Record<Refusal | ChangeRefusal, number> = {
   too_many: 409,
   changed: 409,
   which_screenshot: 422,
+  phone_shows_all: 422,
   no_screenshots: 422,
   screenshots_unread: 503,
   write_failed: 502,

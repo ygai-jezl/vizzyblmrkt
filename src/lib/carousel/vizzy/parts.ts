@@ -50,18 +50,22 @@ export interface Seen {
 /** A piece of somebody's details smaller than this, in the page's own pixels, is a letter or two. */
 const A_LETTER = { width: 16, height: 10 };
 
+/** What has columns. */
+const IN_COLUMNS: readonly ScreenPart["kind"][] = ["table", "list", "row"];
+
 /**
  * Where somebody's details are on a picture: all of a part that shows some. A table or a row is
- * narrowed to the columns that do, when any are named: a column runs from its top to its foot. The
- * rows of a table never narrow it, since the map may name only the first few.
+ * narrowed to the columns that do, when any are named: a column runs from its top to its foot, so it
+ * has everybody's. Nothing else narrows it. The map may name only the first few rows of a table, and
+ * the profile picture on a row with a name beside it.
  */
 function detailsOn({ map, madeUp }: Seen): Area[] {
   if (madeUp) return [];
-  const people = map.parts.filter((part) => part.people).map(({ area }) => area);
-  const places = people.flatMap((area) => {
+  const people = map.parts.filter((part) => part.people);
+  const places = people.flatMap(({ kind, area }) => {
     const columns = people.flatMap((other) => {
-      const both = other !== area && other.width < area.width * 0.8 ? shared(area, other) : null;
-      return both && both.height >= area.height * 0.8 && both.width >= other.width * 0.6 ? [both] : [];
+      const both = IN_COLUMNS.includes(kind) && other.kind === "column" && other.area.width < area.width * 0.8 ? shared(area, other.area) : null;
+      return both && both.height >= area.height * 0.8 && both.width >= other.area.width * 0.6 ? [both] : [];
     });
     return columns.length ? columns : [area];
   });

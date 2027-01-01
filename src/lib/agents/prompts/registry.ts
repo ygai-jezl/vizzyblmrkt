@@ -3163,7 +3163,7 @@ Return ONLY minified JSON:
 Say in "about", in one sentence of at most 25 words, what it shows and what somebody does there. Name nobody in it.
 Say in "photo" whether it's a photo of something, and not a screen.
 
-Then list the parts of it that someone might show by themselves on a slide. Skip a side menu and a top bar.
+Then list the parts of it that someone might show by themselves on a slide. Skip a side menu and a top bar, but for somebody's name, email address or profile picture in one: list each as a "thing" of its own.
 First the big ones: each card, chart, table or list. Then what is inside them: each number card, each step in a row of steps, each item of a list with its text only, each column of a table with its header and all its cells, each group of choices or buttons, and each single button, chosen option or chart row that matters. In a photo, each thing somebody would look at first is a "thing".
 At most [[most]] parts.
 

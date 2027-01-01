@@ -14,7 +14,7 @@ vi.mock("@/lib/search/writeThrough", () => ({ indexPlanAfterSave: vi.fn() }));
 vi.mock("firebase-admin/app", async () => (await import("@/lib/carousel/testing/pretendBucket")).app);
 vi.mock("firebase-admin/storage", async () => (await import("@/lib/carousel/testing/pretendBucket")).storage);
 
-const { changeCarousel } = await import("./change");
+const { askForSlide, changeCarousel } = await import("./change");
 const { saveCarousel } = await import("@/lib/tenant/workspaceContent");
 
 const T = "2026-12-01T09:00:00.000Z";
@@ -104,6 +104,44 @@ describe("Vizzy changing one slide", () => {
     // A new slide's words are written all the same.
     await change({ what: "add", after: 1, kind: "screens", ask: "The ovens", screenshot: "The ovens" });
     expect(counted).toHaveBeenCalledTimes(1);
+  });
+
+  const cutOf = (picture: string, more: object = {}) => ({ picture, area: { x: 0, y: 0, width: 900, height: 600 }, ...more });
+  const showing = (slide: object) => seedPost({ carousel: { title: "A day", version: 3, slides: [SLIDES[0], { id: "s2", headline: "Every order.", ...slide }, SLIDES[2]] } });
+  const picturesOn = () => (node().carousel!.slides[1] as unknown as { cuts: { picture: string }[] }).cuts.map(({ picture }) => picture);
+
+  it("leaves the pictures nobody asked about where they are", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // A badge, which is no screenshot.
+    showing({ kind: "screens", cuts: [cutOf("badge"), cutOf("orders", { side: "right" })] });
+    expect(await change({ what: "picture", slide: 2, ask: "Show the orders" })).toMatchObject({ ok: true });
+    expect([picturesOn(), node().carousel!.slides[1]]).toMatchObject([["badge", "orders"], { cuts: [cutOf("badge"), { side: "right" }] }]);
+    // A screenshot that can't be opened.
+    showing({ kind: "screens", cuts: [cutOf("orders"), cutOf("ovens")] });
+    bucket.files.delete("brand/ten_A/private-screenshots/ovens.png");
+    expect(await change({ what: "picture", slide: 2, ask: "Show the orders" })).toMatchObject({ ok: true });
+    expect(picturesOn()).toEqual(["orders", "ovens"]);
+    // Another screenshot they named takes the place of the one that was there.
+    await seedScreen("ovens", "The ovens");
+    showing({ kind: "screens", cuts: [cutOf("orders")] });
+    await change({ what: "picture", slide: 2, ask: "Show the ovens", screenshot: "The ovens" });
+    expect(picturesOn()).toEqual(["ovens"]);
+  });
+
+  it("keeps a screenshot with no part that will do, when nobody said what to show", async () => {
+    showing({ kind: "screens", cuts: [cutOf("orders"), cutOf("ovens")] });
+    const { words, ...rest } = { words: node().carousel!, workspace: { id: "ws_1" } as never };
+    const plan = db().raw("workspaces/ws_1/content_plans", "plan_1") as never;
+    const got = await askForSlide(ctx, { ...rest, plan, node: node() }, { words, slide: "s2", what: "picture", ask: "" }, { ask: ask as never, knowledge: async () => null });
+    expect(got.ok && (got.slide as unknown as { cuts: { picture: string }[] }).cuts.map(({ picture }) => picture)).toEqual(["orders", "ovens"]);
+  });
+
+  it("leaves a phone as somebody cropped it, and says it shows all of its screen", async () => {
+    db().seed("brand_assets", "phone", { id: "phone", tenantId: "ten_A", category: "screenshot", private: true, filename: "phone.png", mimeType: "image/png", title: "On a phone", byteSize: 1, width: 1170, height: 2532, createdAt: T });
+    showing({ kind: "phone", cut: cutOf("phone", { ring: { x: 10, y: 10, width: 50, height: 50 } }) });
+    const before = JSON.stringify(node());
+    for (const screenshot of [undefined, "On a phone"]) expect(await change({ what: "picture", slide: 2, ask: "Ring the total instead", screenshot })).toEqual({ ok: false, error: "phone_shows_all" });
+    expect([JSON.stringify(node()), counted.mock.calls.length, ask.mock.calls.length]).toEqual([before, 0, 0]);
   });
 
   it("leaves a post alone that somebody approves while it works", async () => {

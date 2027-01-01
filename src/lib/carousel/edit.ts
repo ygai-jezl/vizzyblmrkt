@@ -56,6 +56,13 @@ export function changeCuts(slide: CarouselSlide, change: (cuts: readonly Cut[]) 
   return slide.kind === "cover" || slide.kind === "phone" ? { ...slide, cut: next[0] } : slide;
 }
 
+/** The same, and what was said of its pictures goes when they aren't the same ones any more. */
+export function withPictures(slide: CarouselSlide, cuts: readonly Cut[]): CarouselSlide {
+  const shown = (each: readonly Cut[]) => [...new Set(each.map(({ picture }) => picture))].sort().join();
+  const next = changeCuts(slide, () => cuts);
+  return next !== slide && "alt" in next && next.alt && shown(cutsOn(next)) !== shown(cutsOn(slide)) ? { ...next, alt: undefined } : next;
+}
+
 /** Puts a slide after another, or first when there is none. */
 export function addSlide(words: CarouselWords, slide: CarouselSlide, after?: string): CarouselWords {
   const at = words.slides.findIndex(({ id }) => id === after) + 1;
@@ -131,7 +138,7 @@ export function asKind(slide: CarouselSlide, kind: SlideKind): CarouselSlide {
 /** What Vizzy changed of a slide, put on it as it is now: somebody may have gone on with the rest of it meanwhile. */
 export function withAsked(now: CarouselSlide, made: CarouselSlide, what: "words" | "picture"): CarouselSlide {
   const like = asKind(now, what === "picture" ? made.kind : now.kind);
-  if (what === "picture") return changeCuts(like, () => cutsOn(made));
+  if (what === "picture") return withPictures(like, cutsOn(made));
   const said = asKind(made, now.kind);
   const words = Object.fromEntries(SAID.flatMap((key) => (key in said ? [[key, said[key as keyof CarouselSlide]]] : [])));
   return { ...like, ...words } as CarouselSlide;

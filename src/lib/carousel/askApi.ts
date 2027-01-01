@@ -23,7 +23,7 @@ const AskSchema = z
     ask: z.string().trim().max(ASK_MAX).default(""),
   })
   .refine(({ what, ask }) => what === "picture" || ask, { message: "Say what should change.", path: ["ask"] });
-const STATUS: Record<AskRefusal, number> = { no_slide: 409, which_screenshot: 422, no_screenshots: 422, screenshots_unread: 503, write_failed: 502 };
+const STATUS: Record<AskRefusal, number> = { no_slide: 409, which_screenshot: 422, no_screenshots: 422, phone_shows_all: 422, screenshots_unread: 503, write_failed: 502 };
 
 /** One slide, changed as somebody asked. It's handed back for the editor to show, and nothing is saved here. Counted once it's different, and a crop that is only a guess is free. */
 export async function askFromRequest(req: Request, params: PostParams): Promise<Response> {

@@ -92,11 +92,20 @@ export function markdownOf(parts: readonly ReleasePart[], { suggested, lead = tr
 }
 
 /**
- * The text kept on the release's piece, for search, Review and Vizzy to read: nothing until
- * something is written. A quote nobody has agreed to says so, so none of them can take it as said,
+ * The text kept on the release's piece, for Review and Vizzy to read: nothing until something is
+ * written. A quote nobody has agreed to says so, so none of them can take it as said,
  * and the press contact is never in it.
  */
 export const releaseBody = (release: Release): string => (hasWords(release) ? releaseMarkdown(release, { suggested: SUGGESTED_QUOTE }) : "");
+
+/**
+ * The words search finds it by. A result shows a few of them with nothing around them, so a quote
+ * nobody has agreed to isn't among them at all.
+ */
+export const releaseToFind = (release: Release): string => {
+  const said = { ...release, blocks: release.blocks.filter((b) => b.kind === "words" || b.agreed) };
+  return hasWords(said) ? releaseMarkdown(said) : "";
+};
 
 /**
  * The text an AI's draft and the release somebody approved are compared as, so YouGrow can tell what

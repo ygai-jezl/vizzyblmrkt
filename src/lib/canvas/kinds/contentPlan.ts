@@ -36,7 +36,7 @@ import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
 import { mayWriteReleases } from "@/lib/pressReleases/access";
-import { isReleasePlan, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { isReleasePlan, PRESS_RELEASE_CHANNEL, RELEASE_PIECE } from "@/lib/pressReleases/kind";
 import { changeFromChat, draftedRelease } from "@/lib/pressReleases/vizzy";
 import { RELEASE_CHAT_WORDS } from "@/lib/pressReleases/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
@@ -75,6 +75,8 @@ const ContentPlanInput = z.object({
 
 /** Each draft is an architect call plus several copywriter calls: keep it bounded per tenant. */
 const AUTHOR_LIMIT = { prefix: "content_author", burstLimit: 3, hourlyLimit: 12 };
+/** A change to a press release is one short call, and people ask for one small change after another. */
+const RELEASE_CHANGE_LIMIT = { prefix: "release_change", burstLimit: 10, hourlyLimit: 60 };
 /** Vizzy's request has to return. Blog research gets this long for its searches… */
 const BLOG_RESEARCH_MS = 40_000;
 /** …and the fact check only runs if the article was written inside this long. */
@@ -136,7 +138,8 @@ export async function authorContentPlanDraft(
   if (!req.success) {
     return { ok: false, status: 400, error: "invalid_input", issues: req.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
   }
-  if (await isRateLimited(`tenant:${ctx.tenantId}`, AUTHOR_LIMIT, { db: deps.db })) {
+  const changesRelease = req.data.mode === "refill" && Boolean(req.data.nodeIds?.includes(RELEASE_PIECE));
+  if (await isRateLimited(`tenant:${ctx.tenantId}`, changesRelease ? RELEASE_CHANGE_LIMIT : AUTHOR_LIMIT, { db: deps.db })) {
     return { ok: false, status: 429, error: "rate_limited" };
   }
   const ws = await forTenant(ctx, deps.db).workspaces.getById(req.data.scope.workspaceId);

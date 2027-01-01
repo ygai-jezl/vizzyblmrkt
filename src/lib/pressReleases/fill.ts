@@ -116,7 +116,7 @@ export async function fillRelease(ctx: TenantContext, where: Where, deps: FillRe
 
   const made = (await learnedFor(ctx, "press_release_write", { promptId: RELEASE_PROMPT_ID, ...(deps.by ? { by: deps.by } : {}) }, { db })).stamp;
   const warnings: PostGap[] = ideas ? [] : ["ideas_unread"];
-  const drafted = { made, warnings, skills: await skillsOnPiece(ctx, node, skills && { skills, ms: ms(), tokens: counted.tokens() }, { db }) };
+  const drafted = { news: newsOf(plan, node), made, warnings, skills: await skillsOnPiece(ctx, node, skills && { skills, ms: ms(), tokens: counted.tokens() }, { db }) };
   const saved = await saveRelease(ctx, { workspaceId: workspace.id, planId: plan.id }, written.words, stored?.version ?? 0, brand, { unsure: written.unsure, drafted }, db);
   if (!saved.ok) return notSaved(saved);
 

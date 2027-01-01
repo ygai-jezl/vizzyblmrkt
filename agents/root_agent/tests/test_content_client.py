@@ -77,6 +77,35 @@ def test_what_changed_in_a_press_release_is_passed_on_as_the_app_says_it(monkeyp
     assert sent[0]["instructions"] == "Put the van in the headline"
 
 
+def test_a_turn_that_built_nothing_is_no_success(monkeypatch):
+    """The app charges a success as something Vizzy built (subAgentBuilt)."""
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    card = {"kind": "content_plan", "id": "p1", "url": "/admin/workspace/ws1/create/p1/release"}
+    for not_built in ("unchanged", "needs_writing"):
+        answer = {"ok": True, "id": "p1", "card": card, "summary": "Nothing in this press release changed.", "notBuilt": not_built}
+        monkeypatch.setattr(cc, "_request", lambda *a, _answer=answer, **k: (200, json.dumps(_answer)))
+        out = cc.rewrite_nodes({"ctxToken": "t", "workspaceId": "ws1", "planId": "p1"}, "", "", ["hub_release"], "Shorter")
+        assert out["status"] == not_built
+        assert out["message"] == answer["summary"] and out["card"] == card
+
+
+def test_words_too_long_to_send_are_refused_plainly_and_never_cut(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    sent = []
+    monkeypatch.setattr(cc, "_request", lambda m, u, t, payload=None: (sent.append(payload), (200, json.dumps({"ok": True, "id": "p1"})))[1])
+    here = {"ctxToken": "t", "workspaceId": "ws1", "planId": "p1"}
+    out = cc.rewrite_nodes(here, "", "", ["hub_release"], "a" * 1501)
+    assert (out["status"], out["code"]) == ("error", "too_long")
+    assert out["message"] == "The change you asked for is 1,501 characters, and from the chat it can be 1,500 at most. Nothing was saved."
+    assert cc.draft_plan(here, "", {"name": "x"}, "a" * 4001)["message"].startswith("What you told me is 4,001 characters")
+    # A letter outside the first 65,536 counts as two, as it does in the app.
+    assert cc.rewrite_nodes(here, "", "", ["hub_release"], "\U0001f6b2" * 751)["code"] == "too_long"
+    assert sent == []
+    cc.rewrite_nodes(here, "", "", ["hub_release"], "a" * 1500)
+    cc.draft_plan(here, "", {"name": "x"}, "a" * 4000)
+    assert len(sent[0]["instructions"]) == 1500 and len(sent[1]["brief"]) == 4000
+
+
 def test_draft_uses_the_programme_in_view_and_relays_the_card(monkeypatch):
     monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
     seen = {}

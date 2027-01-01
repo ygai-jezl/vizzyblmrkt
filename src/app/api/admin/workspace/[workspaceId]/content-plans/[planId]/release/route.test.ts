@@ -10,10 +10,14 @@ const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const search = vi.hoisted(() => ({ indexPlanAfterSave: vi.fn(), removePlanAfterDelete: vi.fn() }));
 vi.mock("@/lib/search/writeThrough", () => search);
+const model = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/agents/gemini", async (importOriginal) => ({ ...(await importOriginal<object>()), generateJsonWithSchema: model }));
 
 const { GET, PUT } = await import("./route");
 const { POST } = await import("./approve/route");
 const plans = await import("../route");
+const layOut = await import("../generate/route");
+const fillPiece = await import("../nodes/[nodeId]/generate/route");
 
 /** A press release over the API. Wrenfold Cycles, its van and its people are made up. */
 
@@ -115,16 +119,31 @@ describe("a press release over the API", () => {
     expect(await about()).toBe("We mend bikes.");
   });
 
-  it("can't be changed or approved through the older save, which any member may use", async () => {
+  it("can't be changed, approved or scheduled through the older save, which any member may use", async () => {
     await save({ base: 0, release: words });
     session.getAdminContext.mockResolvedValue(member);
     const put = (body: unknown) => plans.PUT(new Request(url, json("PUT", body)), at());
     const before = stored();
     expect(await said(await put({ graph: { nodes: [{ ...before, status: "approved", body: "My words." }], edges: [] } }))).toEqual([409, { error: "press_release" }]);
+    // Scheduling a workflow counts as approving it, and nothing posts a release.
+    expect(await said(await put({ status: "scheduled" }))).toEqual([409, { error: "press_release" }]);
     expect(stored()).toEqual(before);
-    // Its name may change there, as any workflow's may.
+    // Its name may change there, and it may be archived, as any workflow's may.
     expect((await put({ name: "Van" })).status).toBe(200);
+    expect((await put({ status: "archived" })).status).toBe(200);
     expect(stored()).toEqual(before);
+  });
+
+  it("can't be laid out or written again through the routes other pieces use", async () => {
+    await save({ base: 0, release: words });
+    await approve({ version: 1, approved: true });
+    session.getAdminContext.mockResolvedValue(member);
+    const before = structuredClone(db.raw(PATH, "plan_1"));
+    const piece = stored();
+    expect(await said(await layOut.POST(new Request(url, { method: "POST" }), at()))).toMatchObject([200, { plan: { status: "ready", graph: { nodes: [piece] } } }]);
+    expect(await said(await fillPiece.POST(new Request(url, { method: "POST" }), { params: Promise.resolve({ workspaceId: "ws_1", planId: "plan_1", nodeId: piece.id }) }))).toEqual([409, { error: "press_release" }]);
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
+    expect(model).not.toHaveBeenCalled();
   });
 
   it("is refused from another site, while the switch is off, signed out, and for a brand it isn't open to", async () => {

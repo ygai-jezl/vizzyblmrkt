@@ -368,7 +368,7 @@ export const LOOPS = {
   content_email: own("post_learning", "Where turned on, a workflow email follows the emails your team approved, kept as examples of the brand's own writing, though how your team edited each draft teaches it nothing yet."),
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
   press_release_write: gap(
-    "The first draft of each press release is kept beside the one an admin approves, and the approval counts it kept or edited, but a brand sends only a few a year, so the next one doesn't learn from those changes yet.",
+    "The AI's last full draft of each press release is kept beside the one an admin approves, and the approval counts it kept or edited, but a brand sends only a few a year, so the next one doesn't learn from those changes yet.",
     EDITS_LATER,
   ),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),

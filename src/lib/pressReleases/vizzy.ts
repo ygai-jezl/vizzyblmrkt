@@ -65,8 +65,8 @@ interface From {
   plan: ContentPlan;
 }
 
-/** What Vizzy gets back for a release that was saved: what was done, then what is left. */
-async function answer(ctx: TenantContext, { workspace, plan }: From, said: string[], saved: "none" | "rewritten", { db, now }: FillReleaseDeps): Promise<CanvasAuthorOutcome> {
+/** What Vizzy gets back for a release: what was done, then what is left. */
+async function answer(ctx: TenantContext, { workspace, plan }: From, said: string[], done: Pick<Extract<CanvasAuthorOutcome, { ok: true }>, "saved" | "notBuilt">, { db, now }: FillReleaseDeps): Promise<CanvasAuthorOutcome> {
   const release = plan.graph.nodes.find((n) => isRelease(plan, n))?.release;
   const left = release && hasWords(release) ? whatIsLeft(release, brandToday(await getTenantById(ctx.tenantId, db), now?.())) : null;
   const url = releaseHref(workspace.id, plan.id);
@@ -78,7 +78,7 @@ async function answer(ctx: TenantContext, { workspace, plan }: From, said: strin
     summary: [...said, ...(left ? [left.toDo.length ? SAY.toDo(left.toDo) : release!.approved ? "" : SAY.ready, left.look.length ? SAY.look(left.look) : ""] : []), SAY.end].filter(Boolean).join(" "),
     warnings: [],
     card: { kind: "content_plan", id: plan.id, title: plan.name, subtitle: workspace.name, url, stats: [], warnings: left?.toDo.length ?? 0, note: SAY.note, cta: SAY.open },
-    saved,
+    ...done,
   };
 }
 
@@ -86,9 +86,9 @@ async function answer(ctx: TenantContext, { workspace, plan }: From, said: strin
 export async function draftedRelease(ctx: TenantContext, from: From, deps: FillReleaseDeps = {}): Promise<CanvasAuthorOutcome> {
   const { workspace, plan } = from;
   const node = plan.graph.nodes.find((n) => isRelease(plan, n));
-  if (!node?.release) return answer(ctx, from, [SAY.notWritten(plan.name, workspace.name)], "none", deps);
+  if (!node?.release) return answer(ctx, from, [SAY.notWritten(plan.name, workspace.name)], { saved: "none", notBuilt: "needs_writing" }, deps);
   const skills = isBrandSkillsWritersEnabled() ? skillsSaid(node.skills).trim() : "";
-  return answer(ctx, from, [SAY.drafted(plan.name, workspace.name), skills, ...(node.warnings.includes("ideas_unread") ? [RELEASE_PAGE_WORDS.ideasUnread] : [])], "none", deps);
+  return answer(ctx, from, [SAY.drafted(plan.name, workspace.name), skills, ...(node.warnings.includes("ideas_unread") ? [RELEASE_PAGE_WORDS.ideasUnread] : [])], { saved: "none" }, deps);
 }
 
 /** Why a release stays as it is, as Vizzy passes it on. Anything else is worth trying again. */
@@ -106,17 +106,13 @@ export async function changeFromChat(ctx: TenantContext, { nodeIds, change, ...f
   const done = was && change ? await reviseRelease(ctx, { workspace, plan, node, stored: was, change }, deps) : await fillRelease(ctx, { workspace, plan, node }, { ...deps, asked: change });
   if (!done.ok) return LOCKED[done.error] ? locked([LOCKED[done.error]!]) : { ok: false, status: done.status, error: done.error };
 
-  const agentRevision = (plan.agentRevision ?? 0) + 1;
-  await updateContentPlan(ctx, workspace.id, plan.id, { agentRevision }, deps.db);
-  await recordPlanDraft(ctx, workspace.id, done.plan, "vizzy", { db: deps.db });
   const now = { workspace, plan: done.plan };
+  const stays = "stays" in done && done.stays ? [SAY.stays] : [];
+  // Nothing was saved: no new draft waits for anybody, and an approval stands.
+  if (was && done.release === was) return answer(ctx, now, [SAY.same, ...stays], { saved: "none", notBuilt: "unchanged" }, deps);
+  await updateContentPlan(ctx, workspace.id, plan.id, { agentRevision: (plan.agentRevision ?? 0) + 1 }, deps.db);
+  await recordPlanDraft(ctx, workspace.id, done.plan, "vizzy", { db: deps.db });
   if (!was) return draftedRelease(ctx, now, deps);
   const changed = whatChanged(was, done.release);
-  return answer(
-    ctx,
-    now,
-    [...(changed.length ? [...changed, SAY.rest] : [SAY.same]), ...("stays" in done && done.stays ? [SAY.stays] : []), ...(was.approved && !done.release.approved ? [SAY.again] : [])],
-    "rewritten",
-    deps,
-  );
+  return answer(ctx, now, [...(changed.length ? [...changed, SAY.rest] : [SAY.same]), ...stays, ...(was.approved && !done.release.approved ? [SAY.again] : [])], { saved: "rewritten" }, deps);
 }

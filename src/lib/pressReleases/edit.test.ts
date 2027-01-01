@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addBlock, asItStands, changeBlock, emptyBlock, isKept, moveBlock, removeBlock, type WordsQuote } from "./edit";
+import { addBlock, asItStands, changeBlock, emptyBlock, isKept, moveBlock, removeBlock, withoutOldTicks, type WordsQuote } from "./edit";
 import { wrenfold } from "./testing/wrenfold";
-import { RELEASE_LIMITS, releaseWordsOf, type ReleaseWords } from "./types";
+import { RELEASE_LIMITS, releaseWordsOf, type Release, type ReleaseWords } from "./types";
 
 const words = releaseWordsOf(wrenfold());
 const order = (w: ReleaseWords) => w.blocks.map((b) => b.id).join();
@@ -9,15 +9,36 @@ const quoteIn = (w: ReleaseWords) => w.blocks.find((b): b is WordsQuote => b.kin
 
 describe("a quote's tick", () => {
   const after = (to: Parameters<typeof changeBlock>[2]) => quoteIn(changeBlock(words, "q1", to)).agreed;
-  it("comes off when its words or its person change, and not for anything else", () => {
-    expect([after({ words: "We're coming." }), after({ person: "Tom Reyes" })]).toEqual([false, false]);
-    expect([after({ role: "owner" }), after({ words: ` ${quoteIn(words).words}\n` }), after({ person: "Ida Marsh " })]).toEqual([true, true, true]);
+  it("comes off when its words, its person or what they do change, and not for a space", () => {
+    expect([after({ words: "We're coming." }), after({ person: "Tom Reyes" }), after({ role: "owner" })]).toEqual([false, false, false]);
+    expect([after({ words: ` ${quoteIn(words).words}\n` }), after({ person: "Ida Marsh " }), after({ role: " founder" })]).toEqual([true, true, true]);
   });
   it("is only ever put on by hand", () => {
     const off = changeBlock(words, "q1", { agreed: false });
     expect(quoteIn(off).agreed).toBe(false);
     expect(quoteIn(changeBlock(off, "q1", { role: "owner" })).agreed).toBe(false);
     expect(quoteIn(changeBlock(off, "q1", { agreed: true })).agreed).toBe(true);
+  });
+});
+
+describe("a tick, when somebody else has saved meanwhile", () => {
+  const was = wrenfold();
+  const theirs = (to: Parameters<typeof changeBlock>[2] | null): Release => {
+    const now = to ? changeBlock(words, "q1", to) : removeBlock(words, "q1");
+    return asItStands({ ...was, version: 2 }, now);
+  };
+  const mine = { ...words, headline: "Mine" };
+  const kept = (version: Release, from = mine, before = was) => quoteIn(withoutOldTicks(from, before, version));
+
+  it("stays while theirs has it, and is gone with theirs when they took it off", () => {
+    expect(withoutOldTicks(mine, was, theirs({}))).toEqual(mine);
+    for (const change of [{ agreed: false }, { words: "We're coming.", agreed: true }, { role: "owner", agreed: true }, null]) expect(kept(theirs(change))).toEqual({ ...quoteIn(mine), agreed: false });
+  });
+  it("is mine to keep when I gave it since", () => {
+    const suggested = asItStands(was, changeBlock(words, "q1", { agreed: false }));
+    expect(kept(theirs({ agreed: false }), mine, suggested).agreed).toBe(true);
+    const mineToo = changeBlock(changeBlock(mine, "q1", { words: "We're on our way." }), "q1", { agreed: true });
+    expect(kept(theirs({ agreed: false }), mineToo).agreed).toBe(true);
   });
 });
 

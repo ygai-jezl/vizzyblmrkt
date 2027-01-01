@@ -4,7 +4,7 @@ import { wrenfold } from "@/lib/pressReleases/testing/wrenfold";
 import { releaseWordsOf, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
 import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { ContentGraphSchema, ContentPlanSchema } from "@/lib/types/contentPlan";
-import { approveRelease, createContentPlan, keepReleaseNews, saveRelease, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
+import { approveRelease, createContentPlan, keepReleaseNews, saveRelease, setNotForPiece, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { TenantContext } from "./types";
 
@@ -102,7 +102,12 @@ describe("saving a press release", () => {
     db.seed(PATH, "plan_1", raw as never);
     expect(piece().release).toBeUndefined();
     expect(await save({ ...words, headline: "New" }, 0)).toEqual({ ok: false, error: "unreadable" });
+    expect(await updateContentPlanNode(admin, "ws_1", "plan_1", "hub_release", { brief: "Other news.", made: { unstamped: "person_wrote" } }, db)).toBeNull();
+    expect(await setNotForPiece(admin, { ...at, nodeId: "hub_release" }, "bs_1", db)).toBe(false);
     expect(db.raw(PATH, "plan_1")).toEqual(raw);
+    // A new name for its workflow is kept, and not one part goes with it.
+    await updateContentPlan(admin, "ws_1", "plan_1", { name: "Van", graph: ContentGraphSchema.parse({ nodes: [], edges: [] }) }, db);
+    expect(db.raw(PATH, "plan_1")).toMatchObject({ name: "Van", graph: raw.graph });
   });
 
   it("finds nothing in another brand", async () => {
@@ -118,7 +123,7 @@ describe("saving a press release", () => {
 describe("a release an AI wrote whole", () => {
   const made = { made: "m1.press_release_write.0.n", kind: "press_release_write", scope: "press_release_write", v: 0, arm: "none", items: [], prompt: null, tokens: { rules: 0, examples: 0 }, at: T } as const;
   const skills = PieceSkillsSchema.parse({ used: [{ skillId: "bs_1", version: 1, name: "House style" }], from: "x" });
-  const byAi = (said: ReleaseWords, base: number, over: object = {}, language = "en") => saveRelease(member, at, said, base, { ...brand, language }, { unsure: [], drafted: { made: { ...made, items: [] }, skills, warnings: [], ...over } }, db);
+  const byAi = (said: ReleaseWords, base: number, over: object = {}, language = "en") => saveRelease(member, at, said, base, { ...brand, language }, { unsure: [], drafted: { news: "The van stops in Hexley.", made: { ...made, items: [] }, skills, warnings: [], ...over } }, db);
   beforeEach(() => vi.stubEnv("LOOPS_ENABLED", "true"));
   afterEach(() => vi.unstubAllEnvs());
 
@@ -130,6 +135,17 @@ describe("a release an AI wrote whole", () => {
     expect(piece()).toMatchObject({ made: { kind: "press_release_write" }, warnings: ["ideas_unread"] });
     await byAi(words, 2, { skills: null });
     expect(piece()).toMatchObject({ warnings: [], skills: { used: [{ skillId: "bs_1" }] } });
+  });
+
+  it("is kept with the news it was written from, when two people press Write at once", async () => {
+    const news = () => { const { scope, graph } = ContentPlanSchema.parse(db.raw(PATH, "plan_1")); return [scope.spark, graph.nodes[0]!.brief]; };
+    for (const typed of ["Ida's news.", "Sam's news."]) expect(await keepReleaseNews(member, at, typed, 0, db)).toMatchObject({ ok: true });
+    expect(await byAi(words, 0, { news: "Ida's news." })).toMatchObject({ ok: true, plan: { scope: { spark: "Ida's news." } } });
+    expect(await byAi({ ...words, headline: "Sam's" }, 0, { news: "Sam's news." })).toMatchObject({ ok: false, error: "changed" });
+    expect(news()).toEqual(["Ida's news.", "Ida's news."]);
+    // Somebody's own change to the words is no news.
+    await save({ ...words, headline: "Shorter" }, 1);
+    expect(news()).toEqual(["Ida's news.", "Ida's news."]);
   });
 
   it("is in the brand's language as it is now, and keeps what somebody said isn't for it", async () => {
@@ -190,18 +206,20 @@ describe("a quote's tick", () => {
     await save(words, 0);
     const given = { by: "usr_member", at: "2027-02-01T09:00:00.000Z" };
     expect(quoteOf(piece().release)).toMatchObject({ agreed: given });
-    // Somebody else changes another part, or what the person does: the tick is still the first one.
-    expect(await save({ ...withQuote({ role: "co-founder" }), headline: "Shorter" }, 1, admin, "2027-02-02")).toMatchObject({ ok: true });
-    expect(quoteOf(piece().release)).toMatchObject({ role: "co-founder", agreed: given });
+    // Somebody else changes another part: the tick is still the first one.
+    expect(await save({ ...withQuote({}), headline: "Shorter" }, 1, admin, "2027-02-02")).toMatchObject({ ok: true });
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: given });
   });
 
-  it("is a new one when the words or the person are new", async () => {
+  it("is a new one when the words, the person or what they do are new", async () => {
     await save(words, 0);
     await save(withQuote({ words: "We're coming to them." }), 1, admin, "2027-02-02");
     expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_owner", at: "2027-02-02T09:00:00.000Z" } });
     await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya" }), 2, member, "2027-02-03");
     expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_member", at: "2027-02-03T09:00:00.000Z" } });
-    await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya", agreed: false }), 3);
+    await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya", role: "mechanic" }), 3, admin, "2027-02-04");
+    expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_owner", at: "2027-02-04T09:00:00.000Z" } });
+    await save(withQuote({ words: "We're coming to them.", person: "Sam Oduya", role: "mechanic", agreed: false }), 4);
     expect(quoteOf(piece().release)).toMatchObject({ agreed: null });
   });
 
@@ -225,6 +243,9 @@ describe("a quote's tick", () => {
       expect(quoteOf(piece().release)).toMatchObject({ agreed: { by: "usr_member" } });
       await writes({ ...withQuote({ words: "Mine." }), headline: "Shorter" }, 3);
       expect(quoteOf(piece().release)).toMatchObject({ words: "Mine.", agreed: null });
+      await save({ ...words, headline: "Shorter" }, 4);
+      await writes({ ...withQuote({ role: "former founder" }), headline: "Shorter" }, 5);
+      expect(quoteOf(piece().release)).toMatchObject({ role: "former founder", agreed: null });
     }
   });
 });

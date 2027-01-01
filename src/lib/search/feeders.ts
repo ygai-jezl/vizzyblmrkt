@@ -73,6 +73,7 @@ import { whatsNewStub } from "@/lib/whatsNew/search";
 import { broadcastHref } from "@/lib/email/broadcastHref";
 import { isOwnPost } from "@/lib/content/create/ownPost";
 import { isRelease } from "@/lib/pressReleases/kind";
+import { releaseToFind } from "@/lib/pressReleases/text";
 import { carouselOf, wordsOn } from "@/lib/carousel/types";
 
 /**
@@ -129,8 +130,9 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
     const body = chapters || hub?.body || "";
     if (body.trim() || draft?.title) out.push({ kind: "ebook", ref: plan.id, title: draft?.title || plan.name, body, format: chapters ? "html" : "markdown", url: `${base}/ebook` });
   } else if (hub && isRelease(plan, hub)) {
-    // Never as the newsletter whose place it takes.
-    if (hub.body.trim()) out.push({ kind: "press_release", ref: plan.id, title: hub.release?.headline || plan.name, body: hub.body, format: "markdown", url: base });
+    // Never as the newsletter whose place it takes, and not while this copy of the app can't tell which quotes were agreed to.
+    const body = hub.release ? releaseToFind(hub.release) : "";
+    if (body) out.push({ kind: "press_release", ref: plan.id, title: hub.release!.headline || plan.name, body, format: "markdown", url: base });
   } else if (hub && isOwnPost(plan, hub)) {
     // A post on its own is found as a post, never as the newsletter whose place it takes.
     const body = postWords(hub);

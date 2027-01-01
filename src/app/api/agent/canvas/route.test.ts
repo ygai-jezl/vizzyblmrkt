@@ -79,6 +79,14 @@ describe("POST /api/agent/canvas stamps every Vizzy draft", () => {
     expect(countMade).not.toHaveBeenCalled();
   });
 
+  it("says when nothing was built, so the chat charges for no build", async () => {
+    const base = await authorDraft({} as CanvasAuthorArgs);
+    authorDraft.mockResolvedValueOnce({ ...base, saved: "none", notBuilt: "unchanged" } as never);
+    const ask = { kind: "invite_wave", action: "save_draft", scope: { campaignId: "c1" } };
+    expect(await (await post(ask)).json()).toMatchObject({ ok: true, notBuilt: "unchanged" });
+    expect(await (await post(ask)).json()).not.toHaveProperty("notBuilt");
+  });
+
   it("passes on what the kind left as it was, and adds nothing when it left nothing", async () => {
     const base = await authorDraft({} as CanvasAuthorArgs);
     authorDraft.mockClear();

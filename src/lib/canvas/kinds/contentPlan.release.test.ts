@@ -90,7 +90,7 @@ describe("a press release drafted from the chat", () => {
   it("is made, and says it still needs writing, when the AI doesn't answer", async () => {
     model.mockResolvedValue(null);
     const done = await draft();
-    expect(done).toMatchObject({ ok: true, summary: "Made “Repair van” in News: one press release, which still needs writing. Open it and press Write it with AI. Nothing is published.", card: { warnings: 0 } });
+    expect(done).toMatchObject({ ok: true, notBuilt: "needs_writing", summary: "Made “Repair van” in News: one press release, which still needs writing. Open it and press Write it with AI. Nothing is published.", card: { warnings: 0 } });
     expect(plans().find((plan) => done.ok && plan.id === done.id)!.graph.nodes).toMatchObject([{ status: "empty", body: "" }]);
   });
 
@@ -134,10 +134,33 @@ describe("a press release changed from the chat", () => {
 
   it("says so when what it is asked only changes on its page, and then an approval stands", async () => {
     await keep();
+    vi.stubEnv("AGENT_RECORD_ENABLED", "true");
+    db.seed(PLANS, "plan_1", { ...db.raw(PLANS, "plan_1"), authoredBy: "agent" });
     const before = structuredClone(db.raw(PLANS, "plan_1")!);
     answers({ do: "change", part: "B1", text: "Ride more." }, { do: "change", part: "about", text: "We mend bikes." });
-    expect(await change("Change Ida's quote to: Ride more.")).toMatchObject({ ok: true, summary: "Nothing in this press release changed. Quotes people have agreed to, and the lines about the company, only change on its page. Nothing is published." });
-    expect(db.raw(PLANS, "plan_1")).toMatchObject({ graph: before.graph });
+    const done = await change("Change Ida's quote to: Ride more.");
+    expect(done).toMatchObject({ ok: true, saved: "none", notBuilt: "unchanged", summary: "Nothing in this press release changed. Quotes people have agreed to, and the lines about the company, only change on its page. Nothing is published." });
+    // No new draft for anybody to look at either, as there is once something changes.
+    expect(db.raw(PLANS, "plan_1")).toEqual(before);
+    expect(db.dump("agent_actions")).toEqual([]);
+    answers(RED);
+    await change("Say that the van is red, in the headline.");
+    expect(db.dump("agent_actions")).toMatchObject([{ action: "content_plan.draft" }]);
+  });
+
+  it("can be changed again and again, where drafting plan after plan can't", async () => {
+    await keep();
+    __resetRateLimitState();
+    const again = (input: object) => authorContentPlanDraft({ ctx: vizzy, input: input as Record<string, unknown>, made: { unstamped: "loops_off" }, brief: "" }, { db });
+    const refill = { mode: "refill", scope: at, nodeIds: ["hub_release"], instructions: "Shorter." };
+    for (let i = 0; i < 10; i++) {
+      answers();
+      expect(await again(refill)).toMatchObject({ ok: true });
+    }
+    expect(await again(refill)).toMatchObject({ ok: false, status: 429 });
+    // Its limit is its own: drafting something has the one it had.
+    for (let i = 0; i < 3; i++) expect(await again({ ...refill, nodeIds: ["s1"] })).toMatchObject({ status: 409 });
+    expect(await again({ ...refill, nodeIds: ["s1"] })).toMatchObject({ status: 429 });
   });
 
   it("is written whole when there is nothing in it yet, from its news and what was asked", async () => {

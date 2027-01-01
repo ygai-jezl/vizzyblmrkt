@@ -80,6 +80,10 @@ export type Release = z.infer<typeof ReleaseSchema>;
 export type ReleaseBlock = Release["blocks"][number];
 export type ReleaseQuote = Extract<ReleaseBlock, { kind: "quote" }>;
 
+/** Whether two quotes are the same words, by the same person, who does the same: what a tick stands for. A space round them is no change. */
+export const isSameQuote = (a: Pick<ReleaseQuote, "words" | "person" | "role">, b: Pick<ReleaseQuote, "words" | "person" | "role">): boolean =>
+  (["words", "person", "role"] as const).every((part) => a[part].trim() === b[part].trim());
+
 /** What somebody changes of a release. Who approved it, who ticked a quote, which numbers to look at and its version are the server's to say. */
 export const ReleaseWordsSchema = z.object({
   ...parts,

@@ -5,6 +5,7 @@ import { forTenant } from "@/lib/tenant";
 import { getContentPlan, updateContentPlan } from "@/lib/tenant/workspaceContent";
 import { runArchitect } from "@/lib/content/create/architectRun";
 import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
+import { isReleasePlan } from "@/lib/pressReleases/kind";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export async function POST(req: Request, { params }: RouteParams) {
   if (!ws) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const plan = await getContentPlan(ctx, workspaceId, planId);
   if (!plan) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // A press release has its one piece from the start (PRESS_RELEASES_ENABLED), so there is nothing to lay out.
+  if (isReleasePlan(plan)) return NextResponse.json({ plan });
 
   const built = await runArchitect(ctx, { workspace: ws, plan });
   if (!built.ok) return NextResponse.json({ error: built.error }, { status: built.status });

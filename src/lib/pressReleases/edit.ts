@@ -1,4 +1,4 @@
-import { RELEASE_LIMITS, releaseWordsOf, ReleaseWordsSchema, type Release, type ReleaseWords } from "./types";
+import { isSameQuote, RELEASE_LIMITS, releaseWordsOf, ReleaseWordsSchema, type Release, type ReleaseWords } from "./types";
 
 /** What somebody does to a release on its page, as plain changes to its words. Pure and client-safe. */
 
@@ -7,10 +7,12 @@ export type WordsQuote = Extract<WordsBlock, { kind: "quote" }>;
 type Change = { text?: string; words?: string; person?: string; role?: string; agreed?: boolean };
 
 const withBlocks = (words: ReleaseWords, make: (blocks: WordsBlock[]) => WordsBlock[]): ReleaseWords => ({ ...words, blocks: make(words.blocks) });
-const differs = (now: string | undefined, was: string) => now !== undefined && now.trim() !== was.trim();
 
-/** A tick says that this person agreed to these very words, so a change to either takes it off. */
-const changedQuote = (quote: WordsQuote, { text: _not, ...to }: Change): WordsQuote => ({ ...quote, ...to, agreed: to.agreed ?? (quote.agreed && !differs(to.words, quote.words) && !differs(to.person, quote.person)) });
+/** A tick says that this person agreed to these very words, and to how they are described, so a change to any of it takes the tick off. */
+function changedQuote(quote: WordsQuote, { text: _not, ...to }: Change): WordsQuote {
+  const next = { ...quote, ...to };
+  return { ...next, agreed: to.agreed ?? (quote.agreed && isSameQuote(next, quote)) };
+}
 
 export const changeBlock = (words: ReleaseWords, id: string, to: Change): ReleaseWords =>
   withBlocks(words, (all) => all.map((b) => (b.id !== id ? b : b.kind === "quote" ? changedQuote(b, to) : { ...b, text: to.text ?? b.text })));
@@ -28,6 +30,16 @@ export function moveBlock(words: ReleaseWords, id: string, by: -1 | 1): ReleaseW
   const [block, other] = [words.blocks[from], words.blocks[from + by]];
   if (!block || !other) return words;
   return withBlocks(words, (all) => all.map((b, i) => (i === from ? other : i === from + by ? block : b)));
+}
+
+/**
+ * Mine, to put over what somebody else saved meanwhile (`theirs`), or to come back to with Undo. A tick
+ * that was there before (`was`, the last one we both had) comes along only while theirs still has it:
+ * they may have taken it off because that person said no. One I gave since is mine to keep.
+ */
+export function withoutOldTicks(mine: ReleaseWords, was: Release, theirs: Release): ReleaseWords {
+  const agreedIn = (release: Release, quote: WordsQuote) => release.blocks.some((b) => b.kind === "quote" && Boolean(b.agreed) && b.id === quote.id && isSameQuote(b, quote));
+  return withBlocks(mine, (all) => all.map((b) => (b.kind === "quote" && b.agreed && agreedIn(was, b) && !agreedIn(theirs, b) ? { ...b, agreed: false } : b)));
 }
 
 /** What the words say, as they would be kept: no space round them, and nothing of what somebody has looked at. */

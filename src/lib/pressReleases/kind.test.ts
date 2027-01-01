@@ -84,12 +84,22 @@ describe("a press release", () => {
   });
 
   it("is found by search as a press release, never as the newsletter whose place it takes", () => {
-    expect(contentPlanSources(planOf())).toEqual([{ kind: "press_release", ref: "plan_1", title: "Repair van", body: BODY, format: "markdown", url: "/admin/workspace/ws_1/create/plan_1" }]);
-    expect(contentPlanSources(planOf({}, { body: "" }))).toEqual([]);
+    const release = wrenfold({ headline: "" });
+    const found = (hub: Partial<ContentNode>) => contentPlanSources(planOf({}, hub));
+    expect(found({ release })).toEqual([{ kind: "press_release", ref: "plan_1", title: "Repair van", body: expect.stringContaining("Ida Marsh, founder"), format: "markdown", url: "/admin/workspace/ws_1/create/plan_1" }]);
     // Once it has a headline, that is what it's called.
-    const release = wrenfold({ headline: " A repair van for villages with no bike shop " });
-    expect(contentPlanSources(planOf({}, { release })).map((s) => s.title)).toEqual(["A repair van for villages with no bike shop"]);
-    expect(contentPlanSources(planOf({}, { release: { ...release, headline: " " } })).map((s) => s.title)).toEqual(["Repair van"]);
+    expect(found({ release: { ...release, headline: " A repair van for villages " } })).toMatchObject([{ title: "A repair van for villages" }]);
+    // With nothing written, or with words whose parts this copy of the app can't read, it isn't found.
+    expect([found({ body: "" }), found({})]).toEqual([[], []]);
+  });
+
+  it("is never found by a quote nobody has agreed to, which a result couldn't say of itself", () => {
+    const release = wrenfold();
+    const suggested = { ...release, blocks: release.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: null } : b)) };
+    const [source] = contentPlanSources(planOf({}, { release: suggested }));
+    expect(source!.body).toContain("HEXLEY, 3 February 2027.");
+    expect(source!.body).not.toMatch(/Ida Marsh|People told us|not agreed yet/);
+    expect(contentPlanSources(planOf({}, { release: { ...suggested, headline: "", opening: "", blocks: [suggested.blocks[0]!] } }))).toEqual([]);
   });
 
   it("is never offered as a newsletter to send, or counted as an issue", () => {

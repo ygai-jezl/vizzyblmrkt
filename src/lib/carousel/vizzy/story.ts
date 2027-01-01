@@ -1,0 +1,311 @@
+import { z } from "zod";
+import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
+import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { AI_TELLS, aiTellsIn, dashesIn, labelsIn, NO_DASHES } from "@/lib/content/writingRules";
+import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
+import { madeUpFigures } from "@/lib/raise/said/intro";
+import { undash } from "@/lib/sites/vizzy/floor";
+import type { Region } from "@/lib/types/tenant";
+import { newId } from "../edit";
+import { CAROUSEL_LIMITS as L, cutsOn, plainHeadline, wordsOn, type CarouselSlide, type SlideKind } from "../types";
+
+/**
+ * The words of a carousel, written from one post in the brand's voice: a cover, what it has to say one
+ * idea a slide, and a close. The model says which of the brand's screens each slide shows, by a label,
+ * and never where. Code checks the answer and asks once more with the reasons. What still doesn't hold
+ * is taken out: a figure nobody gave it, never a whole carousel for one bad line.
+ */
+
+const STORY = "carousel.write_story";
+const REWRITE = "carousel.rewrite_slide";
+const STORY_TIMEOUT_MS = 45_000;
+const REWRITE_TIMEOUT_MS = 20_000;
+/** How long it may think, in tokens: the order of the slides takes some. */
+const THINKING = 1024;
+
+/** How many slides it writes. A person can add more. */
+export const STORY_SLIDES = { least: 5, most: 9 } as const;
+/** What reads at a glance on a phone. The schema takes more, for a person who wants it. */
+const SHORT = { headline: 80, big: L.big, line: 180, points: L.points, point: 100, figures: L.figures, value: L.figure, label: 40, ask: 100 } as const;
+/** The same screen on more slides than this is a story that stands still. */
+const SAME_SCREEN = 2;
+
+/** One of the brand's screenshots, as the writer hears of it. */
+export interface StoryScreen {
+  /** Its id in Brand. */
+  id: string;
+  title: string;
+  /** What it shows: in the brand's words, and as it was seen. */
+  shows: string;
+  madeUp: boolean;
+  /** Taller than it's wide, so it can stand in a phone. */
+  phone: boolean;
+}
+
+export interface StoryFacts {
+  brandName: string;
+  /** The brand's own language. */
+  language: string;
+  /** The post the carousel goes with. */
+  post: string;
+  /** What somebody asked for, in their words. */
+  ask: string;
+  voice: string;
+  audience: string;
+  /** What the brand knows, already fenced as data. */
+  knowledge: string;
+  screens: readonly StoryScreen[];
+}
+
+export interface StoryDeps {
+  ask?: typeof generateJsonWithSchema;
+  usage: AiUsage;
+  region?: Region;
+}
+
+export interface StorySlide {
+  slide: CarouselSlide;
+  /** The screens it shows, by their ids in Brand, in order. */
+  screens: string[];
+}
+
+export interface Story {
+  title: string;
+  slides: StorySlide[];
+  /** Figures it wanted to say that nobody had given it. They're not on the slides. */
+  leftOut: string[];
+}
+
+const KINDS = ["cover", "screens", "phone", "numbers", "words", "close"] as const satisfies readonly SlideKind[];
+const Text = z.string().catch("").transform((text) => text.replace(/[ \t]+/g, " ").trim());
+const SaidSlide = z.object({
+  kind: z.enum(KINDS),
+  headline: Text,
+  line: Text,
+  points: z.array(Text).catch([]),
+  figures: z.array(z.object({ value: Text, label: Text, source: Text })).catch([]),
+  ask: Text,
+  screens: z.array(z.string()).catch([]),
+});
+type SaidSlide = z.infer<typeof SaidSlide>;
+const Said = z.object({ title: Text, slides: z.array(SaidSlide).min(1) });
+type Said = z.infer<typeof Said>;
+
+const text = { type: "string" };
+const slideSchema = {
+  type: "object",
+  properties: {
+    kind: { type: "string", enum: [...KINDS] },
+    headline: text,
+    line: text,
+    points: { type: "array", items: text },
+    figures: { type: "array", items: { type: "object", properties: { value: text, label: text, source: text }, required: ["value", "label", "source"] } },
+    ask: text,
+    screens: { type: "array", items: text },
+  },
+  required: ["kind", "headline", "line", "points", "figures", "ask", "screens"],
+};
+const SCHEMA = { type: "object", properties: { title: text, slides: { type: "array", minItems: STORY_SLIDES.least, maxItems: STORY_SLIDES.most, items: slideSchema } }, required: ["title", "slides"] };
+
+const label = (i: number) => `S${i + 1}`;
+/** Somebody's words inside a prompt, where they can't close their own fence. */
+const fenced = (words: string, most: number) => words.replace(/[<>]/g, " ").trim().slice(0, most);
+
+/** All that a slide may take a figure from. */
+const factsOf = ({ post, ask, knowledge, screens, brandName }: StoryFacts): string[] => [post, ask, knowledge, brandName, ...screens.flatMap(({ shows, title, madeUp }) => (madeUp ? [] : [shows, title]))];
+const saidOn = ({ headline, line, points, figures, ask }: SaidSlide) => [headline, line, ...points, ...figures.map(({ value, label: what }) => `${value} ${what}`), ask].filter(Boolean).join("\n");
+
+/** What is wrong with one slide, in words the model can act on. */
+function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
+  const { kind, headline, line, points, figures, ask, screens } = slide;
+  const problems: string[] = [];
+  const long = (what: string, words: string, most: number) => words.length > most && problems.push(`${what} is ${words.length} characters. The most is ${most}.`);
+  if (!headline && !(kind === "numbers" && figures.length)) problems.push("It has no headline.");
+  if (kind === "numbers") long("Its headline", headline, SHORT.big);
+  else long("Its headline", plainHeadline(headline), SHORT.headline);
+  long("Its line", line, SHORT.line);
+  long("Its ask", ask, SHORT.ask);
+  for (const point of points) long("One of its points", point, SHORT.point);
+  if (points.length > SHORT.points) problems.push(`It has ${points.length} points. The most is ${SHORT.points}.`);
+  if (kind === "numbers" && !figures.length) problems.push("It's a numbers slide with no figures.");
+  for (const { value, label: what } of figures) {
+    long("One of its figures", value, SHORT.value);
+    long("What one of its figures counts", what, SHORT.label);
+  }
+  const unknown = screens.filter((id) => !facts.screens.some((_, i) => label(i) === id));
+  if (unknown.length) problems.push(`It shows ${unknown.join(" and ")}, which isn't one of the screens.`);
+  if ((kind === "screens" || kind === "phone") && !screens.length) problems.push("It shows no screen. Name one, or make it a words slide.");
+  if (kind === "phone" && screens.some((id) => facts.screens.some((screen, i) => label(i) === id && !screen.phone))) problems.push("Only a phone's screen goes in a phone. Make it a screens slide.");
+  const said = saidOn(slide);
+  const figuresMadeUp = madeUpFigures(said, factsOf(facts));
+  if (figuresMadeUp.length) problems.push(`It says ${figuresMadeUp.join(", ")}, which isn't in the post or the facts. Say only figures they give.`);
+  const dashes = dashesIn(said);
+  if (dashes.length) problems.push(`It uses a dash as punctuation: "${dashes[0]}".`);
+  const tells = aiTellsIn(said);
+  if (tells.length) problems.push(`It says ${tells.map((tell) => `"${tell}"`).join(", ")}, which readers take as a sign of AI writing.`);
+  const labels = labelsIn(said, new Set(facts.screens.map((_, i) => label(i))));
+  if (labels.length) problems.push(`It says ${labels.join(", ")} in its words. Those labels are only for "screens".`);
+  return problems;
+}
+
+function problemsWith({ title, slides }: Said, facts: StoryFacts): string[] {
+  const problems: string[] = [];
+  if (!title) problems.push("It has no title.");
+  if (slides.length < STORY_SLIDES.least || slides.length > STORY_SLIDES.most) problems.push(`It has ${slides.length} slides. Write ${STORY_SLIDES.least} to ${STORY_SLIDES.most}.`);
+  if (slides[0]!.kind !== "cover" || slides.slice(1).some(({ kind }) => kind === "cover")) problems.push("The first slide, and only the first, is the cover.");
+  if (slides[slides.length - 1]!.kind !== "close" || slides.slice(0, -1).some(({ kind }) => kind === "close")) problems.push("The last slide, and only the last, is the close.");
+  facts.screens.forEach((_, i) => {
+    const times = slides.filter(({ screens }) => screens.includes(label(i))).length;
+    if (times > SAME_SCREEN) problems.push(`${label(i)} is on ${times} slides. Show it on ${SAME_SCREEN} at most.`);
+  });
+  const showing = slides.filter(({ screens }) => screens.length).length;
+  const wanted = Math.min(2, facts.screens.length);
+  if (showing < wanted) problems.push(`Only ${showing || "none"} of the slides ${showing === 1 ? "shows" : "show"} a screen. Show one on ${wanted} or more.`);
+  slides.forEach((slide, i) => problems.push(...problemsOn(slide, facts).map((problem) => `Slide ${i + 1}: ${problem}`)));
+  return problems;
+}
+
+/** Writes them. Null when the model didn't answer, or nothing of its answer holds. */
+export async function writeStory(facts: StoryFacts, { ask = generateJsonWithSchema, usage, region }: StoryDeps): Promise<Story | null> {
+  const until = Date.now() + STORY_TIMEOUT_MS;
+  const write = async (before: string): Promise<Said | null> => {
+    const left = until - Date.now();
+    if (left < 5_000) return null;
+    const said = await ask(storyPrompt(facts, before), { schema: SCHEMA, timeoutMs: left, temperature: 0.6, thinkingBudget: THINKING, usage, region });
+    return Said.safeParse(said && parseFirstJson(said)).data ?? null;
+  };
+  let said = await write("");
+  if (!said) return null;
+  const problems = problemsWith(said, facts);
+  if (problems.length) {
+    const again = await write(`Your last answer was:\n${JSON.stringify(said)}\nIt did not work:\n${problems.map((problem) => `- ${problem}`).join("\n")}\nAnswer again, all of it, with those put right and the rest as it was.`);
+    if (again && problemsWith(again, facts).length <= problems.length) said = again;
+  }
+  return storyOf(said, facts);
+}
+
+/** The answer as slides, with what still doesn't hold taken out. */
+function storyOf(said: Said, facts: StoryFacts): Story | null {
+  const leftOut = new Set<string>();
+  const last = said.slides.length - 1;
+  const slides = said.slides.slice(0, L.slides).flatMap((each, i): StorySlide[] => {
+    const kind = i === 0 ? "cover" : i === last ? "close" : each.kind === "cover" || each.kind === "close" ? "words" : each.kind;
+    const written = slideOf({ ...each, kind }, facts, leftOut);
+    return written ? [written] : [];
+  });
+  // Without its hook, or with hardly anything between that and its close, it isn't a carousel.
+  if (slides.length < 3 || slides[0]!.slide.kind !== "cover") return null;
+  return { title: undash(said.title || plainHeadline(wordsOn(slides[0]!.slide)[0] ?? "")).slice(0, L.title), slides, leftOut: [...leftOut] };
+}
+
+/** One slide of the answer. Null when its headline says a figure nobody gave. */
+function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>): StorySlide | null {
+  const known = factsOf(facts);
+  const holds = (words: string) => {
+    const made = madeUpFigures(words, known);
+    made.forEach((figure) => leftOut.add(figure));
+    return !made.length;
+  };
+  const line = (words: string, most: number) => (words && holds(words) ? cut(undash(words), most) : undefined);
+  if (!holds(said.headline)) return null;
+  // One star left without its pair would be drawn.
+  const headline = cut(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline), L.headline);
+  const screens = said.screens.flatMap((id) => facts.screens.find((_, i) => label(i) === id)?.id ?? []);
+  const base = { id: newId(), headline, line: line(said.line, L.line) };
+  const points = said.points.flatMap((point) => line(point, L.point) ?? []).slice(0, L.points);
+  const wordsOnly = (): StorySlide | null => (headline ? { slide: { ...base, kind: "words", points }, screens: [] } : null);
+  switch (said.kind) {
+    case "cover":
+      return { slide: { ...base, kind: "cover" }, screens: screens.slice(0, 1) };
+    case "screens":
+      return screens.length ? { slide: { ...base, kind: "screens", cuts: [] }, screens: [...new Set(screens)].slice(0, 2) } : wordsOnly();
+    case "phone":
+      return screens.length ? { slide: { ...base, kind: "phone" }, screens: screens.slice(0, 1) } : wordsOnly();
+    case "numbers": {
+      const figures = said.figures
+        .filter(({ value, label: what }) => value && holds(`${value} ${what}`))
+        .slice(0, L.figures)
+        .map(({ value, label: what, source }) => ({ value: cut(value, L.figure), label: cut(undash(what), L.label), ...(source ? { source: cut(source, L.source) } : {}) }));
+      if (!figures.length) return wordsOnly();
+      const big = headline.length <= L.big;
+      return { slide: { id: base.id, kind: "numbers", title: big ? headline : "", line: big ? base.line : base.line || cut(headline, L.line), figures }, screens: [] };
+    }
+    case "close":
+      return { slide: { ...base, kind: "close", ask: line(said.ask, L.line) }, screens: [] };
+    default:
+      return wordsOnly();
+  }
+}
+
+/** Ends at a whole word. */
+function cut(words: string, most: number): string {
+  if (words.length <= most) return words;
+  const short = words.slice(0, most);
+  const end = short.lastIndexOf(" ");
+  return short.slice(0, end > most / 2 ? end : most).trim();
+}
+
+function storyPrompt(facts: StoryFacts, before: string): string {
+  const { brandName, language, post, ask, voice, audience, knowledge, screens } = facts;
+  return withWritingLanguage(
+    renderPrompt(STORY, {
+      brand_name: fenced(brandName, 120) || "the brand",
+      least: STORY_SLIDES.least,
+      most: STORY_SLIDES.most,
+      post: fenced(post, 6_000) || "(none)",
+      ask: fenced(ask, 1_500) || "(none)",
+      voice: fenced(voice, 3_000) || "(none)",
+      audience: fenced(audience, 1_000) || "(none)",
+      knowledge: knowledge || "(none)",
+      screens: screens.map(({ title, shows, madeUp, phone }, i) => `${label(i)} | ${phone ? "a phone's screen" : "a picture"} | ${fenced(title, 120)} | ${fenced(shows, 420) || "nobody has said what it shows"}${madeUp ? " | its names and numbers are made up: never repeat them" : ""}`).join("\n") || "(none: use only cover, words, numbers and close)",
+      kinds: screens.length ? SCREEN_KINDS : "",
+      ...RULES,
+      before: before ? `\n\n${before}` : "",
+    }),
+    language,
+  );
+}
+const SCREEN_KINDS = `
+- "screens": a headline, a line, and 1 or 2 of the screens as proof of what the headline says. Use this most.
+- "phone": the same with one phone's screen, shown inside a phone.`;
+const RULES = { headline: SHORT.headline, big: SHORT.big, line: SHORT.line, point: SHORT.point, value: SHORT.value, label: SHORT.label, ask_most: SHORT.ask, same: SAME_SCREEN, no_dashes: NO_DASHES, ai_tells: AI_TELLS.map((tell) => `"${tell}"`).join(", ") };
+
+/** One slide's words written again the way somebody asked. Null when the model didn't answer or its answer doesn't hold: the slide stays as it was. */
+export async function rewriteSlide(slide: CarouselSlide, wish: string, facts: StoryFacts, { ask = generateJsonWithSchema, usage, region }: StoryDeps): Promise<CarouselSlide | null> {
+  const headline = slide.kind === "numbers" ? slide.title : slide.headline;
+  const figures = slide.kind === "numbers" ? slide.figures.map(({ value, label: what, source = "" }) => ({ value, label: what, source })) : [];
+  const now = { kind: slide.kind, headline, line: slide.line ?? "", points: slide.kind === "words" ? slide.points : [], figures, ask: slide.kind === "close" ? (slide.ask ?? "") : "" };
+  const until = Date.now() + REWRITE_TIMEOUT_MS;
+  // Its screens are chosen already, and the figures on it may stay.
+  const known: StoryFacts = { ...facts, screens: [], knowledge: `${facts.knowledge}\n${wordsOn(slide).join("\n")}\n${wish}` };
+  const write = async (before: string): Promise<SaidSlide | null> => {
+    const left = until - Date.now();
+    if (left < 3_000) return null;
+    const prompt = renderPrompt(REWRITE, { brand_name: fenced(facts.brandName, 120) || "the brand", slide: fenced(JSON.stringify(now), 4_000), wish: fenced(wish, 1_500), post: fenced(facts.post, 6_000) || "(none)", voice: fenced(facts.voice, 3_000) || "(none)", knowledge: facts.knowledge || "(none)", ...RULES, before: before ? `\n\n${before}` : "" });
+    const said = await ask(withWritingLanguage(prompt, facts.language), { schema: { ...slideSchema, required: slideSchema.required.filter((key) => key !== "screens") }, timeoutMs: left, temperature: 0.4, thinkingBudget: 256, usage, region });
+    const answer = SaidSlide.safeParse({ screens: [], ...((said && (parseFirstJson(said) as object)) || {}), kind: slide.kind }).data;
+    return answer ? { ...answer, screens: [] } : null;
+  };
+  const wrong = (said: SaidSlide) => problemsOn(said, known).filter((problem) => !problem.startsWith("It shows no screen"));
+  let said = await write("");
+  if (!said) return null;
+  const problems = wrong(said);
+  if (problems.length) {
+    const again = await write(`Your last answer was:\n${JSON.stringify(said)}\nIt did not work:\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
+    if (again && wrong(again).length <= problems.length) said = again;
+  }
+  const shown = cutsOn(slide).length > 0 || slide.kind === "screens" || slide.kind === "phone";
+  const written = slideOf(shown && said.kind !== "cover" ? { ...said, kind: "words" } : said, known, new Set())?.slide;
+  if (!written) return null;
+  const line = written.line;
+  switch (slide.kind) {
+    case "numbers":
+      return written.kind === "numbers" ? { ...slide, title: written.title, line, figures: written.figures } : null;
+    case "words":
+      return written.kind === "words" ? { ...slide, headline: written.headline, line, points: written.points } : null;
+    case "close":
+      return written.kind === "close" ? { ...slide, headline: written.headline, line, ask: written.ask } : null;
+    default:
+      return written.kind === "numbers" ? null : { ...slide, headline: written.headline, line };
+  }
+}

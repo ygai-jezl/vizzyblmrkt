@@ -150,6 +150,8 @@ describe("a new screenshot", () => {
     const mac = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#33aa77" } }).withMetadata({ density: 144 }).png().toBuffer();
     const sharpness = async (...how: Parameters<typeof added>) => (({ density, densityGuessed }) => [density, densityGuessed])(await added(...how));
     expect([await sharpness(PNG, { density: "1.25" }), await sharpness(mac), await sharpness(mac, { density: "1" })]).toEqual([[1.25, true], [2, undefined], [1, true]]);
+    // The page a picture was taken on knows it for certain.
+    expect(await sharpness(PNG, { density: "3", densitySure: "true" })).toEqual([3, undefined]);
     for (const density of ["", "0", "9", "sharp"]) expect((await added(PNG, { density })).density).toBeUndefined();
   });
 

@@ -119,16 +119,18 @@ describe("who gets Lovable's Products tools", () => {
     expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
   });
 
-  it("gives an app that signed in the Sites tools only, whatever it calls itself", async () => {
+  it("gives an app that signed in the Sites tools only, whatever it calls itself and whatever its record says", async () => {
     await connect("Fern care");
-    const l = await signedIn({ client: "https://lovable.example/app.json", host: "lovable.example", back: "lovable.example" });
-    const all = await names(l);
-    expect(all).toContain("get_page_kit");
-    for (const name of PRODUCTS) {
-      expect(all).not.toContain(name);
-      expect(await tool(l, name, { steps: [{ id: "a", label: "A" }] }), name).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+    const app = { client: "https://lovable.example/app.json", host: "lovable.example", back: "lovable.example" };
+    for (const l of [await signedIn(app), await signedIn({ ...app, builder: "lovable" }), await signedIn({ client: "ygc_bolt", host: null, back: "bolt.example", builder: "bolt" })]) {
+      const all = await names(l);
+      expect(all).toContain("get_page_kit");
+      for (const name of PRODUCTS) {
+        expect(all).not.toContain(name);
+        expect(await tool(l, name, { steps: [{ id: "a", label: "A" }] }), name).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+      }
+      expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
     }
-    expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
   });
 
   it.each(LOVABLE_ON)("has no tools at all with %s off, says why, and leaves Base44's key alone", async (k) => {
@@ -176,19 +178,6 @@ describe("who gets Lovable's Products tools", () => {
     expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
     // A chat that listed them before can still call one: they're gone, and it never hears to make a Base44 key.
     for (const name of PRODUCTS) expect(await unknown(l, name), name).toBe(true);
-  });
-
-  it("are unknown tools to a connection marked for a builder this version doesn't know, which keeps the Sites tools", async () => {
-    await connect("Fern care");
-    const l = await signedIn({ client: "ygc_bolt", host: null, back: "bolt.example", builder: "bolt" });
-    const all = await names(l);
-    expect(all).toContain("get_page_kit");
-    for (const name of PRODUCTS) {
-      expect(all).not.toContain(name);
-      expect(await unknown(l, name), name).toBe(true);
-    }
-    expect((await tool(l, "list_ideas")).ideas).toBeTruthy();
-    expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
   });
 
   it("are unknown tools to every other key when no builder's AI is on", async () => {

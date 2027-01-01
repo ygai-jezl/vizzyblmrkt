@@ -23,12 +23,6 @@ export interface Builder {
   /** Its page under /help. */
   help: string;
   /**
-   * Where a sign in to YouGrow goes back to, for a builder whose AI signs in: the whole address, matched
-   * exactly. Only the builder receives what is sent there, so it says which app is asking, where the name
-   * an app gives itself says nothing.
-   */
-  signInReturn?: string;
-  /**
    * Its own site, for a builder whose AI connects with a key and could sign in too: YouGrow takes no sign in
    * that goes back there (./signIn.ts). It is the builder's alone: no app built there gets a name on it.
    */

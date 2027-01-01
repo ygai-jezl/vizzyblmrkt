@@ -55,10 +55,10 @@ export function builderKeyOff(key: Pick<WorkKey, "app">): BuilderOff | null {
 }
 
 /**
- * The builder whose AI a call comes from, while YouGrow works inside it: the one its key was made for, or
- * the one its app signed in from (WorkKey.signIn.builder). Null for every other key and app.
+ * The builder whose AI a call comes from, while YouGrow works inside it: the one its key was made for. Null
+ * for every other key, and for every app that signed in.
  */
 export function aiBuilderOf(key: Pick<WorkKey, "app" | "signIn">): Builder | null {
-  const builder = builderOf(key.signIn ? key.signIn.builder : key.app);
+  const builder = key.signIn ? null : builderOf(key.app);
   return builder && isBuilderAiOn(builder.id) ? builder : null;
 }

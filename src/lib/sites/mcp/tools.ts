@@ -114,7 +114,7 @@ function opensTool(call: Pick<SitesCall, "key" | "brand">, t: SitesTool): boolea
  * off there is no such tool, and a key for another builder is no help to it.
  */
 function toolNamed(call: Pick<SitesCall, "key">, tools: readonly SitesTool[], name: string): SitesTool | null {
-  const mark = call.key.signIn?.builder ?? (isBuilderKeyApp(call.key.app) ? call.key.app : undefined);
+  const mark = isBuilderKeyApp(call.key.app) ? call.key.app : undefined;
   const named = tools.filter((t) => t.name === name && offered(t) && (!mark || !t.builder || t.builder === mark));
   const own = aiBuilderOf(call.key)?.id;
   return named.find((t) => t.builder !== undefined && t.builder === own) ?? named[0] ?? null;

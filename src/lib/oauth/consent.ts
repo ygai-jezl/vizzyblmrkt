@@ -10,8 +10,8 @@ import { workScopeFor, type WorkScope } from "@/lib/work/scope";
 import { forgetWorkKey } from "@/lib/work/keys/auth";
 import { brandMayWriteBack } from "@/lib/work/keys/service";
 import { newWorkKey, workKeyHash } from "@/lib/work/keys/token";
-import { isLiveWorkKey, isSignInConnection, keyOpens, WORK_KEY_ACCESS, WORK_KEY_LIMITS, type WorkKey } from "@/lib/work/keys/types";
-import { backTo, builderSigningIn, productsBuilderOf } from "./authorize";
+import { isLiveWorkKey, isSignInConnection, WORK_KEY_ACCESS, WORK_KEY_LIMITS, type WorkKey } from "@/lib/work/keys/types";
+import { backTo } from "./authorize";
 import { cleanAppName, findClient, type AppPageFetcher } from "./clientMetadata";
 import { redirectHost } from "./redirects";
 import { isSignInServerOn } from "./resources";
@@ -32,10 +32,8 @@ import { ALLOW_WORDS, APP_ERRORS, type AllowRefusal } from "./words";
  * write back. Its hash is of a secret nobody was given, so no key can ever match it. Connections
  * have their own caps, 20 a person and 200 an organisation, apart from keys'.
  *
- * An app builder's AI signing in (Work task 85, builderSigningIn) makes a connection marked as that
- * builder's, and only its next sign in joins it. So every code for it went to that builder's own address,
- * and it can open Products when the person ticks it. Any other app is refused Products, whatever it calls
- * itself. While the builder's switch is off, its sign in is refused (isForBuilderOff).
+ * A connection never opens Products: only a key made for an app builder's AI does (Work task 85). A sign
+ * in that goes back to such a builder is refused (src/lib/connect/builders/signIn.ts).
  */
 
 export const ConsentBodySchema = z
@@ -43,8 +41,6 @@ export const ConsentBodySchema = z
     request: z.string().refine((s) => isSecretShape(s, REQUEST_PREFIX), { message: "request" }),
     brandId: z.string().min(1).max(128).optional(),
     access: z.enum(WORK_KEY_ACCESS).optional(),
-    /** The Products tick, sent only by a page that shows it. Left out, a connection keeps what it has. */
-    products: z.boolean().optional(),
     deny: z.literal(true).optional(),
   })
   .strict()
@@ -95,9 +91,8 @@ async function connectionsFull(scope: WorkScope, now: Date, deps: ConsentDeps): 
   return null;
 }
 
-function newConnection(scope: WorkScope, client: OAuthClient, code: OAuthCode, access: WorkKey["access"], products: boolean, now: Date): WorkKey {
+function newConnection(scope: WorkScope, client: OAuthClient, code: OAuthCode, access: WorkKey["access"], now: Date): WorkKey {
   const id = newWorkKey().keyId;
-  const builder = builderSigningIn(code);
   return {
     id,
     userId: scope.userId,
@@ -119,8 +114,8 @@ function newConnection(scope: WorkScope, client: OAuthClient, code: OAuthCode, a
     revokedMark: null,
     sessions: false,
     transcripts: false,
-    permissions: products ? [code.server, "products"] : [code.server],
-    signIn: { client: client.clientId, host: client.host, back: redirectHost(code.redirectUri), ...(builder ? { builder: builder.id } : {}) },
+    permissions: [code.server],
+    signIn: { client: client.clientId, host: client.host, back: redirectHost(code.redirectUri) },
   };
 }
 
@@ -154,8 +149,6 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
   if (!isSignInServerOn(request.server)) return refuse(400, "request_gone");
   // A page opened before YouGrow stopped taking sign ins from this builder: it can only be cancelled now.
   if (builderOfSignInHost(redirectHost(request.redirectUri))) return refuse(400, "builder_off");
-  // Only the page for a builder's own sign in shows the tick, so anything else that asks didn't come from it.
-  if (body.products && !productsBuilderOf(request)) return refuse(400, "invalid_input");
   const found = await findClient(request.clientId, deps);
   if (!found.ok) return refuse(400, "request_gone");
   const client = found.client;
@@ -166,14 +159,14 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
   const access: WorkKey["access"] = body.access === "read_write" && (await brandMayWriteBack(scope.session.id, { controlDb: deps.db })) ? "read_write" : "read";
 
   let connection: WorkKey | null = null;
-  const existing = await findSignInConnection(scope.userId, client.clientId, scope.session.id, now, deps.db, builderSigningIn(request)?.id ?? null);
+  const existing = await findSignInConnection(scope.userId, client.clientId, scope.session.id, now, deps.db);
   if (!existing) {
     const full = await connectionsFull(scope, now, deps);
     if (full) return refuse(409, full);
   }
   if (!(await take())) return refuse(400, "request_gone");
   if (existing) {
-    connection = await widenSignInConnection(existing.id, { server: request.server, access, products: body.products }, deps.db);
+    connection = await widenSignInConnection(existing.id, { server: request.server, access }, deps.db);
     // This instance forgets the old record at once, so the new server's token works here now.
     forgetWorkKey(existing.id);
   }
@@ -183,7 +176,7 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
       const full = await connectionsFull(scope, now, deps);
       if (full) return refuse(409, full);
     }
-    connection = newConnection(scope, client, request, access, body.products === true, now);
+    connection = newConnection(scope, client, request, access, now);
     await createWorkKey(connection, deps.db);
   }
 
@@ -204,7 +197,6 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
     app: client.kind === "document" ? client.host : "registered",
     access: connection.access,
     joined: existing !== null,
-    ...(connection.signIn?.builder ? { builder: connection.signIn.builder, products: keyOpens(connection, "products") } : {}),
   });
   return { ok: true, redirect: back({ code }) };
 }

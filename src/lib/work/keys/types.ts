@@ -264,9 +264,8 @@ export const WorkKeySchema = z.object({
       /** Where YouGrow sends its person back: a host, or "localhost" for this computer. */
       back: z.string().min(1).max(253),
       /**
-       * The app builder whose AI signed in (Work task 85, builderSigningIn). Set once, when the connection
-       * is made, and only that AI's next sign in ever joins it, so every token it has went to that
-       * builder. Missing for any other app.
+       * The app builder whose AI signed in, on connections made before its AI took a key instead (Work
+       * task 85). Nothing writes it now and nothing goes by it: those connections have ended.
        */
       builder: z.string().regex(/^[a-z0-9_]{1,40}$/).optional(),
       /**

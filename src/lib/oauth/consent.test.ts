@@ -35,7 +35,6 @@ const checked = (server: SignInServer = "sites", over: Partial<CheckedRequest> =
   redirectUri: "http://localhost:51234/callback",
   challenge: CHALLENGE,
   server,
-  byAddress: true,
   state: "st-1",
   ...over,
 });

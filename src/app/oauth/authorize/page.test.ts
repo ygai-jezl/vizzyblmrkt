@@ -96,13 +96,6 @@ describe("/oauth/authorize", () => {
     expect(openAllow).toHaveBeenCalledWith(request, home);
   });
 
-  it("shows the Products tick only when the request may open them (Work task 85)", async () => {
-    openAllow.mockResolvedValue({ request: `ygq_${"a".repeat(43)}`, brands: [], products: "Lovable" });
-    expect(((await page()) as { props: Record<string, unknown> }).props.products).toBe("Lovable");
-    openAllow.mockResolvedValue({ request: `ygq_${"a".repeat(43)}`, brands: [], products: null });
-    expect(((await page()) as { props: Record<string, unknown> }).props.products).toBeNull();
-  });
-
   it("limits how often the page opens from one address, and from everyone", async () => {
     isRateLimited.mockResolvedValueOnce(true);
     const el = (await page()) as { type: unknown; props: { why: string } };

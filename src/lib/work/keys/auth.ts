@@ -175,7 +175,7 @@ async function actingAs(key: WorkKey, now: Date, deps: WorkKeyAuthDeps, via: "ke
 /**
  * A sign in token for `server`, to its connection. A token made since the connection was last read here
  * may come from a sign in that changed it, so it is read again once: a second server's token works on
- * every instance at once, and so does what the person chose this time (its access, Products).
+ * every instance at once, and so does what the person chose this time (its access).
  */
 async function authenticateSignIn(bearer: string, server: SignInServer, now: Date, deps: WorkKeyAuthDeps): Promise<WorkKeyAuth> {
   const nowMs = now.getTime();

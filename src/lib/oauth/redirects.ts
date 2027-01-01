@@ -1,4 +1,3 @@
-import { BUILDER_LIST, type Builder } from "@/lib/connect/builders";
 import { SIGN_IN_LIMITS } from "./types";
 
 /**
@@ -81,13 +80,4 @@ export function redirectMatches(registered: readonly string[], requested: unknow
 export function redirectHost(redirectUri: string): string {
   const url = parsed(redirectUri);
   return url ? url.hostname.toLowerCase().slice(0, 253) : "";
-}
-
-/**
- * The app builder a return address belongs to (Work task 85), or null for any other app's. The whole
- * address must be the builder's own, exactly: what is sent there reaches only the builder, so this is the
- * one thing that says who is asking. An app's name never does, since each app picks its own.
- */
-export function builderOfReturn(redirectUri: string): Builder | null {
-  return BUILDER_LIST.find((b) => b.signInReturn !== undefined && b.signInReturn === redirectUri) ?? null;
 }

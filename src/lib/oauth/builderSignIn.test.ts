@@ -71,7 +71,7 @@ const press = (request: string, body: Record<string, unknown> = { brandId: LUMEN
   });
 /** An Allow page for Nina, kept as it is once the request is checked. */
 const openFor = async (client: OAuthClient, redirectUri: string, server: SignInServer = "sites") =>
-  (await openAllow({ client, redirectUri, challenge: CHALLENGE, server, byAddress: true, state: "s" }, PEOPLE.nina, { db: w.control, now: at })).request;
+  (await openAllow({ client, redirectUri, challenge: CHALLENGE, server, state: "s" }, PEOPLE.nina, { db: w.control, now: at })).request;
 
 describe("a sign in that goes back to Lovable", () => {
   it("is refused on the page before anyone is asked anything, for both servers, and says to make a key", async () => {
@@ -183,6 +183,16 @@ describe("a connection Lovable made by signing in before this", () => {
   it.each(KINDS)("sends a page with a pass it already holds, or doesn't (%s)", async (_, signIn, works) => {
     const { key } = await made(signIn);
     expect(await actingKeyNow(key.id, "sites", { ...auth, controlDb: w.control })).toMatchObject(works ? { ok: true } : { ok: false, status: 401, error: "sign_in_ended" });
+  });
+
+  it("is never joined: the same app signing in from elsewhere gets a connection of its own, which works", async () => {
+    const both = registered("ygc_bothabcdefghijklmn23", [ELSEWHERE, LOVABLE]);
+    await createRegisteredClient(both, w.control);
+    const old = await made({ client: both.clientId, host: null, back: "api.lovable.dev" });
+    const allowed = await press(await openFor(both, ELSEWHERE));
+    const code = allowed.ok ? new URL(allowed.redirect).searchParams.get("code")! : "";
+    expect((await post({ grant_type: "authorization_code", code, code_verifier: VERIFIER, client_id: both.clientId, redirect_uri: ELSEWHERE })).status).toBe(200);
+    expect((await connections()).map((k) => [k.id === old.key.id, k.signIn!.back]).sort()).toEqual([[false, "tools.example.test"], [true, "api.lovable.dev"]]);
   });
 
   it("isn't on Work keys, for its person or the owners, and takes no place among the 20", async () => {

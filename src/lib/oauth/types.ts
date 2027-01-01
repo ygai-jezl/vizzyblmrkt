@@ -112,8 +112,6 @@ export const OAuthCodeSchema = z.object({
   redirectUri: Uri,
   challenge: Challenge,
   server: z.enum(SIGN_IN_SERVERS),
-  /** Whether the app named the server by its address (the resource). Missing reads as not. */
-  byAddress: z.boolean().optional(),
   state: z.string().max(SIGN_IN_LIMITS.stateChars).nullable(),
   userId: UserId,
   /** The connection a code was made for; null on a request. */

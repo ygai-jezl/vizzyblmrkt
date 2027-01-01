@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "@/lib/oauth/words";
-import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, PRODUCTS_CAN, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 
 // Sign in with YouGrow's page in its four states (website builder 9). Made up brands, people and
@@ -22,10 +22,9 @@ const props = (over: Record<string, unknown> = {}) => ({
   app: { name: "Example Editor", host: "editor.example.test", path: "/oauth/client.json" },
   back: { host: "localhost", local: true },
   server: "sites" as const,
-  address: "https://app.example.test/api/mcp/sites",
   brands: [
-    { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null, products: null },
-    { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [], access: null, products: null },
+    { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null },
+    { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [], access: null },
   ],
   request: REQUEST,
   signedInAs: "sam@example.com",
@@ -66,7 +65,7 @@ describe("Allow for an app YouGrow can check", () => {
   });
 
   it("names the brand alone when there is one, and says what the app already connects to there", () => {
-    const h = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write", products: null }] });
+    const h = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write" }] });
     expect(h).toContain(ALLOW_WORDS.brand("Fernhill Plants"));
     expect(h).not.toContain(ALLOW_WORDS.whichBrand);
     expect(h).toContain(ALLOW_WORDS.connected("Sites", "Work"));
@@ -75,15 +74,15 @@ describe("Allow for an app YouGrow can check", () => {
   it("says an app that writes to Work may suggest a rule for coding agents, only while brands keep them (WORK_RULES_ENABLED)", () => {
     const line = KEY_CAN_RULES_WORDS.write;
     expect(html({ server: "work", rules: true })).toContain(line);
-    for (const over of [{ server: "work" }, { server: "sites", rules: true }, { server: "work", rules: true, brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: true, connected: [], access: null, products: null }] }]) expect(html(over)).not.toContain(line);
+    for (const over of [{ server: "work" }, { server: "sites", rules: true }, { server: "work", rules: true, brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: true, connected: [], access: null }] }]) expect(html(over)).not.toContain(line);
   });
 
   it("starts access at what the app's connection has, since one access covers both servers", () => {
-    const readOnly = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read", products: null }] });
+    const readOnly = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read" }] });
     for (const line of SIGN_IN_CAN.work.write) expect(readOnly).not.toContain(line);
-    const writes = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write", products: null }] });
+    const writes = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write" }] });
     for (const line of SIGN_IN_CAN.work.write) expect(writes).toContain(line);
-    const fresh = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null, products: null }] });
+    const fresh = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null }] });
     for (const line of SIGN_IN_CAN.work.write) expect(fresh).toContain(line);
   });
 });
@@ -182,112 +181,9 @@ describe("Allow and Cancel", () => {
   });
 });
 
-describe("Products, for the app builder the sign in goes back to (Work task 85)", () => {
-  // As Lovable signs in: its app id is a page about itself. And an app that registered itself, going back there too.
-  const LOVABLE = { app: { name: "Lovable", host: "api.lovable.dev", path: "/.well-known/oauth-client" }, back: { host: "api.lovable.dev", local: false }, products: "Lovable" };
-  const REGISTERED = { ...LOVABLE, app: { name: "Lovable", host: null, path: null } };
-  const READ = PRODUCTS_CAN.read("Lovable");
-
-  async function mount(over: Record<string, unknown> = {}) {
-    const fetchMock = vi.fn(async () => Response.json({ redirect: "https://api.lovable.dev/" }));
-    vi.stubGlobal("fetch", fetchMock);
-    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
-    const host = document.createElement("div");
-    document.body.append(host);
-    await act(async () => createRoot(host).render(createElement(AllowScreen, props({ ...LOVABLE, ...over }))));
-    const tick = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const click = (el: HTMLElement) => act(async () => el.click());
-    const allow = async () => {
-      await click([...host.querySelectorAll("button")].find((b) => b.textContent === ALLOW_WORDS.allow)!);
-      return JSON.parse((fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit])[1].body as string);
-    };
-    return { host, tick, click, allow, text: () => host.textContent ?? "" };
-  }
-
-  it("shows on that sign in alone: no tick, and none of its lines, for any other app", () => {
-    for (const over of [LOVABLE, REGISTERED]) {
-      for (const line of [ALLOW_WORDS.products, ALLOW_WORDS.productsTick("Lovable"), READ, PRODUCTS_CAN.write]) expect(html(over)).toContain(line);
-    }
-    for (const over of [{}, { products: null }, { app: LOVABLE.app, back: LOVABLE.back }]) {
-      const other = html(over);
-      expect(other).not.toContain('type="checkbox"');
-      for (const line of [`>${ALLOW_WORDS.products}<`, READ, PRODUCTS_CAN.write]) expect(other).not.toContain(line);
-    }
-  });
-
-  it("says to allow it only if you added it yourself just now, for an app checked by its address too", () => {
-    expect(html(LOVABLE)).toContain(`${ALLOW_WORDS.addressWhy} ${ALLOW_WORDS.addedYourself}`);
-    const other = html({ ...LOVABLE, products: null });
-    expect(other).toContain(ALLOW_WORDS.addressWhy);
-    expect(other).not.toContain(ALLOW_WORDS.addedYourself);
-    // One that named itself always says it.
-    expect(html(REGISTERED)).toContain(ALLOW_WORDS.unverifiedWhy);
-  });
-
-  // A stranger's server can send people here from Lovable too, and nothing in the request tells it apart.
-  it("names the address they should have added in Lovable, however Lovable names itself, and no other app's page does", () => {
-    const line = ALLOW_WORDS.addedAddress("Lovable", "https://app.example.test/api/mcp/sites");
-    expect(line).toContain("must be https://app.example.test/api/mcp/sites.");
-    expect(line).toContain(ALLOW_WORDS.cancel);
-    for (const over of [LOVABLE, REGISTERED]) expect(html(over)).toContain(line);
-    for (const over of [{}, { ...LOVABLE, products: null }, { ...REGISTERED, products: null }]) expect(html(over)).not.toContain("must be");
-  });
-
-  it("says why making changes can't be picked, on a plan that only reads", () => {
-    const brands = [{ id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [], access: null, products: null }];
-    expect(html({ ...LOVABLE, brands })).toContain(ALLOW_WORDS.readOnlyBrand);
-    // With one brand, any other app's page is as it was.
-    expect(html({ brands })).not.toContain(ALLOW_WORDS.readOnlyBrand);
-    expect(html({ ...LOVABLE, brands: [{ ...brands[0], readOnly: false }] })).not.toContain(ALLOW_WORDS.readOnlyBrand);
-  });
-
-  it("starts ticked, and says and sends so", async () => {
-    const s = await mount();
-    expect(s.tick().checked).toBe(true);
-    for (const line of [READ, PRODUCTS_CAN.write]) expect(s.text()).toContain(line);
-    expect(await s.allow()).toEqual({ request: REQUEST, brandId: "ten_fernhill", access: "read_write", products: true });
-  });
-
-  it("unticked, says and sends no", async () => {
-    const s = await mount();
-    await s.click(s.tick());
-    expect(s.tick().checked).toBe(false);
-    expect(s.text()).not.toContain(READ);
-    expect(s.text()).not.toContain(PRODUCTS_CAN.write);
-    expect(await s.allow()).toEqual({ request: REQUEST, brandId: "ten_fernhill", access: "read_write", products: false });
-  });
-
-  it("reads and checks with Read only, and doesn't say it proposes", async () => {
-    const s = await mount();
-    await s.click([...s.host.querySelectorAll("label")].find((l) => l.textContent === ALLOW_WORDS.readOnly)!);
-    expect(s.text()).toContain(READ);
-    expect(s.text()).not.toContain(PRODUCTS_CAN.write);
-    expect(await s.allow()).toMatchObject({ access: "read", products: true });
-  });
-
-  it("starts from what the person chose last time in that brand, and goes back to it when they switch", async () => {
-    const s = await mount({
-      brands: [
-        { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write", products: false },
-        { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: false, connected: [], access: null, products: null },
-      ],
-    });
-    expect(s.tick().checked).toBe(false);
-    await s.click(s.host.querySelector<HTMLInputElement>('input[value="ten_wholesale"]')!);
-    expect(s.tick().checked).toBe(true);
-    await s.click(s.tick());
-    await s.click(s.host.querySelector<HTMLInputElement>('input[value="ten_fernhill"]')!);
-    await s.click(s.host.querySelector<HTMLInputElement>('input[value="ten_wholesale"]')!);
-    expect(s.tick().checked).toBe(true);
-  });
-});
-
 describe("the words", () => {
   it("keep to house style: no dashes as punctuation and none of the AI tells", () => {
     const made = [
-      ALLOW_WORDS.productsTick("Lovable"),
-      ALLOW_WORDS.addedAddress("Lovable", "https://app.example.test/api/mcp/sites"),
-      PRODUCTS_CAN.read("Lovable"),
       ALLOW_WORDS.title("Example Editor"),
       ALLOW_WORDS.callsItself("Example Editor"),
       ALLOW_WORDS.connected("Sites", "Work"),

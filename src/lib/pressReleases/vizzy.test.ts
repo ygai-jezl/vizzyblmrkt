@@ -15,7 +15,7 @@ describe("what is left on a release", () => {
     const gaps = wrenfold({ place: "", date: "", blocks: [{ ...quote, agreed: null }, { ...paragraph, text: "It costs [Add the price]. A pass costs [Add the price]!" }], unsure: ["12"] });
     const { toDo, look } = whatIsLeft(gaps, "2027-02-01");
     expect(toDo).toEqual(["Add the place.", "Add the date.", "Ida Marsh hasn't agreed to this quote yet.", "Fill in “[Add the price]”, or take out its square brackets."]);
-    expect(look).toEqual(["Check “12”. The AI wrote it, and YouGrow can't tell where it came from.", "News has no exclamation marks. Take them out."]);
+    expect(look).toEqual(["Check “in 12 villages”. The AI wrote it, and YouGrow can't tell where it came from.", "News has no exclamation marks. Take them out."]);
     expect(whatIsLeft(was, "2027-02-04").look).toEqual(["The first line says 3 February, which has passed."]);
   });
 

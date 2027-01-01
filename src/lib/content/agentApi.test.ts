@@ -170,7 +170,7 @@ describe("content agent API", () => {
     keep({ release });
     expect(await piece()).toMatchObject({
       body,
-      release: { toDo: ["Ida Marsh hasn't agreed to this quote yet."], look: [expect.stringContaining("Check “12”."), "The first line says 3 February, which has passed."] },
+      release: { toDo: ["Ida Marsh hasn't agreed to this quote yet."], look: [expect.stringContaining("Check “in 12 villages”."), "The first line says 3 February, which has passed."] },
     });
     // One this copy of the app can't read the parts of still has its words.
     keep({});

@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { brandVoiceSection, composePrompt } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence } from "@/lib/brandMap/lineChecks";
 import { newId } from "@/lib/carousel/edit";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { knownNumbers } from "@/lib/sites/vizzy/floor";
+import { askForRelease, type AskDeps } from "./ask";
 import { numbersNotGiven } from "./checks";
 import { givesDay, isPlaceGiven } from "./given";
 import { holdTo, onOneLine, suggestedQuote } from "./hold";
@@ -52,19 +52,13 @@ export interface WrittenRelease {
   unsure: string[];
 }
 
-export interface WriteDeps {
-  usage: AiUsage;
-  timeoutMs: number;
-  /** The model (tests give a stand-in). */
-  generate?: typeof generateJsonWithSchema;
-}
-
-export const WRITING = { temperature: 0.4, thinkingBudget: 2048 } as const;
 /** New quotes at most: journalists seldom use more than one. */
 export const MOST_QUOTES = 2;
 
 const agreedIn = (stored: Release | null): ReleaseQuote[] => (stored?.blocks ?? []).filter((b): b is ReleaseQuote => b.kind === "quote" && Boolean(b.agreed));
 const asText = (q: Pick<ReleaseQuote, "words" | "person" | "role">) => `${q.person}${q.role ? `, ${q.role}` : ""}: ${q.words}`;
+/** What already stands: the company's own facts, its About and what people have agreed to. */
+const standing = (m: ReleaseMaterial) => [m.facts, m.company, m.about, ...agreedIn(m.stored).map(asText)].join("\n");
 
 /** Its skills are written for articles, which have sections and endings a release doesn't. */
 const SKILL_KEEPS_THE_PARTS =
@@ -83,7 +77,7 @@ export function releasePrompt(m: ReleaseMaterial): string {
       today: dayWords(m.today, "en"),
       news: fence("news", m.news).trim(),
       background: section(m.background),
-      about: section(m.about && `What ends every release of ${m.company}'s is already written. Take facts from it, don't say it again, and leave about empty:\n<about>\n${fence("about", m.about)}\n</about>`),
+      about: section(m.about && `What ends every release of ${m.company}'s is already written. It is printed under this one, so never say any of it again in a paragraph, and leave about empty:\n<about>\n${fence("about", m.about)}\n</about>`),
       agreed_quotes: section(
         agreed.length
           ? `The people named have agreed to these quotes, word for word. Put each one in once, where it fits best, as {"kind":"kept","ref":"Q1"}, and write no other quote:\n<agreed_quotes>\n${agreed.map((q, i) => `Q${i + 1}. ${fence("agreed_quotes", asText(q))}`).join("\n")}\n</agreed_quotes>`
@@ -99,6 +93,8 @@ const text = { type: "string" } as const;
 const releaseSchema = {
   type: "object",
   properties: {
+    /** For the AI to think in. Nobody reads it. */
+    plan: text,
     headline: text,
     place: text,
     date: text,
@@ -109,7 +105,7 @@ const releaseSchema = {
     },
     about: text,
   },
-  required: ["headline", "place", "date", "opening", "blocks", "about"],
+  required: ["plan", "headline", "place", "date", "opening", "blocks", "about"],
 };
 /** Text in an AI's answer, or none. */
 export const Said = z.string().catch("");
@@ -128,8 +124,7 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
   if (!read.success) return null;
   const { stored } = m;
   const agreed = agreedIn(stored);
-  /** What already stands: the company's own facts, its About and what people have agreed to. */
-  const stands = [m.facts, m.company, m.about, ...agreed.map(asText)].join("\n");
+  const stands = standing(m);
   const given = [m.news, stands].join("\n");
   const hold = holdTo(given);
 
@@ -181,12 +176,7 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
 }
 
 /** Asks the AI for a release. Null when it didn't answer in time, or gave nothing that could be used. */
-export async function writeRelease(m: ReleaseMaterial, deps: WriteDeps): Promise<WrittenRelease | null> {
-  const raw = await (deps.generate ?? generateJsonWithSchema)(await inBrandLanguage(releasePrompt(m), deps.usage), {
-    schema: releaseSchema,
-    timeoutMs: deps.timeoutMs,
-    ...WRITING,
-    usage: deps.usage,
-  }).catch(() => null);
-  return raw ? releaseFromAnswer(parseFirstJson(raw), m) : null;
+export async function writeRelease(m: ReleaseMaterial, deps: AskDeps): Promise<WrittenRelease | null> {
+  const given = [m.news, standing(m)].join("\n");
+  return askForRelease(await inBrandLanguage(releasePrompt(m), deps.usage), { schema: releaseSchema, given, read: (answer) => releaseFromAnswer(answer, m) }, deps);
 }

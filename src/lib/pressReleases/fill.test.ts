@@ -265,9 +265,9 @@ describe("the numbers in news Vizzy wrote down", () => {
 describe("when nothing comes of it", () => {
   it("changes nothing and counts nothing, and says why", async () => {
     const before = structuredClone(db.raw(PLANS, "plan_1"));
-    model.mockRejectedValueOnce(new Error("timed out"));
+    model.mockRejectedValue(new Error("timed out"));
     expect(await write()).toEqual({ ok: false, status: 502, error: "generation_failed" });
-    model.mockResolvedValueOnce("Sorry, I can't.");
+    model.mockResolvedValue("Sorry, I can't.");
     expect(await write()).toEqual({ ok: false, status: 502, error: "generation_failed" });
     expect(db.raw(PLANS, "plan_1")).toEqual(before);
     expect(counted()).toEqual([undefined, undefined]);
@@ -324,12 +324,14 @@ describe("the skills a brand keeps for articles", () => {
 });
 
 describe("the time the AI has", () => {
-  const given = async (deps: FillReleaseDeps) => (await write(deps), model.mock.calls.at(-1)![1]!.timeoutMs);
+  /** What a second try has left, after a first that took no time at all. */
+  const given = async (deps: FillReleaseDeps) => (model.mockResolvedValueOnce(""), await write(deps), model.mock.calls.at(-1)![1]!.timeoutMs);
+  const near = (most: number) => (ms: number) => ms <= most && ms > most - 5_000;
 
   it("is less when a chat is waiting than when somebody is on the page, and never past a deadline", async () => {
-    expect([await given({}), await given({ quick: true })]).toEqual([100_000, 60_000]);
-    const left = await given({ deadlineMs: Date.now() + 30_000 });
-    expect(left! > 20_000 && left! <= 27_000).toBe(true);
+    expect(await given({})).toSatisfy(near(100_000));
+    expect(await given({ quick: true })).toSatisfy(near(60_000));
+    expect(await given({ deadlineMs: Date.now() + 30_000 })).toSatisfy(near(27_000));
   });
 });
 

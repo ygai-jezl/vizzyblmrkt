@@ -281,7 +281,7 @@ describe("a change Vizzy made in the chat beside the page", () => {
   it("is on the page by itself, no longer approved, and Undo brings back the one before", async () => {
     await byVizzy("Vizzy's");
     expect([field(W.headline).value, text().includes(W.newest), text().includes(W.approvedNote)]).toEqual(["Vizzy's", true, false]);
-    expect(text()).toContain(RELEASE_CHECK_WORDS.number("12"));
+    expect(text()).toContain(RELEASE_CHECK_WORDS.number("in 12 villages"));
     await press(W.undo);
     expect([field(W.headline).value, text().includes(W.newest)]).toEqual([wrenfold().headline, false]);
     await wait();

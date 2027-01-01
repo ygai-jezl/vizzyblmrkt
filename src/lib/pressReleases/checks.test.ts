@@ -70,6 +70,17 @@ describe("its numbers", () => {
     expect(on(inWords).filter((c) => c.name === "numbers")).toMatchObject([{ say: "Check “Nine Hundred”. The AI wrote it, and YouGrow can't tell where it came from.", number: "900" }]);
     expect(stillUnsure(wrenfold(inWords), ["900"])).toEqual(["900"]);
   });
+
+  it("come with the words beside them when they are short", () => {
+    const shown = (words: string, number: string) => on({ ...text(words), opening: "A van.", unsure: [number] }).find((c) => c.number === number)?.say.match(/“(.+)”/)?.[1];
+    expect(shown("Booking opens on Monday 1 February.", "1")).toBe("Monday 1 February");
+    expect(shown("Am 12. Februar geht es los.", "12")).toBe("Am 12. Februar");
+    expect(shown("The van has 7.", "7")).toBe("has 7");
+    // Not the one in a name, and a longer number says enough alone.
+    expect(shown("In Q1 it had 1 van.", "1")).toBe("had 1 van");
+    expect(shown("It mended 300 bikes.", "300")).toBe("300");
+    expect(shown("バンは１２の村を回る", "12")).toBe("１２");
+  });
 });
 
 describe("its words", () => {

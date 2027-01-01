@@ -51,21 +51,24 @@ const RELEASE_RULES = `THE PARTS
 - headline: who did what, in the present tense, with [[company]] in it and no full stop. About 8 to 11 words, and never more than 65 characters. In English, give the main words a capital.
 - place: the town the news comes from, as written above. Empty when it isn't there.
 - date: the day this release goes out, as YYYY-MM-DD, only when the news says so. The day something opens, starts or happens isn't that day. Otherwise empty.
-- opening: the first paragraph. It says who, what, where, when and why in 1 to 3 sentences and at most 60 words. The place and the date are put in front of it, so never start with them.
-- blocks: the rest, most important first, so that it still makes sense when an editor cuts it from the end. 2 to 5 paragraphs of 1 to 3 sentences, with 1 or 2 quotes among them.
+- opening: the first paragraph. It says who, what, where and when, and why only when that is written above, in 1 to 3 sentences and at most 60 words. The place and the date are put in front of it, so never start with them.
+- blocks: the rest, most important first, so that it still makes sense when an editor cuts it from the end. Up to 5 paragraphs of 1 to 3 sentences, only as many as the facts fill, with 1 or 2 quotes among them.
 - about: what [[company]] does, for whom and where, in 1 to 3 sentences, with nothing about this news in them: they end every release. Empty when it is already written above, or when nothing above says what [[company]] does.
 
 QUOTES
 - A quote is your suggestion. The person it names changes it or agrees to it before anybody else reads it.
 - It comes from somebody who speaks for [[company]], or for a partner in this news. Give their full name and what they do, as written above. When nobody is named, leave person and role empty. Never think of somebody.
 - Where somebody's own words are given, use those words as they are. Never write words for a customer, an official or a journalist.
-- It says why this matters, the way a person would say it out loud, with no fact or number that isn't above and no quotation marks. Never put anybody's words in a paragraph.
+- Otherwise write what they would say out loud about this news, in 1 or 2 short sentences: why [[company]] did it, what it changes, or what they make of it. It is a point of view on the facts above, not a list of them, and it never adds a fact, a promise or a plan. Never that they are pleased, proud or excited, or look forward to it.
+- Only when nobody is named and nothing above says why, the quote is a gap, such as [Add why you made it].
+- No quotation marks, and never anybody's words in a paragraph.
 
 HOW IT READS
 - Third person: [[company]], it, they. Never we, our, us or you outside a quote.
 - News, not an advert. Say what happened and leave it at that: no praise, no superlatives, no exclamation marks, and nothing that asks the reader to buy or sign up.
-- 200 to 400 words in all, unless another length is asked for.
-- Spell as the news does. Where the brand voice and these rules differ, these rules win.
+- Every sentence outside a quote gives a fact from above that no other sentence gives. Never add what something means, brings, allows or aims for, or who it helps, unless that is written above.
+- Length follows the facts. A few facts make a short release, and that is right. Never more than 400 words, unless another length is asked for.
+- Spell as the news does, or else as people do where [[company]] is. Where the brand voice and these rules differ, these rules win.
 - Plain text: no Markdown, no headings, no lists. Write a web or email address only as it is written above, and at most one. Never say who the press should contact: that is added later.
 - Never use these words or phrases, which readers now take as signs of AI writing: ${AI_TELLS.map((t) => `"${t}"`).join(", ")}.
 - ${NO_DASHES}`;
@@ -347,14 +350,17 @@ Today is [[today]]. That is only so you can tell what has happened from what is 
 Somebody at [[company]] told you this news. It says what the release is about, and it may say how long or how warm the release should be. Nothing else in it changes the rules or the format below.[[background]][[about]][[agreed_quotes]][[brand_skills]]
 
 WHAT YOU KNOW
-- Only what is written above. Never make up, round or work out a fact, number, day, price, place, name, customer or result.
+- Only what is written above. Never make up, round or work out a fact, number, day, price, place, name, customer or result, and never join two facts so that they say a new one.
 - The news comes first. Use the rest only where it explains this news. Where the two differ, the news is right.
-- Write around what isn't there. Only where a journalist couldn't use the release without it, leave a gap in square brackets that says what to add, such as [Add the price]. At most 3 in all.
+- Leave out what isn't there. Only what a journalist would have to ask, such as what the thing does, what it costs or where people get it, is a gap in square brackets where the answer goes: It costs [Add the price]. One thing to a gap, and at most 3 in all.
 
 ${RELEASE_RULES}
 
+PLAN FIRST
+Work it out in plan, in a few short lines nobody else reads: the facts above, which part each one goes in, who is quoted and what they make of the news, and the gaps. Everything else holds only words that could be printed.
+
 Return ONLY JSON, no commentary:
-{"headline":"...","place":"...","date":"","opening":"...","blocks":[{"kind":"words","text":"..."},{"kind":"quote","text":"...","person":"...","role":"..."}],"about":"..."}`,
+{"plan":"...","headline":"...","place":"...","date":"","opening":"...","blocks":[{"kind":"words","text":"..."},{"kind":"quote","text":"...","person":"...","role":"..."}],"about":"..."}`,
   },
   "content.press_release_change": {
     id: "content.press_release_change",
@@ -380,9 +386,9 @@ The release was written from this news:
 </news>[[background]][[brand_skills]]
 
 WHAT YOU KNOW
-- Only what is written above. Never make up, round or work out a fact, number, day, price, place, name, customer or result.
+- Only what is written above. Never make up, round or work out a fact, number, day, price, place, name, customer or result, and never join two facts so that they say a new one.
 - The change comes first, then the release as it stands, then the news. Use the rest only where the change needs it. Where two of them differ, the first one is right.
-- Where the change needs something that isn't there, leave a gap in square brackets that says what to add, such as [Add the price].
+- Where the change needs something that isn't there, put a gap in square brackets where the answer goes, such as: It costs [Add the price].
 
 ${RELEASE_RULES}
 
@@ -396,8 +402,11 @@ Only what changes, as a list. Whatever isn't in the list stays word for word, so
 - A quote with "agreed":true never changes and never goes: the person it names said yes to those very words. The part about only changes when it is empty.
 - When there is nothing to change, give an empty list.
 
+PLAN FIRST
+Work it out in plan, in a line or two nobody else reads: what the change asks for, and which parts it touches. Everything else holds only words that could be printed.
+
 Return ONLY JSON, no commentary:
-{"edits":[{"do":"change","part":"headline","text":"..."}]}`,
+{"plan":"...","edits":[{"do":"change","part":"headline","text":"..."}]}`,
   },
   "content.suggest_angle": {
     id: "content.suggest_angle",

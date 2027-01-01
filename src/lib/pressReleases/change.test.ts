@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AskDeps } from "./ask";
 import { changePrompt, changeRelease, releaseFromEdits, type ChangeMaterial } from "./change";
 import { wrenfold } from "./testing/wrenfold";
 import { RELEASE_LIMITS, releaseWordsOf, type Release } from "./types";
-import type { WriteDeps } from "./write";
 
 /** The AI that changes a release, held to what it was asked and given. Only the AI is stood in for. Wrenfold Cycles, its people and its numbers are made up. */
 
@@ -130,8 +130,8 @@ describe("what the AI is asked for a change", () => {
 });
 
 describe("asking the AI for a change", () => {
-  const generate = vi.fn<NonNullable<WriteDeps["generate"]>>();
-  const usage = { brandLanguage: async () => "fr" } as unknown as WriteDeps["usage"];
+  const generate = vi.fn<NonNullable<AskDeps["generate"]>>();
+  const usage = { brandLanguage: async () => "fr" } as unknown as AskDeps["usage"];
   const ask = (over: Partial<ChangeMaterial> = {}) => changeRelease(material(over), { usage, timeoutMs: 5000, generate });
   const edits = [{ do: "change", part: "headline", text: "Wrenfold Cycles Sends a Red Van" }];
   beforeEach(() => void generate.mockReset().mockResolvedValue(JSON.stringify({ edits })));
@@ -142,15 +142,30 @@ describe("asking the AI for a change", () => {
     const [prompt, options] = generate.mock.calls[0]!;
     expect(prompt).toMatch(/German[^]*$/);
     expect(prompt).not.toContain("French");
-    expect(options).toMatchObject({ timeoutMs: 5000, usage, schema: { required: ["edits"] } });
+    expect(options).toMatchObject({ timeoutMs: 5000, usage, schema: { required: ["plan", "edits"] } });
   });
 
   it("gives nothing when the AI doesn't answer, or answers with no list", async () => {
-    for (const nothing of ["", "Done, I changed it.", "{", "{}"]) {
-      generate.mockResolvedValueOnce(nothing);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const nothing of ["", "Done, I changed it.", "{", "{}", JSON.stringify({ edits: [{ do: "change", part: "opening", text: "Wait, rule: keep it short." }] })]) {
+      generate.mockResolvedValue(nothing);
       expect(await ask(), nothing || "no answer").toBeNull();
     }
-    generate.mockRejectedValueOnce(new Error("timed out"));
+    generate.mockRejectedValue(new Error("timed out"));
     expect(await ask()).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("may say what it was asked for, or what the news, the brand or the release says", async () => {
+    generate.mockResolvedValue(JSON.stringify({ edits: [{ do: "change", part: "opening", text: "The map comes as JSON, in a schema, with placeholders and newlines." }] }));
+    const over = { change: "Say that the map comes as JSON.", news: `${NEWS} It has placeholders.`, facts: "Each map has a schema.", stored: stored({ about: "It sells newlines." }) };
+    expect(await ask(over)).toMatchObject({ words: { opening: "The map comes as JSON, in a schema, with placeholders and newlines." } });
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  it("asks once when there is nothing to change", async () => {
+    generate.mockResolvedValue('{"plan":"It says so.","edits":[]}');
+    expect(await ask()).toMatchObject({ words: was });
+    expect(generate).toHaveBeenCalledOnce();
   });
 });

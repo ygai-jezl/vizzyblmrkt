@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { wrenfold } from "./testing/wrenfold";
 import { RELEASE_LIMITS, type Release, type ReleaseWords } from "./types";
-import { releaseFromAnswer, releasePrompt, writeRelease, type ReleaseMaterial, type WriteDeps } from "./write";
+import type { AskDeps } from "./ask";
+import { releaseFromAnswer, releasePrompt, writeRelease, type ReleaseMaterial } from "./write";
 
 /** The AI that writes a release, held to what it was given. Only the AI is stood in for. Wrenfold Cycles, its people and its numbers are made up. */
 
@@ -178,14 +179,17 @@ describe("what the AI is asked", () => {
 });
 
 describe("asking the AI", () => {
-  const generate = vi.fn<NonNullable<WriteDeps["generate"]>>();
-  const usage = (brandLanguage = "en") => ({ brandLanguage: async () => brandLanguage }) as unknown as WriteDeps["usage"];
-  const ask = (language?: string) => writeRelease(material(), { usage: usage(language), timeoutMs: 5000, generate });
+  const generate = vi.fn<NonNullable<AskDeps["generate"]>>();
+  const usage = (brandLanguage = "en") => ({ brandLanguage: async () => brandLanguage }) as unknown as AskDeps["usage"];
+  const ask = (language?: string, over: Partial<ReleaseMaterial> = {}) => writeRelease(material(over), { usage: usage(language), timeoutMs: 5000, generate });
   beforeEach(() => {
     vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
     generate.mockReset().mockResolvedValue(JSON.stringify(ANSWER));
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
 
   it("asks for the brand's language, and within the time there is", async () => {
     expect(await ask()).toMatchObject({ words: { headline: ANSWER.headline } });
@@ -196,12 +200,20 @@ describe("asking the AI", () => {
     expect(generate.mock.calls[1]![0]).toMatch(/German[^]*$/);
   });
 
+  it("may say what the news, the brand, its About or an agreed quote says, whatever that is", async () => {
+    generate.mockResolvedValue(JSON.stringify({ ...ANSWER, opening: "The map comes as JSON, in a schema, with placeholders and newlines." }));
+    const over = { news: `${NEWS} The map comes as JSON.`, facts: "Each map has a schema.", about: "It makes placeholders.", stored: stored({ blocks: [{ ...agreedQuote!, words: "I love newlines." } as never] }) };
+    expect(await ask("en", over)).toMatchObject({ words: { headline: ANSWER.headline } });
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
   it("gives nothing when the AI doesn't answer, or answers with no release", async () => {
-    for (const nothing of ["", "Sorry, I can't.", "{", "{}"]) {
-      generate.mockResolvedValueOnce(nothing);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const nothing of ["", "Sorry, I can't.", "{", "{}", JSON.stringify({ ...ANSWER, opening: "" }), JSON.stringify({ ...ANSWER, opening: "A van. Wait, rule: no gaps." })]) {
+      generate.mockResolvedValue(nothing);
       expect(await ask(), nothing || "no answer").toBeNull();
     }
-    generate.mockRejectedValueOnce(new Error("timed out"));
+    generate.mockRejectedValue(new Error("timed out"));
     expect(await ask()).toBeNull();
   });
 });

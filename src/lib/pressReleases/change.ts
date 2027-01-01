@@ -1,15 +1,15 @@
 import { z } from "zod";
-import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { brandVoiceSection, composePrompt } from "@/lib/agents/prompts/compose";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { fence } from "@/lib/brandMap/lineChecks";
 import { newId } from "@/lib/carousel/edit";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
+import { askForRelease, type AskDeps } from "./ask";
 import { givesDay, isPlaceGiven } from "./given";
 import { holdTo, onOneLine, suggestedQuote } from "./hold";
 import { dayWords, releaseDraft } from "./text";
 import { RELEASE_LIMITS as L, ReleaseWordsSchema, releaseWordsOf, type Release, type ReleaseWords } from "./types";
-import { MOST_QUOTES, numbersToCheck, Said, section, skillsSection, WRITING, type ReleaseMaterial, type WriteDeps, type WrittenRelease } from "./write";
+import { MOST_QUOTES, numbersToCheck, Said, section, skillsSection, type ReleaseMaterial, type WrittenRelease } from "./write";
 
 /**
  * The AI that changes a press release the way somebody asks Vizzy to in the chat (PRESS_RELEASES_ENABLED,
@@ -66,6 +66,8 @@ const text = { type: "string" } as const;
 const editsSchema = {
   type: "object",
   properties: {
+    /** For the AI to think in. Nobody reads it. */
+    plan: text,
     edits: {
       type: "array",
       items: {
@@ -75,7 +77,7 @@ const editsSchema = {
       },
     },
   },
-  required: ["edits"],
+  required: ["plan", "edits"],
 };
 const Answer = z.object({ edits: z.array(z.unknown()) });
 const Edit = z.object({ do: z.enum(["change", "add", "move", "remove"]), part: Said, after: Said, kind: z.enum(["words", "quote"]).catch("words"), text: Said, person: Said, role: Said });
@@ -165,7 +167,7 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
 }
 
 /** Asks the AI for a change, in the language the release is written in. Null when it didn't answer in time, or gave nothing that could be used. */
-export async function changeRelease(m: ChangeMaterial, deps: WriteDeps): Promise<ChangedRelease | null> {
-  const raw = await (deps.generate ?? generateJsonWithSchema)(withWritingLanguage(changePrompt(m), m.stored.language), { schema: editsSchema, timeoutMs: deps.timeoutMs, ...WRITING, usage: deps.usage }).catch(() => null);
-  return raw ? releaseFromEdits(parseFirstJson(raw), m) : null;
+export async function changeRelease(m: ChangeMaterial, deps: AskDeps): Promise<ChangedRelease | null> {
+  const given = [m.change, m.news, m.facts, m.company, releaseDraft(m.stored)].join("\n");
+  return askForRelease(withWritingLanguage(changePrompt(m), m.stored.language), { schema: editsSchema, given, read: (answer) => releaseFromEdits(answer, m) }, deps);
 }

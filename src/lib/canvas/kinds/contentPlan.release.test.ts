@@ -79,7 +79,7 @@ describe("a press release drafted from the chat", () => {
     const url = `/admin/workspace/ws_1/create/${done.id}/release`;
     expect(done).toMatchObject({ url, saved: "none", status: "ready", card: { title: "Repair van", subtitle: "News", url, stats: [], warnings: 3, note: "Draft: an admin approves it on its page.", cta: "Open press release" } });
     expect(done.summary).toBe(
-      "Drafted “Repair van” in News: one press release. Before an admin can approve it: Add the place. Add the date. Ida Marsh hasn't agreed to this quote yet. Worth a look: Check “12”. The AI wrote it, and YouGrow can't tell where it came from. Nothing is published.",
+      "Drafted “Repair van” in News: one press release. Before an admin can approve it: Add the place. Add the date. Ida Marsh hasn't agreed to this quote yet. Worth a look: Check “to 12 Villages”. The AI wrote it, and YouGrow can't tell where it came from. Nothing is published.",
     );
     const made = plans().find((plan) => plan.id === done.id)!;
     expect(made).toMatchObject({ authoredBy: "agent", agentRevision: 1, scope: { spark: NEWS }, graph: { edges: [] } });

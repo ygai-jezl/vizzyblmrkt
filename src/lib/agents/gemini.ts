@@ -218,6 +218,9 @@ export async function generateTextWithDeadline(
  * was billed), it asks once more in plain JSON mode within the same deadline, so callers check the
  * answer themselves either way.
  *
+ * `thinksLittle` sends a thinking level, which Gemini 3 and later take in place of a
+ * `thinkingBudget` and refuse beside one. A model that won't take it gets that second try without it.
+ *
  * `region` (voice chat insights only, ADR-0032): on Vertex with the runtime service account, the
  * call goes to the brand's region (textLocation). Where Vertex says the model isn't served there
  * (a 404: nothing ran), it is asked once more on the global endpoint. Without `region`, nothing
@@ -233,7 +236,7 @@ export async function generateJsonWithSchema(
     region?: Region;
     /** What it looks at, in order, before it reads the prompt. */
     pictures?: readonly { image: Uint8Array; mimeType: string }[];
-    /** Thinks a little before it answers. Finding things in a picture takes some, and no more than that. Not with a `thinkingBudget`. */
+    /** Thinks a little before it answers, as finding things in a picture or writing from a few facts takes. Not with a `thinkingBudget`. */
     thinksLittle?: boolean;
   } & ThinkingOptions,
 ): Promise<string | null> {
@@ -255,7 +258,7 @@ export async function generateJsonWithSchema(
           responseMimeType: "application/json",
           ...(withSchema ? { responseJsonSchema: opts.schema } : {}),
           ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
-          ...(opts.thinksLittle ? { thinkingConfig: { thinkingLevel: "LOW" as ThinkingLevel } } : thinkingConfig(opts)),
+          ...(!opts.thinksLittle ? thinkingConfig(opts) : withSchema ? { thinkingConfig: { thinkingLevel: "LOW" as ThinkingLevel } } : {}),
         },
       }),
       new Promise<never>((_, reject) => {

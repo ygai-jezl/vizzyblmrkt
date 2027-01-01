@@ -65,11 +65,12 @@ export const stillUnsure = (release: Words, unsure: readonly string[]): string[]
   return unsure.filter((n) => said.has(n));
 };
 
-/** A number as the release writes it: "£1,200" for 1200, or "twelve" for 12. */
+/** A number as the release writes it: "£1,200" for 1200, or "twelve" for 12. A short one comes with the words beside it: "1" says little, and "Monday 1 February" says which. */
 const asWritten = (release: Words, number: string): string => {
-  const text = everything(release);
-  const figures = text.match(/\p{Sc}?\p{Nd}[\p{Nd}.,٫٬，．\u00a0\u202f]*(?:[ \u00a0\u202f]?[%٪％])?/gu) ?? [];
-  return [...figures, ...(text.match(IN_WORDS) ?? [])].find((said) => knownNumbers(inFigures(said)).has(number))?.replace(/[.,]$/, "") ?? number;
+  const text = sayingNumbers(everything(release));
+  const figures = [...text.matchAll(/(?:(?<!\p{L})\p{L}+ )?(\p{Sc}?\p{Nd}[\p{Nd}.,٫٬，．\u00a0\u202f]*(?:[ \u00a0\u202f]?[%٪％])?)(?: \p{L}+(?![\p{L}\p{N}]))?/gu)].map(([beside, said]) => [said!, /^\p{Nd}{1,2}[.,]?$/u.test(said!) ? beside : said!] as const);
+  const inWords = (text.match(IN_WORDS) ?? []).map((said) => [said, said] as const);
+  return [...figures, ...inWords].find(([said]) => knownNumbers(inFigures(said)).has(number))?.[1].replace(/[.,]$/, "") ?? number;
 };
 
 /** What an advert says and news doesn't. English, as is every list here. */

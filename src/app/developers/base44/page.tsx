@@ -101,14 +101,15 @@ export default function Base44Docs() {
         send <C>consent: &quot;consent&quot;</C> when they said yes and <C>consent: &quot;none&quot;</C> when they didn&apos;t. When
         someone turns marketing email off later, keep that in a field of its own and send <C>subscribed: false</C>, and{" "}
         <C>subscribed: true</C> when they turn it back on: call the function as soon as they change it. Never send{" "}
-        <C>subscribed: false</C> for a box left unticked at sign up, which would stop the welcome too. Leave <C>consent</C> out for
-        anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.
+        <C>subscribed: false</C> for a box left unticked at sign up, which would stop the welcome and the getting started emails too.
+        Leave <C>consent</C> out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the
+        answer it has.
       </P>
       <P>
-        If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
-        starts you with are marketing, and need their yes. To send them the rest, ask with a box where they sign up, unticked to start
-        with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first screen after someone
-        signs in.
+        If the app never asks, leave both out. People still get the welcome and the getting started emails, which need no yes. Marketing
+        does, such as offers, news and the journeys that follow getting started. To send people that, ask with a box where they sign up,
+        unticked to start with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first
+        screen after someone signs in.
       </P>
 
       <H2 id="deletion">Deleting an account</H2>

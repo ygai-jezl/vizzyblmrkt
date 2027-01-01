@@ -124,7 +124,7 @@ describe("Apps built with Lovable", () => {
 
   it("covers consent, a mobile app, and taking the code out before the key is revoked", () => {
     expect(section("Consent and opt outs")).toMatch(/Leave `consent` out for anyone who was never asked/);
-    expect(section("Consent and opt outs")).toMatch(/If the app never asks, leave both out\. People then get the welcome and nothing after it/);
+    expect(section("Consent and opt outs")).toMatch(/If the app never asks, leave both out\. People still get the welcome and the getting started emails, which need no yes/);
     expect(section("New sign ups")).toMatch(/mobile app too needs a call of its own there.*an API route that checks who is signed in on the server/);
     expect(section("Deleting an account")).toMatch(/Before you revoke the product's key, take this code out of the app and publish.*A remix of the app is the same/);
     expect(section("People you already have")).toMatch(/After a move from another tool most people can be left out/);

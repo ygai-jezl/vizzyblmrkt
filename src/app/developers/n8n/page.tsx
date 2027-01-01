@@ -120,8 +120,9 @@ export default function N8nDocs() {
         out a box nobody ticked. With nothing dragged on, nothing is said about it.
       </P>
       <P>
-        Without a yes, people get the welcome and nothing after it: the other emails in the journey YouGrow starts you with are
-        marketing. If you don&apos;t ask yet, add a box where people sign up, unticked to start with, and drag its answer on.
+        Without a yes, people still get the welcome and the getting started emails. Marketing needs one, such as offers, news and the
+        journeys that follow getting started. If you don&apos;t ask yet, add a box where people sign up, unticked to start with, and
+        drag its answer on.
       </P>
       <P>
         n8n&apos;s own form gives the words someone picked. Use <C>{L.formAnswer}</C>, with your own field&apos;s name and the words

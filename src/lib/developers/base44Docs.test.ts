@@ -84,11 +84,11 @@ describe("Apps built with Base44", () => {
     }
   });
 
-  it("says who gets only the welcome, and what to send for each answer, as the prompt does", () => {
+  it("says who gets which emails, and what to send for each answer, as the prompt does", () => {
     const md = pageMarkdown("base44", "https://app.example.com")!;
     const consent = md.slice(md.indexOf("## Consent and opt outs"), md.indexOf("## Deleting an account"));
-    expect(consent).not.toContain("need no consent");
-    expect(consent).toContain("People then get the welcome and nothing after it");
+    expect(consent).not.toContain("nothing after it");
+    expect(consent).toContain("People still get the welcome and the getting started emails, which need no yes");
     expect(consent).toContain("`subscribed: true` when they turn it back on");
     expect(consent).toContain("Leave `consent` out for anyone who was never asked");
     expect(consent).toContain("Base44's own login page can't be changed");

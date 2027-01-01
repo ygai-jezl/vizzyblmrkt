@@ -136,8 +136,9 @@ export default function LovableDocs() {
         YouGrow keeps the answer it has.
       </P>
       <P>
-        If the app never asks, leave both out. People then get the welcome and nothing after it: the other emails in the journey YouGrow
-        starts you with are marketing, and need their yes. To send them the rest, ask with a box where they sign up, unticked to start with.
+        If the app never asks, leave both out. People still get the welcome and the getting started emails, which need no yes. Marketing
+        does, such as offers, news and the journeys that follow getting started. To send people that, ask with a box where they sign up,
+        unticked to start with.
       </P>
 
       <H2 id="deletion">Deleting an account</H2>

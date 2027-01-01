@@ -407,12 +407,14 @@ await yg.users.delete(user.id);                                       // the acc
       <P>
         Your legal basis for marketing email: <C>consent</C> (they opted in), <C>soft_opt_in</C> (an existing customer,
         told at sign-up and given a way to refuse), <C>corporate_subscriber</C> (a business address) or <C>none</C>. Send it
-        at sign-up, and again if it changes. Service emails, like a welcome, don&apos;t need one; marketing emails do.{" "}
+        at sign-up, and again if it changes. Service emails, like the welcome and the getting started emails, don&apos;t need
+        one; marketing emails do.{" "}
         <C>corporate_subscriber</C> counts as <C>none</C> for free-mail addresses (gmail.com, …).
       </P>
       <H3>Service and marketing email</H3>
       <P>
-        Each email in a journey is <strong>service</strong> (such as a welcome: no consent needed) or{" "}
+        Each email in a journey is <strong>service</strong> (such as the welcome and the getting started emails: no consent
+        needed) or{" "}
         <strong>marketing</strong> (it needs a basis your connection accepts: <C>consent</C>, <C>soft_opt_in</C> or{" "}
         <C>corporate_subscriber</C> by default). We check when each email is due. Without consent, a marketing email is
         skipped, not held, so someone who opts in later never gets a stale one.

@@ -26,7 +26,7 @@ let db: FakeFirestore;
 const seedPlan = (id: string, nodes: object[], tenantId = "ten_A", ws = "ws_1") =>
   db.seed(`workspaces/${ws}/content_plans`, id, ContentPlanSchema.parse({ id, tenantId, workspaceId: ws, name: "P", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "linkedin" }, graph: { nodes, edges: [] }, createdAt: T, updatedAt: T }));
 
-const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], whole: [] as number[], unseen: [] as number[], bare: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread" };
+const made = { plan: {} as never, carousel, created: true, left: null, leftOut: [] as string[], guessed: [] as number[], whole: [] as number[], unseen: [] as number[], bare: [] as number[], fixed: [], screens: "used" as "used" | "none" | "unread", skills: null };
 const draft = vi.fn();
 const change = vi.fn();
 const granted = vi.fn(async () => true);
@@ -85,6 +85,9 @@ describe("a carousel from the chat", () => {
     expect(await says({ stopped: "too_big" })).toContain("no room in its plan for my last changes");
     expect(await says({ left: { name: false, slides: [2] } })).toContain("Slide 2 isn't finished yet.");
     expect(await says({ created: false })).toMatch(/^Made the carousel again/);
+    expect(await says({ skills: { used: [{ name: "Our carousels" }, { name: "Bakery voice" }], unread: false } })).toContain("on the post. Its words follow your brand's skills “Our carousels” and “Bakery voice”.");
+    expect(await says({ skills: { used: [], unread: true } })).toContain("couldn't check your brand's skills this time, so I wrote it without them.");
+    expect(await says({ skills: { used: [], unread: false } })).not.toContain("skill");
   });
 
   it("changes one slide, each in its own way", async () => {
@@ -99,7 +102,9 @@ describe("a carousel from the chat", () => {
     expect(await asked({ what: "move", slide: 3, to: 2 })).toEqual([{ what: "move", slide: 3, to: 2 }, "Moved it"]);
     expect(await asked({ what: "remove", slide: 2 })).toEqual([{ what: "remove", slide: 2 }, "Took slide 2 out."]);
     expect(limited).toHaveBeenLastCalledWith(ctx, CAROUSEL_CHANGE_LIMIT);
-    change.mockResolvedValue({ ok: true, value: { plan: {}, carousel, slide: 2, changed: false } });
+    change.mockResolvedValue({ ok: true, value: { plan: {}, carousel, slide: 2, changed: true, skills: { names: ["Bakery voice"], unread: false } } });
+    expect(await ask({ mode: "change", what: "words", slide: 2, ask: "Shorter" })).toMatchObject({ summary: "Changed slide 2. The others are as they were. Slide 2's words follow your brand's skill “Bakery voice”." });
+    change.mockResolvedValue({ ok: true, value: { plan: {}, carousel, slide: 2, changed: false, skills: { names: ["Bakery voice"], unread: false } } });
     expect(await ask({ mode: "change", what: "words", slide: 2, ask: "Same" })).toMatchObject({ saved: "none", summary: "Slide 2 came out just as it was, so nothing changed." });
   });
 

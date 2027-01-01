@@ -135,7 +135,7 @@ const UseId = z.string().regex(/^bsu_[a-f0-9]{32}$/);
 const PlaceId = z.string().regex(/^[\w-]{1,64}$/);
 /** A kept use, or a piece in a content workflow: the piece is told even when its use wasn't kept. */
 const NotForThisSchema = z
-  .object({ use: UseId.nullable(), piece: z.object({ workspaceId: PlaceId, planId: PlaceId, nodeId: PlaceId }).optional() })
+  .object({ use: UseId.nullable(), piece: z.object({ workspaceId: PlaceId, planId: PlaceId, nodeId: PlaceId, /** Of a LinkedIn post, its carousel. */ part: z.literal("carousel").optional() }).optional() })
   .refine((v) => v.use || v.piece);
 
 /** "Not for this" on a Vizzy answer, or on a piece a writer made with the skill (anyone in the brand). */

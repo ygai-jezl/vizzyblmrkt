@@ -57,18 +57,27 @@ export interface Asked {
   screenshot?: string;
 }
 
-export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** The crop is only the largest part that fits. */ guessed?: true; /** It still shows a picture nobody could look at, so there may be somebody on it. */ unseen?: true; /** What the slide had and hasn't any more, in words: another picture, a ring, a line. */ off?: string[] } | { ok: false; error: AskRefusal; titles?: string[] };
+/** `names` of the skills some words follow. `unread`: they couldn't be checked, so the words were written without them. */
+export interface FollowedSkills {
+  names: string[];
+  unread: boolean;
+}
+
+export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** The crop is only the largest part that fits. */ guessed?: true; /** It still shows a picture nobody could look at, so there may be somebody on it. */ unseen?: true; /** What the slide had and hasn't any more, in words: another picture, a ring, a line. */ off?: string[]; /** The brand's skills its new words follow. Left out for a picture, and where writers don't follow skills. */ skills?: FollowedSkills } | { ok: false; error: AskRefusal; titles?: string[] };
 
 /** One slide, changed as somebody asked. Nothing is saved. */
 export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, deps: DraftDeps = {}): Promise<AskAnswer> {
   const slide = asked.words.slides.find(({ id }) => id === asked.slide);
   if (!slide) return { ok: false, error: "no_slide" };
-  const { tenant, facts, all, unread } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
+  // A slide follows the skills the others were written with, so it still sounds like them. One of a carousel made by hand follows what fits what is asked.
+  const kept = post.node.carouselSkills;
+  const skillsFor = asked.what === "words" ? (kept?.from || kept?.unread || kept?.ask ? kept.ask : asked.ask) : undefined;
+  const { tenant, facts, all, unread, skills } = await gatherSources(ctx, post, asked.ask, { look: false, skillsFor }, deps);
   if (asked.what === "words") {
     const written = await rewriteSlide(slide, { by: "person", says: asked.ask }, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
     if (!written) return { ok: false, error: "write_failed" };
     const off = offOf(slide, written, "words", () => undefined);
-    return { ok: true, slide: written, covers: [], ...(off.length ? { off } : {}) };
+    return { ok: true, slide: written, covers: [], ...(off.length ? { off } : {}), ...(skills ? { skills: { names: skills.used.map(({ name }) => name), unread: skills.unread } } : {}) };
   }
 
   if (unread) return { ok: false, error: "screenshots_unread" };
@@ -155,6 +164,7 @@ export interface ChangedCarousel {
   guessed?: true;
   unseen?: true;
   off?: string[];
+  skills?: FollowedSkills;
 }
 
 export type ChangeResult = { ok: true; value: ChangedCarousel } | { ok: false; error: ChangeRefusal; titles?: string[] };
@@ -178,7 +188,7 @@ export async function changeCarousel(ctx: TenantContext, { workspace, planId, no
   if (at < (change.what === "add" ? 0 : 1) || at > slides.length) return { ok: false, error: "no_slide" };
 
   let next: CarouselWords;
-  let told: Pick<ChangedCarousel, "guessed" | "unseen" | "off"> = {};
+  let told: Pick<ChangedCarousel, "guessed" | "unseen" | "off" | "skills"> = {};
   let number = at;
   if (change.what === "remove") {
     if (slides.length === 1) return { ok: false, error: "only_slide" };
@@ -206,9 +216,9 @@ export async function changeCarousel(ctx: TenantContext, { workspace, planId, no
       const answer = await asked(what, next, change.what === "add" && what === "words" ? `This slide is new and has no words yet. Write all of it: ${change.ask}` : change.ask);
       if (!answer.ok) return answer;
       next = withCovers(changeSlide(next, id, () => answer.slide), answer.covers);
-      const { guessed, unseen, off } = answer;
+      const { guessed, unseen, off, skills = told.skills } = answer;
       // A new slide had nothing on it to make way.
-      told = { ...(guessed ? { guessed } : {}), ...(unseen ? { unseen } : {}), ...(off && change.what !== "add" ? { off } : {}) };
+      told = { ...(skills ? { skills } : {}), ...(guessed ? { guessed } : {}), ...(unseen ? { unseen } : {}), ...(off && change.what !== "add" ? { off } : {}) };
     }
   }
   if (sameWords(next, words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };

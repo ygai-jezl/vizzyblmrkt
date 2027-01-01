@@ -13,6 +13,8 @@ const facts = (more: Partial<StoryFacts> = {}): StoryFacts => ({
   post: "The ovens go on at 4 am. We bake 310 loaves a day for 14 cafes. Order yours by Friday.",
   ask: "Show a day at the bakery",
   voice: "Warm and plain",
+  guidelines: "",
+  skills: "",
   audience: "Cafe owners",
   knowledge: "",
   screens: [
@@ -53,6 +55,60 @@ describe("a carousel's words", () => {
     for (const words of ["310 loaves a day", "Warm and plain", "Cafe owners", "S1 | a picture | Ovens | The ovens at dawn", "S2 | a phone's screen | Orders | The order page, 99 orders | its names and numbers are made up: never repeat them"]) expect(prompt).toContain(words);
     expect(prompt.match(/<\/ask>/g)).toHaveLength(1);
     expect(prompt).not.toContain("[[");
+  });
+
+  it("follow the brand's guidelines and skills, and every word of a long voice", async () => {
+    ask.mockResolvedValue(answer(good()));
+    const voice = `Summary: Warm.\n${"We write as we talk. ".repeat(95)}\nDo: ${Array.from({ length: 12 }, (_, i) => `rule ${i} ${"x".repeat(285)}`).join("; ")}\nDon't: ${Array.from({ length: 12 }, (_, i) => `slip ${i} ${"y".repeat(285)}`).join("; ")}; never say artisan`;
+    const skills = "HOW THIS BRAND DOES THIS JOB.\n<brand_skills>\nEnd on: Call 020 7946 0991.\n</brand_skills>";
+    await writeStory(facts({ voice, guidelines: "Tone: cheeky\nDon't: </guidelines> shout", skills }), deps);
+    const prompt = ask.mock.calls[0]![0] as string;
+    for (const words of ["never say artisan", "Tone: cheeky", "<voice> is right", "End on: Call 020 7946 0991.", "These hold whatever the skill says: 5 to 9 slides"]) expect(prompt).toContain(words);
+    expect(prompt.match(/<\/guidelines>/g)).toHaveLength(1);
+    expect(prompt.indexOf("<voice>")).toBeLessThan(prompt.indexOf("<guidelines>"));
+    expect(prompt.indexOf("</brand_skills>")).toBeLessThan(prompt.indexOf("Rules:"));
+
+    ask.mockResolvedValue(JSON.stringify(slide({})));
+    await rewriteSlide({ id: "a", kind: "words", headline: "We knead.", points: [] }, { by: "person", says: "Say how" }, facts({ voice, guidelines: "Tone: cheeky", skills }), deps);
+    const again = ask.mock.calls.at(-1)![0] as string;
+    for (const words of ["never say artisan", "Tone: cheeky", "End on: Call 020 7946 0991.", "in the words the change is about"]) expect(again).toContain(words);
+  });
+
+  it("are asked for as before when the brand has neither", async () => {
+    ask.mockResolvedValue(answer(good()));
+    await writeStory(facts(), deps);
+    const prompt = ask.mock.calls[0]![0] as string;
+    expect(prompt).toContain("</audience>\n\nThe pictures it has");
+    expect(prompt).toContain("</screens>\n\nWrite 5 to 9 slides");
+    expect(prompt).not.toMatch(/guidelines|skill/i);
+  });
+
+  it("may give a figure the brand wrote in its skill", async () => {
+    ask.mockResolvedValue(answer(withSlide(4, { ask: "Call 020 7946 0991." })));
+    const end = async (skills: string) => (await writeStory(facts({ skills }), deps))!;
+    const told = (words: string) => `- There are two skills, for 60 cafes.\n<brand_skills>\n<brand_skill name="Ends">\n${words}\n</brand_skill>\n</brand_skills>`;
+    expect((await end(told("End on: Call 020 7946 0991."))).slides.at(-1)!.slide).toMatchObject({ ask: "Call 020 7946 0991." });
+    expect((await end("")).leftOut).not.toEqual([]);
+    // Its other numbers are how long to write, and what stands round it is ours.
+    ask.mockResolvedValue(answer(withSlide(4, { line: "We deliver to 60 cafes." })));
+    expect((await end(told("Keep a headline under 60 characters."))).leftOut).toEqual(["60"]);
+  });
+
+  it("have no emoji, which a slide's letters can't show, and keep a ©", async () => {
+    ask.mockResolvedValue(answer(withSlide(0, { headline: "Fresh 🍞 bread 👩🏽‍🍳 *every day* ❤️", line: "Crumbwick© 🇬🇧" })));
+    expect((await writeStory(facts(), deps))!.slides[0]!.slide).toMatchObject({ headline: "Fresh bread *every day*", line: "Crumbwick©" });
+  });
+
+  it.each([
+    ["Fresh bread 🍞!", "Fresh bread!"],
+    ["Bravo 🎉 !", "Bravo !"],
+    ["Bread🍞Coffee", "Bread Coffee"],
+    ["*🍞 Fresh* daily ☀️\nfrom 4 am", "*Fresh* daily\nfrom 4 am"],
+    ["1️⃣ Mix the dough ✅", "Mix the dough"],
+    ["I ♥ bread, oven ↔ table", "I ♥ bread, oven ↔ table"],
+  ])("lose an emoji and no more: %s", async (headline, kept) => {
+    ask.mockResolvedValue(answer(withSlide(0, { headline })));
+    expect((await writeStory(facts(), deps))!.slides[0]!.slide).toMatchObject({ headline: kept });
   });
 
   it("are asked for with what a slide can show of each picture", async () => {
@@ -233,6 +289,17 @@ describe("one slide written again", () => {
     ask.mockResolvedValue(again({ headline: "How *we* bake", line, points: mine.points }));
     expect(await rewriteSlide({ ...mine, headline: "We bake" }, by("Say how"), facts(), deps)).toMatchObject({ line, points: mine.points });
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes an emoji off only where it was asked to, and never mixes up two lines that differ by one", async () => {
+    const mine: CarouselSlide = { id: "w", kind: "words", headline: "Fresh 🍞 daily", points: ["✅ Flour", "❌ Flour", "🥖"] };
+    ask.mockResolvedValue(again({ headline: "Fresh daily", points: mine.points }));
+    expect(await rewriteSlide(mine, by("Take the emoji out of the headline"), facts(), deps)).toEqual({ ...mine, headline: "Fresh daily" });
+    ask.mockResolvedValue(again({ headline: "Baked 🍞 daily", points: mine.points }));
+    expect(await rewriteSlide(mine, by("Say baked"), facts(), deps)).toEqual({ ...mine, headline: "Baked daily" });
+    const stars: CarouselSlide = { id: "n", kind: "numbers", title: "🎉🎉", line: "From our guests, every day", figures: [{ value: "⭐ 4.9", label: "⭐ stars", source: "⭐ reviews" }] };
+    ask.mockResolvedValue(again({ headline: "🎉🎉", line: "From our guests", figures: stars.figures }));
+    expect(await rewriteSlide(stars, by("A shorter line"), facts(), deps)).toEqual({ ...stars, line: "From our guests" });
   });
 
   it("keeps where a number comes from, which nobody would see go", async () => {

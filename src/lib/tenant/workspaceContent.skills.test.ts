@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContentGraphSchema, ContentPlanSchema } from "@/lib/types/contentPlan";
-import { PieceSkillsSchema, type PieceSkills } from "@/lib/types/brandSkill";
+import { CarouselSkillsSchema, PieceSkillsSchema, type CarouselSkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { markNotForPiece } from "@/lib/brandSkills/uses";
-import { createContentPlan, setNotForPiece, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
+import { createContentPlan, saveCarousel, setNotForPiece, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { TenantContext } from "./types";
 import { forTenant } from "./index";
@@ -28,7 +28,7 @@ const seed = (...nodes: Record<string, unknown>[]) => {
 };
 const stored = () => {
   const raw = db.raw(PATH, "plan_1") as Record<string, unknown>;
-  return ((raw["graph.nodes"] as unknown[]) ?? (raw.graph as { nodes: unknown[] }).nodes) as Array<{ id: string; body: string; skills?: PieceSkills }>;
+  return ((raw["graph.nodes"] as unknown[]) ?? (raw.graph as { nodes: unknown[] }).nodes) as Array<{ id: string; body: string; skills?: PieceSkills; carouselSkills?: CarouselSkills }>;
 };
 const save = (...nodes: Record<string, unknown>[]) => updateContentPlan(A, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes, edges: [] }) }, db);
 
@@ -60,6 +60,50 @@ describe("a piece's skills through saves", () => {
     const read = ContentGraphSchema.parse({ nodes: [{ ...node, skills: { used: "?" } }], edges: [] });
     expect(read.nodes[0]!.body).toBe("Words.");
     expect(read.nodes[0]!.skills).toBeUndefined();
+  });
+});
+
+describe("the skills a post's carousel was written with", () => {
+  const slides = (headline: string) => ({ title: "Bread", slides: [{ kind: "words" as const, id: "a", headline, points: [] }] });
+  const written = (over: Partial<CarouselSkills> = {}) => CarouselSkillsSchema.parse({ ...kept(), ask: "Show a day", ...over });
+  const post = { ...node, carousel: { ...slides("One"), version: 1 } };
+
+  it("are kept with the slides, and stay when somebody changes one of them", async () => {
+    seed(node);
+    expect(await saveCarousel(A, place, slides("One"), 0, db, { skills: written() })).toMatchObject({ ok: true });
+    expect(stored()[0]!.carouselSkills).toEqual(written());
+    await saveCarousel(A, place, slides("Two"), 1, db);
+    expect(stored()[0]!.carouselSkills).toEqual(written());
+    expect(stored()[0]).not.toHaveProperty("skills");
+  });
+
+  it("go with slides written without any, and with the last slide, and what isn't for it stays said", async () => {
+    seed({ ...post, carouselSkills: written({ not: [S2] }) });
+    await saveCarousel(A, place, slides("Two"), 1, db, { skills: null });
+    expect(stored()[0]!.carouselSkills).toMatchObject({ used: [], ask: "", not: [S2] });
+    await saveCarousel(A, place, slides("Three"), 2, db, { skills: written() });
+    expect(stored()[0]!.carouselSkills).toEqual(written({ not: [S2] }));
+    await saveCarousel(A, place, { title: "", slides: [] }, 3, db);
+    expect(stored()[0]!.carouselSkills).toMatchObject({ used: [], not: [S2] });
+    seed({ ...post, carouselSkills: written() });
+    await saveCarousel(A, place, { title: "", slides: [] }, 1, db);
+    expect(stored()[0]).not.toHaveProperty("carouselSkills");
+  });
+
+  it("are never what a canvas Save or a new workflow says they are", async () => {
+    seed({ ...post, carouselSkills: written() }, { ...post, id: "n2" });
+    await save({ ...post, carouselSkills: null }, { ...post, id: "n2", carouselSkills: written() }, { ...post, id: "n3", carouselSkills: written() });
+    const [n1, n2, n3] = stored();
+    expect(n1!.carouselSkills).toEqual(written());
+    for (const n of [n2, n3]) expect(n).not.toHaveProperty("carouselSkills");
+    const made = await createContentPlan(A, "ws_1", { ...ContentPlanSchema.parse({ id: "x", tenantId: "ten_A", workspaceId: "ws_1", name: "P", strategy: { objective: "product_launch" }, scope: {}, knowledge: {}, topology: {}, graph: { nodes: [{ ...node, carouselSkills: written() }], edges: [] }, createdAt: T, updatedAt: T }) } as never, db);
+    expect(made.graph.nodes[0]).not.toHaveProperty("carouselSkills");
+  });
+
+  it("are told apart from the post's own when one isn't for the slides", async () => {
+    seed({ ...post, skills: kept(), carouselSkills: written() });
+    expect(await markNotForPiece(A, S1, null, { ...place, part: "carousel" }, { db })).toEqual({ ok: true, value: null });
+    expect(stored()[0]).toMatchObject({ skills: { not: [] }, carouselSkills: { not: [S1], ask: "Show a day", used: [{ skillId: S1 }] } });
   });
 });
 

@@ -3,7 +3,7 @@ import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { carouselHref } from "@/lib/carousel/paths";
 import { cutsOn, plainHeadline, wordsOn, type Carousel } from "@/lib/carousel/types";
-import { CAROUSEL_CHANGE_LIMIT, changeCarousel, type ChangeDeps, type ChangeRefusal, type SlideChange } from "@/lib/carousel/vizzy/change";
+import { CAROUSEL_CHANGE_LIMIT, changeCarousel, type ChangeDeps, type ChangeRefusal, type FollowedSkills, type SlideChange } from "@/lib/carousel/vizzy/change";
 import { CAROUSEL_DRAFT_LIMIT, draftCarousel, type Refusal } from "@/lib/carousel/vizzy/draft";
 import { DrawingBusyError } from "@/lib/carousel/draw/queue";
 import { KINDS } from "@/lib/carousel/edit";
@@ -129,14 +129,18 @@ export async function authorPostCarousel({ ctx, input }: CanvasAuthorArgs, deps:
 type Post = { workspace: Workspace; planId: string; nodeId: string };
 const url = ({ workspace, planId, nodeId }: Post) => carouselHref(workspace.id, planId, nodeId);
 
+/** Which of the brand's skills the words follow, from our record, or that they couldn't be checked. */
+const skillsTold = (skills: FollowedSkills | null | undefined, slide?: number): string[] => (skills?.names.length ? [W.follows(skills.names, slide)] : skills?.unread ? [W.skillsUnread] : []);
+
 async function drafted(ctx: TenantContext, post: Post, { ask, replace }: Req, deps: CarouselKindDeps): Promise<CanvasAuthorOutcome> {
   const made = await (deps.draft ?? draftCarousel)(ctx, { ...post, ask, replace }, deps);
   if (!made.ok) return refused(STATUS[made.error], made.error);
-  const { carousel, created, guessed, bare, whole, unseen, leftOut, left, screens, unlooked, stopped } = made.value;
+  const { carousel, created, guessed, bare, whole, unseen, leftOut, left, screens, skills, unlooked, stopped } = made.value;
   const count = carousel.slides.length;
   const summary = [
     created ? W.drafted(carousel.title, count) : W.again(carousel.title, count),
     ...(stopped ? [W.stopped[stopped]] : []),
+    ...skillsTold(skills && { names: skills.used.map(({ name }) => name), unread: skills.unread }),
     ...(screens === "none" ? [W.noScreens] : screens === "unread" ? [W.unread] : []),
     ...(guessed.length ? [W.guessed(guessed)] : []),
     ...(bare.length ? [W.bare(bare)] : []),
@@ -154,10 +158,10 @@ async function drafted(ctx: TenantContext, post: Post, { ask, replace }: Req, de
 async function changed(ctx: TenantContext, post: Post, change: SlideChange, deps: CarouselKindDeps): Promise<CanvasAuthorOutcome> {
   const made = await (deps.change ?? changeCarousel)(ctx, { ...post, change }, deps);
   if (!made.ok) return refused(STATUS[made.error], made.error, made.titles);
-  const { carousel, slide, guessed, unseen, off, changed: any } = made.value;
+  const { carousel, slide, guessed, unseen, off, skills, changed: any } = made.value;
   const done = { words: W.changed, picture: W.changed, add: W.added, move: W.moved, remove: W.removed }[change.what](slide);
   const pictured = any && (change.what === "picture" || (change.what === "add" && cutsOn(carousel.slides[slide - 1]!).length > 0));
-  const summary = [any ? done : W.same(slide), ...(off ? [W.off(off)] : []), ...(guessed ? [W.guessed([slide])] : []), ...(unseen ? [W.stillUnseen(slide)] : []), ...(pictured ? [W.check] : [])].join(" ");
+  const summary = [any ? done : W.same(slide), ...(any ? skillsTold(skills, slide) : []), ...(off ? [W.off(off)] : []), ...(guessed ? [W.guessed([slide])] : []), ...(unseen ? [W.stillUnseen(slide)] : []), ...(pictured ? [W.check] : [])].join(" ");
   return { ok: true, id: post.nodeId, status: "draft", url: url(post), summary, warnings: [], card: cardOf(post.workspace, post.planId, post.nodeId, carousel), saved: any ? "rewritten" : "none" };
 }
 

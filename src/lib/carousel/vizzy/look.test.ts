@@ -14,7 +14,7 @@ vi.mock("./fit", () => ({ fitted: (slide: CarouselSlide) => slide }));
 const { lookOver } = await import("./look");
 
 const usage = { words: {} as AiUsage, crops: {} as AiUsage };
-const facts = { brandName: "Crumbwick", language: "en", post: "We bake 310 loaves a day.", ask: "", voice: "", audience: "", knowledge: "", screens: [] };
+const facts = { brandName: "Crumbwick", language: "en", post: "We bake 310 loaves a day.", ask: "", voice: "", guidelines: "", skills: "", audience: "", knowledge: "", screens: [] };
 const screen = testScreen([
   { name: "the orders", kind: "table", words: "Orders", area: px(100, 100, 600, 400) },
   { name: "the first order", kind: "row", words: "Cafe Sol", area: px(110, 120, 560, 40) },

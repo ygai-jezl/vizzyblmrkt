@@ -1,6 +1,9 @@
 import { H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { STORY_SLIDES } from "@/lib/carousel/edit";
+import { EDITOR_WORDS } from "@/lib/carousel/words";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
@@ -10,10 +13,10 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 /**
  * /help/skills (BRAND_SKILLS_ENABLED, Work task 59): write a skill, bring one from Claude, turn it
  * on, how Vizzy uses it and what it never does. With BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`:
- * the drawer passes the server's), the writers that follow one too. Client safe: the How to drawer
- * loads it.
+ * the drawer passes the server's), the writers that follow one too, and with CAROUSELS_ENABLED
+ * (`carousels`) the one that writes a carousel. Client safe: the How to drawer loads it.
  */
-export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled() }: HelpBodyProps = {}) {
+export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled(), carousels = isCarouselsEnabled() }: HelpBodyProps = {}) {
   const words = L.MAX_WORDS_ON.toLocaleString("en");
   return (
     <>
@@ -150,7 +153,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             head={["Tick", "What follows it"]}
             rows={[
               ["Articles", "Blog articles, from the outline on"],
-              ["Posts", "Social posts, teasers and promos in a content workflow"],
+              ["Posts", `Social posts, teasers and promos in a content workflow${carousels ? ", and the carousel on a LinkedIn post" : ""}`],
               ["Newsletters", "Newsletter issues"],
               ["Emails", "Emails in a content workflow, one-off emails to a waitlist, invites, and each email in a journey"],
               ["Investors and funding", "The first intro to an investor. Follow-ups, updates and decks don't follow skills yet"],
@@ -188,6 +191,14 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
             <strong>Not for this</strong> leaves the skill out of the next draft of it you ask for on that page: press <strong>Draft copy options</strong> for an
             email, <strong>Generate</strong> for a journey or <strong>Draft it again</strong> for an intro.
           </P>
+          {carousels ? (
+            <P>
+              A carousel has a line of its own, on the post under <strong>{EDITOR_WORDS.card}</strong>. YouGrow picks its skills apart from the
+              post&apos;s, so one can be for carousels only: say so in <strong>Use when</strong>. What a skill says to open with goes on the first
+              slide, and what it says to end with goes on the last. <strong>Not for this</strong> there is about the slides only: then ask Vizzy
+              to make the carousel again. Whatever a skill says, Vizzy writes {STORY_SLIDES.least} to {STORY_SLIDES.most} slides and no emoji.
+            </P>
+          ) : null}
           <P>
             An article&apos;s outline follows the skill too. Press <strong>Not for this</strong> on the article, change the skill or turn it off, and
             YouGrow makes a new outline the next time you press Generate. An outline your team changed stays as you left it.

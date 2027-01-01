@@ -8,6 +8,8 @@ import { CAROUSEL_LIMITS as L, CarouselWordsSchema, cutsOn, plainHeadline, type 
  */
 
 export const KINDS: readonly SlideKind[] = ["cover", "screens", "phone", "numbers", "words", "close"];
+/** How many slides Vizzy writes. A person can add more. */
+export const STORY_SLIDES = { least: 5, most: 9 } as const;
 
 export type SlideOf<K extends SlideKind> = Extract<CarouselSlide, { kind: K }>;
 

@@ -1,6 +1,9 @@
 import { listBrandAssets } from "@/lib/admin/brandAssets";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import { ideasBlock, ideasToTell } from "@/lib/brandContext/ideas";
+import type { SkillsDeps } from "@/lib/brandSkills/store";
+import { lastPick, skillsForPiece, type SkillsForPiece } from "@/lib/brandSkills/writers/forPieces";
+import { aboutCarousel } from "@/lib/brandSkills/writers/piece";
 import { fenceProof, withIdeas } from "@/lib/content/create/generateNode";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { writingLanguageOf } from "@/lib/i18n/writingLanguage";
@@ -9,7 +12,7 @@ import { getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
-import type { Tenant } from "@/lib/types/tenant";
+import type { BrandKit, Tenant } from "@/lib/types/tenant";
 import type { Workspace } from "@/lib/types/workspace";
 import { densityOf } from "../crop";
 import { isPhoneScreen } from "../edit";
@@ -29,8 +32,9 @@ export interface SourceDeps {
   knowledge?: typeof retrieveSemanticKnowledgeContext;
   list?: typeof listBrandAssets;
   read?: typeof readBrandAsset;
-  /** The model, for a screenshot nobody has looked at yet. */
+  /** The model, for a screenshot nobody has looked at yet, and for which of the brand's skills fit. */
   ask?: MapDeps["ask"];
+  files?: SkillsDeps["files"];
 }
 
 export interface Sources {
@@ -42,12 +46,18 @@ export interface Sources {
   all: BrandAsset[];
   /** They couldn't be read, so the words are all there is. */
   unread?: true;
+  /** The brand's skills the words follow. Null when none were asked for, or writers don't follow skills here. */
+  skills: SkillsForPiece | null;
 }
 
 type Post = { workspace: Pick<Workspace, "id" | "brandVoice" | "audience">; plan: ContentPlan; node: ContentNode };
 
-/** `look`: whether to look at screenshots nobody has looked at yet, which takes about ten seconds. */
-export async function gatherSources(ctx: TenantContext, { workspace, plan, node }: Post, ask: string, { look }: { look: boolean }, deps: SourceDeps = {}): Promise<Sources> {
+/**
+ * `look`: whether to look at screenshots nobody has looked at yet, which takes about ten seconds.
+ * `skillsFor`: what the carousel was asked to be, when its words are about to be written, so they
+ * follow the brand's skills. The same ask, post and skills as last time are the same pick, with no call.
+ */
+export async function gatherSources(ctx: TenantContext, { workspace, plan, node }: Post, ask: string, { look, skillsFor }: { look: boolean; skillsFor?: string }, deps: SourceDeps = {}): Promise<Sources> {
   const { db, knowledge = retrieveSemanticKnowledgeContext, list = listBrandAssets, ask: model, read } = deps;
   let unread = false;
   let all: BrandAsset[] = [];
@@ -62,28 +72,39 @@ export async function gatherSources(ctx: TenantContext, { workspace, plan, node 
       return [];
     }
   };
-  const [tenant, found, ideas, assets] = await Promise.all([
+  const [tenant, found, ideas, assets, skills] = await Promise.all([
     getTenantById(ctx.tenantId, db).catch(() => null),
     knowledge({ ctx, ownerKind: "workspace", ownerId: workspace.id, queryText: [ask, node.body.slice(0, 1_000)].filter(Boolean).join("\n"), limit: 6, bypassEnabledFlag: true }).catch(() => null),
     ideasToTell(ctx, db),
     screens(),
+    skillsFor === undefined ? null : skillsForPiece(ctx, { job: "posts", about: aboutCarousel(plan, node, skillsFor), not: node.carouselSkills?.not, last: [lastPick(node.carouselSkills)] }, { db, files: deps.files, generate: model }),
   ]);
   return {
     tenant,
     assets,
     all,
     ...(unread ? { unread: true } : {}),
+    skills,
     facts: {
       brandName: tenant?.tenantName?.trim() ?? "",
       language: writingLanguageOf(tenant),
       post: node.body,
       ask,
       voice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice, workspaceBrandVoice: workspace.brandVoice }) ?? "",
+      guidelines: guidelinesOf(tenant?.brandKit),
+      skills: skills?.block ?? "",
       audience: workspace.audience?.trim() ?? "",
       knowledge: [found?.formatted ?? "", withIdeas(fenceProof(plan.knowledge.proofAssets ?? []), ideasBlock(ideas))].filter(Boolean).join("\n\n"),
       screens: assets.map(storyScreen),
     },
   };
+}
+
+/** What Brand › Guidelines says about words. Its colours and fonts are in the slides already (brand.ts). */
+function guidelinesOf(kit: BrandKit | undefined): string {
+  const said = (what: string, words: string | null | undefined) => (words?.trim() ? [`${what}: ${words.trim()}`] : []);
+  const list = (what: string, lines: string[] | null | undefined) => said(what, lines?.map((line) => line.trim()).filter(Boolean).join("; "));
+  return [...said("Tone", kit?.tone), ...said("Voice", kit?.voice), ...list("Do", kit?.dos), ...list("Don't", kit?.donts)].join("\n");
 }
 
 function storyScreen(asset: BrandAsset): StoryScreen {

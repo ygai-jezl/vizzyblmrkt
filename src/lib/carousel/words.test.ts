@@ -15,7 +15,8 @@ function* said(value: unknown): Generator<string> {
   else if (value === words.VIZZY_WORDS.unseen) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.unseen(on);
   else if (value === words.VIZZY_WORDS.leftOut) for (const figures of [["£3"], ["40%", "£3"]]) yield words.VIZZY_WORDS.leftOut(figures);
   else if (value === words.VIZZY_WORDS.off) for (const things of [["Orders"], ["Orders", "“Flour”"]]) yield words.VIZZY_WORDS.off(things);
-  else if (value === words.ASK_WORDS.made) for (const all of [false, true]) yield words.ASK_WORDS.made({ guessed: all, unseen: all, off: all ? ["Orders", "“Flour”"] : undefined });
+  else if (value === words.VIZZY_WORDS.follows) for (const names of [["Bakery voice"], ["Bakery voice", "Carousels"]]) yield* [words.VIZZY_WORDS.follows(names), words.VIZZY_WORDS.follows(names, 3)];
+  else if (value === words.ASK_WORDS.made) for (const all of [false, true]) yield words.ASK_WORDS.made({ guessed: all, unseen: all, off: all ? ["Orders", "“Flour”"] : undefined, skills: { names: all ? ["Bakery voice"] : [], unread: !all } });
   else if (typeof value === "function") yield (value as (...given: unknown[]) => string)(2, 3, "People");
   else if (value && typeof value === "object") for (const v of Object.values(value)) yield* said(v);
 }

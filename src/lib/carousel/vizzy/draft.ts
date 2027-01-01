@@ -1,3 +1,4 @@
+import { countingTokens, keptSkills } from "@/lib/brandSkills/writers/forPieces";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
@@ -6,6 +7,7 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, saveCarousel } from "@/lib/tenant/workspaceContent";
 import type { BrandAsset } from "@/lib/types/brandAsset";
+import type { CarouselSkills } from "@/lib/types/brandSkill";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
@@ -80,6 +82,8 @@ export interface Drafted {
   fixed: number[];
   /** `none`: the brand has no screenshots. `unread`: they couldn't be read just now. */
   screens: "used" | "none" | "unread";
+  /** The brand's skills its words follow, as the post keeps them. Null where writers don't follow skills. */
+  skills: CarouselSkills | null;
   /** Vizzy never saw the slides as they came out, so a person is all there is to look. */
   unlooked?: true;
   /** Why it stopped before it was done: somebody changed the slides or approved the post meanwhile, so it stays as they have it, or there was no room for more. */
@@ -97,9 +101,9 @@ export function lockedFor(node: Pick<ContentNode, "channel" | "status" | "distri
   return node.status === "approved" || node.distributionStatus || node.scheduledAt ? "post_locked" : null;
 }
 
-/** Keeps the slides as the post's next version, and the search index and the files that showed the old ones in step. Not once somebody has approved the post. */
-export async function keepSlides(ctx: TenantContext, post: PostRef, words: CarouselWords, base: number, db?: FirestoreLike): Promise<{ ok: true; plan: ContentPlan; carousel: Carousel } | { ok: false; error: "changed" | "too_big" | "not_found" | "not_linkedin" | "post_locked" }> {
-  const saved = await saveCarousel(ctx, post, words, base, db, (stored) => lockedFor(stored) !== null);
+/** Keeps the slides as the post's next version, and the search index and the files that showed the old ones in step. Not once somebody has approved the post. `skills` with a whole new carousel: what its words follow. */
+export async function keepSlides(ctx: TenantContext, post: PostRef, words: CarouselWords, base: number, db?: FirestoreLike, skills?: CarouselSkills | null): Promise<{ ok: true; plan: ContentPlan; carousel: Carousel } | { ok: false; error: "changed" | "too_big" | "not_found" | "not_linkedin" | "post_locked" }> {
+  const saved = await saveCarousel(ctx, post, words, base, db, { unless: (stored) => lockedFor(stored) !== null, skills });
   if (!saved.ok) return { ok: false, error: saved.error === "locked" ? "post_locked" : saved.error };
   indexPlanAfterSave(ctx, saved.plan);
   if (saved.old) await deleteCarouselFiles(ctx, post.workspaceId, saved.old);
@@ -118,17 +122,20 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   if (!node.body.trim()) return { ok: false, error: "no_post" };
   if (carouselOf(node) && !replace) return { ok: false, error: "has_slides" };
 
-  const { tenant, facts, assets, unread } = await gatherSources(ctx, { workspace, plan, node }, ask, { look: true }, deps);
-  const writing = { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region };
+  const { tenant, facts, assets, unread, skills: follows } = await gatherSources(ctx, { workspace, plan, node }, ask, { look: true, skillsFor: ask }, deps);
+  const counting = countingTokens(aiUsage(ctx, "carousel_write", { db: deps.db, tenant }));
+  const writing = { ask: deps.ask, usage: counting.usage, region: ctx.region };
+  const from = clock();
   const story = await writeStory(facts, writing);
   if (!story) return { ok: false, error: "write_failed" };
+  const skills = follows && { ...(await keptSkills(ctx, follows, { job: "posts", ms: clock() - from, tokens: counting.tokens() }, { db: deps.db })), ask: ask.slice(0, 1_500) };
 
   // The words first, each slide with all of its picture, so that whatever happens next there is something to work on.
   // What is covered stays covered, also on pictures this story doesn't show: somebody may have done it by hand, and may show them again.
   const covers = node.carousel?.covers ?? [];
   const plain: CarouselWords = { title: story.title, slides: story.slides.map((each) => wholePictures(each, assets)), ...(covers.length ? { covers } : {}) };
   const first = withCovers(plain, detailsOn(story.slides, assets));
-  const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db);
+  const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db, skills);
   if (!words.ok) return { ok: false, error: words.error };
   const now = new Date(clock());
   const created = !node.carousel?.slides.length;
@@ -186,6 +193,7 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
       bare,
       fixed,
       screens: unread ? "unread" : assets.length ? "used" : "none",
+      skills,
       ...(seen ? {} : { unlooked: true }),
       ...(end.why ? { stopped: end.why } : {}),
     },

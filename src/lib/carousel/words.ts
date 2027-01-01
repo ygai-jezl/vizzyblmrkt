@@ -56,6 +56,9 @@ const slides = (n: number) => `${n} ${n === 1 ? "slide" : "slides"}`;
 /** The carousel editor, and the card on a LinkedIn post that opens it. */
 export const EDITOR_WORDS = {
   card: "Carousel",
+  /** What to do after "Not for this" under the carousel, and when the skills couldn't be checked. */
+  cardWithout: "Noted. Ask Vizzy to make the carousel again to write it without this skill.",
+  cardUnread: "YouGrow couldn't check your skills this time, so it wrote these slides without them. Ask Vizzy to make the carousel again to try again.",
   cardHint: "Slides that go with this post. LinkedIn shows them as a carousel people swipe through.",
   cardHas: (n: number) => `This post has a carousel of ${slides(n)}.`,
   cardPosting: "YouGrow can't post a carousel yet. If you schedule this post, only its words go out. Open the carousel, download the PDF and post it on LinkedIn yourself.",
@@ -293,9 +296,10 @@ export const ASK_WORDS = {
   working: (number: number) => `Vizzy is changing slide ${number}. You can go on with the others.`,
   guessed: GUESSED,
   /** What came of it. Everything somebody should know is said, and not only the first of it. */
-  made: ({ guessed, unseen, off = [] }: { guessed?: boolean; unseen?: boolean; off?: readonly string[] }) =>
+  made: ({ guessed, unseen, off = [], skills }: { guessed?: boolean; unseen?: boolean; off?: readonly string[]; skills?: { names: readonly string[]; unread: boolean } }) =>
     [
       guessed ? GUESSED : "Vizzy changed this slide.",
+      ...(skills?.names.length ? [`Its words follow ${skillsNamed(skills.names)}.`] : skills?.unread ? ["It couldn't check your brand's skills this time, so it wrote this without them. Ask again to have them followed."] : []),
       ...(off.length ? [`It took off ${listed(off)}.`] : []),
       ...(unseen ? ["It couldn't look at all of the pictures here, so check them for anyone's name or details."] : []),
       "Undo takes it back.",
@@ -343,6 +347,8 @@ export const VIZZY_WORDS = {
   unseen: (numbers: readonly number[]) => `I couldn't look at the screenshot on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so all of it shows and nothing on it is covered. Crop it, and cover anyone's name or details.`,
   leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because I couldn't find ${figures.length > 1 ? "them" : "it"} in the post or your brand's facts.`,
   unlooked: "I couldn't look over the finished slides this time, so read each one.",
+  follows: (names: readonly string[], number?: number) => `${number ? `Slide ${number}'s words follow` : "Its words follow"} ${skillsNamed(names)}.`,
+  skillsUnread: "I couldn't check your brand's skills this time, so I wrote it without them. Ask me again to have them followed.",
   stopped: {
     changed: "Somebody changed it while I was working, so I stopped there and kept theirs.",
     post_locked: "Somebody approved or scheduled the post while I was working, so I stopped there. Open the slides to check they're finished.",
@@ -363,5 +369,6 @@ export const VIZZY_WORDS = {
   noWords: "No words",
 } as const;
 
+const skillsNamed = (names: readonly string[]) => `your brand's ${names.length > 1 ? "skills" : "skill"} ${listed(names.map((name) => `“${name}”`))}`;
 /** 2, 4 and 5 */
 const listed = (numbers: readonly (number | string)[]) => [numbers.slice(0, -1).join(", "), ...numbers.slice(-1)].filter(String).join(" and ");

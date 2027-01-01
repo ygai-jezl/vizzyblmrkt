@@ -38,13 +38,14 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Every save has a version, so two people can't overwrite each other. The second is told, and picks whose to keep.
 - Beside each slide the editor says what a phone can't show: small words, a soft picture, an edge that runs through a word, and what a reader should be told is made up. That is advice. A slide with nothing in it is not: a carousel isn't drawn as files until every slide is finished and it has a name.
 - The files are made when somebody asks for them, and kept beside the post, private, until something on a slide changes. They go with the post, its plan or its programme.
+- Its words follow Brand as its look does: the brand voice first, then the tone, do's and don'ts of the brand guidelines, and the brand's skills (ADR-0059). A carousel has its own pick, as a skill may be for slides only, and it is kept with what was asked for, so a slide changed later follows the ones the others do. "Not for this" on the slides says nothing about the post, and on the post nothing about the slides. A figure in a skill is only for the line the skill gives it in, since most of its numbers are lengths and examples. A skill can't change how many slides Vizzy writes, how long their words are or what a font can draw.
 - One switch, `CAROUSELS_ENABLED`. A copy can open it for some brands first.
 
 **Why not a web page and a browser that takes a picture of it.** That is how the ones outside YouGrow were made, and it needs a service of its own with a browser in it, slow to start and heavy on memory. Drawing takes a fraction of a second a slide in the app that is already there. The ones made that way were the test: all eight slides of the first carousel come out the same to the eye from a brand's settings alone.
 
 **Why not have an image model make them.** It redraws a screen instead of showing it, so the words on it change. Somebody deciding whether to try a product should see the product.
 
-**Consequences.** A new kind of slide needs a layout here, not a template a brand uploads. Emoji aren't drawn yet, and neither are Arabic, Hebrew, Hindi or Thai: such a slide leaves them out and says so. Pictures count toward the server's memory, so slides are drawn one at a time, a brand can only ask for so many at once, and the size of a picture is held to a limit. Vizzy reads a carousel's words with the rest of a post's plan and can't change one yet. LinkedIn can't be sent one yet either: until it can, somebody downloads the PDF and posts it, and the card says so.
+**Consequences.** A new kind of slide needs a layout here, not a template a brand uploads. Emoji aren't drawn yet, and neither are Arabic, Hebrew, Hindi or Thai: such a slide leaves them out and says so. Pictures count toward the server's memory, so slides are drawn one at a time, a brand can only ask for so many at once, and the size of a picture is held to a limit. LinkedIn can't be sent one yet either: until it can, somebody downloads the PDF and posts it, and the card says so.
 
 ---
 
@@ -249,7 +250,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **Why not give the writers a tool to load a skill, as Vizzy has.** Each writer would become a loop of several calls, slower and harder to hold to a deadline, to choose from a list that is nearly always short.
 
-**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Articles, posts, newsletters, emails, journeys and first intros follow skills; pages, decks, investor updates and follow-ups don't yet. A one off email's draft lives only on the screen, so only its use is kept and it can't be compared with what was sent. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
+**Consequences.** A draft in a brand with a ticked skill takes one more small call, beside the knowledge search rather than after it. Articles, posts and their carousels, newsletters, emails, journeys and first intros follow skills; pages, decks, investor updates and follow-ups don't yet. A one off email's draft lives only on the screen, so only its use is kept and it can't be compared with what was sent. The next pick doesn't learn from "Not for this" or from edits, and its line in the learning registry says so.
 
 ---
 

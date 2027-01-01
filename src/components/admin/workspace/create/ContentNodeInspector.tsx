@@ -38,6 +38,7 @@ import { EMPTY_DRAFT, chartFromDraft, draftFromChart, type ChartDraft } from "@/
 import type { Chart, Figure, FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import { EditModeSwitch } from "@/components/admin/editor/EditModeSwitch";
 import { CarouselCard } from "@/components/admin/carousel/CarouselCard";
+import { EDITOR_WORDS } from "@/lib/carousel/words";
 import { BlogHubBrief, BlogHubReview } from "./blog/BlogHubPanel";
 import type { BlogHubControls } from "./blog/types";
 import type { TemplateOption } from "./types";
@@ -463,7 +464,18 @@ export function ContentNodeInspector({
         />
       ) : null}
 
-      {onOpenCarousel ? <CarouselCard node={node} onOpen={onOpenCarousel} disabled={busy} /> : null}
+      {onOpenCarousel ? (
+        <CarouselCard node={node} onOpen={onOpenCarousel} disabled={busy}>
+          {skillsOn ? (
+            <DraftSkills
+              skills={node.carouselSkills}
+              piece={{ workspaceId, planId, nodeId: node.id, part: "carousel" }}
+              said={{ noted: EDITOR_WORDS.cardWithout, unread: EDITOR_WORDS.cardUnread }}
+              onNoted={(carouselSkills) => onUpdate({ carouselSkills })}
+            />
+          ) : null}
+        </CarouselCard>
+      ) : null}
 
       {warnings.length ? (
         <div className="mb-4 space-y-1 rounded-md border border-amber-200 bg-amber-50/60 p-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">

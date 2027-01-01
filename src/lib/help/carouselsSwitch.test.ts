@@ -39,8 +39,17 @@ describe("the carousel help switch", () => {
     for (const line of page.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
   });
 
-  it("adds to Write and schedule and Your brand only while it is on, and the drawer is told", () => {
-    for (const [slug, words] of [["write-and-schedule", ["/help/make-a-carousel", "one post with nothing round it"]], ["your-brand", ["Keep your screenshots ready", SCREENSHOT_WORDS.madeUp, "Only people in your brand can open a screenshot you add now."]]] as const) {
+  it("says its words follow the brand's skills only while writers do", () => {
+    const [on, off] = [true, false].map((skillsWriters) => text("make-a-carousel", { skillsWriters }));
+    for (const words of ["ticked for Posts", EDITOR_WORDS.cardUnread]) expect([on!.includes(words), off!.includes(words)], words).toEqual([true, false]);
+    for (const line of on!.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    expect(off).toContain("Brand › Guidelines");
+  });
+
+  it("adds to Write and schedule, Your brand and Skills only while it is on, and the drawer is told", () => {
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "true");
+    vi.stubEnv("BRAND_SKILLS_ENABLED", "true");
+    for (const [slug, words] of [["write-and-schedule", ["/help/make-a-carousel", "one post with nothing round it"]], ["your-brand", ["Keep your screenshots ready", SCREENSHOT_WORDS.madeUp, "Only people in your brand can open a screenshot you add now.", "your brand voice wins where they disagree"]], ["skills", ["the carousel on a LinkedIn post", "A carousel has a line of its own"]]] as const) {
       const [on, off] = [text(slug, { carousels: true }), text(slug, { carousels: false })];
       for (const said of words) expect([on.includes(said), off.includes(said)], said).toEqual([true, false]);
       for (const line of on.split("\n").filter((l) => !off.includes(l))) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);

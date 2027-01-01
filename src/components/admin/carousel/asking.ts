@@ -39,7 +39,7 @@ export function useAsking(url: string, words: () => CarouselWords, change: (make
     setAsked({ slide, working: true });
     const sent = words();
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ carousel: sent, slide, what, ask: text }) }).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as { slide?: CarouselSlide; covers?: Cover[]; guessed?: true; unseen?: true; off?: string[]; same?: true; error?: string } | null;
+    const out = (await res?.json().catch(() => null)) as { slide?: CarouselSlide; covers?: Cover[]; guessed?: true; unseen?: true; off?: string[]; skills?: { names: string[]; unread: boolean }; same?: true; error?: string } | null;
     busy.current = false;
     if (!here.current) return false;
     const fresh = res?.ok ? out?.slide : undefined;

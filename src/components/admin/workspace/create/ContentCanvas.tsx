@@ -358,7 +358,7 @@ export function ContentCanvas({
               ...cur,
               distributionStatus: fresh.distributionStatus ?? null,
               scheduledAt: fresh.scheduledAt ?? null,
-              ...(newSlides ? { carousel: fresh.carousel, ...(cur.status === "approved" ? { status: fresh.status } : {}) } : {}),
+              ...(newSlides ? { carousel: fresh.carousel, carouselSkills: fresh.carouselSkills, ...(cur.status === "approved" ? { status: fresh.status } : {}) } : {}),
             },
           },
         };
@@ -1288,7 +1288,7 @@ export function ContentCanvas({
     slidesChangedRef.current = data?.slidesChanged ?? [];
     for (const id of slidesChangedRef.current) {
       const node = data?.plan?.graph.nodes.find((n) => n.id === id);
-      if (node) updateCn(id, { carousel: node.carousel, status: node.status });
+      if (node) updateCn(id, { carousel: node.carousel, carouselSkills: node.carouselSkills, status: node.status });
     }
     for (const id of data?.kept ?? []) {
       const node = data?.plan?.graph.nodes.find((n) => n.id === id);

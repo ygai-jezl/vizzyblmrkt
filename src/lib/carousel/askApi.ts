@@ -41,9 +41,9 @@ export async function askFromRequest(req: Request, params: PostParams): Promise<
   return drawn(async () => {
     const made = await askForSlide(ctx, { workspace, plan, node }, { words: carousel, ...asked });
     if (!made.ok) return refuse(made.error, STATUS[made.error]);
-    const { slide, covers, guessed, unseen, off } = made;
+    const { slide, covers, guessed, unseen, off, skills } = made;
     if (sameWords(withCovers(changeSlide(carousel, asked.slide, () => slide), covers), carousel)) return answer({ same: true });
     if (!guessed) await countAction(ctx, "carousel_change").catch(() => undefined);
-    return answer({ slide, covers, guessed, unseen, off });
+    return answer({ slide, covers, guessed, unseen, off, skills });
   });
 }

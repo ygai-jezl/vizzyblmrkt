@@ -30,7 +30,7 @@ import {
 import { sanitizeEbookHtmlCapped, reconcileChapterImages } from "@/lib/content/create/ebookHtml";
 import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
-import { withNotForPiece, type PieceSkills } from "@/lib/types/brandSkill";
+import { CarouselSkillsSchema, withNotForPiece, type CarouselSkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 
 /**
@@ -542,6 +542,7 @@ export async function updateContentPlan(
                   ...(n.skills ? { skills: n.skills } : {}),
                   ...(n.carousel ? { carousel: n.carousel } : {}),
                   ...(n.carouselFiles ? { carouselFiles: n.carouselFiles } : {}),
+                  ...(n.carouselSkills ? { carouselSkills: n.carouselSkills } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -570,6 +571,7 @@ export async function updateContentPlan(
             skills?: PieceSkills;
             carousel?: Carousel;
             carouselFiles?: CarouselFiles;
+            carouselSkills?: CarouselSkills;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -593,7 +595,7 @@ export async function updateContentPlan(
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
         // A post somebody else took off the canvas comes back with its slides. Their files went with it.
-        if (!keep) return withoutCarouselFiles(withoutSkills(withoutStamps(withoutAiDraft(n))));
+        if (!keep) return withoutCarouselRecord(withoutSkills(withoutStamps(withoutAiDraft(n))));
         const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, channel, body, made, imageMade, ...distribution } = keep;
         const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}), ...(approvesOtherSlides(n, { status, channel, carousel: keep.carousel }) ? { status: status === "approved" ? ("generated" as const) : status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
@@ -655,20 +657,20 @@ function withoutSkills<N extends { skills?: unknown }>(node: N): N {
   return rest as N;
 }
 
-/** The node without its `carousel` and the files made of it (written only by saveCarousel and keepCarouselFiles, never by a create, nor by a Save of a post that is stored). */
-function withoutCarousel<N extends { carousel?: unknown; carouselFiles?: unknown }>(node: N): N {
-  if (!("carousel" in node) && !("carouselFiles" in node)) return node;
-  const { carousel: _drop, carouselFiles: _files, ...rest } = node;
+/** The node without its `carousel`, and without what is kept of it (written only by saveCarousel, keepCarouselFiles and setNotForPiece, never by a create, nor by a Save of a post that is stored). */
+function withoutCarousel<N extends { carousel?: unknown; carouselFiles?: unknown; carouselSkills?: unknown }>(node: N): N {
+  if (!("carousel" in node)) return withoutCarouselRecord(node);
+  const { carousel: _drop, ...rest } = withoutCarouselRecord(node);
   void _drop;
-  void _files;
   return rest as N;
 }
 
-/** The node with its slides, and without the files made of them. */
-function withoutCarouselFiles<N extends { carouselFiles?: unknown }>(node: N): N {
-  if (!("carouselFiles" in node)) return node;
-  const { carouselFiles: _drop, ...rest } = node;
-  void _drop;
+/** The node with its slides, and without the server's record of them: the files made of them and the skills they were written with. */
+function withoutCarouselRecord<N extends { carouselFiles?: unknown; carouselSkills?: unknown }>(node: N): N {
+  if (!("carouselFiles" in node) && !("carouselSkills" in node)) return node;
+  const { carouselFiles: _files, carouselSkills: _skills, ...rest } = node;
+  void _files;
+  void _skills;
   return rest as N;
 }
 
@@ -921,10 +923,11 @@ export async function updateBlogHero(
 
 /**
  * Someone says a skill isn't for this piece (BRAND_SKILLS_WRITERS_ENABLED): it stays off the piece
- * whatever its brief becomes. In a transaction, like every node write, and it touches nothing else.
- * False when the plan or the piece is gone or isn't the caller's.
+ * whatever its brief becomes. Said of its `carousel`, it stays off the slides only. In a transaction,
+ * like every node write, and it touches nothing else. False when the plan or the piece is gone or
+ * isn't the caller's.
  */
-export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: string; planId: string; nodeId: string }, skillId: string, db?: FirestoreLike): Promise<boolean> {
+export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: string; planId: string; nodeId: string; part?: "carousel" }, skillId: string, db?: FirestoreLike): Promise<boolean> {
   const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
   const ref = database.collection(`workspaces/${piece.workspaceId}/${CONTENT_PLANS}`).doc(piece.planId);
   return database.runTransaction(async (tx) => {
@@ -933,7 +936,7 @@ export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: s
     if (!parsed?.success || parsed.data.tenantId !== ctx.tenantId || parsed.data.workspaceId !== piece.workspaceId) return false;
     const nodes = parsed.data.graph.nodes;
     if (!nodes.some((n) => n.id === piece.nodeId)) return false;
-    tx.update(ref, { "graph.nodes": nodes.map((n) => (n.id === piece.nodeId ? { ...n, skills: withNotForPiece(n.skills, skillId) } : n)), updatedAt: new Date().toISOString() });
+    tx.update(ref, { "graph.nodes": nodes.map((n) => (n.id !== piece.nodeId ? n : piece.part ? { ...n, carouselSkills: { ...CarouselSkillsSchema.parse(n.carouselSkills ?? {}), ...withNotForPiece(n.carouselSkills, skillId) } } : { ...n, skills: withNotForPiece(n.skills, skillId) })), updatedAt: new Date().toISOString() });
     return true;
   });
 }
@@ -953,7 +956,8 @@ export type CarouselSaved =
  * is written, and theirs comes back. In a transaction, like every node write. The post was approved
  * with the carousel as it was, so a change takes the approval back, as changed words do, and its
  * files go: they show it as it was. `unless` leaves a post alone by how it's stored at that moment, so
- * what Vizzy is still making can't take back an approval somebody just gave.
+ * what Vizzy is still making can't take back an approval somebody just gave. `skills` are the ones a
+ * whole new carousel was written with: any other save leaves the record of them as it is.
  */
 export async function saveCarousel(
   ctx: TenantContext,
@@ -961,7 +965,7 @@ export async function saveCarousel(
   words: CarouselWords,
   base: number,
   db?: FirestoreLike,
-  unless?: (stored: ContentNode) => boolean,
+  { unless, skills }: { unless?: (stored: ContentNode) => boolean; skills?: CarouselSkills | null } = {},
 ): Promise<CarouselSaved> {
   const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
   const ref = database.collection(`workspaces/${post.workspaceId}/${CONTENT_PLANS}`).doc(post.planId);
@@ -980,7 +984,11 @@ export async function saveCarousel(
     if ((stored?.version ?? 0) !== base) return { ok: false, error: "changed", carousel: stored };
     if (unless?.(node)) return { ok: false, error: "locked" };
     const old = node.carouselFiles ?? undefined;
-    const nodes = plan.graph.nodes.map((n) => (n === node ? { ...withoutCarousel(n), carousel, status: n.status === "approved" ? ("generated" as const) : n.status } : n));
+    // What someone said isn't for it stays said. Without slides, nothing speaks for how they were written.
+    const not = node.carouselSkills?.not ?? [];
+    const written = !carousel.slides.length ? null : skills === undefined ? node.carouselSkills : skills;
+    const carouselSkills = written || not.length ? CarouselSkillsSchema.parse({ ...written, not }) : null;
+    const nodes = plan.graph.nodes.map((n) => (n === node ? { ...withoutCarousel(n), carousel, ...(carouselSkills ? { carouselSkills } : {}), status: n.status === "approved" ? ("generated" as const) : n.status } : n));
     const updatedAt = new Date().toISOString();
     const next = { ...plan, graph: { ...plan.graph, nodes }, updatedAt };
     if (Buffer.byteLength(JSON.stringify(next), "utf8") > PLAN_BYTES) return { ok: false, error: "too_big" };

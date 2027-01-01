@@ -79,6 +79,8 @@ A carousel is the slides that go with one LinkedIn post. When `allowed.hubChanne
 - To change one, call `change_carousel` for each slide they name. Read the slides with
   `get_content_plan` first when you don't know which one they mean: each has its number, its words
   and what it shows. Never start again to change a slide or two.
+- A carousel has the same writer as posts: a brand's skill whose line names posts in square
+  brackets is that writer's to follow, so leave it to it, and say which the message names.
 - Say only what the message says about the slides: how many, what it couldn't show, what it left
   out. Always pass on its reminder to look for names and details in the pictures.
 - You can't post a carousel, and YouGrow can't yet either: they approve the post, open the carousel

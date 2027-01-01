@@ -190,9 +190,9 @@ describe("saving a carousel", () => {
   it("leaves the post alone when the caller's own reason holds for it as it's stored, not as it was read", async () => {
     seed(node);
     const unless = ({ status }: ContentNode) => status === "approved";
-    expect(await saveCarousel(A, post, words("One"), 0, db, unless)).toMatchObject({ ok: true, carousel: { version: 1 } });
+    expect(await saveCarousel(A, post, words("One"), 0, db, { unless })).toMatchObject({ ok: true, carousel: { version: 1 } });
     db.onBeforeCommit = async () => void (await db.collection(PATH).doc("plan_1").update({ "graph.nodes": [{ ...nodes()[0]!, status: "approved" }] }));
-    expect(await saveCarousel(A, post, words("Two"), 1, db, unless)).toEqual({ ok: false, error: "locked" });
+    expect(await saveCarousel(A, post, words("Two"), 1, db, { unless })).toEqual({ ok: false, error: "locked" });
     expect(nodes()[0]).toMatchObject({ status: "approved", carousel: { version: 1 } });
   });
 

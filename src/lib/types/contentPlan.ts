@@ -3,7 +3,7 @@ import { EmailLayoutSchema, MAX_EMAIL_BLOCKS } from "@/lib/types/emailLayout";
 import { ChartSchema, FormatInputsSchema, ImageFormatIdSchema } from "@/lib/types/imageStyle";
 import { MadeSchema } from "@/lib/types/loopStamp";
 import type { ArticleFormat } from "@/lib/types/competitor";
-import { BRAND_SKILL_LIMITS, PieceSkillsSchema } from "@/lib/types/brandSkill";
+import { BRAND_SKILL_LIMITS, CarouselSkillsSchema, PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { CarouselFilesSchema, CarouselSchema } from "@/lib/carousel/types";
 
 /**
@@ -1100,6 +1100,9 @@ export const ContentNodeSchema = z.object({
   /** A LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). Server-owned: written only by
    *  saveCarousel; a canvas Save keeps the stored one. Ask carouselOf whether the post has one. */
   carousel: CarouselSchema.nullable().optional().catch(undefined),
+  /** The brand's skills that carousel was written with, and the ones someone said aren't for it
+   *  (BRAND_SKILLS_WRITERS_ENABLED). Server-owned: written only by saveCarousel and setNotForPiece. */
+  carouselSkills: CarouselSkillsSchema.nullable().optional().catch(undefined),
   /** The files made of that carousel, private to the workspace. Server-owned too: written by
    *  keepCarouselFiles, and gone with the next change of a slide. */
   carouselFiles: CarouselFilesSchema.optional().catch(undefined),

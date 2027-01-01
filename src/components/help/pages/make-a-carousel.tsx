@@ -1,5 +1,6 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { KINDS } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L } from "@/lib/carousel/types";
 import { ASK_WORDS, CAPTURE_WORDS, CHECK_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS, KIND_WORDS, OWN_POST_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
@@ -9,11 +10,12 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
  * /help/make-a-carousel (CAROUSELS_ENABLED, Work task 90): a LinkedIn post of its own, its slides,
- * the pictures on them and what may show of those, the checks, and taking the files to LinkedIn.
+ * the pictures on them and what may show of those, the checks, and taking the files to LinkedIn. With
+ * BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`), that its words follow the brand's skills.
  * Every label is quoted from src/lib/carousel/words.ts, as the screens show them. Client safe: the
  * How to drawer loads it.
  */
-export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function MakeACarouselHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Make a carousel</H1>
@@ -84,6 +86,17 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         <li>
           When no part of a screenshot shows what a slide says, Vizzy leaves the picture out and tells you which slide. It doesn&apos;t pick a part
           that is mostly people&apos;s names or details. If those are made up, tick <strong>{SCREENSHOT_WORDS.madeUp}</strong> on the screenshot, and ask again.
+        </li>
+        <li>
+          The words follow your <Open href="/help/your-brand#voice">brand voice</Open>, then the tone, do&apos;s and don&apos;ts in{" "}
+          <Open href="/admin/brand-kit/guidelines">Brand › Guidelines</Open>. Your colours, fonts and logo come from Brand too.
+          {skillsWriters ? (
+            <>
+              {" "}
+              A <Open href="/help/skills#writers">skill</Open> that is on, ticked for Posts and right for this carousel is followed as well. Vizzy
+              names it in the chat, and so does the post, under <strong>{W.card}</strong>.
+            </>
+          ) : null}
         </li>
         <li>Vizzy can&apos;t see everything a person can. Look at each slide for a name, an email or a private number before you use it.</li>
       </UL>
@@ -212,6 +225,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
           [W.changed, "Pick one. Undo brings the other back if you picked theirs."],
           [ASK_WORDS.failed, "The slide is as it was, and nothing was counted. Say what you want in a few plain words, or change it by hand."],
           [ASK_WORDS.guessed, "Drag the blue box to the part you want, or ask again and name it: show the total."],
+          ...(skillsWriters ? ([[W.cardUnread, "The check took too long or didn't work. The slides are complete, just not written with a skill."]] as Array<[string, string]>) : []),
           [W.tooBig, "Make this carousel in a new workflow, or take a slide away."],
           [CAPTURE_WORDS.blocked, "On a Mac, open System Settings, Privacy & Security, Screen Recording, and allow your browser."],
           [OWN_POST_WORDS.notIncluded, "Ask whoever runs your copy of YouGrow. Carousels can be open to some brands before others."],

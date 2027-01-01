@@ -34,6 +34,16 @@ export function aboutNode(plan: Pick<ContentPlan, "name" | "scope" | "strategy" 
   ]);
 }
 
+/** The carousel on a LinkedIn post (CAROUSELS_ENABLED): what was asked for, and the post it goes with, by its brief. A post somebody wrote themselves has none, so there its words say what it is about. */
+export const aboutCarousel = (plan: Pick<ContentPlan, "name" | "scope" | "strategy">, node: Pick<ContentNode, "brief" | "body">, ask: string): string =>
+  inWords("A LinkedIn carousel: the slides that go with a social post on LinkedIn.", [
+    ["For", plan.name],
+    ["Aim", plan.strategy.objective.replace(/_/g, " ")],
+    ["Asked for", ask, 1_500],
+    ["The post", node.brief?.trim() || node.body, 2_000],
+    ["Angle", plan.scope.spark, 3_000],
+  ]);
+
 type Said = readonly [what: string, words: string | null | undefined, most?: number];
 /** Each part has its own limit, the brief and the angle in full, so a long one never pushes another out of what the pick reads. */
 const inWords = (is: string, said: readonly Said[]): string => [is, ...said.flatMap(([what, words, most = 300]) => (words?.trim() ? [`${what}: ${words.trim().slice(0, most)}`] : []))].join("\n");

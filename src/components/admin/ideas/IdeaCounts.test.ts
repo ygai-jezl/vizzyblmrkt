@@ -53,6 +53,8 @@ it("adds a count once every box is filled, and shows who typed it", async () => 
     await type("How many?", bad);
     expect(save(), bad).toBe(true);
   }
+  await type("How many?", "1,200");
+  expect(save()).toBe(false);
   await type("How many?", "14");
   await type("Which day?", MARKET.on);
   answer = () => Response.json({ ok: true, counts: [MARKET] });
@@ -66,12 +68,13 @@ it("keeps what was typed when it doesn't save, and says why", async () => {
   await show();
   await press(/Add a count/);
   await type("Where or what was it?", "Fair");
-  await type("How many?", "3");
+  await type("How many?", "1,200");
   await type("Of what?", "boxes");
   answer = () => Response.json({ error: "counts_full" }, { status: 400 });
   await press(/Save it/);
   expect(text()).toContain("An idea keeps up to 50 counts. Remove one to add another.");
-  expect([...host.querySelectorAll("input")].map((i) => i.value).slice(0, 3)).toEqual(["Fair", "3", "boxes"]);
+  expect([...host.querySelectorAll("input")].map((i) => i.value).slice(0, 3)).toEqual(["Fair", "1,200", "boxes"]);
+  expect(sent[0]!.body).toMatchObject({ what: "Fair", n: 1200, of: "boxes" });
 });
 
 it("removes one, and gives a teammate's new count no wrong name", async () => {

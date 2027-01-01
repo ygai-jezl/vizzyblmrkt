@@ -167,7 +167,7 @@ function OwnSteps({ column: { own, funnel } }: { column: ComparedIdea }) {
   const rows: Array<{ key: string; label: string; n: number | null; line: string | null }> = [
     ...(invites ? [{ key: "invited", label: P.invited, n: funnel.invited, line: shareOf(funnel.invited, funnel.waitlisted, P.waitlisted) }] : []),
     ...(progress
-      ? progress.steps.map((s) => ({ key: s.id, label: s.label, n: shownPeople(s), line: whyLine(s) ?? listLine(s) ?? stepShare(s, progress) }))
+      ? progress.steps.map((s) => ({ key: s.id, label: s.label, n: shownPeople(s), line: whyLine(s) ?? ([stepShare(s, progress), listLine(s)].filter(Boolean).join(". ") || null) }))
       : [
           { key: "signedUp", label: "Signed up", n: funnel.signedUp, line: shareOf(funnel.signedUp, funnel.invited, P.invited) },
           { key: "activated", label: "Activated", n: funnel.activated, line: shareOf(funnel.activated, funnel.signedUp, "Signed up") },

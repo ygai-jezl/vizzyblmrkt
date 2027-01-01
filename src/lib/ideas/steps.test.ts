@@ -3,7 +3,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Campaign } from "@/lib/types/campaign";
 import { loadIdeaProgress, type IdeaProgress } from "./steps";
-import { connectedLaterLine, earlierTimesLine, STOPPED_LINE } from "./signalWords";
+import { earlierTimesLine, firstToldLine, STOPPED_LINE } from "./signalWords";
 import { stepShare } from "./stepShare";
 import { AFTER, BEFORE, BISCUITS, buys, joins, MADE, ORDERED, seedIdea, seedShop, SHOP, THIMBLE } from "./testing/thimble";
 import { ideaDay } from "./words";
@@ -55,6 +55,12 @@ describe("how far people have got", () => {
     buys(db, "ash", 1);
     buys(db, "ash-phone", 1, { emailNormalized: "ash@example.com" });
     expect(numbers(await load())).toEqual([["Ordered", 1, 1, null], ["Ordered again", 1, 1, null]]);
+    db.seed("signups", "sig_dog-biscuits_ash", { tenantId: "ten_gone" });
+    buys(db, "counter-0", 1, { emailNormalized: null });
+    // With nobody on the list, nobody is from it.
+    expect(numbers(await load())[0]).toEqual(["Ordered", 2, 0, null]);
+    joins(db, "ash", { email: "Ash@Example.com " });
+    db.seed("product_users", "pu_counter-0", { tenantId: "ten_gone" });
     // No address at all: each account is its own person, and either may be somebody on the list.
     buys(db, "counter-1", 1, { emailNormalized: null });
     buys(db, "counter-2", 1, { emailNormalized: null });
@@ -98,12 +104,23 @@ describe("how far people have got", () => {
     expect(p.notes).toEqual([earlierTimesLine("Ordered again")]);
   });
 
-  it("says what may be missing: a shop connected after the idea, and a time the brand was stopped", async () => {
+  it("says what may be missing: an action first sent after the idea was made, and a time the brand was stopped", async () => {
+    const TOLD = "2027-02-10T09:00:00.000Z";
+    const told = (firstAt: string) => db.seed("connection_diagnostics", SHOP, { tenantId: THIMBLE.tenantId, connectionId: SHOP, observedEvents: { "biscuits.ordered": { firstAt, lastAt: AFTER, count: 1 } } });
     buys(db, "ash", 1);
+    told(BEFORE);
     expect((await load()).notes).toEqual([]);
-    seedShop(db, { createdAt: "2027-02-10T09:00:00.000Z" });
+    told(TOLD);
+    expect((await load()).notes).toEqual([firstToldLine({ name: "Biscuits ordered", source: "Thimble shop" }, ideaDay(TOLD))]);
+    // It has told us of an older order since, so it is sending those too.
+    buys(db, "old", 1, { milestones: { "biscuits.ordered": { firstAt: BEFORE, lastAt: BEFORE, count: 1 } } });
+    expect((await load()).notes).toEqual([]);
+    db.seed("product_users", "pu_old", { tenantId: "ten_gone" });
+    // A shop connected later can't have told us before that.
+    told(BEFORE);
+    seedShop(db, { createdAt: TOLD });
     db.seed("tenants", THIMBLE.tenantId, { ...TENANT, stops: [{ from: BEFORE, to: "2027-01-20T12:00:00.000Z" }] });
-    expect((await load()).notes).toEqual([connectedLaterLine("Thimble shop", ideaDay("2027-02-10T09:00:00.000Z"))]);
+    expect((await load()).notes).toEqual([firstToldLine({ name: "Biscuits ordered", source: "Thimble shop" }, ideaDay(TOLD))]);
     seedShop(db);
     db.seed("tenants", THIMBLE.tenantId, { ...TENANT, stops: [{ from: BEFORE, to: AFTER }] });
     expect((await load()).notes).toEqual([STOPPED_LINE]);

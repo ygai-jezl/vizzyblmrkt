@@ -97,6 +97,32 @@ describe("a question about price", () => {
   });
 });
 
+describe("choices changed after their words were approved", () => {
+  const asks = (answer_value: string[] | null, question_value = "Which treats?") => ({ question_value, optional: false, answer_value });
+  const launch = (...questions: object[]) => ({ ...CAMPAIGN, questions }) as unknown as Campaign;
+  const FR = { "Which treats?": "Quels goûts ?", "Peanut butter": "Cacahuète", Carrot: "Carotte", Beetroot: "Betterave" } as Record<string, string>;
+  const toFrench = async (input: LaunchTranslateInput) => ({ ok: true as const, fields: { ...input.words, questions: input.words.questions.map((q) => ({ question: FR[q.question] ?? `${q.question} FR`, answers: q.answers?.map((a) => FR[a] ?? `${a} FR`) ?? null })) } });
+  const shown = async (db: FakeFirestore, c: Campaign) => (await approvedLaunchWords(A, c, null, "fr", fdb(db)))?.questions;
+
+  it("keep each choice as itself, and read a new one as the founder wrote it", async () => {
+    on();
+    const before = launch(asks(["Peanut butter", "Carrot", "Beetroot"]), asks(null, "Your dog's name?"));
+    const db = world();
+    db.seed("campaigns", "camp1", { ...(before as object), id: undefined });
+    await queueLaunchTranslations(A, { campaign: before, nowMs: NOW }, fdb(db));
+    await runTranslations({ deadlineMs: NOW + 95_000 }, { db: fdb(db), now: () => NOW, translateLaunch: toFrench as never, log: () => {} });
+    const fr = ((await launchTranslationsView(A, "camp1", fdb(db))).body as LaunchTranslationsView).versions[0]!;
+    await launchTranslationsAction(A, "camp1", { action: "approve", id: fr.id, rev: fr.rev }, fdb(db));
+    expect(await shown(db, before)).toEqual([{ question: "Quels goûts ?", answers: ["Cacahuète", "Carotte", "Betterave"] }, { question: "Your dog's name? FR", answers: null }]);
+    // Carrot is off and Liver is on. By its place, "Carotte" would have kept Beetroot.
+    const after = launch(asks(["Peanut butter", "Beetroot", "Liver"]));
+    await queueLaunchTranslations(A, { campaign: after, nowMs: NOW }, fdb(db));
+    expect(await shown(db, after)).toEqual([{ question: "Quels goûts ?", answers: ["Cacahuète", "Betterave", "Liver"] }]);
+    // The first question is off, so the second is no longer asked in its words.
+    expect(await shown(db, launch(asks(null, "Your dog's name?")))).toEqual([{ question: "Your dog's name? FR", answers: null }]);
+  });
+});
+
 describe("a launch page's words", () => {
   it("are queued on save, made by the lane, approved, and then shown", async () => {
     on();

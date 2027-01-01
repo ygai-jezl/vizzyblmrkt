@@ -118,7 +118,7 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
     expect(page).toContain("Side by side, each on its own steps, its own yes and what it costs.");
     expect(row("Waitlisted")).toEqual(["4", "2"]);
     expect(row("Verified")).toEqual(["4 100% of waitlisted", "1 50% of waitlisted"]);
-    expect(row("Then")).toEqual(["1 Ordered 25% of waitlisted 1 Ordered again 100% of ordered", "1 Booked 50% of waitlisted Not counted Came back Nobody has picked what this counts yet."]);
+    expect(row("Then")).toEqual(["1 Ordered 25% of waitlisted. 1 more found you another way. 1 Ordered again 100% of ordered", "1 Booked 50% of waitlisted Not counted Came back Nobody has picked what this counts yet."]);
     expect(row("A yes is")).toEqual(["2 of 30 30 people order a box", "1 of 10 10 people book"]);
     expect(row("What it costs")).toEqual(["£12 a box", "£38 a visit"]);
     for (const gone of ["Invited", "Signed up", "Activated"]) expect(row(gone), gone).toBeUndefined();
@@ -128,12 +128,12 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
 
   it("says what each Overview says of its count", async () => {
     seedIdea(db, "treats", { waitlistName: "Organic dog treats" });
-    seedShop(db, { createdAt: AFTER });
+    db.seed("connection_diagnostics", SHOP, { tenantId: THIMBLE.tenantId, connectionId: SHOP, observedEvents: { "biscuits.ordered": { firstAt: AFTER, lastAt: AFTER, count: 1 } } });
     const { row } = await table("dog-biscuits", "treats");
     const [biscuits, treats] = row("Then")!;
     expect(biscuits).toContain("Organic dog treats counts Biscuits ordered too.");
     expect(treats).toContain("Vegan dog biscuits counts Biscuits ordered too.");
-    for (const column of [biscuits, treats]) expect(column).toContain("Thimble shop was connected on");
+    for (const column of [biscuits, treats]) expect(column).toContain("Thimble shop first told us about “Biscuits ordered” on");
   });
 
   it("puts an app beside a shop, and one that hasn't said what it counts", async () => {
@@ -150,7 +150,7 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
     const { row } = await table("walk-planner", "dog-biscuits", "older-app", "dog-shirts");
     expect(row("Then")).toEqual([
       "4 Invited 100% of waitlisted 2 Signed up 50% of invited 0 Activated 0% of signed up",
-      "1 Ordered 25% of waitlisted 1 Ordered again 100% of ordered",
+      "1 Ordered 25% of waitlisted. 1 more found you another way. 1 Ordered again 100% of ordered",
       "2 Invited 1 Signed up 50% of invited 0 Activated 0% of signed up",
       "No steps yet.",
     ]);

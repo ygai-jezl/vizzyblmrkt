@@ -93,6 +93,15 @@ describe("how a question is answered (IDEA_SIGNALS_ENABLED)", () => {
     expect(toUiQuestion(null, "1", "€35 a person").currency).toBe("EUR");
     expect(toUiQuestion(null, "1", "£12 a box").currency).toBe("GBP");
     expect(toUiQuestion(null, "1", null).currency).toBe("GBP");
+    // Also one that was asked another way and is turned into a price.
+    expect(toUiQuestion({ question_value: "What would you pay?", optional: true, answer_value: null }, "1", "€35 a person").currency).toBe("EUR");
+  });
+
+  it("sends a choice typed twice once, where several can be picked", () => {
+    expect(sends(row({ how: "several", optionsText: "Chews\nBiscuits\n Chews " }))[0]!.answer_value).toEqual(["Chews", "Biscuits"]);
+    expect(questionErrors([row({ how: "several", optionsText: "Chews\n Chews " })])).toEqual(["“What would you pay?”: Add at least two choices, one per line."]);
+    // One the founder already has, which has always saved as typed.
+    expect(sends(row({ how: "one", optionsText: "Chews\nChews" }))[0]!.answer_value).toEqual(["Chews", "Chews"]);
   });
 
   it("says what stops a save, naming the question, and nothing where all is well", () => {

@@ -27,6 +27,9 @@ function today(now = new Date()): string {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
+/** "1,200" and "1200" alike, or null for anything else. */
+const wholeNumber = (text: string) => (/^(?:\d{1,7}|\d{1,3}(?:[, ]\d{3})+)$/.test(text.trim()) ? Number(text.replace(/\D/g, "")) : null);
+
 const blank = () => ({ what: "", n: "", of: "", on: today() });
 
 export function IdeaCounts({ campaignId, counts: initial, canEdit, viewerId, names }: IdeaCountsProps) {
@@ -50,13 +53,13 @@ export function IdeaCounts({ campaignId, counts: initial, canEdit, viewerId, nam
 
   async function add(e: FormEvent) {
     e.preventDefault();
-    if (form && ready && !busy && (await send("POST", { ...form, n: Number(form.n) }))) setForm(null);
+    if (form && ready && !busy && (await send("POST", { ...form, n: wholeNumber(form.n) }))) setForm(null);
   }
 
   if (!canEdit && !counts.length) return null;
   // One a teammate typed while this page was open has no name here yet, so it says only when.
   const named = (c: IdeaCount) => (c.by === viewerId || initial.some((i) => i.id === c.id) ? c : { ...c, by: null });
-  const ready = !!form && !!form.what.trim() && !!form.of.trim() && !!form.on && /^\d{1,7}$/.test(form.n) && Number(form.n) <= COUNT_LIMITS.n;
+  const ready = !!form && !!form.what.trim() && !!form.of.trim() && !!form.on && wholeNumber(form.n) !== null && wholeNumber(form.n)! <= COUNT_LIMITS.n;
   const box = (key: "what" | "n" | "of" | "on", label: string, rest: { type?: string; placeholder?: string; maxLength?: number; inputMode?: "numeric"; max?: string }) => (
     <label className="block min-w-0 space-y-1">
       <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{label}</span>

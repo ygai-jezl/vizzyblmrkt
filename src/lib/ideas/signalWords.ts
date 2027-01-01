@@ -129,14 +129,19 @@ export function yesSoFar(y: { wanted: number; people: number; fromList: number |
   return `${got}: ${num(y.fromList)} from your waitlist and ${num(others)} who found you another way.${reached}`;
 }
 
+/** Beside a step, where the number is the people from the waitlist: who it leaves out. */
+export function othersLine(n: number): string {
+  return `${num(n)} more found you another way.`;
+}
+
 /** Under the steps. */
 export function countedFromLine(day: string): string {
   return `Counted from ${day}, when you made this idea.`;
 }
 
-/** What a count may be missing: a shop connected after the idea was made, */
-export function connectedLaterLine(source: string, day: string): string {
-  return `${source} was connected on ${day}. Anything before that counts only if it has told us since.`;
+/** What a count may be missing: an action the shop only began to send after the idea was made, */
+export function firstToldLine(a: { name: string; source: string }, day: string): string {
+  return `${a.source} first told us about “${a.name}” on ${day}. Any from before that count only if it has told us since.`;
 }
 
 /** times before the idea that a step asking for twice or more counts, as we keep how often and not each time, */

@@ -1799,7 +1799,7 @@ export const MEANINGS = {
   },
   ideaVerified: {
     name: "Verified",
-    definition: "People on this idea's waitlist who confirmed their email address.",
+    definition: "People on this idea's waitlist who confirmed their email address, or joined when the idea didn't ask them to.",
     grain: "one sign-up to one idea",
     unit: "count",
     source: "the idea's waitlist",

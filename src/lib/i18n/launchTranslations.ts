@@ -169,9 +169,23 @@ export async function approvedLaunchWords(ctx: TenantContext, campaign: Campaign
   if (!isPageLanguagesEnabled()) return null;
   const doc = await forTenant(ctx, db).translations.getById(launchTranslationIdOf(campaign.id, lang)).catch(() => null);
   if (!doc || !isLaunchCopyTranslation(doc) || !doc.approved || doc.approved.from !== launchBaseOf(campaign, tenant)) return null;
-  // Words approved before a question asked for a price named its old choices, never its prices.
-  const { fields } = doc.approved;
-  return { ...fields, questions: fields.questions.map((q, i) => (campaign.questions?.[i]?.ask === "price" ? { ...q, answers: null } : q)) };
+  const { fields, sourceHash } = doc.approved;
+  return { ...fields, questions: questionsIn(fields.questions, doc.approved.asked ?? (sourceHash === doc.sourceHash ? doc.source.questions : null), campaign.questions ?? []) };
+}
+
+/**
+ * The questions a page asks now, in approved words. A question or a choice changed since has no such words
+ * yet, so it reads as the founder wrote it: by its place alone, somebody would tick one thing and we would
+ * keep another. A price has no words of its own in any language. `asked` is what the words were made from, or
+ * null for words approved before we kept it and changed since: those still go by their place.
+ */
+function questionsIn(words: LaunchWords["questions"], asked: LaunchWords["questions"] | null, now: Campaign["questions"]): LaunchWords["questions"] {
+  if (!asked) return words.map((q, i) => (now[i]?.ask === "price" ? { ...q, answers: null } : q));
+  return now.map((q) => {
+    const at = asked.findIndex((a) => a.question === q.question_value);
+    const said = (label: string) => words[at]?.answers?.[asked[at]?.answers?.indexOf(label) ?? -1] ?? label;
+    return { question: words[at]?.question ?? q.question_value, answers: q.ask === "price" ? null : (q.answer_value?.map(said) ?? null) };
+  });
 }
 
 /** Each language with approved words for this launch (for its page's language tags). */
@@ -283,7 +297,8 @@ export async function launchTranslationsAction(ctx: TenantContext, campaignId: s
           return null;
         }
         approved += 1;
-        return { state: "approved", approved: { ...cur.draft, from: cur.from, approvedBy: ctx.userId ?? ctx.email ?? "admin", approvedAt: at }, draft: null, rev: cur.rev + 1, updatedAt: at };
+        const asked = cur.sourceHash === cur.draft.sourceHash ? { asked: cur.source.questions } : {};
+        return { state: "approved", approved: { ...cur.draft, ...asked, from: cur.from, approvedBy: ctx.userId ?? ctx.email ?? "admin", approvedAt: at }, draft: null, rev: cur.rev + 1, updatedAt: at };
       });
     }
     if (a.action === "approve") return approved ? ok({ approved }) : fail(409, outOfDate ? "out_of_date" : "changed");

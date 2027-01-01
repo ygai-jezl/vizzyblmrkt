@@ -36,6 +36,7 @@ describe("an amount as people type it", () => {
     expect(amountTyped("1,200", "JPY")).toBe(1200);
     expect(amountTyped("1.5", "JPY")).toBeNull();
     expect(amountTyped("1.250", "KWD")).toBe(1250);
+    expect(amountTyped("1,200", "KWD")).toBe(1_200_000);
   });
   it("reads lakhs as they are written there", () => {
     expect([amountTyped("₹1,50,000", "INR"), amountTyped("12,50,000", "PKR"), amountTyped("1,50,00", "INR")]).toEqual([15_000_000, 1_250_000, null]);
@@ -102,5 +103,7 @@ describe("what a line about price costs", () => {
   ])("says nothing for %j in %s", (line, currency) => expect(priceIn(line, currency)).toBeNull());
   it("starts a question in that currency, else the first offered", () => {
     expect([startCurrency("R$45 a class"), startCurrency("$9 a month"), startCurrency("€3"), startCurrency("45 NOK"), startCurrency("Free"), startCurrency(undefined)]).toEqual(["BRL", "USD", "EUR", "NOK", "GBP", "GBP"]);
+    // A sign several share goes by the code beside it, and the yen before the yuan.
+    expect([startCurrency("$12 CAD a box"), startCurrency("$49 AUD/month"), startCurrency("¥1,200 a bowl"), startCurrency("¥80 CNY")]).toEqual(["CAD", "AUD", "JPY", "CNY"]);
   });
 });

@@ -8,7 +8,7 @@ import type { Campaign, StepCounts } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { offerOf } from "./offer";
-import { connectedLaterLine, earlierTimesLine, STOPPED_LINE } from "./signalWords";
+import { earlierTimesLine, firstToldLine, STOPPED_LINE } from "./signalWords";
 import { countedElsewhere } from "./stepChoices";
 import { actionKey, countsOf, yesStepOf } from "./stepCounts";
 import { ideaDay } from "./words";
@@ -76,7 +76,7 @@ export interface IdeaProgress {
   /** The invited people who signed up, as an app's steps count them: what Activated is a share of. Null when nothing counts them. */
   signedUp: number | null;
   /**
-   * What somebody reading the numbers needs to know, in sentences: a shop connected after that day, a time
+   * What somebody reading the numbers needs to know, in sentences: an action first sent after that day, a time
    * the brand was stopped, or times from before that day in a step that asks for twice or more.
    */
   notes: string[];
@@ -256,15 +256,17 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     if (!customers) return none("too_many", action);
     const did = peopleWho(customers, counts.event, counts.times, since);
     // None is a real nought only once the shop has sent this for somebody, whoever they are and whenever it was.
-    const sent = did.length > 0 || customers.some((c) => Object.hasOwn(c.done, counts.event)) || (await actionSince(ctx, product, counts.event, db).catch(unread("events")));
-    if (sent === "unread") return none("unread", action);
-    if (!sent) return none("never_sent", action);
-    if (product.createdAt.slice(0, 10) > since.slice(0, 10)) notes.add(connectedLaterLine(product.name, ideaDay(product.createdAt)));
+    const began = await actionSince(ctx, product, counts.event, db).catch(unread("events"));
+    if (began === "unread") return none("unread", action);
+    const first = customers.flatMap((c) => (Object.hasOwn(c.done, counts.event) ? [c.done[counts.event]!.firstAt] : [])).sort()[0];
+    if (!began && first === undefined) return none("never_sent", action);
+    // We can't tell its first ever from the first we were told of, so the card says when that was.
+    if (began && began.slice(0, 10) > since.slice(0, 10) && !(first !== undefined && first < since)) notes.add(firstToldLine(action, ideaDay(began)));
     if (counts.times > 1 && did.some((p) => p.before)) notes.add(earlierTimesLine(label));
     if (brand?.stops?.some((s) => s.to > since)) notes.add(STOPPED_LINE);
-    // Of nobody, nobody is from the list. Of anyone else it takes an address on both sides.
-    const listWhy = !did.length ? null : typeof list === "string" ? list : did.some((p) => !p.email) ? "no_email" : null;
-    const fromList = listWhy ? null : did.filter((p) => list instanceof Set && list.has(p.email!)).length;
+    // Of nobody, or with nobody on the list, nobody is from it. Of anyone else it takes an address on both sides.
+    const listWhy = !did.length ? null : typeof list === "string" ? list : list?.size && did.some((p) => !p.email) ? "no_email" : null;
+    const fromList = listWhy ? null : did.filter((p) => p.email && list instanceof Set && list.has(p.email)).length;
     return { action, people: did.length, fromList, listWhy, listOnly: false, why: null };
   }
 

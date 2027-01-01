@@ -27,7 +27,7 @@ export interface AddedUp {
   /** What they picked, in the order the form offers it. None for a question answered in their own words. */
   choices: AnswerChoice[];
   /** How many picked what the idea costs, or more. Only when both are in one currency and it sits among the prices offered. */
-  pay: { price: string; picked: number; gavePrice: number; /** Somebody answered before the prices changed, and may not have been offered this one. */ changed: boolean } | null;
+  pay: { price: string; picked: number; gavePrice: number; /** Somebody here picked a price nobody is offered now, so may not have been offered this one. */ changed: boolean } | null;
 }
 
 export interface IdeaAnswers {
@@ -92,7 +92,7 @@ function addUp(q: Question, questions: readonly Question[], people: ReadonlyArra
         .map((p) => ({ label: earlierPrice(p.amount, p.currency, asked), picked: p.picked, earlier: true as const })),
       ...(unnamed ? [{ label: EARLIER_ANSWERS, picked: unnamed, earlier: true as const }] : []),
     ],
-    pay: how === "price" ? payOf(q, gave, price, earlier.size > 0 || unnamed > 0) : null,
+    pay: how === "price" ? payOf(q, gave, price, [...earlier.values()].some((p) => p.currency === q.currency)) : null,
   };
 }
 

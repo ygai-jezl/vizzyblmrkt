@@ -86,7 +86,7 @@ describe("a question that has changed since", () => {
     const r = count([cad], [person([usd], [usd, "$12"]), person([cad], [cad, cad.answer_value![0]!])], "$12");
     expect(shown(r)).toEqual([[cad.answer_value![0], 1], [cad.answer_value![1], 0], ["$12 (USD)", 1, "earlier"]]);
     expect(r.questions[0]!.answered).toBe(2);
-    expect(r.questions[0]!.pay).toEqual({ price: priceLabel(1200, "CAD"), picked: 0, gavePrice: 1, changed: true });
+    expect(r.questions[0]!.pay).toEqual({ price: priceLabel(1200, "CAD"), picked: 0, gavePrice: 1, changed: false });
   });
   it("never repeats an answer that isn't a choice now: it may be somebody's own words", () => {
     const inWords: Question = { ...WHY };

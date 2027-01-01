@@ -44,7 +44,7 @@ export function questionErrors(questions: readonly UiQuestion[]): string[] {
   return questions.flatMap((q) => {
     const named = (why: string) => `${q.question_value.trim() ? `“${q.question_value.trim()}”` : "A question"}: ${why}`;
     if (q.how === "several") {
-      const n = lines(q.optionsText).length;
+      const n = new Set(lines(q.optionsText)).size;
       return n < 2 ? [named(QUESTION_ERRORS.fewChoices)] : n > QUESTION_LIMITS.several ? [named(QUESTION_ERRORS.choices)] : [];
     }
     if (q.how !== "price") return [];
@@ -60,7 +60,7 @@ export function questionErrors(questions: readonly UiQuestion[]): string[] {
 function fromUiQuestion(q: UiQuestion): SentQuestion {
   const base = { question_value: q.question_value.trim(), optional: q.optional, ...(q.questionId ? { id: q.questionId } : {}) };
   if (q.how === "words") return { ...base, answer_value: null };
-  if (q.how !== "price") return { ...base, answer_value: lines(q.optionsText), ...(q.how === "several" ? { ask: "several" as const } : {}) };
+  if (q.how !== "price") return { ...base, ...(q.how === "several" ? { answer_value: [...new Set(lines(q.optionsText))], ask: "several" as const } : { answer_value: lines(q.optionsText) }) };
   const amounts = [...new Set(lines(q.pricesText).flatMap((t) => amountTyped(t, q.currency) ?? []))];
   return { ...base, answer_value: null, ask: "price", currency: q.currency, amounts };
 }

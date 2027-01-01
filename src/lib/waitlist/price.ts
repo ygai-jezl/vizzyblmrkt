@@ -114,7 +114,8 @@ export function amountTyped(text: string, currency: string): number | null {
   let whole = bare;
   let part = "";
   const end = digits ? new RegExp(`^(.+)([.,])(\\d{1,${digits}})$`).exec(bare) : null;
-  if (end) {
+  // Three digits after a comma are thousands, also where a price can have three after the point.
+  if (end && !(end[2] === "," && end[3]!.length === 3)) {
     whole = end[1]!;
     part = end[3]!;
     // The mark before the pence can't also be the one between the thousands.
@@ -142,7 +143,10 @@ export function priceIn(text: string | null | undefined, currency: string): numb
   return lead ? amountTyped((lead[1] ?? lead[2]!).replace(/[.,]+$/, ""), currency) : null;
 }
 
-/** The currency a new price question starts in: the one the idea's own price is in, else the first offered. */
+/** The currency a new price question starts in: the one the idea's own price names or has the sign of, else the first offered. */
 export function startCurrency(price: string | null | undefined): string {
-  return PRICE_CURRENCIES.find(([code]) => priceIn(price, code) !== null)?.[0] ?? PRICE_CURRENCIES[0]![0];
+  const codes = PRICE_CURRENCIES.map(([code]) => code);
+  const named = codes.filter((code) => new RegExp(`\\b${code}\\b`, "i").test(price ?? ""));
+  // The yen and the yuan share a sign.
+  return [...named, ...codes.slice(0, 3), "JPY", ...codes].find((code) => priceIn(price, code) !== null) ?? codes[0]!;
 }

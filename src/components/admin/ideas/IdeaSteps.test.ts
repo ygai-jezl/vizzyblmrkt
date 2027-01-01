@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "@/lib/ideas/signalWords";
 import { ideaProgress, loadIdeaProgress } from "@/lib/ideas/steps";
-import { AFTER, BISCUITS, buys, joins, MADE, seedIdea, seedShop, THIMBLE } from "@/lib/ideas/testing/thimble";
+import { AFTER, BISCUITS, buys, joins, MADE, seedIdea, seedShop, SHOP, THIMBLE } from "@/lib/ideas/testing/thimble";
 import { ideaDay } from "@/lib/ideas/words";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { IdeaSteps, IdeaStepsCard } from "./IdeaSteps";
@@ -46,8 +46,15 @@ describe("how far people have got, on the page", () => {
   });
   it("says what the count may be missing", async () => {
     buys(db, "ash", 1);
-    seedShop(db, { createdAt: AFTER });
-    expect(await card()).toContain(words.connectedLaterLine("Thimble shop", ideaDay(AFTER)));
+    db.seed("connection_diagnostics", SHOP, { tenantId: THIMBLE.tenantId, connectionId: SHOP, observedEvents: { "biscuits.ordered": { firstAt: AFTER, lastAt: AFTER, count: 1 } } });
+    expect(await card()).toContain(words.firstToldLine({ name: "Biscuits ordered", source: "Thimble shop" }, ideaDay(AFTER)));
+  });
+  it("never leaves a shop that already sells looking at a bare nought", async () => {
+    joins(db, "ash");
+    for (const n of ["bea", "cal", "dev"]) buys(db, n, n === "dev" ? 2 : 1);
+    const text = await card({ ...BISCUITS, yes: null });
+    expect(text).toContain("Ordered 0 0% of waitlisted 0% of waitlisted Biscuits ordered, from Thimble shop. 3 more found you another way.");
+    expect(text).toContain("Biscuits ordered twice or more, from Thimble shop. 1 more found you another way.");
   });
   it("says a step isn't counted, and never shows a nought for it", async () => {
     joins(db, "ash");
@@ -88,7 +95,8 @@ it("keeps to the house writing rules, every line", () => {
     ...Object.values(words.STEP_WORDS).map((w) => (typeof w === "function" ? w("biscuits.ordered") : w)),
     ...Object.values(words.WHY_LINES).map((w) => w(a)),
     ...Object.values(words.LIST_UNKNOWN),
-    words.connectedLaterLine(a.source, "20 March"),
+    words.firstToldLine(a, "20 March"),
+    words.othersLine(40),
     words.STOPPED_LINE,
     words.alsoCountsLine(["Treats", "Chews"], a.name),
     words.alsoCountsLine(["Treats"], a.name),

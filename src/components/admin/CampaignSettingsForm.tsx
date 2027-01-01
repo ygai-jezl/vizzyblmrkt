@@ -72,7 +72,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Stable per-row id so React keys survive add/remove (no focus loss). */
 const uid = () => crypto.randomUUID();
 
-const toUiQuestions = (settings: CampaignSettings): UiQuestion[] => settings.questions.map((q) => toUiQuestion(q, uid()));
+const toUiQuestions = (settings: CampaignSettings, price: string | null | undefined): UiQuestion[] => settings.questions.map((q) => toUiQuestion(q, uid(), price));
 
 export function CampaignSettingsForm({
   campaignId,
@@ -132,7 +132,7 @@ export function CampaignSettingsForm({
   // A launch is called an idea while the words are on.
   const w = ideaWord(useWords().ideas);
   const [form, setForm] = useState<CampaignSettings>(initial);
-  const [questions, setQuestions] = useState<UiQuestion[]>(() => toUiQuestions(initial));
+  const [questions, setQuestions] = useState<UiQuestion[]>(() => toUiQuestions(initial, price));
   // Probe topics edited as a one-per-line textarea (mirrors question options).
   const [probeTopicsText, setProbeTopicsText] = useState(
     () => initial.aiConversation.probeTopics?.join("\n") ?? "",
@@ -303,7 +303,7 @@ export function CampaignSettingsForm({
       if (data.settings) {
         const settings = data.settings as CampaignSettings;
         setForm(settings);
-        setQuestions(toUiQuestions(settings));
+        setQuestions(toUiQuestions(settings, price));
         setProbeTopicsText(settings.aiConversation.probeTopics?.join("\n") ?? "");
       }
       setDirty(false);

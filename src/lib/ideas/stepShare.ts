@@ -1,4 +1,4 @@
-import { alsoCountsLine, countedLine, LIST_UNKNOWN, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
+import { alsoCountsLine, countedLine, LIST_UNKNOWN, othersLine, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
 import type { IdeaProgress, IdeaStepCount } from "./steps";
 import { actionKey } from "./stepCounts";
 
@@ -16,8 +16,11 @@ export function whyLine({ why, action }: Pick<IdeaStepCount, "why" | "action">):
   return why === "too_many" ? W.tooManyInvited : W.shopGone;
 }
 
-/** Why a step that is counted can't say who is from the list. Null when it can. */
-export const listLine = ({ listWhy }: Pick<IdeaStepCount, "listWhy">): string | null => (listWhy ? LIST_UNKNOWN[listWhy] : null);
+/** What a counted step's number leaves out, or why it is everyone: a shop that already sells has far more customers than its list. */
+export function listLine({ listWhy, people, fromList }: Pick<IdeaStepCount, "listWhy" | "people" | "fromList">): string | null {
+  if (listWhy) return LIST_UNKNOWN[listWhy];
+  return people !== null && fromList !== null && people > fromList ? othersLine(people - fromList) : null;
+}
 
 /** "30% of waitlisted", or null with nobody to divide by. Never past 100%: somebody invited may have left the list since. */
 export function shareOf(n: number, all: number, of: string): string | null {

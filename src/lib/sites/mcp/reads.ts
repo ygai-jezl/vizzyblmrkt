@@ -5,6 +5,7 @@ import { isIdeaOfferEnabled } from "@/lib/ideas/flags";
 import { offerOf, offerToTell } from "@/lib/ideas/offer";
 import { GOAL_WORDS, TONE_WORDS } from "@/lib/ideas/strategyWords";
 import { IDEA_STATUS_LABEL } from "@/lib/ideas/words";
+import { ideaSignals } from "@/lib/ideas/signalsView";
 import { isUnchecked } from "@/lib/ideas/wordsKey";
 import { lookViewOf } from "@/lib/looks/view";
 import { pageLookOf } from "@/lib/looks/looks";
@@ -250,13 +251,18 @@ const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
   description:
-    "One idea in full: what the team expects and for whom, what it is, its price and the claims it can and can't prove (lines, where the idea says), its goal, who it's for and its tone in plain words with where each came from, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
+    "One idea in full: what the team expects and for whom, what it is, its price and the claims it can and can't prove (lines, where the idea says), its goal, who it's for and its tone in plain words with where each came from, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard). Where this copy counts what happens after people join, signals has how many took each of the idea's own steps, how its yes is going and the answers to its questions added up, each number with its meaning: how many, never who.",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
-    const [pages, hostedPage, { audience, unread }] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c), readIdeaAudience(call.ctx, c, dbOf(call))]);
+    const [pages, hostedPage, { audience, unread }, signals] = await Promise.all([
+      pagesOf(call, c.id),
+      hostedPageOf(call, c),
+      readIdeaAudience(call.ctx, c, dbOf(call)),
+      ideaSignals(call.ctx, c, dbOf(call)),
+    ]);
     const s = c.strategy;
     const tone = strategyPicks(s).brandTone;
     // An idea's own lines (IDEA_OFFER_ENABLED). Its yes comes before the target Settings had: one somebody
@@ -298,6 +304,7 @@ const getIdea = sitesTool({
       },
       pages: pages.map(pageLine),
       ...(hostedPage === undefined ? {} : { hostedPage }),
+      ...(signals ? { signals } : {}),
     });
   },
 });

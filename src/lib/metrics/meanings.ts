@@ -1789,6 +1789,66 @@ export const MEANINGS = {
     better: "lower",
     family: "use",
   },
+  // What happened after people joined one idea (src/lib/ideas/signalsView.ts), as its Overview counts it.
+  ideaWaitlisted: {
+    name: "Waitlisted",
+    definition: "People on this idea's waitlist, without anyone who asked to be deleted.",
+    grain: "one sign-up to one idea",
+    unit: "count",
+    source: "the idea's waitlist",
+  },
+  ideaVerified: {
+    name: "Verified",
+    definition: "People on this idea's waitlist who confirmed their email address.",
+    grain: "one sign-up to one idea",
+    unit: "count",
+    source: "the idea's waitlist",
+  },
+  ideaInvited: {
+    name: "Invited",
+    definition: "People on this idea's waitlist who were invited into the brand's app.",
+    grain: "one person invited",
+    unit: "count",
+    source: "the invites YouGrow sent",
+  },
+  stepPeople: {
+    name: "People at this step",
+    definition: "Different people who did what this step counts, as often as it asks, the latest time since the idea was made. It has people from the waitlist and people who found the brand another way.",
+    grain: "one email address, however many accounts it has",
+    unit: "count",
+    source: "what the brand's own shop or app sends, or for an app's first steps the people YouGrow invited",
+    caveat: "Staff and deleted people are left out. Empty when it can't be counted, with the reason beside it: that is never zero.",
+  },
+  stepFromWaitlist: {
+    name: "From the waitlist",
+    definition: "Of the people at this step, those whose email address is on this idea's waitlist. The idea's Overview shows this one beside each step.",
+    grain: "one email address",
+    unit: "count",
+    source: "what the brand's own shop or app sends, matched to the waitlist by email address",
+    caveat: "Somebody who used another address in the shop counts as having found the brand another way.",
+  },
+  yesWanted: {
+    name: "A yes is",
+    definition: "How many people the team said would make this idea a yes. Everyone at the step that is the yes counts towards it.",
+    grain: "one idea",
+    unit: "count",
+    source: "the team's own words on the idea",
+  },
+  answeredPeople: {
+    name: "People who answered",
+    definition: "People on this idea's waitlist who answered its sign-up questions, or this one of them.",
+    grain: "one sign-up to one idea",
+    unit: "count",
+    source: "the answers given as people joined",
+  },
+  pickedPeople: {
+    name: "People who picked this",
+    definition: "People who picked this choice, each counted once.",
+    grain: "one sign-up to one idea",
+    unit: "count",
+    source: "the answers given as people joined",
+    caveat: "Where people can pick several, the choices add up to more than the people who answered.",
+  },
 } as const satisfies Record<string, Meaning>;
 
 export type MeaningKey = keyof typeof MEANINGS;

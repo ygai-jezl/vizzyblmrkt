@@ -12,7 +12,6 @@ vi.mock("@/lib/auth/session", () => session);
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), usePathname: () => "/admin/launches/fern-lane-suppers", useSelectedLayoutSegment: () => null, useRouter: () => ({ refresh: () => undefined }) }));
 // Reads on its own, as the page streams.
 vi.mock("@/components/admin/LaunchSenderWarning", () => ({ LaunchSenderWarning: () => null }));
-vi.mock("@/lib/analytics/analytics", () => ({ computeCampaignAnalytics: async () => ({ totalSignups: 0, verifiedSignups: 0, totalReferrals: 0, lastSignupAt: null }) }));
 const db = new FakeFirestore();
 vi.mock("@/lib/tenant/firestore", async (orig) => ({ ...(await orig<object>()), getDb: () => db }));
 
@@ -58,4 +57,28 @@ it("opens the brand's own page, from the link and from the address in the header
   };
   expect(await opens(path)).toBe("ten_fern_lane");
   expect(await opens("/waitlist/fern-lane-suppers")).toBe("ten_main");
+});
+
+it("adds up the answers to its questions once the switch is on, and never shows anyone's own words", async () => {
+  for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED"]) vi.stubEnv(key, "true");
+  const questions = [
+    { id: "q_aaaaaaaa", question_value: "What would you pay for a supper?", optional: true, answer_value: ["£20", "£25", "£30"], ask: "price", currency: "GBP", amounts: [2000, 2500, 3000] },
+    { id: "q_bbbbbbbb", question_value: "What do you never eat?", optional: true, answer_value: null },
+  ];
+  db.seed("campaigns", "fern-lane-suppers", { tenantId: "ten_fern_lane", waitlistName: "Fern Lane Suppers", createdAt: "2026-12-29T00:00:00.000Z", archivedAt: null, questions, idea: { status: "testing", offer: { price: "£25 a seat" } } });
+  const joins = (id: string, tenantId: string, answers: unknown[], status = "verified_active") => db.seed("signups", id, { tenantId, campaignId: "fern-lane-suppers", email: `${id}@example.com`, status, createdAt: "2026-12-30T00:00:00.000Z", amountReferred: 0, answers });
+  const pays = (label: string, amount: number) => ({ question_id: "q_aaaaaaaa", question_value: "What would you pay for a supper?", answer_value: label, optional: true, amount, currency: "GBP" });
+  joins("s1", "ten_fern_lane", [pays("£20", 2000), { question_id: "q_bbbbbbbb", question_value: "What do you never eat?", answer_value: "Anchovies, ever", optional: true }]);
+  joins("s2", "ten_fern_lane", [pays("£30", 3000)]);
+  joins("s3", "ten_fern_lane", [pays("£30", 3000)], "deleted");
+  joins("s4", "ten_main", [pays("£30", 3000)]);
+  joins("s5", "ten_fern_lane", []);
+  const overview = async () => renderToStaticMarkup((await OverviewPage({ params })) as ReactElement);
+  expect(await overview()).not.toContain("Answers to your questions");
+  vi.stubEnv("IDEA_SIGNALS_ENABLED", "true");
+  const html = await overview();
+  expect(html).toContain("2 of the 3 people who joined answered");
+  expect(html).toContain("1 of 2 would pay your £25 or more.");
+  expect(html).toContain("1 person answered in their own words.");
+  expect(html).not.toContain("Anchovies");
 });

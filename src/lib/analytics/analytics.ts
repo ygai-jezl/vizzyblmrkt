@@ -49,6 +49,16 @@ export async function computeCampaignAnalytics(
   campaignId: string,
   db?: FirestoreLike,
 ): Promise<CampaignAnalytics> {
+  const { signups, truncated } = await readCampaignSignups(ctx, campaignId, db);
+  return { campaignId, truncated, ...aggregateSignups(signups) };
+}
+
+/**
+ * Everyone on a campaign's list but the deleted, those who have come off it too. `truncated` when
+ * there are more than one read takes: then a count of these rows is never everyone. The Overview
+ * reads them once for its tiles, its answers and its steps.
+ */
+export async function readCampaignSignups(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<{ signups: Signup[]; truncated: boolean }> {
   // Equality-only query (tenantId + campaignId) — no composite index required.
   const rows = await forTenant(ctx, db).signups.find({
     where: [["campaignId", "==", campaignId]],
@@ -58,7 +68,7 @@ export async function computeCampaignAnalytics(
   const signups = (truncated ? rows.slice(0, READ_CAP) : rows).filter(
     (s) => s.status !== "deleted",
   );
-  return { campaignId, truncated, ...aggregateSignups(signups) };
+  return { signups, truncated };
 }
 
 /** Pure aggregation — exported for testing. */

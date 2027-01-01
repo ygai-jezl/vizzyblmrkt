@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { requireAdminContext } from "@/lib/auth/session";
 import { LaunchSenderWarning } from "@/components/admin/LaunchSenderWarning";
-import { computeCampaignAnalytics } from "@/lib/analytics/analytics";
+import { aggregateSignups, readCampaignSignups } from "@/lib/analytics/analytics";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { forTenant } from "@/lib/tenant";
 import { loadWelcomeJourney } from "@/lib/journey/launchJourneyLoad";
 import { launchEmails } from "@/lib/journey/launchEmails";
-import { isNavV2Phase4Enabled } from "@/lib/nav/flags";
+import { isNavV2Phase3Enabled, isNavV2Phase4Enabled } from "@/lib/nav/flags";
+import { isOneViewEnabled } from "@/lib/audience/flags";
 import { launchChecklist } from "@/lib/nav/launchChecklist";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { inviteLockText } from "@/lib/invites/lockText";
@@ -15,8 +16,10 @@ import { loadFunnel } from "@/lib/invites/funnel";
 import { LaunchChecklist } from "@/components/admin/LaunchChecklist";
 import { IdeaCard } from "@/components/admin/ideas/IdeaCard";
 import { readIdeaAudience } from "@/lib/ideas/audience";
-import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { hasNoApp } from "@/lib/ideas/offer";
+import { addUpAnswers } from "@/lib/ideas/answers";
+import { AnswersCard } from "@/components/admin/ideas/AnswersCard";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { hasNoApp, offerOf } from "@/lib/ideas/offer";
 import { standInLine } from "@/lib/ideas/words";
 import { loadHandoff } from "@/lib/ideas/handoff";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
@@ -41,7 +44,8 @@ export const dynamic = "force-dynamic";
  * launch that reads its voice chats with AI (or has themes from when it did) shows What people
  * said under the numbers: everyone sees the themes, admins open one to its people. With
  * SITES_PAGES_ENABLED the Page card comes before the tiles: visits, sign-ups and the sign-up rate
- * for 7 or 30 days (`?pageDays=30`).
+ * for 7 or 30 days (`?pageDays=30`). With IDEA_SIGNALS_ENABLED the answers to its sign-up questions
+ * come added up under the numbers.
  */
 export default async function LaunchOverviewPage({
   params,
@@ -52,7 +56,8 @@ export default async function LaunchOverviewPage({
 }) {
   const ctx = await requireAdminContext();
   const { campaignId } = await params;
-  const a = await computeCampaignAnalytics(ctx, campaignId);
+  const joined = await readCampaignSignups(ctx, campaignId);
+  const a = aggregateSignups(joined.signups);
   const base = `/admin/launches/${campaignId}`;
   const checklist = isNavV2Phase4Enabled() ? await loadChecklist(ctx, campaignId, a.totalSignups) : null;
   const campaign = await forTenant(ctx).campaigns.getById(campaignId).catch(() => null);
@@ -70,6 +75,9 @@ export default async function LaunchOverviewPage({
       : null;
   const themes = isVoiceInsightsThemesEnabled() && campaign ? await themesForLaunch(ctx, campaign.id).catch(() => null) : null;
   const showThemes = !!campaign && (themes !== null || (isVoiceInsightsThemesEnabled() && launchReadsWithAi(campaign)));
+  // Every answer to one question, together (IDEA_SIGNALS_ENABLED). Nobody's own words: those are on their page in People.
+  const answers = campaign?.questions?.length && isIdeaSignalsEnabled() ? addUpAnswers(campaign, joined.signups, offerOf(campaign)?.price) : null;
+  const peopleHref = isNavV2Phase3Enabled() && isOneViewEnabled() ? `/admin/crm?launch=${encodeURIComponent(campaignId)}` : null;
   const pageDays = pageDaysOf((await searchParams)?.pageDays);
   const showPage = isSitesPagesEnabled() && !!campaign && !campaign.linkOnly;
   const pageNumbers = showPage ? await pageResults(ctx, campaignId, pageDays).catch(() => null) : null;
@@ -98,6 +106,8 @@ export default async function LaunchOverviewPage({
         <Tile label="Total referrals" value={a.totalReferrals} />
         <Tile label="Last signup" value={relative(a.lastSignupAt)} small />
       </div>
+
+      {answers ? <AnswersCard answers={answers} capped={joined.truncated} peopleHref={peopleHref} /> : null}
 
       {showThemes && campaign ? (
         <VoiceThemesCard campaignId={campaign.id} view={themes ?? NO_THEMES_YET} canOpen={ctx.role === "admin"} />

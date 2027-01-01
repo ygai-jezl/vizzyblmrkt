@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getStorage } from "firebase-admin/storage";
 import { z } from "zod";
+import { SCREEN_SIZES, type ScreenSize, type WaitingScreen } from "@/lib/productScreens/sizes";
 import { filesApp, sniffImageMime } from "@/lib/workspace/assetStore";
 
 /**
@@ -23,11 +24,6 @@ const ROOT = "waiting-screens/";
 const folderOf = (tenantId: string, readId = "") => `${ROOT}${tenantId}/${readId && `${readId}/`}`;
 const READ_ID = /^[0-9a-f-]{36}$/;
 
-export const SCREEN_SIZES = ["computer", "phone"] as const;
-export type ScreenSize = (typeof SCREEN_SIZES)[number];
-/** How many of a picture's pixels across make one of the page's, as the worker takes them (workers/knowledge-scraper/src/screens.ts). */
-export const SCREEN_DENSITY: Record<ScreenSize, number> = { computer: 2, phone: 3 };
-
 /** A picture waits this long. */
 export const WAITS_MS = 24 * 60 * 60 * 1000;
 /** The worker is given this long to answer. It needs about one minute. */
@@ -42,19 +38,6 @@ export type PutAt = Record<ScreenSize | "result", string>;
 const ProblemSchema = z.enum(["cant_open", "refused"]);
 const ResultSchema = z.object({ title: z.string().transform((title) => title.replace(/\s+/g, " ").trim().slice(0, 200)).catch(""), problem: ProblemSchema.optional() });
 const AskedSchema = z.object({ url: z.string().max(2048), at: z.string() });
-
-/** One page somebody asked for. */
-export interface WaitingScreen {
-  id: string;
-  url: string;
-  at: string;
-  /** What the page calls itself. */
-  title: string;
-  /** The pictures there are, until they're kept or binned. */
-  sizes: ScreenSize[];
-  state: "taking" | "taken" | "failed";
-  problem?: z.infer<typeof ProblemSchema>;
-}
 
 function bucket() {
   const name = process.env.EMAIL_ASSET_BUCKET;

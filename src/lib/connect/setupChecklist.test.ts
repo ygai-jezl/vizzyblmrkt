@@ -69,6 +69,13 @@ describe("setupSteps", () => {
 
 
 describe("optional steps", () => {
+  it("offers to show Vizzy the product, without waiting for it, when the brand may", () => {
+    const step = (screens: SetupInput["screens"], kind: SetupInput["kind"] = "custom") => setupSteps({ ...base, kind, screens }).find((s) => s.id === "screens");
+    expect(step({ kept: 0 })).toMatchObject({ label: "Show Vizzy your product", done: false, optional: true, href: "/admin/brand-kit/screenshots" });
+    expect(step({ kept: 3 })?.done).toBe(true);
+    expect([step(undefined), step(null), step({ kept: 0 }, "sandbox")]).toEqual([undefined, undefined, undefined]);
+  });
+
   it("marks the context endpoint optional, so setup can complete without it", () => {
     const steps = setupSteps({
       kind: "custom",

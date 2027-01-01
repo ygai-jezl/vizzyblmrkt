@@ -21,7 +21,7 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
   - The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) match
     `UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
   - The sizes of a page's pictures, and how sharp they are (`src/screens.ts`), match `SCREEN_DENSITY` in
-    `src/lib/tenant/waitingScreens.ts`; `src/lib/productScreens/worker.sync.test.ts` compares them.
+    `src/lib/productScreens/sizes.ts`; `src/lib/productScreens/worker.sync.test.ts` compares them.
   - Which addresses are private (`src/ssrf.ts`) is a copy of `src/lib/security/ssrf.ts`;
     `src/lib/security/ssrf.sync.test.ts` in the app compares them.
 - Every fetch goes through the SSRF guard in `src/ssrf.ts`. Don't bypass it, and re-check each

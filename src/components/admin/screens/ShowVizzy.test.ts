@@ -1,0 +1,162 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CAPTURE_WORDS } from "@/lib/carousel/words";
+import type { ShowOptions } from "@/lib/productScreens/access";
+import type { WaitingScreen } from "@/lib/productScreens/sizes";
+import { KEEP_WORDS, SHOW_WORDS as W } from "@/lib/productScreens/words";
+import type { BrandAsset } from "@/lib/types/brandAsset";
+import { ShowVizzy } from "./ShowVizzy";
+import { pageOf } from "./useLinkScreens";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ADDON = "abcdefghijklmnopabcdefghijklmnop";
+/** What waits on the server, and what was asked of it. */
+let waiting: WaitingScreen[];
+let asked: string[];
+let refuse: { status: number; error: string } | null;
+const kept = vi.fn();
+const told = vi.fn();
+let root: Root;
+
+const show = async (options: Partial<ShowOptions> = {}) => {
+  document.body.innerHTML = "<main></main>";
+  root = createRoot(document.querySelector("main")!);
+  await act(async () => root.render(createElement(ShowVizzy, { options: { brand: "Stillpoint", addon: null, links: true, ...options }, onKept: kept, onWaiting: told })));
+};
+const text = () => document.body.textContent ?? "";
+const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
+const press = (label: string) => act(async () => button(label).click());
+const seconds = (n: number) => act(async () => void (await vi.advanceTimersByTimeAsync(n * 1_000)));
+const paste = async (url: string) => {
+  const input = document.querySelector<HTMLInputElement>(`input[aria-label="${W.linkLabel}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, url);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(W.linkTake);
+};
+const read = (id: string, more: Partial<WaitingScreen> = {}): WaitingScreen => ({ id, url: "https://www.stillpoint.example/prices/", at: "2027-01-02T09:00:00Z", title: "", sizes: [], state: "taking", ...more });
+
+beforeEach(() => {
+  [waiting, asked, refuse] = [[], [], null];
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  vi.stubGlobal("fetch", async (url: string, { method = "GET", body }: { method?: string; body?: BodyInit } = {}) => {
+    asked.push(`${method} ${url}${typeof body === "string" ? ` ${body}` : ""}`);
+    if (url.endsWith("/upload")) return Response.json({ asset: { id: ((body as FormData).get("file") as File).name } as BrandAsset });
+    if (method === "POST" && refuse) return Response.json({ error: refuse.error }, { status: refuse.status });
+    if (method === "POST") waiting = [read("r1"), ...waiting];
+    return url === "/api/admin/screens" ? Response.json({ screens: waiting }) : new Response("png", { headers: { "content-type": "image/png" } });
+  });
+  Object.assign(URL, { createObjectURL: vi.fn(() => `blob:${Math.random()}`), revokeObjectURL: vi.fn() });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("the ways to show Vizzy your product", () => {
+  it("are the ones this copy and this browser have", async () => {
+    await show({ links: false });
+    expect([text().includes(W.take), text().includes(W.link), text().includes(W.upload)]).toEqual([false, false, true]);
+    expect(asked).toEqual([]);
+    vi.stubGlobal("navigator", { userAgent: "Firefox", mediaDevices: { getDisplayMedia: () => {} } });
+    await show({ addon: ADDON });
+    // No add-on for this browser, so it offers what it can do.
+    expect([text().includes(W.captureHint), !!button(CAPTURE_WORDS.open), text().includes(W.add), text().includes(W.link)]).toEqual([true, true, false, true]);
+    vi.stubGlobal("chrome", {});
+    await show({ addon: ADDON });
+    expect([text().includes(W.takeHint), document.querySelector("a")?.getAttribute("href")]).toEqual([true, `https://chromewebstore.google.com/detail/${ADDON}`]);
+    vi.stubGlobal("navigator", { userAgent: "Chrome Android Mobile" });
+    await show({ addon: ADDON });
+    expect(text()).not.toContain(W.take);
+  });
+
+  it("are the same on the server, whatever the browser has", () => {
+    const html = renderToStaticMarkup(createElement(ShowVizzy, { options: { brand: "Stillpoint", addon: ADDON, links: true }, onKept: kept }));
+    expect([html.includes(W.take), html.includes(W.upload)]).toEqual([false, true]);
+  });
+});
+
+it("takes what the add-on sends, as sharp as it says, and keeps it", async () => {
+  const hears: ((m: unknown) => void)[] = [];
+  vi.stubGlobal("chrome", { runtime: { connect: () => ({ postMessage: () => {}, disconnect: () => {}, onDisconnect: { addListener: () => {} }, onMessage: { addListener: (hear: (m: unknown) => void) => hears.push(hear) } }) } });
+  await show({ addon: ADDON, links: false });
+  await act(async () => hears[0]!({ ready: true }));
+  expect([text().includes(W.ready), text().includes(W.add)]).toEqual([true, false]);
+  await act(async () => hears[0]!({ picture: { id: "p1", src: `data:image/png;base64,${btoa("one")}`, title: "Timetable", density: 2, notes: ["Part of it is covered."] } }));
+  expect(text()).toContain("Timetable");
+  expect(text()).toContain("Part of it is covered.");
+  expect(told).toHaveBeenLastCalledWith(1);
+  await press(KEEP_WORDS.keep(1, 0));
+  expect(kept).toHaveBeenCalledWith({ id: "Timetable" });
+  expect(told).toHaveBeenLastCalledWith(0);
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+});
+
+it("adds the files somebody has, and lets go of them when it's closed", async () => {
+  await show({ links: false });
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  Object.defineProperty(input, "files", { value: [new File(["1"], "Week.png", { type: "image/png" }), new File(["2"], "Shop.v2.jpg", { type: "image/jpeg" })] });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  expect([...document.querySelectorAll("li img")].length).toBe(2);
+  expect(text()).toContain("Shop.v2");
+  const leaving = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(leaving);
+  expect([leaving.defaultPrevented, told.mock.lastCall]).toEqual([true, [2]]);
+  await act(async () => root.render(null));
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+});
+
+describe("a link to a public page", () => {
+  it("waits for its two pictures, and takes each off the server once it's dealt with", async () => {
+    await show();
+    await paste(" stillpoint.example/prices ");
+    expect(asked).toEqual(["GET /api/admin/screens", 'POST /api/admin/screens {"url":"stillpoint.example/prices"}', "GET /api/admin/screens"]);
+    expect(text()).toContain(W.linkTaking("stillpoint.example/prices"));
+    await seconds(3);
+    expect(asked.length).toBe(4);
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer", "phone"] })];
+    await seconds(3);
+    expect([...document.querySelectorAll("li img")].map((img) => img.getAttribute("src"))).toEqual(["/api/admin/screens/r1/computer", "/api/admin/screens/r1/phone"]);
+    expect([text().includes(W.onPhone("Prices")), text().includes(W.linkTaking("stillpoint.example/prices"))]).toEqual([true, false]);
+    // Nothing is on its way any more, and a picture that waits there isn't lost by leaving.
+    asked = [];
+    await seconds(30);
+    expect([asked, told.mock.calls.some(([n]) => n > 0)]).toEqual([[], false]);
+    await act(async () => document.querySelector<HTMLInputElement>(`input[aria-label="${KEEP_WORDS.one(W.onPhone("Prices"))}"]`)!.click());
+    await press(KEEP_WORDS.keep(1, 1));
+    expect(asked.sort()).toEqual(["DELETE /api/admin/screens/r1/computer", "DELETE /api/admin/screens/r1/phone", "GET /api/admin/screens/r1/computer", "POST /api/admin/brand-kit/assets/upload"]);
+    expect(document.querySelectorAll("li img").length).toBe(0);
+  });
+
+  it("shows the ones from before, and says why there is none", async () => {
+    waiting = [read("r1", { state: "failed", problem: "refused" }), read("r2", { state: "failed", problem: "cant_open", url: "https://stillpoint.example/" }), read("r3", { state: "taken", sizes: ["computer"] })];
+    await show();
+    expect(text()).toContain(W.refused("stillpoint.example/prices"));
+    expect(text()).toContain(W.cantOpen("stillpoint.example"));
+    // A page with no name goes by its address.
+    expect(text()).toContain("Keep this picture?");
+    await press(W.clear);
+    expect(text()).not.toContain(W.refused("stillpoint.example/prices"));
+    expect(asked.at(-1)).toBe("DELETE /api/admin/screens/r1");
+  });
+
+  it.each([["bad_link", 400, W.badLink], ["too_many_waiting", 409, W.tooMany], ["rate_limited", 429, W.tooFast], ["not_started", 502, W.notStarted], ["something else", 500, W.notStarted]])("says so when it's turned down: %s", async (error, status, says) => {
+    refuse = { status, error };
+    await show();
+    await paste("http://stillpoint.example");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(says);
+    // What they typed is still there to put right.
+    expect(document.querySelector<HTMLInputElement>(`input[aria-label="${W.linkLabel}"]`)!.value).toBe("http://stillpoint.example");
+  });
+
+  it("is called what people call it", () => {
+    expect(["https://www.stillpoint.example/", "https://stillpoint.example/prices?utm=1"].map(pageOf)).toEqual(["stillpoint.example", "stillpoint.example/prices"]);
+  });
+});

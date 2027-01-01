@@ -66,6 +66,7 @@ export function SlidePictures({
       {choosing ? (
         <PictureChooser
           pictures={shelf.pictures}
+          show={shelf.show}
           screen={choosing.screen}
           onAdded={shelf.onAdded}
           onClose={() => setChoosing(null)}

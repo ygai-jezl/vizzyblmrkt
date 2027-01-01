@@ -13,15 +13,20 @@ import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BuilderSteps } from "./BuilderSteps";
 import { BuiltChoice, type Built } from "./BuiltChoice";
+import { mayLeave } from "@/components/admin/screens/leaving";
+import { ShowVizzy } from "@/components/admin/screens/ShowVizzy";
+import type { ShowOptions } from "@/lib/productScreens/access";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 
 const PHASE3 = isNavV2Phase3Enabled();
 
-type Step = "name" | "keys" | "learn" | "install" | "builder" | "listen";
+type Step = "name" | "keys" | "learn" | "show" | "install" | "builder" | "listen";
 
 /**
  * Connect a product, or create a Sandbox, in a few steps:
  *   name → keys (shown once) → learn from your repo (recommended) → install snippet → wait for the first event.
  * A sandbox skips install/listen: it can fire its own events.
+ * A brand that may show Vizzy its product is asked to before the snippet, or after a builder's step.
  * Built with an app builder (Work tasks 34 and 85): name → one step of the builder's own (its prompt,
  * then the secret when the builder asks for it, then a live check for the first sign in). No separate
  * keys step.
@@ -31,7 +36,8 @@ export function SetupWizard({
   kind,
   preset = null,
   builders = [],
-  onClose,
+  show = null,
+  onClose: close,
   onCreated,
 }: {
   open: boolean;
@@ -40,6 +46,8 @@ export function SetupWizard({
   preset?: { name: string; environment: "staging" | "production"; builtWith?: BuiltWithPlatform } | null;
   /** The app builders that are on (builderOffers): with any, the name step asks how the app is built. */
   builders?: readonly BuilderOffer[];
+  /** How this brand can show Vizzy its product, when it may (PRODUCT_SCREENS_ENABLED). */
+  show?: ShowOptions | null;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -52,6 +60,9 @@ export function SetupWizard({
   const [created, setCreated] = useState<{ connection: PublicConnection; secret: string } | null>(null);
   const [stored, setStored] = useState(false);
   const [built, setBuilt] = useState<Built>("other");
+  /** Pictures taken and not kept yet, and whether any was. */
+  const [waiting, setWaiting] = useState(0);
+  const [showed, setShowed] = useState(false);
   const askBuilt = builders.length > 0 && kind === "custom";
   /** Once the product is created, what it was made as: the choice can still change while it's being created. */
   const platform = created ? created.connection.builtWith?.platform : built;
@@ -69,6 +80,8 @@ export function SetupWizard({
       setCreated(null);
       setStored(false);
       setBuilt(preset?.builtWith ?? "other");
+      setWaiting(0);
+      setShowed(false);
     }
   }, [open, kind, preset]);
 
@@ -90,16 +103,24 @@ export function SetupWizard({
     onCreated();
   }
 
+  const onClose = () => mayLeave(waiting) && close();
+
   function finish() {
     if (created) router.push(`/admin/products/${created.connection.id}`);
-    onClose();
+    close();
+  }
+  function afterShowing() {
+    if (!mayLeave(waiting)) return;
+    setWaiting(0);
+    if (builder) finish();
+    else setStep("install");
   }
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const title = kind === "sandbox" ? "Create a sandbox" : "Connect a product";
 
   return (
-    <Modal open={open} onClose={onClose} title={title} wide={step === "install" || step === "builder" || step === "listen"}>
+    <Modal open={open} onClose={onClose} title={title} wide={step === "show" || step === "install" || step === "builder" || step === "listen"}>
       <div className="space-y-4">
         {error ? <Banner tone="err">{error}</Banner> : null}
 
@@ -179,9 +200,24 @@ export function SetupWizard({
               </p>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button onClick={() => setStep("install")}>Skip — show the install snippet</Button>
+              <Button onClick={() => setStep(show ? "show" : "install")}>{show ? SHOW_WORDS.skip : "Skip — show the install snippet"}</Button>
               <Button tone="primary" onClick={() => router.push(`/admin/products/${created.connection.id}?tab=learn`)}>
                 Learn from my repo
+              </Button>
+            </div>
+          </>
+        ) : null}
+
+        {step === "show" && created && show ? (
+          <>
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">{SHOW_WORDS.recommended}</p>
+              <p className="text-neutral-600 dark:text-neutral-400">{SHOW_WORDS.why}</p>
+            </div>
+            <ShowVizzy options={show} onKept={() => setShowed(true)} onWaiting={setWaiting} />
+            <div className="flex justify-end">
+              <Button tone={showed ? "primary" : "secondary"} onClick={afterShowing}>
+                {!showed ? SHOW_WORDS.skip : builder ? SHOW_WORDS.done : SHOW_WORDS.next}
               </Button>
             </div>
           </>
@@ -208,7 +244,7 @@ export function SetupWizard({
             guideUrl={offer?.guideUrl ?? null}
             aiOffered={Boolean(offer?.ai)}
             logo={logos}
-            onDone={finish}
+            onDone={() => (show ? setStep("show") : finish())}
           />
         ) : null}
 

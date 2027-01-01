@@ -23,3 +23,41 @@ export const KEEP_WORDS = {
   notKept: "Couldn't keep that picture. Try again.",
   cantOpen: "This picture can't be opened any more. Take it again.",
 } as const;
+
+/** The ways to show Vizzy your product. */
+export const SHOW_WORDS = {
+  title: "Show Vizzy your product",
+  /** As a step of connecting a product. */
+  recommended: "Recommended: show Vizzy your product",
+  why: "So your posts can show the real thing. You choose which pictures to keep.",
+  take: "Take them yourself",
+  takeHint: "Open a page of your app and press the YouGrow button in Chrome.",
+  add: "Add to Chrome",
+  ready: "Your pictures come here",
+  readyHint: "Open a page of your app, press the YouGrow button in Chrome, then Take this page. Can't see the button? Press the puzzle piece at the top of Chrome, then pin YouGrow.",
+  captureHint: "Share the tab your app is in, and take a picture of it here.",
+  link: "Paste a link",
+  linkHint: "For a page anyone can open.",
+  linkLabel: "Link to a page anyone can open",
+  linkExample: "Such as: yoursite.com/prices",
+  linkTake: "Take pictures",
+  linkStarting: "Starting…",
+  linkTaking: (page: string) => `Taking pictures of ${page}, as it looks on a computer and on a phone. This takes about a minute.`,
+  onPhone: (title: string) => `${title} on a phone`,
+  upload: "Upload some",
+  uploadHint: "Screenshots you already have, as PNG or JPG.",
+  uploadButton: "Upload",
+  clear: "Clear",
+  /** Why a link gave no picture. */
+  cantOpen: (page: string) => `Couldn't open ${page}. Check that it opens without signing in, or take the picture yourself.`,
+  refused: (page: string) => `${page} wouldn't open for YouGrow. Some sites turn away anything but a person. Take the picture yourself, or upload one.`,
+  badLink: "That isn't a link YouGrow can open. Paste the address of a page that anyone can open, such as https://yoursite.com/prices.",
+  tooMany: "You have 10 pages waiting. Keep or bin some of their pictures, then add another.",
+  tooFast: "That's a lot of pages at once. Wait a minute, then try again.",
+  notStarted: "Couldn't start that. Try again in a minute.",
+  /** Asked before somebody closes it on pictures that are only in this tab. */
+  leave: (n: number) => `${pictures(n)} ${n === 1 ? "isn't" : "aren't"} kept yet, and will be gone if you close this. Close it anyway?`,
+  skip: "Skip",
+  next: "Next",
+  done: "Done",
+} as const;

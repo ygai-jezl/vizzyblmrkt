@@ -25,7 +25,7 @@ function* partsOf(tree: ReactNode): Generator<Part> {
   }
 }
 
-const shelfOf = (pictures: EditorPicture[]): Shelf => ({ pictures, covers: () => [], roomToCover: true, onCovers: () => {}, onAdded: () => {}, onMadeUp: () => {} });
+const shelfOf = (pictures: EditorPicture[]): Shelf => ({ pictures, show: null, covers: () => [], roomToCover: true, onCovers: () => {}, onAdded: () => {}, onMadeUp: () => {} });
 
 /** Somebody at a slide's fields: finds a field by its label, and each change is there for the next. */
 function at(slide: CarouselSlide, pictures: EditorPicture[] = []) {

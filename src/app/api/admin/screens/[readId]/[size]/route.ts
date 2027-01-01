@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { screensGate } from "@/lib/productScreens/gate";
-import { forgetWaitingScreen, readWaitingScreen, SCREEN_SIZES } from "@/lib/tenant/waitingScreens";
+import { SCREEN_SIZES } from "@/lib/productScreens/sizes";
+import { forgetWaitingScreen, readWaitingScreen } from "@/lib/tenant/waitingScreens";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

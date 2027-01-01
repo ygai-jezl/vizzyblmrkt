@@ -17,6 +17,7 @@ import { AskVizzy } from "./AskVizzy";
 import { CarouselDownload } from "./CarouselDownload";
 import { CarouselPreview } from "./CarouselPreview";
 import { useLooks } from "./looker";
+import type { ShowOptions } from "@/lib/productScreens/access";
 import type { EditorPicture, Shelf } from "./pictures";
 import { useCarouselSaver } from "./saver";
 import { SlideChecks } from "./SlideChecks";
@@ -45,6 +46,7 @@ export function CarouselEditor({
   approved,
   body,
   pictures: listed,
+  show: showing = null,
 }: {
   workspaceId: string;
   planId: string;
@@ -60,6 +62,7 @@ export function CarouselEditor({
   body: string;
   /** What there is to choose from. Null when that couldn't be read. */
   pictures: readonly EditorPicture[] | null;
+  show?: ShowOptions | null;
 }) {
   const api = `/api/admin/workspace/${workspaceId}/content-plans/${planId}/nodes/${nodeId}/carousel`;
   const [history, setHistory] = useState(() => startHistory(start));
@@ -108,6 +111,7 @@ export function CarouselEditor({
   }
   const shelf: Shelf = {
     pictures,
+    show: showing,
     covers: (picture) => coversOf(words, picture),
     roomToCover: (words.covers?.length ?? 0) < L.covers,
     onCovers: (picture, make, typing) => change((now) => coverPicture(now, picture, make(coversOf(now, picture))), typing),

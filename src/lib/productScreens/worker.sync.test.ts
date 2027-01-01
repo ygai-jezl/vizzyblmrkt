@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { SCREEN_DENSITY, SCREEN_SIZES } from "@/lib/tenant/waitingScreens";
+import { SCREEN_DENSITY, SCREEN_SIZES } from "./sizes";
 
 /**
  * The knowledge worker takes the pictures (workers/knowledge-scraper/src/screens.ts), a package of its

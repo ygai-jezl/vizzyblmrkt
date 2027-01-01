@@ -1,4 +1,5 @@
 import type { Area } from "@/lib/carousel/types";
+import type { ShowOptions } from "@/lib/productScreens/access";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 
 /** One of the brand's pictures, as the editor lists it. Its file is at brandAssetFileUrl(id). */
@@ -15,6 +16,8 @@ export interface EditorPicture {
 export interface Shelf {
   /** Null when they couldn't be read. */
   pictures: readonly EditorPicture[] | null;
+  /** How this brand can show Vizzy its product, when it may. */
+  show: ShowOptions | null;
   covers: (picture: string) => Area[];
   /** There is room for another cover. */
   roomToCover: boolean;

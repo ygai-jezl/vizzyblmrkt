@@ -52,7 +52,7 @@ describe("a picture of a public page", () => {
       ["p", "390", "image/png"],
       ["r", '{"title":"Stillpoint Yoga"}', "application/json"],
     ]);
-    // As the app knows them: SCREEN_DENSITY in src/lib/tenant/waitingScreens.ts.
+    // As the app knows them: SCREEN_DENSITY in src/lib/productScreens/sizes.ts.
     expect(openWindow.mock.calls.map(([options]) => options.deviceScaleFactor)).toEqual([2, 3]);
     for (const [options, leftOut] of openWindow.mock.calls) expect([options.serviceWorkers, options.acceptDownloads, [...leftOut]]).toEqual(["block", false, ["media"]]);
     expect([closed.mock.calls.length, closeBrowser.mock.calls.length]).toEqual([2, 1]);

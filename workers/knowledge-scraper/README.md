@@ -65,7 +65,7 @@ The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) must mat
 `UsageMeterDoc` in `src/lib/types/usageMeter.ts`. Which addresses are private
 (`src/ssrf.ts`) is a copy of the functions in `src/lib/security/ssrf.ts`, and a test in
 the app compares the two. So does one for the sizes of a page's pictures (`src/screens.ts`,
-`src/lib/tenant/waitingScreens.ts`).
+`src/lib/productScreens/sizes.ts`).
 If you change one, change the other.
 
 ## Limitations (documented, not silent)

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ScreenMapSchema } from "@/lib/carousel/vizzy/parts";
 
 /**
  * A tenant's uploaded brand ASSET — an ICON or GRAPHIC (Brand Kit → Icons / Graphics). Icons and
@@ -67,9 +68,16 @@ export const BrandAssetSchema = z.object({
   density: z.number().min(1).max(4).optional(),
   /** The browser only knows the screen it was on itself, and what it took may have been on another one. */
   densityGuessed: z.boolean().optional(),
+  /** A screenshot's: the parts of it a slide can show, by name (CAROUSELS_ENABLED). Vizzy's own notes, which no page is sent. */
+  screenMap: ScreenMapSchema.optional(),
   createdAt: z.string(),
 });
 export type BrandAsset = z.infer<typeof BrandAssetSchema>;
 
 /** Whether an image may show this screenshot: a private one only when somebody has said so. */
 export const mayBeInImages = (asset: Pick<BrandAsset, "private" | "inImages">): boolean => !asset.private || asset.inImages === true;
+
+/** The asset as a page gets it, without Vizzy's notes. */
+export function assetForPage({ screenMap: _notes, ...asset }: BrandAsset): BrandAsset {
+  return asset;
+}

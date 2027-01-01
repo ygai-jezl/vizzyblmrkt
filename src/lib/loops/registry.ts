@@ -439,6 +439,10 @@ export const LOOPS = {
     "An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.",
     EDITS_LATER,
   ),
+  carousel_crops: gap(
+    "Which part of a screen each slide shows follows one set of rules for every brand, and when a person moves a crop nothing keeps where Vizzy put it, so the next one doesn't learn from it yet.",
+    EDITS_LATER,
+  ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.", LATER),

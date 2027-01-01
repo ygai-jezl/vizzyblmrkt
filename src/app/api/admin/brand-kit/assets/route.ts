@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
-import { BrandAssetCategorySchema, type BrandAsset } from "@/lib/types/brandAsset";
+import { assetForPage, BrandAssetCategorySchema, type BrandAsset } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 
   let assets: BrandAsset[] = [];
   try {
-    assets = await listBrandAssets(ctx, category.data);
+    assets = (await listBrandAssets(ctx, category.data)).map(assetForPage);
   } catch (err) {
     console.error("[brand-kit] assets list failed (index building?)", err);
     assets = [];

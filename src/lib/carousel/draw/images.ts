@@ -92,3 +92,20 @@ export async function uprightFile(file: Uint8Array): Promise<Uint8Array> {
   const { orientation = 1 } = await image.metadata();
   return orientation === 1 ? file : inTurn(() => image.jpeg({ quality: 90, force: false }).toBuffer());
 }
+
+/** The picture as a model is shown it: no more than `most` pixels either way, and a JPEG, whose small words stay sharp when every pixel keeps its own colour. Throws as openImage does, and when too many slides are waiting. */
+export async function forModel(file: Uint8Array, most: number): Promise<{ image: Uint8Array; mimeType: "image/jpeg" }> {
+  return inTurn(async () => {
+    const image = await openImage(file);
+    return { image: await image.resize(most, most, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer(), mimeType: "image/jpeg" };
+  });
+}
+
+/** The whole picture in greys, `width` across, for finding the gaps in it (edges.ts). Throws as openImage does, and when too many slides are waiting. */
+export async function greysOf(file: Uint8Array, width: number): Promise<{ data: Uint8Array; width: number; height: number }> {
+  return inTurn(async () => {
+    const image = await openImage(file);
+    const { data, info } = await image.resize(width).flatten({ background: "#fff" }).greyscale().raw().toBuffer({ resolveWithObject: true });
+    return { data, width: info.width, height: info.height };
+  });
+}

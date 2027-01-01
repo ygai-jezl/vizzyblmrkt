@@ -58,6 +58,15 @@ describe("generateJsonWithSchema", () => {
     expect(usage.tokens).toEqual([321]);
   });
 
+  it("shows it pictures before the prompt, and thinks a little", async () => {
+    generateContent.mockResolvedValue({ text: "{}", usageMetadata: { totalTokenCount: 9 } });
+    const { generateJsonWithSchema } = await fresh();
+    await generateJsonWithSchema("find the parts", { schema: SCHEMA, timeoutMs: 1000, pictures: [{ image: new Uint8Array([1, 2, 3]), mimeType: "image/png" }], thinksLittle: true, usage: counting() });
+    const asked = generateContent.mock.calls[0]![0];
+    expect(asked.contents).toEqual([{ role: "user", parts: [{ inlineData: { data: "AQID", mimeType: "image/png" } }, { text: "find the parts" }] }]);
+    expect(asked.config.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+  });
+
   it("asks once more in plain JSON mode when the schema is refused as written", async () => {
     generateContent.mockRejectedValueOnce(Object.assign(new Error("INVALID_ARGUMENT"), { status: 400 })).mockResolvedValueOnce({ text: '{"steps":[]}', usageMetadata: { totalTokenCount: 50 } });
     const { generateJsonWithSchema } = await fresh();

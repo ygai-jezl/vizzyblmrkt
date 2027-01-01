@@ -54,19 +54,21 @@ const SCHEMA = {
   properties: {
     run: { type: "string", enum: [...PROFILE_CHOICES.run, "none"] },
     what: { type: "string" },
+    more: { type: "string" },
     audience: { type: "string" },
     price: { type: "string" },
     yes_count: { type: "integer" },
     yes_words: { type: "string" },
     claims: { type: "array", items: { type: "string" } },
   },
-  required: ["run", "what", "audience", "price", "yes_count", "yes_words", "claims"],
+  required: ["run", "what", "more", "audience", "price", "yes_count", "yes_words", "claims"],
 };
 
 /** Lenient on each line, so one bad line never drops the rest. Not on `claims`: without them nobody has looked. */
 const Answer = z.object({
   run: z.string().catch(""),
   what: z.string().catch(""),
+  more: z.string().catch(""),
   audience: z.string().catch(""),
   price: z.string().catch(""),
   yes_count: z.number().catch(0),
@@ -183,6 +185,9 @@ function ownYes(sentence: string, count: number, answer: string): { yes: NonNull
   return { yes: null, words: near ? trimmed(near.text) : null };
 }
 
+/** The marks and spaces a line ends with, which stand between its last word and the next. */
+const BETWEEN = /[^\p{L}\p{M}\p{N}\p{Pe}\p{Pf}"'%]*$/u;
+
 /** What stands between two marks, its own mark included. A comma inside a number is no mark. */
 const PART = /.+?(?:[.,;:!?]+\s+|[，。、；：！？]\s*|$)/gsu;
 
@@ -234,10 +239,28 @@ export function checkOfferDraft(raw: unknown, words: FoundersWords): OfferDraft 
   const run = (PROFILE_CHOICES.run as readonly string[]).includes(a.run) ? (a.run as ProfileRun) : null;
   const price = fits(ownPrice(sentence, trimmed(a.price)), OFFER_LIMITS.price);
   const { yes, words: yesWords } = ownYes(sentence, a.yes_count, trimmed(a.yes_words));
+  const asWhat = (text: string) => fits(lessTheRest(text, yesWords, price), OFFER_LIMITS.what);
+  // "Biscuits for dogs that can't eat meat, baked with peas" says what it is either side of who it's
+  // for, which has a line of its own: "Biscuits, baked with peas".
+  const inTwo = (line: string): string | null => {
+    const what = ownSlices(line, a.what)[0];
+    const first = what && asWhat(what.text);
+    if (!first) return null;
+    const audience = ownSlices(line, a.audience);
+    for (const more of ownSlices(line, a.more)) {
+      if (!more.before || more.from < what.to) continue;
+      const between = BETWEEN.exec(line.slice(0, more.from))![0];
+      // It starts where a part of their sentence does, so a "not" that stood before it is never lost.
+      if (!/\p{P}/u.test(between) && ![what, ...audience].some((s) => s.to === more.before!.to)) continue;
+      const both = asWhat(`${first}${between}${more.text}`);
+      if (both?.startsWith(first)) return both;
+    }
+    return null;
+  };
   return {
     run,
     // Whatever went wrong with this one, their sentence is what it is.
-    what: fits(lessTheRest(own(a.what, OFFER_LIMITS.what) ?? sentence, yesWords, price), OFFER_LIMITS.what),
+    what: inTwo(sentence) ?? inTwo(without) ?? asWhat(own(a.what, OFFER_LIMITS.what) ?? sentence),
     audience: own(a.audience, OFFER_LIMITS.audience),
     price,
     yes,

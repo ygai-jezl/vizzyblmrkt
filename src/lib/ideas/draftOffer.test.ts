@@ -4,7 +4,7 @@ import { OFFER_LIMITS } from "@/lib/types/campaign";
 import { checkOfferDraft, draftOffer, wordsForPrompt } from "./draftOffer";
 import { SEVEN_IDEAS } from "./testing/sevenIdeas";
 
-const blank = { run: "none", what: "", audience: "", price: "", yes_count: 0, yes_words: "", claims: [] as string[] };
+const blank = { run: "none", what: "", more: "", audience: "", price: "", yes_count: 0, yes_words: "", claims: [] as string[] };
 const said = (over: Partial<typeof blank>) => ({ ...blank, ...over });
 const SHAKES = "Organic milkshakes in glass bottles, for cafés";
 
@@ -62,6 +62,44 @@ describe("what a founder's sentence gives", () => {
     expect(what("Coffee, beans and cups, £5 a coffee", { price: "£5 a coffee" })).toBe("Coffee, beans and cups");
     // Said twice, a yes goes both times.
     expect(what("Dog biscuits. 30 people order a box. Yes, 30 people order a box!", { yes_count: 30, yes_words: "people order a box" })).toBe("Dog biscuits. Yes");
+  });
+
+  it("keeps what they say of the thing after who it's for, which the real model left out", () => {
+    const what = (sentence: string, over: Partial<typeof blank>) => checkOfferDraft(said(over), { sentence })!.what;
+    const biscuits = { what: "biscuits", audience: "dogs that can't eat meat", claims: ["Organic"] };
+    expect(what("Organic biscuits for dogs that can't eat meat, baked with peas and oats and sold at weekend markets.", { ...biscuits, more: "baked with peas and oats and sold at weekend markets" })).toBe("Biscuits, baked with peas and oats and sold at weekend markets");
+    // A word that needs proof may be left out of either piece.
+    expect(what("Biscuits for dogs that can't eat meat, baked with organic oats", { ...biscuits, more: "baked with oats" })).toBe("Biscuits, baked with oats");
+    const classes = "Repair classes for people who can't afford a new bike, held on Sunday mornings in a church hall, free to join";
+    expect(what(classes, { what: "Repair classes", audience: "people who can't afford a new bike", price: "free to join", more: "held on Sunday mornings in a church hall" })).toBe("Repair classes, held on Sunday mornings in a church hall");
+    expect(what("An app for freelance photographers that chases late invoices by text", { what: "An app", audience: "freelance photographers", more: "that chases late invoices by text" })).toBe("An app that chases late invoices by text");
+    expect(what("Coffee for cafés (and their regulars), £9 a bag, roasted on Mondays", { what: "Coffee", audience: "cafés (and their regulars)", price: "£9 a bag", more: "roasted on Mondays" })).toBe("Coffee, roasted on Mondays");
+    expect(what("Biscuits for dogs. Baked with peas.", { what: "Biscuits", audience: "dogs", more: "Baked with peas" })).toBe("Biscuits. Baked with peas");
+    expect(what("Kekse für Hunde, die kein Fleisch vertragen, aus Erbsen gebacken", { what: "Kekse", audience: "Hunde, die kein Fleisch vertragen", more: "aus Erbsen gebacken" })).toBe("Kekse, aus Erbsen gebacken");
+    expect(what("奶昔，给咖啡馆，用玻璃瓶装好每天早上送到", { what: "奶昔", audience: "咖啡馆", more: "用玻璃瓶装好每天早上送到" })).toBe("奶昔，用玻璃瓶装好每天早上送到");
+  });
+
+  it("takes nothing more into what it is that isn't theirs, or that has a line of its own", () => {
+    const what = (sentence: string, over: Partial<typeof blank>) => checkOfferDraft(said({ what: "Coffee", audience: "cafés", ...over }), { sentence })!.what;
+    expect(what("Coffee for cafés, roasted on Mondays", { more: "roasted in small batches" })).toBe("Coffee");
+    expect(what("Coffee for cafés at £9 a bag", { price: "£9 a bag", more: "£9 a bag" })).toBe("Coffee");
+    // A yes stays inside the team, wherever it stands and whatever the answer did with it.
+    const yes = { yes_count: 30, yes_words: "people order a box" };
+    const goal = "Coffee for cafés, worth it if 30 people order a box, roasted on Mondays";
+    for (const more of ["", "worth it if 30 people order a box"]) expect(what(goal, { ...yes, more })).toBe("Coffee");
+    for (const more of ["roasted on Mondays", "worth it if 30 people order a box, roasted on Mondays"]) expect(what(goal, { ...yes, more })).toBe("Coffee, roasted on Mondays");
+    expect(what("Coffee for cafés roasted on Mondays if 30 people order a box", { ...yes, more: "roasted on Mondays if 30 people order a box" })).toBe("Coffee");
+    expect(what("Coffee for cafés, worth it if I clear £500 a month", {})).toBe("Coffee");
+    expect(what("Coffee, worth it if 30 cafés order a box, £9 each", { yes_count: 30, yes_words: "cafés order a box, £9 each", price: "£9 each" })).toBe("Coffee");
+    // The thing itself never goes with a yes that shares its part of the sentence.
+    expect(what("I'll bake dog biscuits if 30 owners order a box, with peas and oats", { what: "dog biscuits", audience: "owners", yes_count: 30, yes_words: "owners order a box", more: "with peas and oats" })).toBe("Dog biscuits, with peas and oats");
+    expect(what("Coffee for cafés, roasted on Mondays, worth it if 30 cafés sign up", { yes_count: 30, yes_words: "cafés", more: "roasted on Mondays" })).toBe("Coffee, roasted on Mondays");
+    // Words are never cut from behind the one that turns them round.
+    expect(what("Coffee for cafés, not roasted on Mondays", { more: "roasted on Mondays" })).toBe("Coffee");
+    expect(what("Roasted on Mondays, coffee for cafés", { more: "Roasted on Mondays" })).toBe("Coffee");
+    // Too long with the rest, so it is as it was.
+    const long = `${"roasted slowly and ".repeat(OFFER_LIMITS.what / 15)}packed`;
+    expect(what(`Coffee for cafés, ${long}`, { more: long })).toBe("Coffee");
   });
 
   it("reads a sentence in a script that puts no spaces between its words", () => {

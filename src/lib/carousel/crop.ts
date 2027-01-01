@@ -53,6 +53,7 @@ export interface OpenCut {
   ring: Area | null;
   fade: boolean;
   side?: Cut["side"];
+  whole?: true;
   /** The part's size as the page showed it. */
   width: number;
   height: number;
@@ -89,6 +90,7 @@ export function openCut(cut: Cut, picture: Picture): OpenCut | null {
     ring: cut.ring ? overlap(cut.ring, part) : null,
     fade: cut.fade ?? false,
     ...(cut.side ? { side: cut.side } : {}),
+    ...(cut.whole ? { whole: true } : {}),
     width: part.width / picture.density,
     height: part.height / picture.density,
   };

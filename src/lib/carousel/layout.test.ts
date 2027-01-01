@@ -301,6 +301,16 @@ describe("a slide's words", () => {
     expect([alone("Every loaf."), alone("Every loaf of the day, from the first to the last. ".repeat(4).trim(), "We\nknead\nby\nhand\nhere.")].map(Math.round)).toEqual([42, 31]);
   });
 
+  it("never lets the words under a long headline outgrow it", () => {
+    const long = "We bake bread for the whole street before it wakes up, and carry it round to every door by hand, ".repeat(2).slice(0, 140).trim();
+    for (const points of [["Flour"], []]) for (const line of ["", "All from nearby.", "All of it comes from nearby. ".repeat(9).trim()]) {
+      const sizes = every(lay({ kind: "words", headline: long, line, points }), "words").slice(1);
+      const head = Math.max(...sizes.filter((m) => m.font === "headline").map((m) => m.size));
+      const under = sizes.filter((m) => m.font === "body" || m.font === "figure").map((m) => m.size);
+      expect(head, `${points.length} points, ${line.length} letters`).toBeGreaterThanOrEqual(Math.max(0, ...under) * 1.15);
+    }
+  });
+
   it("puts a dot before a small note, and stands a cover's marked sentence a little apart", () => {
     const laid = lay({ kind: "words", headline: "Hi", note: "Acme is made up." });
     const [dot] = every(laid, "box");

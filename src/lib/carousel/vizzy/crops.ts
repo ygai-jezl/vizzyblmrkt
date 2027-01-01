@@ -51,7 +51,7 @@ export interface Wish {
   /** What somebody asked to see. */
   wanted?: string;
   others?: readonly OtherPicture[];
-  /** It may say that nothing fits. A cover only has to show what this is about, so the model isn't asked that about one. */
+  /** It may say that nothing fits. The model isn't asked that about a cover, which only has to show what this is about, or about a slide that says nothing without its picture. */
   orNone?: boolean;
 }
 
@@ -237,9 +237,10 @@ function readable(crop: Crop): Crop {
 /** The largest part that fits, when the model can't choose. None that is hardly more than a strip under a cover's words, if it may go without. */
 function largest(screen: Screen, offered: readonly Offered[], kind: Shown["kind"], orNone: boolean): Crop | null {
   const { wide, narrow } = SIZES[kind];
-  const fits = offered.filter((part) => part.screen === screen && !CONTROLS.includes(part.kind) && !detailsIn(part.area, screen).length && (isPhoto(screen) || (part.area.width <= (wide + 8) * screen.density && part.area.width >= narrow * screen.density)));
+  const strip = (part: Offered) => orNone && kind === "cover" && !isPhoto(screen) && part.area.height < STRIP * screen.density;
+  const fits = offered.filter((part) => part.screen === screen && !strip(part) && !CONTROLS.includes(part.kind) && !detailsIn(part.area, screen).length && (isPhoto(screen) || (part.area.width <= (wide + 8) * screen.density && part.area.width >= narrow * screen.density)));
   const [best] = fits.sort((a, b) => sizeOf(b.area) - sizeOf(a.area));
-  return best && !(orNone && kind === "cover" && !isPhoto(screen) && best.area.height < STRIP * screen.density) ? { screen, parts: [best], area: best.area, wide } : null;
+  return best ? { screen, parts: [best], area: best.area, wide } : null;
 }
 /** A part lower than this, in the page's own pixels, leaves a cover empty. */
 const STRIP = 180;
@@ -252,12 +253,15 @@ export const wideOnPurpose = ({ area }: Cut, { map }: Screen): boolean =>
       (kind === "table" && held(area, part) > 0.8 && map.parts.filter((each) => each.kind === "column" && held(each.area, part) > 0.9 && held(each.area, area) > 0.9).length > 1),
   );
 
+/** Nearly as wide as a crop may be, so no other part of its picture would come out much sharper. */
+export const nearlyWidest = ({ area }: Cut, { density }: Screen): boolean => area.width >= SIZES.screens.wide * 0.85 * density;
+
 /** What one slide shows of `screens`, which are the ones its story names, in order. Null when no part of them will do. */
 export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line">, screens: readonly Screen[], { ask = generateJsonWithSchema, usage, region, timeoutMs = ASK_TIMEOUT_MS }: CropDeps, { wanted = "", others = [], orNone: mayHaveNone = false }: Wish = {}): Promise<Chosen | null> {
   if (!screens.length) return null;
   const offered = partsOf(screens, SIZES[slide.kind].wide);
   const by = new Map(offered.map((part) => [part.id, part]));
-  const orNone = mayHaveNone && slide.kind === "screens";
+  const orNone = mayHaveNone && slide.kind === "screens" && !!plainHeadline(slide.headline).trim();
   const until = Date.now() + timeoutMs;
   const choose = async (before: string): Promise<Said | null> => {
     const left = until - Date.now();

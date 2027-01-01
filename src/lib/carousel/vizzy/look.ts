@@ -9,7 +9,7 @@ import { asKind, withCovers } from "../edit";
 import { drawSlide } from "../files";
 import type { SlideBrand } from "../layout";
 import { cutsOn, plainHeadline, SLIDE_SIZE, wordsOn, type CarouselSlide, type CarouselWords } from "../types";
-import { chooseCuts, wideOnPurpose, type Screen } from "./crops";
+import { chooseCuts, nearlyWidest, wideOnPurpose, type Screen } from "./crops";
 import { fitted } from "./fit";
 import { withCuts } from "./put";
 import { rewriteSlide, type StoryFacts } from "./story";
@@ -55,7 +55,7 @@ export interface Looked {
   seen: boolean;
 }
 
-type Fix = { index: number; fix: "picture" | "words"; wish: string; /** Code found it, and not the model. */ measured?: true };
+type Fix = { index: number; fix: "picture" | "words"; wish: string; /** Code found it, and not the model. */ measured?: true; /** Its picture shows the right thing at the wrong size, so it's never taken off. */ sized?: true };
 
 /** What code sees wrong by itself: said to the model, and put right even when the model doesn't say so. */
 const MEASURED: Partial<Record<Advice, Omit<Fix, "index"> & { wrong: string }>> = {
@@ -117,8 +117,10 @@ async function findWrong({ words, brand, open, screens, facts }: Made, which: re
   for (const index of which) {
     const { png, advice, missing } = await drawSlide(words, index, brand, open);
     pictures.push(await forModel(png, SLIDE_SIZE.height));
-    const meant = cutsOn(words.slides[index]!).some((cut) => screens.has(cut.picture) && wideOnPurpose(cut, screens.get(cut.picture)!));
-    for (const each of advice) if (MEASURED[each] && !(each === "tiny_picture" && meant)) measured.push({ index, measured: true, ...MEASURED[each] });
+    const slide = words.slides[index]!;
+    const cuts = cutsOn(slide).flatMap((cut) => (screens.has(cut.picture) ? [[cut, screens.get(cut.picture)!] as const] : []));
+    const meant: Partial<Record<Advice, boolean>> = { tiny_picture: cuts.some((cut) => wideOnPurpose(...cut)), soft_picture: slide.kind === "screens" && cuts.length > 0 && cuts.every((cut) => nearlyWidest(...cut)) };
+    for (const each of advice) if (MEASURED[each] && !meant[each]) measured.push({ index, measured: true, ...MEASURED[each] });
     if (missing.length) measured.push({ index, measured: true, wrong: `the brand's letters have no ${missing.join(" ")}`, fix: "words", wish: `Say it without ${missing.join(" ")}.` });
   }
   const prompt = renderPrompt(PROMPT, {
@@ -131,19 +133,24 @@ async function findWrong({ words, brand, open, screens, facts }: Made, which: re
   const answer = Answer.safeParse(said && parseFirstJson(said)).data;
   const named = (answer?.slides ?? []).map(({ slide, fix, wish }): Fix => ({ index: slide - 1, fix, wish }));
   // What the model says about a slide is about this slide. What was measured is the same sentence every time.
-  return { fixes: which.flatMap((index) => named.find((each) => each.index === index) ?? measured.find((each) => each.index === index) ?? []), seen: !!answer };
+  const fixes = which.flatMap((index): Fix[] => {
+    const [fix, found] = [named, measured].map((all) => all.find((each) => each.index === index));
+    const sized = measured.some((each) => each.index === index && each.fix === "picture");
+    return fix || found ? [{ ...(fix ?? found!), ...(sized ? { sized } : {}) }] : [];
+  });
+  return { fixes, seen: !!answer };
 }
 
 const lineOf = (index: number, slide: CarouselSlide) =>
   `Slide ${index + 1} | ${cutsOn(slide).length ? "words and a picture" : "words"} | ${plainHeadline(wordsOn(slide)[0] ?? "").replace(/[<>\s]+/g, " ")}`;
 
 /** The slide with its one fix. No slide when the fix doesn't hold: it stays as it was. */
-async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish, measured }: Fix, { ask, usage, region, until, now = Date.now }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
+async function putRight({ words, brand, screens, facts }: Made, { index, fix, wish, measured, sized }: Fix, { ask, usage, region, until, now = Date.now }: LookDeps): Promise<{ slide: CarouselSlide | null; covers?: CarouselWords["covers"] }> {
   const slide = words.slides[index]!;
   const timeoutMs = Math.min(FIX_MS, until - now());
   const open = [...new Set(cutsOn(slide).map(({ picture }) => picture))].flatMap((id) => screens.get(id) ?? []);
   if (fix === "picture" && open.length && (slide.kind === "cover" || slide.kind === "screens")) {
-    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, { wanted: wish, orNone: true });
+    const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, { wanted: wish, orNone: !sized });
     // The largest part that fits is no better an answer to what was wrong.
     if (!chosen || chosen.guessed) return { slide: null };
     if (chosen.none) return { slide: slide.kind === "cover" ? null : asKind(slide, "words") };

@@ -47,6 +47,25 @@ describe("a slide of screens too tall for it", () => {
     expect((fitted(tall, place, brand, busy) as Screens).cuts).toHaveLength(1);
   });
 
+  it("makes a chart too tall for the slide smaller, so that its foot shows too", () => {
+    for (const [width, height] of [[400, 560], [300, 500], [620, 640], [620, 780]] as const) {
+      const area = px(280, 100, width, height);
+      const busy = new Map([["busy", testScreen([{ name: "sales by day", kind: "chart", area }])]]);
+      const made = fitted({ ...slide({ picture: "busy", area }), headline: "Every loaf you sold this week, and the day you sold it on." }, place, brand, busy);
+      expect((made as Screens).cuts[0]!.area).toEqual(area);
+      const [mark] = layOut(made, place, brand, new Map([...busy].map(([id, { width: w, height: h, density }]) => [id, { image: new Uint8Array(), width: w, height: h, density }]))).slide.marks.filter(({ kind }) => kind === "picture") as { y: number; height: number }[];
+      expect(mark!.y + mark!.height, `${width}x${height}`).toBeLessThanOrEqual(SLIDE_SIZE.height);
+    }
+  });
+
+  it("takes what was said of both pictures off with the one that had no room", () => {
+    const sales = px(280, 100, 620, 560);
+    const busy = new Map([...screens, ["busy", testScreen([{ name: "sales by day", kind: "chart", area: sales }])]]);
+    const both = { ...slide({ picture: "busy", area: sales }, { picture: "orders", area: table }), alt: "Sales by day, and under them the orders." };
+    const made = fitted(both, place, brand, busy) as Screens;
+    expect([made.cuts.length, made.alt]).toEqual([1, undefined]);
+  });
+
   it("leaves out a ring too low to show, rather than what was chosen above it", () => {
     const tall = { ...table, height: 1500 };
     const cover = (ring: Area): CarouselSlide => ({ id: "c", kind: "cover", headline: "Your bread", cut: { picture: "orders", area: tall, ring } });

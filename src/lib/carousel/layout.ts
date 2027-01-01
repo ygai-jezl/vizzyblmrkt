@@ -109,11 +109,17 @@ function fit<T extends { bottom: number }>(limit: number, make: (scale: number) 
 
 /** How much larger than usual words may be on a slide that has only them, the most first. */
 const LARGER = [1.35, 1.25, 1.15, 1.07] as const;
+/** Whether the headline still stands out from the words under it. A long one is small, and they never outgrow it. */
+const leads = (marks: readonly Mark[]): boolean => {
+  const sizes = (own: boolean) => marks.flatMap((mark) => (mark.kind === "words" && (mark.font === HEADLINE.font) === own ? [mark.size] : []));
+  const [head] = sizes(true);
+  return !head || Math.max(0, ...sizes(false)) * 1.2 <= head;
+};
 /** Words with the slide to themselves, as much larger as leaves some room under them. Small ones on an empty slide look unfinished, and are hard to read on a phone. */
-function fill<T extends { bottom: number }>(roomy: number, limit: number, make: (scale: number) => T): T {
+function fill<T extends Block>(roomy: number, limit: number, make: (scale: number) => T): T {
   for (const scale of LARGER) {
     const made = make(scale);
-    if (made.bottom <= roomy) return made;
+    if (made.bottom <= roomy && leads(made.marks)) return made;
   }
   return fit(limit, make);
 }
@@ -269,8 +275,9 @@ const LEAST = 240;
 /** How much of the slide some pictures cover, to choose the way that shows more of them. */
 const shows = (placed: PlacedCut[]) => placed.reduce((sum, { picture: p }) => sum + p.width * (Math.min(H, p.y + p.height) - p.y), 0);
 
-/** Pictures a little too tall for their room get smaller. Much too tall, and they run off the bottom instead. */
+/** Pictures a little too tall for their room get smaller. Much too tall, and they run off the bottom instead, unless all of one has to show. */
 const CLOSE_ENOUGH = 0.85;
+const mayRunOff = (cuts: readonly OpenCut[]) => !cuts.some(({ whole }) => whole);
 
 /** One under the other. When they can't all fit, the last one runs off the bottom. */
 function stack(cuts: OpenCut[], top: number, look: Look): PlacedCut[] {
@@ -280,7 +287,7 @@ function stack(cuts: OpenCut[], top: number, look: Look): PlacedCut[] {
   const gaps = GAP * (cuts.length - 1);
   const room = H - MARGIN - top - gaps;
   let shrink = Math.min(1, room / total);
-  if (shrink < CLOSE_ENOUGH) shrink = Math.min(1, (H - top - gaps - LEAST) / (total - heights[heights.length - 1]!));
+  if (shrink < CLOSE_ENOUGH && mayRunOff(cuts)) shrink = Math.min(1, (H - top - gaps - LEAST) / (total - heights[heights.length - 1]!));
   let y = top + Math.max(0, room - total * shrink) * 0.3;
   return cuts.map((cut, i) => {
     const zoom = zooms[i]! * shrink;
@@ -298,7 +305,7 @@ function row(cuts: OpenCut[], top: number, look: Look): PlacedCut[] {
   const zooms = cuts.map((cut) => Math.min(LARGEST, (COLUMN - GAP * (cuts.length - 1)) / cuts.length / cut.width));
   const tallest = Math.max(...cuts.map((cut, i) => cut.height * zooms[i]!));
   const room = H - MARGIN - top;
-  const shrink = room / tallest < CLOSE_ENOUGH ? 1 : Math.min(1, room / tallest);
+  const shrink = room / tallest < CLOSE_ENOUGH && mayRunOff(cuts) ? 1 : Math.min(1, room / tallest);
   const widths = cuts.map((cut, i) => cut.width * zooms[i]! * shrink);
   const gap = (COLUMN - widths.reduce((a, b) => a + b, 0)) / (cuts.length - 1);
   const y = top + Math.max(0, room - tallest * shrink) * 0.3;

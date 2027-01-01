@@ -119,8 +119,8 @@ describe("what a slide shows of a screen", () => {
     // Also once it has been told why its first choice won't do.
     ask.mockResolvedValueOnce(says([["a99"]])).mockResolvedValueOnce(says([]));
     expect(await chooseCuts(slide, [page()], deps, { orNone: true })).toEqual(none);
-    // A cover, and a slide somebody asked to have a picture, always get one.
-    for (const [which, wish] of [[cover, { orNone: true }], [slide, {}]] as const) {
+    // A cover, a slide somebody asked to have a picture, and one that says nothing without it, always get one.
+    for (const [which, wish] of [[cover, { orNone: true }], [slide, {}], [{ ...slide, headline: " " }, { orNone: true }]] as const) {
       ask.mockReset();
       ask.mockResolvedValue(says([]));
       expect((await chooseCuts(which, [page()], deps, wish))!.guessed).toBe(true);
@@ -132,6 +132,9 @@ describe("what a slide shows of a screen", () => {
     const shallow = testScreen([{ name: "your story", kind: "card", area: px(280, 220, 600, 130) }]);
     ask.mockResolvedValue(null);
     expect(await chooseCuts(cover, [shallow], deps, { orNone: true })).toEqual({ cuts: [], covers: [], none: true });
+    // A smaller part that is high enough does.
+    const two = testScreen([{ name: "your story", kind: "card", area: px(40, 220, 740, 170) }, { name: "today", kind: "card", area: px(900, 220, 320, 325) }]);
+    expect((await chooseCuts(cover, [two], deps, { orNone: true }))!.cuts[0]!.area.x).toBeGreaterThan(1700);
     // Somebody who asks for it on the cover gets it.
     expect((await chooseCuts(cover, [shallow], deps))!.cuts).toHaveLength(1);
   });

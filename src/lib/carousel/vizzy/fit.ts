@@ -1,14 +1,18 @@
 import { held } from "../boxes";
 import type { Picture } from "../crop";
+import { withPictures } from "../edit";
 import { layOut, type SlideBrand } from "../layout";
 import { SLIDE_SIZE, type Area, type CarouselSlide, type Cut } from "../types";
 import type { Screen } from "./crops";
 import { wholeRows } from "./gaps";
+import type { ScreenPart } from "./parts";
 
 /** The space under the last picture. */
 const UNDER = 84;
 /** How much smaller than it was a crop may get here, before running off the slide looks better. */
 const LEAST_LEFT = 0.45;
+/** What a chart or a diagram may lose of its foot, in the page's pixels: its border, and never the words under its bars. */
+const BORDER = 4;
 
 const asPicture = ({ width, height, density, madeUp }: Screen): Picture => ({ image: new Uint8Array(), width, height, density, ...(madeUp ? { madeUp } : {}) });
 
@@ -16,7 +20,7 @@ const asPicture = ({ width, height, density, madeUp }: Screen): Picture => ({ im
  * A slide of screens whose pictures are too tall for the room under its words, with the tallest cut
  * after a whole row so that all of them show. The layout itself says how much room there is, in the
  * brand's own fonts. One in `staying` is somebody's own, and isn't touched. No crop is cut through its ring, and a ring that is still too low to show is left out.
- * A chart or a diagram has no rows to cut after, and half of one says nothing, so it gets the slide to itself.
+ * A chart or a diagram has no rows to cut after, and half of one says nothing: it gets the slide to itself, and is made smaller when that isn't enough.
  */
 export function fitted(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, screens: ReadonlyMap<string, Screen>, staying: readonly Cut[] = []): CarouselSlide {
   if (slide.kind !== "screens" && slide.kind !== "cover") return slide;
@@ -35,21 +39,27 @@ export function fitted(slide: CarouselSlide, place: { number: number; of: number
     const stacked = shown.every((mark, i) => !i || mark.y > shown[i - 1]!.y);
     const heights = shown.map(({ height }) => height);
     const most = stacked ? level(heights, heights.reduce((sum, height) => sum + height, 0) - over) : Math.max(...heights) - over;
-    let whole: Cut | undefined;
+    let whole: number | undefined;
     const cuts = now.cuts.map((cut, i): Cut => {
       const screen = screens.get(cut.picture);
       const { width, height } = shown[i]!;
-      if (!screen || height <= most || staying.includes(cut)) return cut;
+      if (!screen || height <= most || cut.whole || staying.includes(cut)) return cut;
+      const first = slide.cuts[i]!.area;
       const zoom = width / (cut.area.width / screen.density);
-      const tall = slide.cuts[i]!.area.height / screen.density;
+      const tall = first.height / screen.density;
       const area = wholeRows(cut.area, Math.max(most / zoom, tall * LEAST_LEFT), screen);
-      if (screen.map.parts.some((part) => (part.kind === "chart" || part.kind === "diagram") && held(part.area, cut.area) > 0.9 && held(part.area, area) < 0.95)) {
-        whole ??= slide.cuts[i]!;
+      const halves = ({ kind, area: part }: ScreenPart) => (kind === "chart" || kind === "diagram") && held(part, first) > 0.9 && bottomOf(area) < Math.min(bottomOf(part), bottomOf(first)) - BORDER * screen.density;
+      if (screen.map.parts.some(halves)) {
+        whole ??= i;
         return cut;
       }
       return area.height >= cut.area.height || (cut.ring && bottomOf(cut.ring) > bottomOf(area)) ? cut : { ...cut, area };
     });
-    if (whole && now.cuts.length > 1 && !staying.length) return fitted({ ...slide, cuts: [whole] }, place, brand, screens);
+    if (whole !== undefined) {
+      if (now.cuts.length > 1 && !staying.length) return fitted(withPictures(slide, [slide.cuts[whole]!]), place, brand, screens);
+      now = { ...now, cuts: now.cuts.map((cut, i) => (i === whole ? { ...cut, whole: true } : cut)) };
+      continue;
+    }
     if (cuts.every((cut, i) => cut === now.cuts[i])) break;
     now = { ...now, cuts };
   }

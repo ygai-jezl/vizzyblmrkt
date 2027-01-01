@@ -106,6 +106,23 @@ describe("looking over the slides Vizzy made", () => {
     expect(looks()[0]).not.toContain("too small to read");
   });
 
+  it("never takes a picture off for its size, and leaves one as wide as it may be", async () => {
+    answers.crops = JSON.stringify({ crops: [], ring: "none" });
+    const small: CarouselWords = { ...words, slides: words.slides.map((each) => (each.kind === "screens" ? { ...each, cuts: [{ picture: screen.id, area: px(100, 100, 300, 200) }] } : each)) };
+    const over = () => lookOver({ words: small, brand: {} as never, open: async () => null, screens: new Map([[screen.id, screen]]), facts }, { ask: ask as never, usage, until: Date.now() + 90_000 });
+    const chose = () => ask.mock.calls.filter(([prompt]) => prompt.startsWith("You choose"));
+    draws({ 1: ["soft_picture"] });
+    // Whether the model says it as well, or only the code.
+    for (const said of [say(), say({ slide: 2, fix: "picture", wish: "Show more of it." })]) {
+      answers.look = [said];
+      expect((await over()).words.slides[1]).toBe(small.slides[1]);
+    }
+    expect(chose()).toHaveLength(2);
+    expect(chose()[0]![0]).not.toContain("answer with no crops");
+    expect((await look()).fixed).toEqual([]);
+    expect(chose()).toHaveLength(2);
+  });
+
   it("says what code measured, and puts it right even when the model says nothing", async () => {
     draws({ 1: ["tiny_picture", "say_what_it_shows"] }, { 2: ["🥐"] });
     answers.look = ["not an answer"];

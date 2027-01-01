@@ -366,7 +366,7 @@ vi.hoisted(() => {
   process.env.N8N_CONNECT_ENABLED = "true";
   // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
   process.env.BASE44_MCP_ENABLED = "true";
-  // Lovable's AI signs in: its section on Grow your Lovable app, and its lines on Work keys and Connect an AI app (Work task 85).
+  // Lovable's AI has a key of its own: its section on Grow your Lovable app, and its lines on Work keys and Connect an AI app (Work task 85).
   process.env.LOVABLE_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";

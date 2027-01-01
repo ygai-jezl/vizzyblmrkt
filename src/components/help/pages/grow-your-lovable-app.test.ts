@@ -171,7 +171,7 @@ describe("Grow your Lovable app", () => {
     expect(section).not.toContain(LOVABLE_SECRET);
   });
 
-  it("says what to do about each thing Lovable's AI may pass on, only while it signs in", () => {
+  it("says what to do about each thing Lovable's AI may pass on, only while a key can be made for it", () => {
     const { noProducts, noApp, codeMapWaiting, learning, dailyCap } = LOVABLE_PRODUCTS_WORDS;
     const table = () => {
       const text = md(() => GrowYourLovableAppHelp());

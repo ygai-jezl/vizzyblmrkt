@@ -102,7 +102,7 @@ export interface BuildersHelp {
   tagAddresses?: boolean;
   /** Base44's AI can have a key of its own (isBase44McpEnabled()). */
   base44Ai?: boolean;
-  /** Lovable's AI can sign in and work with the brand's Lovable products (isBuilderAiOn("lovable")). */
+  /** Lovable's AI can have a key of its own (isBuilderAiOn("lovable")). */
   lovableAi?: boolean;
 }
 

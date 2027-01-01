@@ -9,6 +9,7 @@ import { AI_KEY_WORDS, proposedWords } from "@/lib/connect/builders/words";
 import { buildIntegrationGuide } from "@/lib/connect/integrationGuide";
 import { ProductMapSchema } from "@/lib/connect/productMapSchema";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
+import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import type { PublicConnection } from "./api";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { IntegrationGuide } from "./IntegrationGuide";
@@ -19,7 +20,9 @@ import { SetupWizard } from "./SetupWizard";
 // created, saving Settings after someone else changed it, the Integration guide once it has loaded, and
 // what a builder's AI proposed on Learn from repo. Made up products and keys.
 
-vi.mock("@/components/admin/LogoutButton", () => ({ useSignInAgain: () => async () => {} }));
+/** Where each press of a fresh sign in's button would come back to. */
+const signedInAgain = vi.hoisted((): string[] => []);
+vi.mock("@/components/admin/LogoutButton", () => ({ useSignInAgain: (next: string) => async () => void signedInAgain.push(next) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.example.test", "x-forwarded-proto": "https" }) }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_fernhill", region: "us", role: "admin" }) }));
@@ -246,13 +249,29 @@ describe("a key for Lovable's AI, on the Integration guide", () => {
     expect(steps()!.textContent).toContain(KEY);
   });
 
-  it("asks for a fresh sign in first, and comes back here", async () => {
-    await open("lovable", { lovable: AI }, { error: "sign_in_again" });
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "sign_in_again" }), { status: 403 }));
+  /** Every key asked for from here is refused, with the server's reason and its words. */
+  const refuse = (error: "sign_in_again" | "keys_full_person", status: number) =>
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error, message: WORK_KEY_MESSAGES[error] }), { status }));
+
+  it("asks for a fresh sign in first, and comes back here with the steps open", async () => {
+    await open("lovable", { lovable: AI });
+    refuse("sign_in_again", 403);
     await click(button(W.panel.ai!.setUp));
     await click(button(W.ai!.makeKey));
     expect(text()).toContain(W.ai!.signInNote);
-    expect(button(W.ai!.signIn)).toBeTruthy();
+    expect(text()).not.toContain(W.ai!.shownOnce);
+    signedInAgain.length = 0;
+    await click(button(W.ai!.signIn));
+    expect(signedInAgain).toEqual(["/admin/products/pcn_1?tab=guide#lovable-ai"]);
+  });
+
+  it("says why when no key could be made, and lets them try again", async () => {
+    await open("lovable", { lovable: AI });
+    refuse("keys_full_person", 409);
+    await click(button(W.panel.ai!.setUp));
+    await click(button(W.ai!.makeKey));
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe(WORK_KEY_MESSAGES.keys_full_person);
+    expect(button(W.ai!.makeKey)).toBeTruthy();
     expect(text()).not.toContain(W.ai!.shownOnce);
   });
 

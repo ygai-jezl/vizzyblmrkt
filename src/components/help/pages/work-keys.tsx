@@ -273,7 +273,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         </Fragment>
       ))}
       <P>
-        Then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
+        If the key opens {WORK_KEY_PERMISSION_LABEL.work}, then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
         and when it expires. The tools, the reads for scripts and their errors are in{" "}
         <Open href="/developers/work">Work for coding agents</Open>.
       </P>

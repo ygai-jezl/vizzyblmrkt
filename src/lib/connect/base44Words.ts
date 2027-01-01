@@ -69,7 +69,7 @@ export const BASE44_WORDS = {
    */
   panel: {
     title: "Your Base44 connection",
-    lead: "Two different credentials. Each goes in one place in Base44.",
+    lead: "One secret, kept in one place in Base44.",
     secret: {
       title: "App secret",
       body: "Your app's function sends each sign up with it.",
@@ -89,6 +89,7 @@ export const BASE44_WORDS = {
       note: "Opens Sites and Products for this brand, with your role. Lasts 90 days. Listed on Work keys.",
       setUp: "Set it up",
       hide: "Hide the steps",
+      lead: "Two different credentials. Each goes in one place in Base44.",
     },
     settings: "This product's app secret and Base44's AI key are on its Integration guide.",
     /** The app erases people here before it deletes their account, so with the key gone the delete would stop. */

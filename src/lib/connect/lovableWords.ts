@@ -98,7 +98,7 @@ export const LOVABLE_WORDS = {
     },
     ai: {
       title: "Lovable's AI key",
-      body: "A second key, for Lovable's AI, not your app. With it Lovable's AI proposes your app's steps for you to review.",
+      body: "A second key, for Lovable's AI, not your app. With it Lovable's AI can check that your app's sign ups arrive, and propose your app's steps if you're an admin on a plan that lets keys write back.",
       where: "In Lovable: Connectors, as a bearer token",
       note: "Opens Sites and Products for this brand, with your role. Lasts 90 days. Listed on Work keys.",
       setUp: "Set it up",

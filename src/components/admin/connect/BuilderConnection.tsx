@@ -80,7 +80,7 @@ export function BuilderConnection({
   const live = canEdit && connection.status !== "revoked";
 
   return (
-    <Section title={W.title} icon={logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null} description={(ai && W.ai?.lead) || W.lead} actions={<BetaTag />}>
+    <Section title={W.title} icon={logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null} description={(ai && !unreachable && W.ai?.lead) || W.lead} actions={<BetaTag />}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <div className="flex items-center justify-between gap-2">

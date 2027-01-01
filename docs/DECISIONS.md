@@ -9,13 +9,13 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 **Context.** Base44's AI works with a brand's Base44 products through a Work key made for it. Lovable's AI signed in instead, with a page and a tick of its own (ADR-0061). That was two ways to do one thing, each with its own rules, words and tests, and the sign in was the harder one to get right. Lovable takes a key too. Work task 85. This replaces ADR-0061.
 
 **Decision.**
-- Lovable's AI connects as Base44's does: a person makes a key for it on the product's Integration guide or on Work keys, and pastes it into Lovable's Connectors. `BUILDER_KEY_APPS` in `src/lib/work/keys/types.ts` lists both, and everything about a builder's key goes by that list.
+- Lovable's AI connects as Base44's does: a person makes a key for it on the product's Integration guide or on Work keys, and pastes it into Lovable's Connectors. `BUILDER_KEY_APPS` in `src/lib/work/keys/types.ts` lists both, and who can make one, what it opens and when it stops go by that list.
 - The key opens Sites and Products for one brand, and never Work. It has its person's role, lasts 90 days unless they pick another length, and ends a minute after they revoke it. It counts among the 5 keys a person may have.
 - YouGrow takes no sign in that goes back to Lovable's own site (`signInSite` in `src/lib/connect/builders/lovable.ts`), for Sites and Work alike, whatever the app calls itself and whichever switches are on. The page says to make a key, while one can be made. Nothing but code opens that door again: `src/lib/connect/builders/signIn.ts` reads no switch.
 - A connection Lovable made by signing in before this has ended. It takes no call, renews nothing, isn't on Work keys and takes no place among a person's 20. Its record stays as it was, and nothing has to be moved.
 - Products comes only from a key made for a builder's AI. An app that signs in can open Sites and Work, and its Allow page is the one it was before ADR-0061.
 - `LOVABLE_MCP_ENABLED` still turns the whole thing on. Off, no key can be made for Lovable and the ones already made have no tools, as for Base44.
-- What the tools do is unchanged: read how to connect an app, check that people arrive, and propose steps that wait for a person.
+- What the tools do is unchanged: read how to connect an app, check that people arrive, and propose steps that wait for a person. In a brand that may host pages, Lovable's AI can still save a page to YouGrow as a draft, and Base44's still can't.
 
 **What it costs.** One more secret to look after, in a tool that isn't ours. So the page says where to paste it and where never to, asks the person to keep it to themselves in Lovable, shows it once, and it can't read who signed up, send, publish or open Work. Lovable can't change a key it holds: a new one means disconnecting YouGrow there and adding it again, and the help says so.
 
@@ -168,7 +168,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ## ADR-0061 · An app builder's AI that signs in opens a brand's products only when its sign in goes back to that builder, and the person ticks it (2026-12-31)
 
-> Replaced by ADR-0068 on 2027-01-01: Lovable's AI connects with a key. Nothing below is how it works now.
+> Replaced by ADR-0068 on 2027-01-01: Lovable's AI connects with a key. The sign in below is gone; what its tools do is the same.
 
 **Context.** Base44's AI works with a brand's Base44 products through a Work key a person makes for it. Lovable's AI signs in instead (OAuth), with nothing to copy, and an app that signed in could open Sites or Work, never products. An app that signs in also picks its own name, so one that calls itself Lovable may be anyone's. Work task 85.
 

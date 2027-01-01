@@ -50,8 +50,6 @@ const CONNECTIONS_READ = 50;
 interface ProductsKit {
   builder: Builder;
   words: ProductsWords;
-  /** What its AI calls with, as the descriptions say it. */
-  holds: "key" | "connection";
   /** What the app writes to send a sign up, and its name there. */
   code: string;
   functionName: string | { newer: string; older: string };
@@ -64,7 +62,6 @@ interface ProductsKit {
 const BASE44_KIT: ProductsKit = {
   builder: BUILDERS.base44,
   words: PRODUCTS_WORDS,
-  holds: "key",
   code: "the backend function to write",
   functionName: BASE44_FUNCTION,
   noApp: () => sitesRefuse(404, "no_base44_app", PRODUCTS_WORDS.noApp),
@@ -74,7 +71,6 @@ const BASE44_KIT: ProductsKit = {
 const LOVABLE_KIT: ProductsKit = {
   builder: BUILDERS.lovable,
   words: LOVABLE_PRODUCTS_WORDS,
-  holds: "connection",
   code: "the server code to write",
   functionName: { newer: LOVABLE_FUNCTION, older: LOVABLE_EDGE_FUNCTION },
   noApp: () => sitesRefuse(404, "no_lovable_app", LOVABLE_PRODUCTS_WORDS.noApp),
@@ -240,7 +236,7 @@ function productsTools(kit: ProductsKit): readonly SitesTool[] {
   const proposeCatalog = sitesTool({
     name: "propose_catalog",
     title: "Propose the app's steps and facts",
-    description: `Proposes the ${builder.label} app's getting started steps (up to 20) and the facts it keeps about each person (up to 30), so YouGrow's emails can name them. A person reviews the proposal in YouGrow and keeps what's right: nothing changes until they do. An admin's ${kit.holds} only.`,
+    description: `Proposes the ${builder.label} app's getting started steps (up to 20) and the facts it keeps about each person (up to 30), so YouGrow's emails can name them. A person reviews the proposal in YouGrow and keeps what's right: nothing changes until they do. An admin's key only.`,
     kind: "write",
     ...forBuilder,
     input: z

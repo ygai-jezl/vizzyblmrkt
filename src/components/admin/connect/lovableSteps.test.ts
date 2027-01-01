@@ -199,7 +199,8 @@ describe("a connected Lovable product", () => {
   it("makes no key on a copy that runs only on this computer, and says why", () => {
     const html = panel({ ai: { urls: LOCAL } });
     expect(text(html)).toContain(`${P.ai.title} ${P.ai.body} ${P.ai.local}`);
-    for (const gone of [P.ai.setUp, P.ai.note, LOVABLE_WORDS.ai.keyTitle, LOVABLE_WORDS.ai.makeKey]) expect(text(html)).not.toContain(gone);
+    expect(text(html)).toContain(`${P.title} ${P.lead} ${BETA_LABEL}`);
+    for (const gone of [P.ai.lead, P.ai.setUp, P.ai.note, LOVABLE_WORDS.ai.keyTitle, LOVABLE_WORDS.ai.makeKey]) expect(text(html)).not.toContain(gone);
     // Base44's panel has no such line, and is as it was there.
     const base44 = renderToStaticMarkup(createElement(BuilderConnection, { builder: BUILDERS.base44, connection: conn("base44"), canEdit: true, ai: { urls: LOCAL } }));
     expect(text(base44)).toContain(BUILDERS.base44.words.panel.ai!.setUp);

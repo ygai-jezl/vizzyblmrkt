@@ -3,6 +3,7 @@ import type { ServiceDeps } from "@/lib/connectors/service";
 import { upsertContactFromSignup } from "@/lib/crm/contactService";
 import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { addPasteBatch } from "@/lib/crm/paste/apply";
+import { addField, optionId } from "@/lib/crm/paste/testing/world";
 import { readFieldList, saveFieldListChange } from "@/lib/audience/fieldList";
 import { linkedinKey } from "@/lib/audience/linkedin";
 import { personIdOf } from "@/lib/audience/personSync";
@@ -130,6 +131,24 @@ describe("the firms that wait for a person", () => {
         { companyId: deterministicCompanyId("ten_a", "larch-capital.example"), name: "Larch Capital", place: "Germany", investsAt: "Seed", profile: "https://mcp.example.test/funds/one", people: [], more: 0 },
       ],
     });
+  });
+
+  it("say the rounds and the place from the field that has them, when the brand has two that mean the same", async () => {
+    await addField(ADMIN, db, "company", "fld_00000located", "Location", "text");
+    // Funding stage takes one choice, so the card filled the one that can hold two; and it made a field beside the brand's own Headquarters, whose choices are something else.
+    await addField(ADMIN, db, "company", "fld_00000funding", "Funding stage", "select", ["Seed", "Series A"]);
+    await addField(ADMIN, db, "company", "fld_000000rounds", "Stage focus", "text");
+    await addField(ADMIN, db, "company", "fld_000000region", "Headquarters", "select", ["North", "South"]);
+    await addField(ADMIN, db, "company", "fld_000000000hq2", "Headquarters (text)", "text");
+    // One whose name is only near is never read for them, nor the brand's own stages.
+    await addField(ADMIN, db, "company", "fld_0000000notes", "Headquarters notes", "text");
+    await addField(ADMIN, db, "company", "fld_0000000stage", "Stage", "select", ["Lead", "Customer"]);
+    seedFirm(db, "teal.example", "Teal Ventures", { fields: { fld_000000rounds: "Seed, Series A", fld_000000000hq2: "Denmark" } });
+    seedFirm(db, "moss.example", "Moss Fund", { fields: { fld_0000000notes: "By the river", fld_0000000stage: optionId("fld_0000000stage", 1) } });
+    // With something in two of them, the one with the column's own name says it.
+    seedFirm(db, "rowan.example", "Rowan Fund", { fields: { fld_00000located: "London", fld_000000000hq2: "Norway" } });
+    const r = await readFoundFirms(ADMIN, deps());
+    expect(r.show && r.firms.map((f) => [f.name, f.investsAt, f.place]).sort()).toEqual([["Moss Fund", null, null], ["Rowan Fund", null, "Norway"], ["Teal Ventures", "Seed, Series A", "Denmark"]]);
   });
 
   it("are the newest first, for 30 days, and never a pasted company, one of another brand's or one somebody is on the board for", async () => {

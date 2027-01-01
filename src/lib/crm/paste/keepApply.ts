@@ -3,7 +3,7 @@ import { addListEntries, appendEvents, commitSettingsChanges, forTenant, joinInt
 import { addPerson, type PastedPerson } from "@/lib/audience/addPerson";
 import { applyFieldListChange, readFieldList, type FieldListChange, type StoredFieldList } from "@/lib/audience/fieldList";
 import { setFieldValues } from "@/lib/audience/fields";
-import { comparableFields, matchOption, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
+import { comparableFields, matchOption, nameKey, optionKey, sameNameField } from "@/lib/audience/fieldMatch";
 import { linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { linkedinHolders } from "@/lib/audience/linkedinHolders";
 import { isVizzyCompanyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
@@ -20,8 +20,8 @@ import type { Contact, ContactAddedBy } from "@/lib/types/contact";
 import { FIELD_LIMITS, FIELD_LIST_SUBJECT, fieldListProblems, liveOptions, type FieldValue, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import { closeBatch, inOrder, madeFromPaste, twice, type AddPasteCounts, type AddPasteResult } from "./apply";
 import type { PasteDeps } from "./batch";
-import { fillable } from "./columns";
-import { missingOptions, partsOf, storedValue, type PlanItem } from "./keep";
+import { fillable, isPersonOnlyHeader } from "./columns";
+import { fitsField, madeSince, missingOptions, partsOf, placesApart, storedValue, type PlanItem } from "./keep";
 import { KeepProposalSchema, type KeepStoredRow } from "./keepBatch";
 import { cardVia, followInPastedLists } from "./review";
 import { boardFillOf, boardValues } from "./board";
@@ -39,7 +39,7 @@ import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
  *    against the caps before anything is written: a list that would pass 100 fields in use answers
  *    `fields_full` and adds nobody.
  * 3. Firms first, then people: a new one is added; one already here gets only the values its record
- *    has none for (a field, a LinkedIn profile, a firm), never a change. A LinkedIn only person who
+ *    has none for (a field, a LinkedIn profile, a firm, a name), never a change. A LinkedIn only person who
  *    now comes with an email is joined into the person with that email: their values where the email
  *    person has none, their history re-filed, then their record removed.
  * 4. Company counts again, and the card closes with the counts.
@@ -69,8 +69,8 @@ export interface KeepAddCounts {
 /** `vizzyReads`: a new text field's "Vizzy can read this field", the admin's box or the plan's default. */
 type Use = { item: PlanItem; field: RecordField | null; make: { label: string } | null; vizzyReads: boolean };
 
-/** What each item uses, by the choices: an existing field, a new one to make, or nothing. */
-function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>): Use[] | { error: "name_taken"; items: string[] } {
+/** What each item uses, by the choices: an existing field, a new one to make, or nothing. `readAt`: when the card was read. */
+function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record<RecordFieldObject, StoredFieldList>, cells: Record<string, Record<string, string>>, readAt: string): Use[] | { error: "name_taken"; items: string[] } {
   const taken = { person: new Set<string>(), company: new Set<string>() };
   const out: Use[] = [];
   const clashes: string[] = [];
@@ -98,10 +98,14 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
     const label = (c.label ?? item.label).replace(/\s+/g, " ").trim().slice(0, FIELD_LIMITS.labelChars) || item.label;
     const twin = sameNameField(label, comparableFields(list, item.object), item.object);
     if (twin) {
-      // A new field never takes the name of one in use. The admin chose Create on a question, or
-      // renamed it to a name that's taken: refused, so they pick another. A plain new field whose
-      // name someone made meanwhile uses that field, never a twin.
-      if (item.kind === "ask" || c.label !== undefined || !fillable(twin) || taken[item.object].has(twin.key)) {
+      // A new field never takes the name of one in use. A name the admin typed that is taken is
+      // refused, so they pick another. The card's own name was free when it was read, so a field of
+      // it now was made meanwhile (another list, or an Add that stopped part way): that one is used
+      // when it can hold the values (a list of choices gets the ones it lacks), and refused when not, or
+      // when it says where a firm is and this one where it works (Country, and Countries).
+      const holds = twin.type === item.type || (twin.type === "multi_select" && item.type === "select") || fitsField(rawsOf(cells, item.id), twin);
+      const other = item.object === "company" && isPersonOnlyHeader(label) && placesApart(label, twin.label);
+      if (c.label !== undefined || !fillable(twin) || taken[item.object].has(twin.key) || !holds || other) {
         clashes.push(item.id);
         continue;
       }
@@ -109,7 +113,11 @@ function resolve(items: readonly PlanItem[], choices: KeepChoices, lists: Record
       out.push({ item, field: twin, make: null, vizzyReads });
       continue;
     }
-    out.push({ item, field: null, make: { label }, vizzyReads });
+    // Under another name, one made since that means the same is used too, unless another column here has it, or its name.
+    const free = (f: RecordField) => f.createdAt > readAt && !taken[item.object].has(f.key) && !items.some((o) => o.object === item.object && nameKey(o.label) === nameKey(f.label));
+    const same = item.kind === "new" && c.label === undefined ? madeSince(item, rawsOf(cells, item.id), list.filter(free)) : null;
+    if (same) taken[item.object].add(same.key);
+    out.push({ item, field: same, make: same ? null : { label }, vizzyReads });
   }
   if (clashes.length) return { error: "name_taken", items: clashes };
   // Two new fields of one name in one paste are one field (planListChanges makes it once).
@@ -276,7 +284,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
   // A firm's column asked against a People field goes to People when that field is chosen and in use.
   const items = stored.map((it) => withChosenSide(it, choices[it.id], lists));
   const moved = items.filter((it, i) => it.object !== stored[i]!.object);
-  const resolved = resolve(items, choices, lists);
+  const resolved = resolve(items, choices, lists, cells, a.createdAt);
   if ("error" in resolved) return { ok: false, error: "name_taken", items: resolved.items };
   const uses = resolved;
   // A firm's new text field is marked only while Vizzy reads company fields and text fields, the
@@ -340,6 +348,13 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     if ((await linkedinHolders(repo.contacts, profile, 1)).length) return;
     await repo.contacts.update(personId, { linkedin: profile.url, searchTokens: buildSearchTokens([...(held.searchTokens ?? []), profile.handle]), updatedAt: nowIso });
   }
+
+  /** Name a firm that has none, found by it from then on. How many values that filled. */
+  async function nameFirm(firm: Company, name: string | null): Promise<number> {
+    if (!name || firm.name) return 0;
+    await repo.companies.update(firm.id, { name, searchTokens: buildSearchTokens([name, ...(firm.searchTokens ?? [])]), updatedAt: nowIso });
+    return 1;
+  }
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via, source };
   const counts = { added: { people: 0, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 };
   const filled = { people: 0, companies: 0, values: 0 };
@@ -354,7 +369,8 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     const { values, dropped } = valuesFor(i, "company", fieldOf, items, cells);
     notKept += dropped;
     const existing = await repo.companies.getById(companyId);
-    let mine = !!existing && madeFromPaste(existing, source);
+    // Made by a stopped add of this card. One that was here when the card was read is an older list's.
+    let mine = !!existing && !r.here && madeFromPaste(existing, source);
     if (existing && mine && via === "tool") {
       // Two cards from one tool on one day share a source, so that alone doesn't say this card made
       // it. It did only if a stopped add left the company without its row, which is written now, at
@@ -366,12 +382,15 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
       counts.already.companies += 1;
       recordIds.company.add(companyId);
+      let n = await nameFirm(existing, r.name);
       if (Object.keys(fill).length) {
         const set = await setFieldValues(ctx, { object: "company", recordId: companyId, changes: fill, by: actor, source: "import" }, { db: deps.db }).catch(() => null);
-        if (set?.ok) {
-          filled.companies += 1;
-          filled.values += Object.keys(fill).length;
-        } else counts.fieldsNotSaved += 1;
+        if (set?.ok) n += Object.keys(fill).length;
+        else counts.fieldsNotSaved += 1;
+      }
+      if (n) {
+        filled.companies += 1;
+        filled.values += n;
       }
       return;
     }
@@ -405,6 +424,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     counts.added.companies += 1;
     touched.add(companyId);
     recordIds.company.add(companyId);
+    if (existing) await nameFirm(existing, r.name);
     if (Object.keys(values).length) {
       const held = existing?.fields as Record<string, unknown> | undefined;
       const set = await setFieldValues(ctx, { object: "company", recordId: companyId, changes: onlyEmpty(values, held), by: actor, source: "import" }, { db: deps.db }).catch(() => null);

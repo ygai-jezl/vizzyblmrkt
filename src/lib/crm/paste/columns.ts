@@ -82,6 +82,39 @@ export const STANDARD_HEADERS: Record<StandardColumn, readonly string[]> = {
  */
 export const FIELD_FIRST_HEADERS = ["Business", "Shop", "Store"] as const;
 
+/**
+ * Paste keeps everything only (keep.ts): what else lists call a firm, each with or without "name"
+ * after it ("Investor", "Angel group name"), the likeliest first. The heading alone is never enough: a
+ * name under one is the firm's only when the web addresses say so (firmName.ts), and a Name only when
+ * it isn't what the person on its row is called.
+ */
+export const FIRM_NAME_HEADERS = [
+  "Name",
+  "Investor",
+  "VC",
+  "VC Firm",
+  "Venture Firm",
+  "Investment Firm",
+  "Angel Group",
+  "Angel Network",
+  "Syndicate",
+  "Accelerator",
+  "Incubator",
+  "Family Office",
+  "Lender",
+  "Funder",
+  "Grant Body",
+  "Startup",
+  "Account",
+  "Client",
+  "Customer",
+  "Supplier",
+  "Vendor",
+  "Stockist",
+  "Retailer",
+  "Brand",
+] as const;
+
 /** A header containing one of these holds profile links: never kept. */
 export const PROFILE_PARTS = ["linkedin", "twitter", "facebook", "instagram", "crunchbase", "angellist"] as const;
 /** Headers that are profile links whole. */
@@ -128,6 +161,7 @@ const STANDARD_BY_KEY = new Map<string, StandardColumn>(STANDARD_COLUMNS.flatMap
 const PROFILE_KEYS = new Set<string>(PROFILE_HEADERS.map(headerKey));
 const PERSON_ONLY_KEYS = new Set<string>(PERSON_ONLY_HEADERS.map(headerKey));
 const FIELD_FIRST_KEYS = new Set<string>(FIELD_FIRST_HEADERS.map(headerKey));
+const FIRM_NAME_KEYS = FIRM_NAME_HEADERS.map(headerKey);
 
 /** Whether a column holds profile links, which are never kept. */
 export function isProfileHeader(header: string): boolean {
@@ -141,6 +175,20 @@ export function isPersonOnlyHeader(header: string): boolean {
   // "Cities" and "Countries" as well as "City" and "Country".
   return [key, key.replace(/ie$/, "y")].some((k) => PERSON_ONLY_KEYS.has(k) || PERSON_ONLY_KEYS.has(k.replace(/^investors?/, "")));
 }
+
+/** Where a heading is among FIRM_NAME_HEADERS, itself or with "name" after it, or -1. */
+export function firmNameRank(header: string): number {
+  const plain = plainKey(header);
+  // "Grant bodies" as well as "Grant body".
+  const keys = [plain, plain.replace(/name$/, "")].flatMap((k) => [headerKey(k), headerKey(k).replace(/ie$/, "y")]);
+  return FIRM_NAME_KEYS.findIndex((k) => keys.includes(k));
+}
+
+/** Whether a heading could be the firm's name (FIRM_NAME_HEADERS). */
+export const isFirmNameHeader = (header: string): boolean => firmNameRank(header) >= 0;
+
+/** Whether a heading is only Name, which can be anybody's: a person's, or a campaign's where another says whose it is. */
+export const isNameHeader = (header: string): boolean => firmNameRank(header) === 0;
 
 /** A header cell that is plainly a value (an address, a link, a phone number): the list has no header row. */
 function looksLikeData(cell: string): boolean {
@@ -221,6 +269,9 @@ export function mapColumns(header: readonly string[], fields: { person: readonly
 }
 
 // --- Values --------------------------------------------------------------------------------------
+
+/** Whether a cell only says that there is nothing to say: a dash, a question mark, N/A, None, Unknown, TBC. */
+export const saysNothing = (raw: string): boolean => !/[\p{L}\p{N}]/u.test(raw) || /^[^\p{L}\p{N}]*(n[/.]a|none|null|unknown|tb[acd])[^\p{L}\p{N}]*$/iu.test(raw);
 
 export type Converted = { ok: true; value: FieldValue | null; partial: boolean } | { ok: false };
 

@@ -199,21 +199,32 @@ describe("B: the look-alike check and the types", () => {
     const r = await paste(db, "Website,Company Size,AUM\na.test,11-50,$100M\nb.test,51-200,$20M");
     expect(r.batch.keep!.items.map((i) => [i.headers, i.label])).toEqual([
       [["Company Size"], "Company Size"],
-      [["AUM"], "Fund size"],
+      [["AUM"], "AUM"],
     ]);
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true });
     expect(add).toMatchObject({ ok: true, keep: { notKept: 0 } });
     expect(Object.values(company(db, "a.test")!.fields ?? {})).toEqual(expect.arrayContaining(["11-50", "$100M"]));
   });
 
-  it("B1: two columns of one field that disagree are counted, never dropped quietly", async () => {
+  it("B1: two columns of one name that disagree are counted, never dropped quietly", async () => {
     const db = world();
-    const r = await paste(db, "Website,HQ,Headquarters\na.test,Berlin,Munich\nb.test,London,London");
+    const r = await paste(db, "Website,Sector,Sectors\na.test,Food,Pets\nb.test,Food,Food");
     const it0 = r.batch.keep!.items[0]!;
-    expect(it0.headers).toEqual(["HQ", "Headquarters"]);
+    expect(it0.headers).toEqual(["Sector", "Sectors"]);
     expect(it0.conflicts).toBe(1);
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true });
-    expect(add).toMatchObject({ ok: true, keep: { notKept: 1 } });
+    expect(add).toMatchObject({ ok: true, keep: { fieldsMade: 1, notKept: 1 } });
+  });
+
+  it("B1: two of other names that mean the same and disagree have a field each, so nothing is left to count", async () => {
+    const db = world();
+    const r = await paste(db, "Website,HQ,Headquarters\na.test,Berlin,Munich\nb.test,London,London");
+    expect(r.batch.keep!.items.map((i) => [i.headers, i.label, i.conflicts])).toEqual([
+      [["HQ"], "HQ", 0],
+      [["Headquarters"], "Headquarters", 0],
+    ]);
+    const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true });
+    expect(add).toMatchObject({ ok: true, keep: { fieldsMade: 2, notKept: 0 } });
   });
 
   it("B2: a field that can't hold the values is never the default; Add makes a new one with its own name", async () => {
@@ -244,6 +255,17 @@ describe("B: the look-alike check and the types", () => {
       ["Founded", "date"],
       ["Founded (number)", "number"],
     ]);
+  });
+
+  it("refuses a name an admin types that a field has, also one that could take the values: theirs is never filled unasked", async () => {
+    const db = world();
+    await addField(ctx, db, "company", "fld_0000000angle", "Angle", "text");
+    const r = await paste(db, "Website,Verdict\na.test,Too early for us\nb.test,Ask again in June");
+    const id = r.batch.keep!.items[0]!.id;
+    const add = (label: string) => addPasteBatch(ctx, r.batch.id, r.batch.rev, { keepAll: true, db, nowMs: T0 + 1000, fields: true, choices: { [id]: { use: "new", label } } });
+    expect(await add("Angle")).toMatchObject({ ok: false, error: "name_taken", items: [id] });
+    expect(company(db, "a.test")).toBeUndefined();
+    expect(await add("Our verdict")).toMatchObject({ ok: true, keep: { fieldsMade: 1, notKept: 0 } });
   });
 
   it("B3: Create on a same-name question makes the new field once it has its own name", async () => {

@@ -88,9 +88,12 @@ export type RowReason = keyof typeof ROW_REASONS;
 /** Why a row isn't added, with every column kept (PASTE_KEEP_ALL_ENABLED): a LinkedIn profile is enough for a person. */
 export const KEEP_NO_CONTACT = "Needs an email, a phone, a LinkedIn profile or a web address";
 
+/** Why a row isn't added, or not all of it, with every column kept: the row that is can come after it. */
+export const KEEP_REPEATED = "Same person or firm as another row";
+
 /** A row's reason in words; `keep` when every column is kept. */
 export function rowReasonText(reason: RowReason, keep = false): string {
-  return keep && reason === "no_contact" ? KEEP_NO_CONTACT : ROW_REASONS[reason];
+  return keep && reason === "no_contact" ? KEEP_NO_CONTACT : keep && reason === "repeated" ? KEEP_REPEATED : ROW_REASONS[reason];
 }
 
 /** A skipped row in words. */
@@ -295,8 +298,11 @@ export const PASTE_KEEP_WORDS = {
   newCompaniesField: "new Companies field",
   closeMatch: "Close match",
   renameHint: "Click a new field's name to rename it. Untick any you don't want. A field keeps its type once it's made.",
-  mostlyEmpty: "Filled in fewer than 1 row in 10, so it starts unticked.",
-  location: "3 columns in one",
+  mostlyEmpty: "It would be kept on fewer than 1 row in 10, so it starts unticked.",
+  // A place on a list with both kinds of row: the person's on some, the firm's on the others.
+  rowsPeople: "From rows with someone to reach",
+  rowsFirms: "From rows with a firm and nobody to reach",
+  nobodyToKeep: "Nobody to keep it on: no row with it has an email, a phone or a LinkedIn profile.",
   tableReach: "Reach",
   addsPersonFirm: "Person and firm",
   addsPerson: "Person",
@@ -308,6 +314,24 @@ export const PASTE_KEEP_WORDS = {
   linkedinNever: "LinkedIn profiles are kept as a way to reach people. Nobody is emailed without an email address.",
   renameHere: "That name is in use. Type a name of its own here, then press Add again.",
 } as const;
+
+/** "3 columns in one": City, State and Country as one Location, or two that say the same. */
+export const columnsInOneWords = (n: number) => `${n} columns in one`;
+
+/**
+ * Some of the headers investor lists give a firm's facts, by the meaning the look-alike check reads
+ * each as (fieldMatch's SYNONYMS): the help page's table.
+ */
+export const INVESTOR_LIST_HEADERS: ReadonlyArray<{ meaning: string; says: string; headers: readonly string[] }> = [
+  { meaning: "where it is based", says: "Where the firm is based", headers: ["HQ", "Headquarters", "Head Office", "Based In", "Global HQ"] },
+  { meaning: "the places it covers", says: "Where it invests", headers: ["Geography", "Geographic Focus", "Countries of Investment", "Where It Invests"] },
+  { meaning: "a sector", says: "The sectors it backs", headers: ["Sectors", "Industry", "Focus", "Verticals", "Sector Focus"] },
+  { meaning: "the rounds it invests in", says: "The rounds it backs", headers: ["Stages", "Invests At", "Stage of Investment", "Funding Stage", "Round Focus"] },
+  { meaning: "its smallest cheque", says: "Its smallest cheque", headers: ["Smallest Cheque", "Min Check Size", "First Cheque Minimum"] },
+  { meaning: "its largest cheque", says: "Its largest cheque", headers: ["Largest Cheque", "Max Check Size", "First Cheque Maximum"] },
+  { meaning: "a cheque size", says: "Its usual cheque", headers: ["Cheque Size", "Check Size", "Ticket Size", "Typical Cheque"] },
+  { meaning: "the money it manages", says: "The money it manages", headers: ["Fund Size", "AUM", "Assets Under Management"] },
+];
 
 /** Why Vizzy can't read a firm's field on the paste sheet: it reads People fields only while company fields are off. */
 export const COMPANY_VIZZY_NOTE = "No: Vizzy can't read company fields yet";
@@ -328,6 +352,12 @@ export const overflowWords = (values: readonly string[]) => `These won't fit, so
 /** Two columns of one field that disagreed. */
 export const conflictWords = (rows: number, headers: readonly string[]) =>
   `On ${rows === 1 ? "1 row" : `${rows} rows`} ${headers.join(" and ")} differ: the first is kept.`;
+
+/** Firms whose Name isn't kept: it could be a person's, or a campaign's (ColumnPlan.namesLeft). */
+export const namesLeftWords = (firms: number) =>
+  firms === 1
+    ? "1 firm goes in with no name. Its Name could be a person's or a project's, so it isn't kept. If it's the firm's, put it in a column called Firm and paste again."
+    : `${firms} firms go in with no name. Their Name could be a person's or a project's, so it isn't kept. If it's the firm's, put it in a column called Firm and paste again.`;
 
 /** "Use HQ city, a field you have" */
 export const existingFieldWords = (label: string) => `Use ${label}, a field you have`;
@@ -437,12 +467,16 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   boardJoinsLine(undefined),
   boardAddedLine(3, "Research"),
   KEEP_NO_CONTACT,
+  KEEP_REPEATED,
   COMPANY_VIZZY_NOTE,
   ...Object.values(PASTE_KEEP_WORDS),
+  columnsInOneWords(3),
   ...Object.values(KEEP_ROW_NOTES),
   optionBudgetWords("Sectors", 48, 50, 2),
   overflowWords(["New C"]),
-  conflictWords(2, ["HQ", "Headquarters"]),
+  conflictWords(2, ["Sector", "Sectors"]),
+  namesLeftWords(1),
+  namesLeftWords(3),
   existingFieldWords("HQ city"),
   createNewWords("Headquarters"),
   ...Object.values(PASTE_COLUMN_WORDS),

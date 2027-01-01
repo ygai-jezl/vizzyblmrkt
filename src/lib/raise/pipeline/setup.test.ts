@@ -7,6 +7,10 @@ import { assertNoRemoval } from "@/lib/settings/archive";
 import { FIELD_LIMITS, type RecordField } from "@/lib/types/recordField";
 import { raiseFieldsOf } from "./fields";
 import { applyRaiseSetup, firstKitOf, planRaiseSetup, setupPreviewRequest, setupRequest, type SetupPlan } from "./setup";
+import { SETUP_WORDS } from "./words";
+import { RAISING_STAGES } from "./presets";
+import { addPasteBatch } from "@/lib/crm/paste/apply";
+import { readPaste } from "@/lib/crm/paste/batch";
 
 const admin: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "u_admin", role: "admin" };
 const other: TenantContext = { ...admin, tenantId: "ten_b" };
@@ -301,11 +305,11 @@ describe("the setup requests", () => {
 
 describe("planRaiseSetup with the look-alike check (PASTE_KEEP_ALL_ENABLED)", () => {
   it("names a team field that looks like a ready-made one it adds, and still adds the board's own", () => {
-    const mine = { key: "fld_0000000mytie", label: "Investor tier", type: "select", object: "person", options: [{ id: "opt_0000000a", label: "A" }], archivedAt: null, createdAt: "2026-12-01T00:00:00.000Z", createdBy: "u1" } as never;
+    const mine = { key: "fld_0000000mytie", label: "Firm tier", type: "select", object: "person", options: [{ id: "opt_0000000a", label: "A" }], archivedAt: null, createdAt: "2026-12-01T00:00:00.000Z", createdBy: "u1" } as never;
     const plan = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1", lookalikes: true });
     if ("ok" in plan && plan.ok === false) throw new Error("refused");
     const p = plan as Exclude<typeof plan, { ok: false }>;
-    expect(p.kept.some((k) => k.note.includes("Investor tier") && k.note.includes("rename or archive one"))).toBe(true);
+    expect(p.kept.some((k) => k.note.includes("Firm tier") && k.note.includes("rename or archive one"))).toBe(true);
     const off = planRaiseSetup([mine], "raising", { currency: "GBP", nowIso: "2026-12-04T00:00:00.000Z", userId: "u1" }) as Exclude<typeof plan, { ok: false }>;
     expect(off.kept.some((k) => k.note.includes("rename or archive one"))).toBe(false);
   });
@@ -322,5 +326,102 @@ describe("planRaiseSetup's look-alike notes (review fixes)", () => {
     expect(p.kept.some((k) => k.label === "Round")).toBe(false);
     const labels = p.kept.map((k) => k.label);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("notes a field that means the same as a ready-made one when they share a word, whatever the word before it, and a Status for Stage", () => {
+    for (const [label, made] of [["First cheque", "Cheque"], ["Typical cheque", "Cheque"], ["Stage of investment", "Stage"], ["Status", "Stage"]] as const) {
+      const p = plan([f("fld_0000000mine1", label, "text")]);
+      expect(p.addFields.map((a) => a.label)).toContain(made);
+      expect(p.kept.filter((k) => k.label === label), label).toEqual([{ label, note: SETUP_WORDS.lookalike(label, made) }]);
+      expect(plan([f("fld_0000000mine1", label, "text")], false).kept.some((k) => k.label === label)).toBe(false);
+    }
+    // Or no word of it.
+    expect(plan([f("fld_0000000mine1", "Investment size", "number")]).kept).toEqual([{ label: "Investment size", note: SETUP_WORDS.lookalike("Investment size", "Cheque") }]);
+    // Once, though two of the board's are like it: Next step, and Next step date.
+    expect(plan([f("fld_0000000mine1", "Step owner", "text")]).kept.map((k) => k.label)).toEqual(["Step owner"]);
+  });
+
+  it("uses a pasted Investor tier for Tier, and Investor firm for Firm", () => {
+    for (const [label, type, used] of [["Investor tier", "select", "Tier"], ["Investor firm", "text", "Firm"]] as const) {
+      const p = plan([f("fld_0000000mine1", label, type)]);
+      expect([p.addFields.some((a) => a.label === used), p.kept], label).toEqual([false, []]);
+    }
+    // One with choices can't be the board's Firm, so it adds its own and says so.
+    const choices = plan([f("fld_0000000mine1", "Investor firm", "select", { options: [{ id: "opt_harbour1", label: "Harbour Row", archivedAt: null }] })]);
+    expect([choices.addFields.some((a) => a.label === "Firm"), choices.kept]).toEqual([true, [{ label: "Investor firm", note: SETUP_WORDS.lookalike("Investor firm", "Firm") }]]);
+  });
+
+  it("uses a pasted Check size or Ticket size for Cheque, and notes one of words, which can't hold an amount", () => {
+    for (const label of ["Cheque size", "Check size", "Ticket size"]) {
+      const used = plan([f("fld_0000000mine1", label, "number")]);
+      expect([used.addFields.some((a) => a.label === "Cheque"), used.kept], label).toEqual([false, []]);
+      const words = plan([f("fld_0000000mine1", label, "text")]);
+      expect([words.addFields.some((a) => a.label === "Cheque"), words.kept], label).toEqual([true, [{ label, note: SETUP_WORDS.lookalike(label, "Cheque") }]]);
+    }
+  });
+});
+
+describe("a list pasted before the board is set up", () => {
+  it.each([[3], [10]])("puts the %i people of a tracker on the board, at the stages it gave them", async (n) => {
+    const stages = ["Contacted", "Waiting", "Passed"];
+    const text = ["Name,Email,Stage", ...Array.from({ length: n }, (_, i) => `Jo Example,jo${i}@example.com,${stages[i % 3]}`)].join("\n");
+    const deps = (minutes: number) => ({ db, nowMs: Date.parse(NOW) + minutes * 60_000, fields: true, keepAll: true, columnCheck: true, meaning: false as const });
+    const card = await readPaste(admin, { text, source: "My tracker", from: "box" }, deps(0));
+    if (!card.ok || card.outcome !== "ready") throw new Error("not ready");
+    expect(await addPasteBatch(admin, card.batch.id, card.batch.rev, deps(1))).toMatchObject({ ok: true, added: { people: n } });
+    expect(await applyRaiseSetup(admin, { kit: "raising", currency: "GBP", by }, db)).toMatchObject({ ok: true, plan: { adopt: [{ label: "Stage", preset: "raise.stage" }] } });
+    const board = raiseFieldsOf((await readFieldList(admin, "person", db)).items);
+    expect(board.setUp).toBe(true);
+    const stage = (await readFieldList(admin, "person", db)).items.find((x) => x.preset === "raise.stage")!;
+    expect(labels(stage)).toEqual(expect.arrayContaining(["Waiting", ...RAISING_STAGES.map((s) => s.label)]));
+    const at = db.dump("contacts").map((c) => stage.options!.find((o) => o.id === (c.fields as Record<string, string>)[stage.key])?.label);
+    expect(at.sort()).toEqual(Array.from({ length: n }, (_, i) => stages[i % 3]!).sort());
+  });
+
+  it("still makes a board when the tracker's Stage is in sentences, which a field beside it keeps", async () => {
+    const deps = (minutes: number) => ({ db, nowMs: Date.parse(NOW) + minutes * 60_000, fields: true, keepAll: true, columnCheck: true, meaning: false as const });
+    const card = await readPaste(admin, { text: "Name,Email,Stage\nJo Example,jo@example.com,Asked for the deck and a call in the spring", source: "My tracker", from: "box" }, deps(0));
+    if (!card.ok || card.outcome !== "ready") throw new Error("not ready");
+    expect(await addPasteBatch(admin, card.batch.id, card.batch.rev, deps(1))).toMatchObject({ ok: true });
+    expect(await applyRaiseSetup(admin, { kit: "raising", currency: "GBP", by }, db)).toMatchObject({ ok: true });
+    const fields = (await readFieldList(admin, "person", db)).items;
+    expect(raiseFieldsOf(fields).setUp).toBe(true);
+    expect(fields[0]).toMatchObject({ label: "Stage (text)" });
+  });
+
+  it("leaves the board a Cheque of its own when the list's aren't plain numbers, and fills it the next time", async () => {
+    const text = "Name,Email,Cheque\nJo Example,jo@example.com,\"£25,000\"\nKim Sample,kim@example.com,\"£50,000\"\nLee Test,lee@example.com,£900";
+    const deps = (minutes: number) => ({ db, nowMs: Date.parse(NOW) + minutes * 60_000, fields: true, keepAll: true, columnCheck: true, meaning: false as const });
+    const add = async (minutes: number) => {
+      const card = await readPaste(admin, { text, source: "My tracker", from: "box" }, deps(minutes));
+      if (!card.ok || card.outcome !== "ready") throw new Error("not ready");
+      expect(await addPasteBatch(admin, card.batch.id, card.batch.rev, deps(minutes + 1))).toMatchObject({ ok: true });
+    };
+    await add(0);
+    expect(await applyRaiseSetup(admin, { kit: "raising", currency: "GBP", by }, db)).toMatchObject({ ok: true });
+    await add(2);
+    const fields = (await readFieldList(admin, "person", db)).items;
+    const [said, board] = [fields.find((x) => x.label === "Cheque (text)")!, fields.find((x) => x.preset === "raise.cheque")!];
+    expect([said.type, board.label, board.type]).toEqual(["text", "Cheque", "currency"]);
+    const held = (key: string) => db.dump("contacts").map((c) => (c.fields as Record<string, unknown>)[key]);
+    expect(held(said.key).sort()).toEqual(["£25,000", "£50,000", "£900"]);
+    expect(held(board.key).filter(Boolean)).toHaveLength(3);
+  });
+
+  it.each([
+    ["one round each", ["Pre-seed", "Seed", "Series A"], "Stage (select)"],
+    ["several rounds each", ['"Pre-seed, Seed"', '"Seed, Series A"', "Seed"], "Stage (multi select)"],
+  ])("leaves the board a Stage of its own when it gives the rounds angels back, and finds nothing new the next time: %s", async (_what, rounds, made) => {
+    const text = ["Name,Email,Stage", ...Array.from({ length: 10 }, (_, i) => `Jo Example,jo${i}@example.com,${rounds[i % 3]}`)].join("\n");
+    const deps = (minutes: number) => ({ db, nowMs: Date.parse(NOW) + minutes * 60_000, fields: true, keepAll: true, columnCheck: true, meaning: false as const });
+    const paste = (minutes: number) => readPaste(admin, { text, source: "A list of angels", from: "box" }, deps(minutes));
+    const card = await paste(0);
+    if (!card.ok || card.outcome !== "ready") throw new Error("not ready");
+    expect(await addPasteBatch(admin, card.batch.id, card.batch.rev, deps(1))).toMatchObject({ ok: true, added: { people: 10 } });
+    expect(await applyRaiseSetup(admin, { kit: "raising", currency: "GBP", by }, db)).toMatchObject({ ok: true });
+    const fields = (await readFieldList(admin, "person", db)).items;
+    expect(fields[0]).toMatchObject({ label: made });
+    expect(fields.filter((x) => x.preset === "raise.stage").map((x) => [x.label, labels(x)])).toEqual([["Stage", RAISING_STAGES.map((s) => s.label)]]);
+    expect(await paste(2)).toMatchObject({ ok: true, outcome: "nothing_to_add" });
   });
 });

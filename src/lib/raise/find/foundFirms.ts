@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { addPerson } from "@/lib/audience/addPerson";
 import { readFieldList } from "@/lib/audience/fieldList";
-import { comparableFields, matchField } from "@/lib/audience/fieldMatch";
+import { comparableFields, MATCH_RANK, matchField } from "@/lib/audience/fieldMatch";
 import { setFieldValues, valueText } from "@/lib/audience/fields";
 import { isLinkedInCompanyPage, linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { linkedinHolders } from "@/lib/audience/linkedinHolders";
@@ -9,6 +9,7 @@ import { EMAIL_RE, NAME_MAX } from "@/lib/audience/newPerson";
 import { isCompanyId } from "@/lib/audience/paths";
 import { personIdOf, syncPersonSafe } from "@/lib/audience/personSync";
 import { boardFillOf, firmValue, type BoardFill } from "@/lib/crm/paste/board";
+import { bareLabel } from "@/lib/crm/paste/keep";
 import { buildSearchTokens } from "@/lib/crm/searchTokens";
 import { actorOf } from "@/lib/ontology/events";
 import { CONTACT_PERSON_ID } from "@/lib/ontology/person";
@@ -100,17 +101,24 @@ async function boardOf(ctx: TenantContext, db?: FirestoreLike): Promise<{ stage:
   return fill && { stage: rf.stage.field, fill };
 }
 
-/** The firm's own values as the card saved them, found by the names its columns had (a field a brand renamed is left out). */
+/**
+ * The firm's own values as the card saved them, found by the names its columns had (a field a brand
+ * renamed is left out). The card fills the one that can hold a value, so of several as sure to be it,
+ * the first with one. Never a stage of the brand's own, such as Customer, for the rounds a firm backs.
+ */
 function firmFacts(items: readonly RecordField[]) {
-  const fields = comparableFields(items, "company");
-  const find = ({ header, type }: { header: string; type: RecordField["type"] }) => {
-    const m = matchField({ label: header, type }, fields);
-    return m.kind === "same" || m.kind === "meaning" ? m.field : null;
+  const find = (column: { header: string; type: RecordField["type"]; values?: readonly string[] }) => {
+    const could = comparableFields(items, "company").map((f) => ({ f, rank: MATCH_RANK[matchField({ ...column, label: column.header }, [{ ...f, label: bareLabel(f) }]).kind] }));
+    const surest = Math.max(MATCH_RANK.meaning, ...could.map((x) => x.rank));
+    return could.filter((x) => x.rank === surest).map((x) => x.f);
   };
   const [place, investsAt, profile] = [find(FIRM_COLUMNS.place), find(FIRM_COLUMNS.investsAt), find(FIRM_COLUMNS.profile)];
-  const text = (f: RecordField | null, values: FieldValues) => {
-    const v = f ? values[f.key] : null;
-    return (f && v !== null && v !== undefined && valueText(f, v).trim()) || null;
+  const text = (fields: readonly RecordField[], values: FieldValues) => {
+    const said = fields.flatMap((f) => {
+      const v = values[f.key];
+      return v === null || v === undefined ? [] : [valueText(f, v).trim()];
+    });
+    return said.find(Boolean) ?? null;
   };
   return (values: FieldValues = {}) => {
     const page = text(profile, values);

@@ -108,6 +108,11 @@ describe("the card shows what goes where", () => {
     expect(by("Personal Linkedin URL")?.example).toBeUndefined();
   });
 
+  it("says when nobody on the list can keep a person's column", async () => {
+    const r = await read(world(), true, "Firm,Website,Title,Sector\nHarbour Row,harbourrow.test,Partner,Home");
+    expect(r.batch.keep!.items.map((i) => [i.headers, i.object, i.filled, i.nobody])).toEqual([[["Title"], "person", 0, true], [["Sector"], "company", 1, undefined]]);
+  });
+
   it("with the switch off, reads the card exactly as before", async () => {
     const off = await read(world(), false);
     expect(off.batch.keep!.wider).toBeUndefined();
@@ -145,7 +150,7 @@ describe("a firm's column you already have on People", () => {
   it("is asked, starting at the firm", async () => {
     const r = await read(await seeded(), true);
     const it = r.batch.keep!.items.find((i) => i.headers.includes("Total Number of Investments"))!;
-    expect(it).toMatchObject({ object: "company", kind: "ask", fieldObject: "person", fieldLabel: "Total Number of Investments", defaultUse: "new", label: "Investments made" });
+    expect(it).toMatchObject({ object: "company", kind: "ask", fieldObject: "person", fieldLabel: "Total Number of Investments", defaultUse: "new", label: "Total Number of Investments" });
     expect(peopleFieldWords(it.fieldLabel!)).toBe("In your People field Total Number of Investments, on each person at the firm");
   });
 
@@ -155,7 +160,7 @@ describe("a firm's column you already have on People", () => {
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { ...deps(db), nowMs: T0 + 60_000 });
     expect(add.ok).toBe(true);
     const firmList = await readFieldList(ctx, "company", db);
-    const made = firmList.items.find((f) => f.label === "Investments made")!;
+    const made = firmList.items.find((f) => f.label === "Total Number of Investments")!;
     expect(company(db, "meadowseed.test")?.fields?.[made.key]).toBe(155);
     expect(personByLinkedIn(db, "jo-example")?.fields?.[TNOI]).toBeUndefined();
   });
@@ -170,7 +175,7 @@ describe("a firm's column you already have on People", () => {
     expect(personByLinkedIn(db, "jo-example")?.fields?.[TNOI]).toBe(155);
     expect(personByLinkedIn(db, "kim-sample")?.fields?.[TNOI]).toBe(48);
     const firmList = await readFieldList(ctx, "company", db);
-    expect(firmList.items.some((f) => f.label === "Investments made")).toBe(false);
+    expect(firmList.items.some((f) => f.label === "Total Number of Investments")).toBe(false);
   });
 
   it("with the switch off, makes the firm's field without asking, as before", async () => {
@@ -178,6 +183,14 @@ describe("a firm's column you already have on People", () => {
     const it = r.batch.keep!.items.find((i) => i.headers.includes("Total Number of Investments"))!;
     expect(it).toMatchObject({ object: "company", kind: "new" });
     expect(it.fieldObject).toBeUndefined();
+  });
+
+  it("offers the People field an earlier list made for the second of two columns of its name", () => {
+    const sheet = parseSheet("Firm,Website,Status,Contact Name,Email\nHarbour Row,harbourrow.test,Active,Jo Example,jo@harbourrow.test\nOak Lane,oaklane.test,Closed,Kim Sample,kim@oaklane.test");
+    if (!sheet.ok) throw new Error(sheet.error);
+    const second = { key: "fld_000000second", label: "Status (text)", type: "text", object: "person", archivedAt: null, createdAt: "2026-01-01T00:00:00.000Z", createdBy: null } as const;
+    const { items } = planColumns(sheet.sheet, { person: [second as never], company: [] }, { check: true });
+    expect(items).toMatchObject([{ object: "company", kind: "ask", label: "Status", fieldObject: "person", fieldLabel: "Status (text)", defaultUse: "new" }]);
   });
 
   it("never offers the board's own fields", () => {
@@ -191,6 +204,13 @@ describe("a firm's column you already have on People", () => {
 
 describe("a person's place and a People field named for a firm", () => {
   const FHQ = "fld_000000000fhq";
+  /** What becomes of a list's columns beside one text field of that name. */
+  const plan = (object: "person" | "company", label: string, text: string) => {
+    const sheet = parseSheet(text);
+    if (!sheet.ok) throw new Error(sheet.error);
+    const field = { key: FHQ, label, type: "text", object, archivedAt: null, createdAt: "2026-01-01T00:00:00.000Z", createdBy: "usr_1" } as const;
+    return planColumns(sheet.sheet, { person: [], company: [], [object]: [field] }, { check: true }).items;
+  };
 
   it("asks before City, State and Country fill Fund HQ, starting at a new Location", async () => {
     const db = world();
@@ -198,6 +218,58 @@ describe("a person's place and a People field named for a firm", () => {
     const on = await read(db, true);
     const loc = on.batch.keep!.items.find((i) => i.headers.includes("Investor City"))!;
     expect(loc).toMatchObject({ object: "person", kind: "ask", fieldLabel: "Fund HQ", defaultUse: "new", label: "Location" });
+  });
+
+  it.each([
+    ["Location", "Fund HQ"],
+    ["Investor's Country", "Fund country"],
+    // And the other way round: where the firm is, in where the person is.
+    ["HQ", "Location"],
+    ["Main office", "Location"],
+    ["Company City", "City"],
+    ["Company Country/Region", "Country"],
+    ["Company Country", "Country/Region"],
+    ["Company State", "State/Region"],
+    ["HQ", "Based in"],
+    ["Fund HQ", "Office location"],
+  ])("asks before a person's %s on its own fills %s, but not before the column named for it does, or a firm's", (header, label) => {
+    expect(plan("person", label, `Name,Email,${header}\nJo Example,jo@example.test,Norway`)).toMatchObject([{ object: "person", kind: "ask", fieldLabel: label, defaultUse: "new" }]);
+    expect(plan("person", label, `Name,Email,${label}\nJo Example,jo@example.test,Norway`)).toMatchObject([{ object: "person", kind: "existing", fieldLabel: label }]);
+    expect(plan("company", label, `Firm,Website,${header}\nHarbour Row,harbourrow.test,Norway`)).toMatchObject([{ object: "company", kind: "existing", fieldLabel: label }]);
+  });
+
+  it.each(["Headquarters City", "HQ City", "Head Office City", "City of HQ"])("starts %s at a field of its own beside the City someone is in, and at yours for a firm's", (header) => {
+    for (const [label, start] of [["City", "new"], ["Home City", "new"], ["Company City", "existing"]] as const) {
+      expect(plan("person", label, `Name,Email,${header}\nJo Example,jo@example.test,Oslo`), label).toMatchObject([{ kind: "ask", fieldLabel: label, defaultUse: start }]);
+    }
+  });
+
+  const own = (key: string, label: string) => ({ key, label, type: "text", object: "person", archivedAt: null, createdAt: "2026-01-01T00:00:00.000Z", createdBy: "usr_1" }) as unknown as RecordField;
+
+  it.each(["Supplier", "Client", "Employer", "Clinic", "Shop"])("starts %s City at a field of its own beside the City someone is in, on a list that says who they are and which that is", (whose) => {
+    const list = `Contact Name,Email,${whose},${whose} City\nJo Example,jo@example.test,Mill Gate,Oslo`;
+    const start = (label: string, text: string) => plan("person", label, text).filter((i) => i.fieldLabel === label).map((i) => [i.kind, i.defaultUse, i.label]);
+    expect(start("City", list)).toEqual([["ask", "new", `${whose} City`]]);
+    expect(start("City", list.replace(`${whose},`, `${whose} Name,`))).toEqual([["ask", "new", `${whose} City`]]);
+    // Where their firm is, and where their supplier is, are both a firm's.
+    expect(start("Company City", list)).toEqual([["ask", "existing", `${whose} City`]]);
+    // The other way round, by the fields the brand has.
+    const sheet = parseSheet("Contact Name,Email,City\nJo Example,jo@example.test,Leeds");
+    if (!sheet.ok) throw new Error(sheet.error);
+    const person = [own("fld_00000000whos", whose), own("fld_00000000city", `${whose} City`)];
+    expect(planColumns(sheet.sheet, { person, company: [] }, { check: true }).items).toMatchObject([{ kind: "ask", fieldLabel: `${whose} City`, defaultUse: "new", label: "City" }]);
+    // With no name for the person, or nothing that says which, it is most likely theirs.
+    expect(start("City", `Email,${whose},${whose} City\njo@example.test,Mill Gate,Oslo`)).toEqual([["ask", "existing", `${whose} City`]]);
+    expect(start("City", `Contact Name,Email,${whose} City\nJo Example,jo@example.test,Oslo`)).toEqual([["ask", "existing", `${whose} City`]]);
+    // Contact City is theirs, whatever else is under Contact.
+    expect(start("City", "Contact Name,Email,Contact,Contact City\nJo Example,jo@example.test,By phone,Oslo")).toEqual([["ask", "existing", "Contact City"]]);
+  });
+
+  it("fills where someone is before where their firm is, whichever field is first", () => {
+    const [city, town] = [own("fld_00000000ccty", "Company City"), own("fld_00000000town", "Town")];
+    const sheet = parseSheet("Name,Email,City\nJo Example,jo@example.test,Leeds");
+    if (!sheet.ok) throw new Error(sheet.error);
+    for (const person of [[city, town], [town, city]]) expect(planColumns(sheet.sheet, { person, company: [] }, { check: true }).items).toMatchObject([{ kind: "existing", fieldLabel: "Town" }]);
   });
 
   it("with the switch off, fills Fund HQ as before", async () => {
@@ -258,6 +330,14 @@ describe("review fixes", () => {
     expect(loc(on)).toMatchObject({ kind: "existing", fieldLabel: "Location" });
     expect(on.items.some((i) => i.label === "Location 2")).toBe(false);
     expect(on.items.find((i) => i.headers.includes("Fund HQ"))?.fieldObject).toBeUndefined();
+  });
+
+  it("asks about a People field by the column with its name, not by one before it that means the same", () => {
+    const { on } = plans("Fund,Website,Email,Focus,Sector\nHarbour Row,harbourrow.test,jo@harbourrow.test,B2B,Fintech\nOak Lane,oaklane.test,kim@oaklane.test,Consumer,Health", [pf("fld_00000000sect", "Sector")]);
+    expect(on.items.map((i) => [i.headers.join(), i.object, i.kind, i.fieldObject, i.fieldLabel, i.defaultUse])).toEqual([
+      ["Focus", "company", "new", undefined, null, undefined],
+      ["Sector", "company", "ask", "person", "Sector", "new"],
+    ]);
   });
 
   it("asks only about the place: other person columns keep the People field they had", () => {
@@ -326,8 +406,8 @@ describe("review fixes", () => {
     expect((await saveFieldListChange(ctx, "person", { baseRev: list.rev, change: { op: "archive", key: TNOI }, by: { type: "member", id: "usr_1" } }, db)).ok).toBe(true);
     const add = await addPasteBatch(ctx, r.batch.id, r.batch.rev, { ...deps(db), nowMs: T0 + 60_000, choices: { [it.id]: { use: "existing" } } });
     expect(add.ok).toBe(true);
-    expect((await readFieldList(ctx, "person", db)).items.some((f) => f.label === "Investments made" || (f.label === "Total Number of Investments" && !f.archivedAt))).toBe(false);
-    const made = (await readFieldList(ctx, "company", db)).items.find((f) => f.label === "Investments made")!;
+    expect((await readFieldList(ctx, "person", db)).items.some((f) => f.label === "Total Number of Investments" && !f.archivedAt)).toBe(false);
+    const made = (await readFieldList(ctx, "company", db)).items.find((f) => f.label === "Total Number of Investments")!;
     expect(company(db, "meadowseed.test")?.fields?.[made.key]).toBe(155);
   });
 

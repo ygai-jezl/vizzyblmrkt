@@ -58,9 +58,9 @@ const field = (preset: FieldPresetKey, label: string, make: FieldType, adopt: Fi
 /** The ten field presets, in the order a new list gets them. */
 export const FIELD_PRESETS: readonly FieldPreset[] = Object.freeze([
   field("raise.relationship", "Relationship", "select", ["select", "multi_select", "status"]),
-  field("raise.firm", "Firm", "text", ["text"], ["Fund", "Company"]),
-  field("raise.tier", "Tier", "select", ["select", "status"], ["Priority"]),
-  field("raise.cheque", "Cheque", "currency", ["currency", "number"], ["Cheque size", "Amount"]),
+  field("raise.firm", "Firm", "text", ["text"], ["Fund", "Company", "Investor firm"]),
+  field("raise.tier", "Tier", "select", ["select", "status"], ["Priority", "Investor tier"]),
+  field("raise.cheque", "Cheque", "currency", ["currency", "number"], ["Cheque size", "Check size", "Ticket size", "Amount"]),
   field("raise.route_in", "Route in", "text", ["text"], ["Intro via"]),
   field("raise.last_touch", "Last touch", "date", ["date"], ["Last contact"]),
   field("raise.next_step", "Next step", "text", ["text"]),

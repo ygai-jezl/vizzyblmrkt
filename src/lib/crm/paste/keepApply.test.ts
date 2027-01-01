@@ -51,12 +51,12 @@ describe("Paste keeps everything: reading", () => {
     expect(keep.items.map((i) => [i.label, i.object, i.kind])).toEqual([
       ["Location", "person", "new"],
       ["Title", "person", "new"],
-      ["LinkedIn page", "company", "new"],
-      ["Headquarters", "company", "new"],
-      ["Investments made", "company", "new"],
-      ["Recent investments", "company", "new"],
+      ["Company Linkedin URL", "company", "new"],
+      ["Fund HQ", "company", "new"],
+      ["Total Number of Investments", "company", "new"],
+      ["Recent Investments", "company", "new"],
       ["Sectors", "company", "new"],
-      ["Invests at", "company", "new"],
+      ["Stages", "company", "new"],
     ]);
     expect(keep.linkedinOnly).toBe(5);
     expect(keep.budget.person).toEqual({ live: 0, adds: 2, limit: 100 });
@@ -124,12 +124,12 @@ describe("Paste keeps everything: adding", () => {
     ]);
     expect(people.items.find((f) => f.label === "Title")!.vizzyReads).toBe(true);
     expect(firms.items.map((f) => [f.label, f.type])).toEqual([
-      ["LinkedIn page", "link"],
-      ["Headquarters", "text"],
-      ["Investments made", "number"],
-      ["Recent investments", "text"],
+      ["Company Linkedin URL", "link"],
+      ["Fund HQ", "text"],
+      ["Total Number of Investments", "number"],
+      ["Recent Investments", "text"],
       ["Sectors", "multi_select"],
-      ["Invests at", "multi_select"],
+      ["Stages", "multi_select"],
     ]);
     expect(people.rev).toBe(1);
     expect(firms.rev).toBe(1);
@@ -142,8 +142,8 @@ describe("Paste keeps everything: adding", () => {
     const firm = company(db, "meadowseed.test")!;
     const sectors = firms.items.find((f) => f.label === "Sectors")!;
     expect(firm.fields?.[sectors.key]).toEqual(sectors.options!.filter((o) => ["Fintech", "Health"].includes(o.label)).map((o) => o.id));
-    expect(firm.fields?.[byLabel(firms, "Investments made")]).toBe(212);
-    expect(firm.fields?.[byLabel(firms, "LinkedIn page")]).toBe("https://www.linkedin.com/company/meadow-seed");
+    expect(firm.fields?.[byLabel(firms, "Total Number of Investments")]).toBe(212);
+    expect(firm.fields?.[byLabel(firms, "Company Linkedin URL")]).toBe("https://www.linkedin.com/company/meadow-seed");
     expect(firm.contactCount).toBe(2);
   });
 
@@ -169,18 +169,19 @@ describe("Paste keeps everything: adding", () => {
     const people = await readFieldList(ctx, "person", db);
     const firms = await readFieldList(ctx, "company", db);
     expect(people.items.map((f) => f.label)).toEqual(["Location"]);
-    expect(firms.items.map((f) => f.label)).toEqual(expect.arrayContaining(["Base", "Investments made", "Recent investments"]));
-    expect(firms.items.map((f) => f.label)).not.toContain("Headquarters");
+    expect(firms.items.map((f) => f.label)).toEqual(expect.arrayContaining(["Base", "Total Number of Investments", "Recent Investments"]));
+    expect(firms.items.map((f) => f.label)).not.toContain("Fund HQ");
     expect(company(db, "meadowseed.test")!.fields?.["fld_00000000note"]).toBeUndefined();
 
     // Left as asked, the close match fills the field you have.
     const db2 = new FakeFirestore();
     seedWorld(db2);
-    await addField(ctx, db2, "company", "fld_00000000note", "Investment notes", "text");
+    await addField(ctx, db2, "company", "fld_00000000note", "Recent investments 2026", "text");
     const r2 = await read(KIT, db2);
     if (r2.outcome !== "ready") throw new Error("not ready");
+    expect(r2.batch.keep!.items.find((i) => i.headers.includes("Recent Investments"))).toMatchObject({ kind: "ask", fieldLabel: "Recent investments 2026", defaultUse: "existing" });
     await addPasteBatch(ctx, r2.batch.id, r2.batch.rev, { keepAll: true, db: db2, nowMs: T0 + 60_000, fields: true });
-    expect(company(db2, "meadowseed.test")!.fields?.["fld_00000000note"]).toBe("212");
+    expect(company(db2, "meadowseed.test")!.fields?.["fld_00000000note"]).toBe("Acme, Brightpath, Coastline");
   });
 
   it("adds missing options to a field you have, with variants as one", async () => {
@@ -215,7 +216,7 @@ describe("Paste keeps everything: adding", () => {
     if (first.outcome !== "ready") throw new Error("not ready");
     await addPasteBatch(ctx, first.batch.id, first.batch.rev, { keepAll: true, db, nowMs: T0 + 60_000, fields: true });
     const firms = await readFieldList(ctx, "company", db);
-    const hq = firms.items.find((f) => f.label === "Headquarters")!.key;
+    const hq = firms.items.find((f) => f.label === "Fund HQ")!.key;
     // Someone edits a value, and another empties.
     const meadowId = deterministicCompanyId(TENANT_ID, "meadowseed.test");
     const m = company(db, "meadowseed.test")!;

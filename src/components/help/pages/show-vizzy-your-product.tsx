@@ -93,6 +93,7 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
           They wait for you to keep or bin them, and only people in your brand can open them. If nobody keeps one, YouGrow deletes it about a day
           later.
         </li>
+        <li>It leaves out most cookie notices. If one shows, bin that picture and take it yourself with the add-on.</li>
         <li>It can&apos;t open a page that needs someone to sign in. Use the add-on for those.</li>
         <li>
           Don&apos;t see <strong>{W.link}</strong>? Your copy of YouGrow isn&apos;t set up to open links. Take the picture yourself.

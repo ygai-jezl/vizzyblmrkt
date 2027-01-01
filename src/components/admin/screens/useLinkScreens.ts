@@ -26,20 +26,18 @@ export function useLinkScreens(on: boolean, brandId: string) {
   /** Why it stopped looking. */
   const [trouble, setTrouble] = useState<string | null>(null);
   const misses = useRef(0);
-  /** The newest look, or change made here. An older look that comes back after it knows less. */
-  const newest = useRef(0);
-  useEffect(
-    () => () => {
-      newest.current += 1;
-    },
-    [],
-  );
+  /** Looks are numbered as they start. One that comes back after a later one, or after a change made here, knows less. */
+  const started = useRef(0);
+  const heard = useRef(0);
+  const passOver = () => (heard.current = ++started.current);
+  useEffect(() => () => void passOver(), []);
 
   const load = useCallback(async () => {
-    const mine = ++newest.current;
+    const mine = ++started.current;
     const res = await fetch(AT, { headers: forBrand(brandId) }).catch(() => null);
     const out = res?.ok ? ((await res.json().catch(() => null)) as { screens?: WaitingScreen[] } | null) : null;
-    if (mine !== newest.current) return;
+    if (mine < heard.current) return;
+    heard.current = mine;
     if (out?.screens) {
       misses.current = 0;
       setScreens(out.screens);
@@ -97,8 +95,8 @@ export function useLinkScreens(on: boolean, brandId: string) {
       const out = (await res.json().catch(() => null)) as { id: string; url: string } | null;
       if (!out) return W.notStarted;
       // It's on its way, and looked for from now on, even when the first look doesn't get through.
-      newest.current += 1;
-      setScreens((now) => [{ id: out.id, url: out.url, at: new Date().toISOString(), title: "", sizes: [], state: "taking" }, ...(now ?? [])]);
+      passOver();
+      setScreens((now) => [{ id: out.id, url: out.url, at: new Date().toISOString(), title: "", sizes: [], state: "taking" }, ...(now ?? []).filter(({ id }) => id !== out.id)]);
       lookAgain();
       return null;
     },

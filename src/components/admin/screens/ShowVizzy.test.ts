@@ -129,16 +129,23 @@ it("adds the files somebody has, and lets go of them when it's closed", async ()
     document.body.insertAdjacentHTML("beforeend", html);
     const link = document.body.lastElementChild as HTMLElement;
     link.addEventListener("click", (e) => (went(link.textContent), e.preventDefault()));
-    link.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    link.querySelector("b")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
   };
   follow('<a href="/admin/brand"><b>Brand</b></a>');
   expect([went.mock.calls.length, agree.mock.calls]).toEqual([0, [[W.leave(2)]]]);
   follow('<a href="/help" target="_blank"><b>Help</b></a>');
   follow('<a href="#top"><b>Up</b></a>');
-  expect([went.mock.calls.flat(), agree.mock.calls.length]).toEqual([["Help", "Up"], 1]);
+  follow('<a href="mailto:hello@example.com"><b>Write</b></a>');
+  follow(`<a href="${location.href}"><b>Here</b></a>`);
+  follow('<aside aria-label="How to"><a href="/help/brand"><b>Beside</b></a></aside>');
+  expect([went.mock.calls.flat(), agree.mock.calls.length]).toEqual([["Help", "Up", "Write", "Here", "Beside"], 1]);
   agree.mockReturnValue(true);
-  follow('<a href="/admin/brand"><b>Brand</b></a>');
-  expect(went).toHaveBeenLastCalledWith("Brand");
+  follow('<a href="/login"><b>Sign in</b></a>');
+  expect(went).toHaveBeenLastCalledWith("Sign in");
+  // The browser doesn't ask the same again when that link loads a whole page.
+  const going = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(going);
+  expect(going.defaultPrevented).toBe(false);
   await act(async () => root.render(null));
   follow('<a href="/admin"><b>Home</b></a>');
   expect([went.mock.lastCall, agree.mock.calls.length]).toEqual([["Home"], 2]);
@@ -256,6 +263,28 @@ describe("a link to a public page", () => {
     await act(async () => answers[1]!());
     await act(async () => answers[0]!());
     expect([document.querySelectorAll("li img").length, text().includes(W.linkTaking("stillpoint.example/prices"))]).toEqual([1, false]);
+  });
+
+  it("shows a picture when every look takes longer than the wait between two", async () => {
+    const server = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...sent: Parameters<typeof fetch>) => {
+      const answer = await server(...sent);
+      await new Promise((done) => setTimeout(done, 3_500));
+      return answer;
+    });
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
+    await show();
+    for (let i = 0; i < 4; i++) await seconds(3);
+    expect(document.querySelectorAll("li img").length).toBe(1);
+  });
+
+  it("lists a page once, when a look finds it before its own answer is in", async () => {
+    await show();
+    await paste("stillpoint.example/prices");
+    // The server answers with the page a look has already put on the list.
+    waiting = [];
+    await paste("stillpoint.example/prices");
+    expect(text().split(W.linkTaking("stillpoint.example/prices")).length).toBe(2);
   });
 
   it.each([[{ status: 500 }, KEEP_WORDS.notBinned], [{ status: 409, error: "other_brand" }, KEEP_WORDS.otherBrand]])("is still there when it couldn't be binned: %o", async (answer, says) => {

@@ -10,7 +10,7 @@ import { openLine } from "@/lib/productScreens/addon";
 import { SHOW_WORDS as W } from "@/lib/productScreens/words";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { KeepScreens } from "./KeepScreens";
-import { mayLeave } from "./leaving";
+import { askBeforeLeaving } from "./leaving";
 import type { Taken } from "./taken";
 import { pageOf, useLinkScreens } from "./useLinkScreens";
 
@@ -42,21 +42,7 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
   tell.current = onWaiting;
   useEffect(() => {
     tell.current?.(many);
-    if (!many) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    // A link to another page of YouGrow closes this one too, and the browser doesn't ask about those.
-    const askOnLink = (e: MouseEvent) => {
-      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
-      if (!link || link.getAttribute("target") === "_blank" || link.getAttribute("href")!.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey || mayLeave(many)) return;
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    window.addEventListener("beforeunload", ask);
-    document.addEventListener("click", askOnLink, true);
-    return () => {
-      window.removeEventListener("beforeunload", ask);
-      document.removeEventListener("click", askOnLink, true);
-    };
+    if (many) return askBeforeLeaving(many);
   }, [many]);
   useEffect(() => () => made.addresses.forEach((src) => URL.revokeObjectURL(src)), [made]);
 

@@ -31,7 +31,7 @@ export const mayLeaveBrand = (): boolean => goAnyway(brandReasons);
 export function leaves(e: Pick<MouseEvent, "target" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">, here: string): boolean {
   if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
   const link = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
-  if (!link || link.hasAttribute("download") || !["", "_self"].includes(link.target)) return false;
+  if (!link || link.hasAttribute("download") || !["", "_self"].includes(link.target) || !/^https?:/.test(link.href)) return false;
   return !isSamePage(link.href, here);
 }
 

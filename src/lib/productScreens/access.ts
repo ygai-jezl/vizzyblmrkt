@@ -14,6 +14,8 @@ export const mayShowProduct = async (ctx: Pick<TenantContext, "tenantId">): Prom
 export interface ShowOptions {
   /** The brand the pictures are for, as the add-on names it. */
   brand: string;
+  /** And its id, so none goes to another (forBrand.ts). */
+  brandId: string;
   /** The Chrome add-on's id, when this copy has one. */
   addon: string | null;
   /** YouGrow can take a picture of a public page itself. */
@@ -24,7 +26,7 @@ export interface ShowOptions {
 export async function showOptions(ctx: Pick<TenantContext, "tenantId">): Promise<ShowOptions | null> {
   if (!(await mayShowProduct(ctx))) return null;
   const brand = await getTenantById(ctx.tenantId).catch(() => null);
-  return { brand: brand?.tenantName ?? "", addon: addonId(), links: canOpenLinks() };
+  return { brand: brand?.tenantName ?? "", brandId: ctx.tenantId, addon: addonId(), links: canOpenLinks() };
 }
 
 /** A page's pictures are taken by the knowledge worker and wait in the files bucket. */

@@ -11,7 +11,7 @@ import type { Taken } from "./taken";
 
 /** Somebody at a made up yoga studio, with three pictures of its app to keep or bin. */
 const forget = vi.fn();
-const taken = (key: string, title: string, more: Partial<Taken> = {}): Taken => ({ key, title, src: `blob:${key}`, file: new Blob([key], { type: "image/png" }), density: 2, forget: () => forget(key), ...more });
+const taken = (key: string, title: string, more: Partial<Taken> = {}): Taken => ({ key, brandId: "ten_A", title, src: `blob:${key}`, file: new Blob([key], { type: "image/png" }), density: 2, forget: () => forget(key), ...more });
 const THREE = [taken("a", "Timetable / This week"), taken("b", "Bookings", { densityGuessed: true }), taken("c", "Takings", { note: "2 covered" })];
 
 /** What was sent to Brand, and how it answers. */
@@ -28,9 +28,9 @@ function Page({ pictures: first }: { pictures: readonly Taken[] }) {
 beforeEach(async () => {
   sent = [];
   answer = (form) => Response.json({ asset: { id: (form.get("file") as File).name } as BrandAsset });
-  vi.stubGlobal("fetch", async (url: string, init?: { body: FormData }) => {
-    if (!init) return url === "/waiting/d" ? new Response("d", { headers: { "content-type": "image/png" } }) : new Response(null, { status: 404 });
-    expect(url).toBe("/api/admin/brand-kit/assets/upload");
+  vi.stubGlobal("fetch", async (url: string, init: { headers: Record<string, string>; body?: FormData }) => {
+    if (!init.body) return url === "/waiting/d" ? new Response("d", { headers: { "content-type": "image/png" } }) : new Response(null, { status: 404 });
+    expect([url, init.headers]).toEqual(["/api/admin/brand-kit/assets/upload", { "x-for-brand": "ten_A" }]);
     sent.push(Object.fromEntries([...init.body].map(([name, value]) => [name, value instanceof File ? `${value.name} (${value.type})` : value])));
     return answer(init.body);
   });

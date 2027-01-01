@@ -33,8 +33,9 @@ export async function POST(req: Request) {
   if (!canOpenLinks()) return no("links_not_set_up", 503);
   const sent = AskSchema.safeParse(await req.json().catch(() => null));
   // "stillpoint.example/prices", as people write it.
-  const page = sent.success ? validateIngestUrl(/^[a-z][a-z0-9+.-]*:/i.test(sent.data.url) ? sent.data.url : `https://${sent.data.url}`, "website") : null;
-  if (!page?.ok) return no("bad_link", 400);
+  const page = sent.success ? validateIngestUrl(/^[a-z][a-z0-9+.-]*:\/\//i.test(sent.data.url) ? sent.data.url : `https://${sent.data.url}`, "website") : null;
+  // One with a name and a password in it isn't a page anyone can open, and they would be kept with it.
+  if (!page?.ok || new URL(page.url).username || new URL(page.url).password) return no("bad_link", 400);
   if ((await listWaitingScreens(tenantId)).length >= MAX_WAITING) return no("too_many_waiting", 409);
   if (await isRateLimited(tenantId, { prefix: "product_screens", burstLimit: 4, hourlyLimit: 30 })) return no("rate_limited", 429);
 
@@ -46,5 +47,5 @@ export async function POST(req: Request) {
     await forgetWaitingScreen(tenantId, id).catch(() => {});
     return no("not_started", 502);
   }
-  return NextResponse.json({ id });
+  return NextResponse.json({ id, url: page.url });
 }

@@ -18,9 +18,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 it("offers what this copy is set up for, and names the brand", async () => {
-  expect(await offered()).toEqual({ brand: "Stillpoint", addon: null, links: false });
+  expect(await offered()).toEqual({ brand: "Stillpoint", brandId: "ten_A", addon: null, links: false });
   for (const [name, value] of Object.entries({ CHROME_ADDON_ID: ` ${ADDON} `, EMAIL_ASSET_BUCKET: "example-assets", GOOGLE_CLOUD_PROJECT: "example-project", KNOWLEDGE_JOB_NAME: "knowledge-scraper" })) vi.stubEnv(name, value);
-  expect(await offered()).toEqual({ brand: "Stillpoint", addon: ADDON, links: true });
+  expect(await offered()).toEqual({ brand: "Stillpoint", brandId: "ten_A", addon: ADDON, links: true });
   for (const wrong of ["https://chromewebstore.google.com/detail/x", ADDON.slice(1), ADDON.replace("a", "z")]) {
     vi.stubEnv("CHROME_ADDON_ID", wrong);
     expect((await offered())?.addon, wrong).toBeNull();

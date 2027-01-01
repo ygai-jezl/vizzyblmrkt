@@ -79,7 +79,20 @@ describe("who may", () => {
   });
 });
 
+it("does nothing for a page left open on another brand", async () => {
+  const id = await asked();
+  const left = { "x-for-brand": "ten_B" };
+  const answers = [all.GET(req("GET", undefined, left)), all.POST(req("POST", { url: "https://stillpoint.example" }, left)), read.DELETE(req("DELETE", undefined, left), at(id, ""))];
+  for (const answer of answers) expect([(await answer).status, await (await answer).json()]).toEqual([409, { error: "other_brand" }]);
+  expect([(await list()).map((one) => one.id), worker.runJob.mock.calls.length]).toEqual([[id], 1]);
+  expect((await all.GET(req("GET", undefined, { "x-for-brand": "ten_A" }))).status).toBe(200);
+});
+
 describe("a link to a public page", () => {
+  it("is taken as people write it, and comes back as it was opened", async () => {
+    for (const [as, opened] of [["stillpoint.example", "https://stillpoint.example/"], ["stillpoint.example:8443/prices", "https://stillpoint.example:8443/prices"], ["HTTPS://Stillpoint.example/prices", "https://stillpoint.example/prices"]] as const) expect(await ask(as), as).toEqual([200, { id: expect.any(String), url: opened }]);
+  });
+
   it("goes to the knowledge worker with one-time addresses, and nothing about whose it is", async () => {
     const id = await asked("stillpoint.example/prices#monthly");
     const [{ name, overrides }] = worker.runJob.mock.calls[0]!;
@@ -91,7 +104,7 @@ describe("a link to a public page", () => {
   });
 
   it("is refused when it isn't one", async () => {
-    for (const url of ["", "   ", undefined, 7, "http://stillpoint.example", "ftp://stillpoint.example", "https://localhost/", "https://10.0.0.1/", "https://metadata.google.internal/", "not a link", "javascript:alert(1)"]) expect(await ask(url), String(url)).toEqual([400, { error: "bad_link" }]);
+    for (const url of ["", "   ", undefined, 7, "http://stillpoint.example", "ftp://stillpoint.example", "https://localhost/", "https://10.0.0.1/", "https://metadata.google.internal/", "not a link", "javascript:alert(1)", "https://anna:secret@stillpoint.example/", "https://anna@stillpoint.example/", "mailto:anna@stillpoint.example"]) expect(await ask(url), String(url)).toEqual([400, { error: "bad_link" }]);
     vi.stubEnv("KNOWLEDGE_JOB_NAME", "");
     expect(await ask("https://stillpoint.example")).toEqual([503, { error: "links_not_set_up" }]);
     expect([await list(), worker.runJob.mock.calls.length, bucket.files.size]).toEqual([[], 0, 0]);
@@ -139,6 +152,13 @@ describe("what comes back", () => {
     expect((await one.GET(req("GET"), at(id, "phone"))).status).toBe(404);
     put(id, "result", "x".repeat(20_000));
     expect(await list()).toMatchObject([{ title: "", sizes: ["phone"] }]);
+  });
+
+  it.each(["asked", "result"])("leaves out one that is binned while the list is read, and doesn't say it failed: %s", async (file) => {
+    const [binned, other] = [await asked(), await asked()];
+    for (const id of [binned, other]) answer(id, { title: "Prices" });
+    bucket.onRead = async () => void bucket.files.delete(`waiting-screens/ten_A/${binned}/${file}`);
+    expect(await list()).toMatchObject([{ id: other, state: "taken" }]);
   });
 
   it("says why there is none, and gives up on a worker that never answers", async () => {

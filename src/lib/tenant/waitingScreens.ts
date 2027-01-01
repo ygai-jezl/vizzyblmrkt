@@ -45,8 +45,14 @@ function bucket() {
   return getStorage(filesApp()).bucket(name);
 }
 
-const wordsIn = async <T>(schema: z.ZodType<T>, key: string): Promise<T | null> => {
-  const [bytes] = await bucket().file(key).download();
+/** Null for anything that isn't an answer, and undefined once it's gone: somebody may bin one while it's read. */
+const wordsIn = async <T>(schema: z.ZodType<T>, key: string): Promise<T | null | undefined> => {
+  const found = await bucket()
+    .file(key)
+    .download()
+    .catch((err: { code?: unknown }) => (err.code === 404 ? null : Promise.reject(err)));
+  if (!found) return undefined;
+  const [bytes] = found;
   // The worker writes a few words. Anything longer isn't one of its answers.
   if (bytes.length > 10_000) return null;
   const read = schema.safeParse(jsonOf(bytes.toString("utf8")));
@@ -85,7 +91,9 @@ export async function listWaitingScreens(tenantId: string, now = new Date()): Pr
       // Without the note of what was asked, it is something the worker finished after it was binned.
       const asked = names.has("asked") ? await wordsIn(AskedSchema, `${root}${id}/asked`) : null;
       if (!asked || now.getTime() - Date.parse(asked.at) >= WAITS_MS) return null;
-      const result = names.has("result") ? ((await wordsIn(ResultSchema, `${root}${id}/result`)) ?? { title: "", problem: "cant_open" as const }) : null;
+      const answer = names.has("result") ? await wordsIn(ResultSchema, `${root}${id}/result`) : null;
+      if (answer === undefined) return null;
+      const result = names.has("result") ? (answer ?? { title: "", problem: "cant_open" as const }) : null;
       const sizes = SCREEN_SIZES.filter((size) => names.has(size));
       const late = now.getTime() - Date.parse(asked.at) >= ANSWERS_WITHIN_MS;
       // The answer is put there last, so the pictures are all in once it is.

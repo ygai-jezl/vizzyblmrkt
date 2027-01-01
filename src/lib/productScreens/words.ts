@@ -22,6 +22,8 @@ export const KEEP_WORDS = {
   kept: (n: number) => `Kept ${pictures(n)}. ${n === 1 ? "It's" : "They're"} in Brand › Screenshots, and only people in your brand can open ${n === 1 ? "it" : "them"}.`,
   notKept: "Couldn't keep that picture. Try again.",
   cantOpen: "This picture can't be opened any more. Take it again.",
+  /** A browser is in one brand at a time, whichever tab it was switched in. */
+  otherBrand: "You switched to another brand in another tab, so nothing was done here. Switch back there, then try again.",
 } as const;
 
 /** What the add-on says that the help page repeats. addons/chrome/words.test.ts keeps the two the same. */

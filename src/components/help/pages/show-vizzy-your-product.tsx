@@ -77,8 +77,8 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
         <li>The picture goes to your open YouGrow tab and nowhere else. YouGrow stores it only once you keep it.</li>
       </UL>
       <Warning>
-        It can&apos;t tell a person&apos;s name from any other word, and it can&apos;t cover words inside a drawing, a chart or a photo. Look at each
-        picture before you keep it.
+        It can&apos;t tell a person&apos;s name from any other word, and it can&apos;t cover words inside a drawing, a chart or a photo. It can miss a
+        short phone number when nothing on the page says it&apos;s one. Look at each picture before you keep it.
       </Warning>
 
       <H2 id="link">Paste a link</H2>
@@ -146,6 +146,7 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
           [W.badLink, "Copy the address from the top of your browser. It has to start with https, and open without signing in."],
           [W.tooMany, "They go by themselves about a day after you asked for them, too."],
           [K.notKept, "The picture is still there. If it keeps saying this, check that it's a PNG or JPG of 8 MB or less."],
+          [K.otherBrand, "Your browser is in one brand at a time, in every tab. Your pictures are still there, for the brand you took them for."],
           [K.cantOpen, "A picture from a link is deleted about a day after you asked for it, or someone in your brand has dealt with it already."],
         ]}
       />

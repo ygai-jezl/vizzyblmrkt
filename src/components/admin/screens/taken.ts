@@ -1,9 +1,12 @@
 import type { BrandAsset } from "@/lib/types/brandAsset";
+import { forBrand } from "@/lib/productScreens/forBrand";
 import { KEEP_WORDS as W } from "@/lib/productScreens/words";
 
 /** A picture somebody took and hasn't kept or binned. Nothing about it is in Brand yet. */
 export interface Taken {
   key: string;
+  /** The brand it was taken for, which is the only one it can go to. */
+  brandId: string;
   /** Where the browser opens it. */
   src: string;
   /** The picture itself, when it's only in this browser. */
@@ -27,21 +30,24 @@ export interface Facts {
 /** What Brand takes for one picture. */
 const MOST = 8_000_000;
 
-/** Puts a picture in Brand, or says in words why it couldn't. */
-export async function keepPicture({ src, file: here, title, density, densityGuessed }: Omit<Taken, "key" | "note" | "forget">, { shows, madeUp }: Facts): Promise<{ asset: BrandAsset } | { say: string }> {
-  const picture =
-    here ??
-    (await fetch(src)
-      .then((res) => (res.ok ? res.blob() : null))
-      .catch(() => null));
-  const file = picture && (await smallEnough(picture));
+/** Puts a picture in its brand, or says in words why it couldn't. */
+export async function keepPicture({ brandId, src, file: here, title, density, densityGuessed }: Omit<Taken, "key" | "note" | "forget">, { shows, madeUp }: Facts): Promise<{ asset: BrandAsset } | { say: string }> {
+  let picture = here;
+  if (!picture) {
+    const res = await fetch(src, { headers: forBrand(brandId) }).catch(() => null);
+    // Only when it's known to be gone: a bad line is worth another try.
+    if (!res?.ok) return { say: res?.status === 404 ? W.cantOpen : res?.status === 409 ? W.otherBrand : W.notKept };
+    picture = await res.blob().catch(() => undefined);
+    if (!picture) return { say: W.notKept };
+  }
+  const file = await smallEnough(picture);
   if (!file) return { say: W.cantOpen };
   const form = new FormData();
   form.append("file", new File([file], nameOf(title), { type: file.type }));
   for (const [name, value] of Object.entries({ category: "screenshot", private: "true", shows, madeUp: String(madeUp) })) form.append(name, value);
   if (density) form.append("density", String(density));
   if (density && !densityGuessed) form.append("densitySure", "true");
-  const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", body: form }).catch(() => null);
+  const res = await fetch("/api/admin/brand-kit/assets/upload", { method: "POST", headers: forBrand(brandId), body: form }).catch(() => null);
   const out = (await res?.json().catch(() => null)) as { asset?: BrandAsset; message?: string } | null;
   return out?.asset ? { asset: out.asset } : { say: out?.message ?? W.notKept };
 }

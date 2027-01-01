@@ -21,18 +21,18 @@ import { pageOf, useLinkScreens } from "./useLinkScreens";
 export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions; onKept: (asset: BrandAsset) => void; /** How many are only in this tab, and go when it closes. */ onWaiting?: (many: number) => void }) {
   const [own, setOwn] = useState<Taken[]>([]);
   const [screen, setScreen] = useState<MediaStream>();
-  const links = useLinkScreens(options.links);
+  const links = useLinkScreens(options.links, options.brandId);
   const made = useRef({ many: 0, addresses: new Set<string>() }).current;
 
   /** One that is only in this tab until it's kept. */
-  const add = (file: Blob, more: Omit<Taken, "key" | "src" | "file" | "forget">) => {
+  const add = (file: Blob, more: Omit<Taken, "key" | "brandId" | "src" | "file" | "forget">) => {
     const src = URL.createObjectURL(file);
     made.addresses.add(src);
     const forget = () => {
       URL.revokeObjectURL(src);
       made.addresses.delete(src);
     };
-    setOwn((all) => [...all, { ...more, key: `own-${++made.many}`, src, file, forget }]);
+    setOwn((all) => [...all, { ...more, key: `own-${++made.many}`, brandId: options.brandId, src, file, forget }]);
   };
 
   const many = own.length;
@@ -47,48 +47,49 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
   }, [many]);
   useEffect(() => () => made.addresses.forEach((src) => URL.revokeObjectURL(src)), [made]);
 
-  if (screen) {
-    return (
-      <CaptureScreen
-        screen={screen}
-        onTaken={(file, density) => {
-          add(file, { title: file.name.replace(/\.\w+$/, ""), density, densityGuessed: true });
-          setScreen(undefined);
-        }}
-        onAnother={setScreen}
-        onCancel={() => setScreen(undefined)}
-      />
-    );
-  }
   return (
     <div>
-      <ul className="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-        <TakeYourself options={options} onPicture={({ file, ...more }) => add(file, more)} onScreen={setScreen} />
-        {options.links ? <PasteLink links={links} /> : null}
-        <Way icon={<ImagePlus size={16} />} title={W.upload} hint={W.uploadHint}>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium focus-within:outline focus-within:outline-2 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:hover:bg-neutral-900">
-            {W.uploadButton}
-            <input
-              type="file"
-              multiple
-              accept="image/png,image/jpeg"
-              className="sr-only"
-              onChange={(e) => {
-                for (const file of e.target.files ?? []) add(file, { title: file.name.replace(/\.\w+$/, "") });
-                e.target.value = "";
-              }}
-            />
-          </label>
-        </Way>
-      </ul>
-      <KeepScreens
-        pictures={[...own, ...links.pictures]}
-        onKept={onKept}
-        onGone={(key) => {
-          setOwn((all) => all.filter((one) => one.key !== key));
-          links.leave(key);
-        }}
-      />
+      {screen ? (
+        <CaptureScreen
+          screen={screen}
+          onTaken={(file, density) => {
+            add(file, { title: file.name.replace(/\.\w+$/, ""), density, densityGuessed: true });
+            setScreen(undefined);
+          }}
+          onAnother={setScreen}
+          onCancel={() => setScreen(undefined)}
+        />
+      ) : null}
+      {/* Still there behind a capture, with what was typed, what was unticked and what is on its way to Brand. */}
+      <div hidden={!!screen}>
+        <ul className="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          <TakeYourself options={options} onPicture={({ file, ...more }) => add(file, more)} onScreen={setScreen} />
+          {options.links ? <PasteLink links={links} /> : null}
+          <Way icon={<ImagePlus size={16} />} title={W.upload} hint={W.uploadHint}>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium focus-within:outline focus-within:outline-2 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:hover:bg-neutral-900">
+              {W.uploadButton}
+              <input
+                type="file"
+                multiple
+                accept="image/png,image/jpeg"
+                className="sr-only"
+                onChange={(e) => {
+                  for (const file of e.target.files ?? []) add(file, { title: file.name.replace(/\.\w+$/, "") });
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </Way>
+        </ul>
+        <KeepScreens
+          pictures={[...own, ...links.pictures]}
+          onKept={onKept}
+          onGone={(key) => {
+            setOwn((all) => all.filter((one) => one.key !== key));
+            links.leave(key);
+          }}
+        />
+      </div>
     </div>
   );
 }

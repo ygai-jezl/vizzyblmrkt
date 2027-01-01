@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { forBrand } from "@/lib/productScreens/forBrand";
 import { SCREEN_DENSITY, type ScreenSize, type WaitingScreen } from "@/lib/productScreens/sizes";
-import { SHOW_WORDS as W } from "@/lib/productScreens/words";
+import { KEEP_WORDS, SHOW_WORDS as W } from "@/lib/productScreens/words";
 import type { Taken } from "./taken";
 
 const AT = "/api/admin/screens";
 const LOOKS_EVERY_MS = 3_000;
-const SAYS: Record<string, string> = { bad_link: W.badLink, too_many_waiting: W.tooMany, rate_limited: W.tooFast };
+const SAYS: Record<string, string> = { bad_link: W.badLink, too_many_waiting: W.tooMany, rate_limited: W.tooFast, other_brand: KEEP_WORDS.otherBrand };
 
 /** "stillpoint.example/prices", as people say it. */
 export const pageOf = (url: string): string => {
@@ -14,7 +15,7 @@ export const pageOf = (url: string): string => {
 };
 
 /** The pages somebody gave a link to, whose pictures wait on the server until they're kept, binned or a day old. */
-export function useLinkScreens(on: boolean) {
+export function useLinkScreens(on: boolean, brandId: string) {
   const [screens, setScreens] = useState<WaitingScreen[]>([]);
   /** Dealt with here, and maybe still on its way out there. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
@@ -27,10 +28,10 @@ export function useLinkScreens(on: boolean) {
   }, []);
 
   const load = useCallback(async () => {
-    const res = await fetch(AT).catch(() => null);
+    const res = await fetch(AT, { headers: forBrand(brandId) }).catch(() => null);
     const out = res?.ok ? ((await res.json().catch(() => null)) as { screens?: WaitingScreen[] } | null) : null;
     if (here.current && out?.screens) setScreens(out.screens);
-  }, []);
+  }, [brandId]);
   useEffect(() => {
     if (on) void load();
   }, [on, load]);
@@ -43,7 +44,7 @@ export function useLinkScreens(on: boolean) {
   }, [taking, load]);
 
   const leave = (key: string) => setGone((now) => new Set(now).add(key));
-  const forget = async (id: string, size?: ScreenSize) => void (await fetch([AT, id, size].filter(Boolean).join("/"), { method: "DELETE" }).catch(() => null));
+  const forget = async (id: string, size?: ScreenSize) => void (await fetch([AT, id, size].filter(Boolean).join("/"), { method: "DELETE", headers: forBrand(brandId) }).catch(() => null));
 
   return {
     taking: waiting.filter(({ state }) => state === "taking"),
@@ -54,7 +55,7 @@ export function useLinkScreens(on: boolean) {
         .filter(({ key }) => !gone.has(key))
         .map(({ size, key }) => {
           const name = title || pageOf(url);
-          return { key, src: `${AT}/${key}`, title: size === "phone" ? W.onPhone(name) : name, density: SCREEN_DENSITY[size], forget: () => forget(id, size) };
+          return { key, brandId, src: `${AT}/${key}`, title: size === "phone" ? W.onPhone(name) : name, density: SCREEN_DENSITY[size], forget: () => forget(id, size) };
         }),
     ),
     leave,
@@ -65,8 +66,12 @@ export function useLinkScreens(on: boolean) {
     },
     /** Has a page's pictures taken, or says in words why not. */
     ask: async (url: string): Promise<string | null> => {
-      const res = await fetch(AT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
-      if (!res?.ok) return SAYS[((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? ""] ?? W.notStarted;
+      const res = await fetch(AT, { method: "POST", headers: { ...forBrand(brandId), "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
+      const out = (await res?.json().catch(() => null)) as { error?: string; id?: string; url?: string } | null;
+      if (!out?.id || !out.url) return SAYS[out?.error ?? ""] ?? W.notStarted;
+      // It's on its way, and looked for from now on, even when the first look doesn't get through.
+      const asked: WaitingScreen = { id: out.id, url: out.url, at: new Date().toISOString(), title: "", sizes: [], state: "taking" };
+      setScreens((now) => [asked, ...now]);
       await load();
       return null;
     },

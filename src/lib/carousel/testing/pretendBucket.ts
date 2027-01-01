@@ -46,7 +46,7 @@ const fileAt = (key: string) => ({
     const meanwhile = bucket.onRead;
     bucket.onRead = null;
     await meanwhile?.();
-    return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(new Error("No such object"));
+    return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(Object.assign(new Error("No such object"), { code: 404 }));
   },
   delete: async () => (bucket.fails === "delete" ? unavailable() : void bucket.files.delete(key)),
   createResumableUpload: async () => {

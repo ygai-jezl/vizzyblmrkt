@@ -29,12 +29,12 @@ const member = (tenantId = "ten_A"): TenantContext => ({ tenantId, region: "us",
 const plain = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#33aa77" } });
 const PNG = await plain(40, 30).png().toBuffer();
 
-async function add(bytes: Buffer = PNG, facts: Record<string, string> = {}, type = "image/png", category = "screenshot") {
+async function add(bytes: Buffer = PNG, facts: Record<string, string> = {}, type = "image/png", category = "screenshot", headers: Record<string, string> = {}) {
   const body = new FormData();
   body.append("category", category);
   body.append("file", new File([new Uint8Array(bytes)], "people.png", { type }));
   for (const [name, value] of Object.entries(facts)) body.append(name, value);
-  const res = await POST(new Request("http://localhost/api/admin/brand-kit/assets/upload", { method: "POST", body }));
+  const res = await POST(new Request("http://localhost/api/admin/brand-kit/assets/upload", { method: "POST", headers, body }));
   return { status: res.status, ...((await res.json()) as { asset?: BrandAsset; error?: string; message?: string }) };
 }
 const added = async (...how: Parameters<typeof add>) => (await add(...how)).asset!;
@@ -116,6 +116,12 @@ describe("a new screenshot", () => {
     // Nobody was told a graphic is private, and a page that says nothing adds one as ever.
     expect((await add(PNG, { private: "true" }, "image/png", "graphic")).status).toBe(200);
     expect((await add()).asset?.private).toBeUndefined();
+  });
+
+  it("isn't added at all from a page left open on another brand", async () => {
+    expect(await add(PNG, {}, "image/png", "screenshot", { "x-for-brand": "ten_B" })).toMatchObject({ status: 409, error: "other_brand", message: expect.stringContaining("Switch back") });
+    expect([bucket.files.size, (store.db as FakeFirestore).cols.get("brand_assets")?.size ?? 0]).toEqual([0, 0]);
+    expect((await add(PNG, {}, "image/png", "screenshot", { "x-for-brand": "ten_A" })).status).toBe(200);
   });
 
   it("is only shown by an image, which anyone can see, once somebody says it may be", async () => {

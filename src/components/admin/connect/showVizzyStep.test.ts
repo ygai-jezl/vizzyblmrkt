@@ -9,7 +9,7 @@ import { KEEP_WORDS, SHOW_WORDS as W } from "@/lib/productScreens/words";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 const { SetupWizard } = await import("./SetupWizard");
 
-const OPTIONS: ShowOptions = { brand: "Stillpoint", addon: null, links: false };
+const OPTIONS: ShowOptions = { brand: "Stillpoint", brandId: "ten_A", addon: null, links: false };
 const SNIPPET = "Next: send your first event";
 const close = vi.fn();
 let root: Root;

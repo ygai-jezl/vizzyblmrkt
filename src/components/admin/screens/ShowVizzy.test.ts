@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAPTURE_WORDS } from "@/lib/carousel/words";
+import { CAPTURE_WORDS, CHOOSE_WORDS } from "@/lib/carousel/words";
 import type { ShowOptions } from "@/lib/productScreens/access";
 import type { WaitingScreen } from "@/lib/productScreens/sizes";
 import { KEEP_WORDS, SHOW_WORDS as W } from "@/lib/productScreens/words";
@@ -17,6 +17,10 @@ const ADDON = "abcdefghijklmnopabcdefghijklmnop";
 /** What waits on the server, and what was asked of it. */
 let waiting: WaitingScreen[];
 let asked: string[];
+/** The brand each request said its page is for. */
+let whose: Set<unknown>;
+/** How the server answers every look, when it can't. */
+let fails: number | null;
 let refuse: { status: number; error: string } | null;
 const kept = vi.fn();
 const told = vi.fn();
@@ -25,7 +29,7 @@ let root: Root;
 const show = async (options: Partial<ShowOptions> = {}) => {
   document.body.innerHTML = "<main></main>";
   root = createRoot(document.querySelector("main")!);
-  await act(async () => root.render(createElement(ShowVizzy, { options: { brand: "Stillpoint", addon: null, links: true, ...options }, onKept: kept, onWaiting: told })));
+  await act(async () => root.render(createElement(ShowVizzy, { options: { brand: "Stillpoint", brandId: "ten_A", addon: null, links: true, ...options }, onKept: kept, onWaiting: told })));
 };
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
@@ -42,13 +46,18 @@ const paste = async (url: string) => {
 const read = (id: string, more: Partial<WaitingScreen> = {}): WaitingScreen => ({ id, url: "https://www.stillpoint.example/prices/", at: "2027-01-02T09:00:00Z", title: "", sizes: [], state: "taking", ...more });
 
 beforeEach(() => {
-  [waiting, asked, refuse] = [[], [], null];
+  [waiting, asked, refuse, fails, whose] = [[], [], null, null, new Set()];
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
-  vi.stubGlobal("fetch", async (url: string, { method = "GET", body }: { method?: string; body?: BodyInit } = {}) => {
+  vi.stubGlobal("fetch", async (url: string, { method = "GET", body, headers }: { method?: string; body?: BodyInit; headers?: Record<string, string> } = {}) => {
+    whose.add(headers?.["x-for-brand"]);
     asked.push(`${method} ${url}${typeof body === "string" ? ` ${body}` : ""}`);
     if (url.endsWith("/upload")) return Response.json({ asset: { id: ((body as FormData).get("file") as File).name } as BrandAsset });
     if (method === "POST" && refuse) return Response.json({ error: refuse.error }, { status: refuse.status });
-    if (method === "POST") waiting = [read("r1"), ...waiting];
+    if (method === "POST") {
+      waiting = [read("r1"), ...waiting];
+      return Response.json({ id: "r1", url: waiting[0]!.url });
+    }
+    if (method === "GET" && fails) return new Response(null, { status: fails });
     return url === "/api/admin/screens" ? Response.json({ screens: waiting }) : new Response("png", { headers: { "content-type": "image/png" } });
   });
   Object.assign(URL, { createObjectURL: vi.fn(() => `blob:${Math.random()}`), revokeObjectURL: vi.fn() });
@@ -78,7 +87,7 @@ describe("the ways to show Vizzy your product", () => {
   });
 
   it("are the same on the server, whatever the browser has", () => {
-    const html = renderToStaticMarkup(createElement(ShowVizzy, { options: { brand: "Stillpoint", addon: ADDON, links: true }, onKept: kept }));
+    const html = renderToStaticMarkup(createElement(ShowVizzy, { options: { brand: "Stillpoint", brandId: "ten_A", addon: ADDON, links: true }, onKept: kept }));
     expect([html.includes(W.take), html.includes(W.upload)]).toEqual([false, true]);
   });
 });
@@ -113,6 +122,46 @@ it("adds the files somebody has, and lets go of them when it's closed", async ()
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
 });
 
+describe("sharing a screen while others wait", () => {
+  const upload = async (...names: string[]) => {
+    const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+    Object.defineProperty(input, "files", { configurable: true, value: names.map((name) => new File([name], name, { type: "image/png" })) });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  };
+  const box = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  const shareAndCancel = async () => {
+    await press(CAPTURE_WORDS.open);
+    expect(document.querySelector("video")).not.toBeNull();
+    await press(CHOOSE_WORDS.cancel);
+  };
+  beforeEach(async () => {
+    vi.stubGlobal("navigator", { userAgent: "Firefox", mediaDevices: { getDisplayMedia: async () => ({ getTracks: () => [], getVideoTracks: () => [] }) } });
+    await show({ links: false });
+    await upload("Week.png", "Private.png");
+  });
+
+  it("keeps what was said of them, and the ones to bin", async () => {
+    await act(async () => box(KEEP_WORDS.one("Private")).click());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(`${KEEP_WORDS.shows}: Week`), "This week's classes");
+      box(`${KEEP_WORDS.shows}: Week`).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await shareAndCancel();
+    expect([!!button(KEEP_WORDS.keep(1, 1)), box(`${KEEP_WORDS.shows}: Week`).value]).toEqual([true, "This week's classes"]);
+  });
+
+  it("doesn't keep one twice", async () => {
+    let arrive = () => {};
+    const upload = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...sent: Parameters<typeof fetch>) => (await new Promise<void>((done) => (arrive = done)), upload(...sent)));
+    await press(KEEP_WORDS.keep(2, 0));
+    await shareAndCancel();
+    expect(button(KEEP_WORDS.keeping(1, 2)).disabled).toBe(true);
+    for (let i = 0; i < 2; i++) await act(async () => arrive());
+    expect([kept.mock.calls.length, document.querySelectorAll("li img").length]).toEqual([2, 0]);
+  });
+});
+
 describe("a link to a public page", () => {
   it("waits for its two pictures, and takes each off the server once it's dealt with", async () => {
     await show();
@@ -133,6 +182,27 @@ describe("a link to a public page", () => {
     await press(KEEP_WORDS.keep(1, 1));
     expect(asked.sort()).toEqual(["DELETE /api/admin/screens/r1/computer", "DELETE /api/admin/screens/r1/phone", "GET /api/admin/screens/r1/computer", "POST /api/admin/brand-kit/assets/upload"]);
     expect(document.querySelectorAll("li img").length).toBe(0);
+    // Each says whose page this is, so nothing goes to a brand somebody switched to in another tab.
+    expect([...whose]).toEqual(["ten_A"]);
+  });
+
+  it("is still looked for when the first look doesn't get through", async () => {
+    await show();
+    fails = 500;
+    await paste("stillpoint.example/prices");
+    expect(text()).toContain(W.linkTaking("stillpoint.example/prices"));
+    fails = null;
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
+    await seconds(3);
+    expect(document.querySelectorAll("li img").length).toBe(1);
+  });
+
+  it.each([[500, KEEP_WORDS.notKept], [404, KEEP_WORDS.cantOpen], [409, KEEP_WORDS.otherBrand]])("isn't called gone unless it is: %s", async (status, says) => {
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
+    await show();
+    fails = status;
+    await press(KEEP_WORDS.keep(1, 0));
+    expect([document.querySelector("[role=alert]")?.textContent, kept.mock.calls.length, document.querySelectorAll("li img").length]).toEqual([says, 0, 1]);
   });
 
   it("shows the ones from before, and says why there is none", async () => {
@@ -147,7 +217,7 @@ describe("a link to a public page", () => {
     expect(asked.at(-1)).toBe("DELETE /api/admin/screens/r1");
   });
 
-  it.each([["bad_link", 400, W.badLink], ["too_many_waiting", 409, W.tooMany], ["rate_limited", 429, W.tooFast], ["not_started", 502, W.notStarted], ["something else", 500, W.notStarted]])("says so when it's turned down: %s", async (error, status, says) => {
+  it.each([["bad_link", 400, W.badLink], ["too_many_waiting", 409, W.tooMany], ["rate_limited", 429, W.tooFast], ["other_brand", 409, KEEP_WORDS.otherBrand], ["not_started", 502, W.notStarted], ["something else", 500, W.notStarted]])("says so when it's turned down: %s", async (error, status, says) => {
     refuse = { status, error };
     await show();
     await paste("http://stillpoint.example");

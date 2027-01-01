@@ -115,6 +115,7 @@ def test_each_outside_kind_the_search_line_names_is_a_kind_search_returns(kind):
 OWN_KINDS = (
     "article", "newsletter", "ebook", "post", "template", "journey_email", "broadcast", "brand_kit",
     "subject", "situation", "question", "note", "repo_map", "image", "learned", "raise_doc", "raise_application", "list", "page", "whats_new",
+    "press_release",
 )
 
 

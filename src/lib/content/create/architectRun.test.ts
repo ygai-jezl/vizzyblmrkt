@@ -51,6 +51,14 @@ describe("laying out a LinkedIn post on its own", () => {
     expect(await runArchitect(ctx, { workspace, plan: planOf("linkedin") })).toMatchObject({ ok: true, graph: { nodes: [{ templateId: null }] } });
   });
 
+  it("lays out a press release the same way, and looks for no template", async () => {
+    const built = await runArchitect(ctx, { workspace, plan: { ...planOf("press_release", ["Bread"]), scope: { topics: ["Bread"], spark: "A second oven opens in March.", industryLens: "" } } as ContentPlan });
+    if (!built.ok) throw new Error("expected a graph");
+    expect(built.graph).toMatchObject({ nodes: [{ type: "hub", channel: "press_release", role: "Press release", brief: "A second oven opens in March.", status: "empty" }], edges: [] });
+    expect(built).not.toHaveProperty("made");
+    for (const asked of [gemini.generateText, knowledge.retrieveSemanticKnowledgeContext, content.listTemplates, loops.countMade]) expect(asked).not.toHaveBeenCalled();
+  });
+
   it("leaves a newsletter to the model, as before", async () => {
     const built = await runArchitect(ctx, { workspace, plan: planOf("newsletter") });
     expect(built).toMatchObject({ ok: true, made: { unstamped: "loops_off" } });

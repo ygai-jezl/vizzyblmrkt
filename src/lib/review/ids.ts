@@ -7,6 +7,8 @@
  *
  * Pure: plain strings only, so the Log, Review and their client rows share it.
  */
+import { isReleasePlan } from "@/lib/pressReleases/kind";
+import type { TenantRole } from "@/lib/types/tenantUser";
 
 /** Review's page. */
 export const REVIEW_PATH = "/admin/approvals";
@@ -84,6 +86,9 @@ export function unwrittenPosts(plan: PlanShape & { autopilot?: { state?: string 
   const finished = plan.autopilot?.state === "done";
   return (plan.graph?.nodes ?? []).filter((n) => n.type !== "hub" && !n.body?.trim() && (n.status === "error" || finished)).length;
 }
+
+/** Whether Review lists this plan for somebody at all: only an admin may approve a press release, so only an admin is asked to. */
+export const planListedFor = (role: TenantRole | undefined, plan: Parameters<typeof isReleasePlan>[0]): boolean => role === "admin" || !isReleasePlan(plan);
 
 /** Review lists a plan's hub (contentHubItem): written, with words, and not approved yet. */
 export function hubWaiting(plan: PlanShape): boolean {

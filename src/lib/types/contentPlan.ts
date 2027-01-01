@@ -1161,8 +1161,8 @@ export const ContentKnowledgeSchema = z.object({
 export type ContentKnowledge = z.infer<typeof ContentKnowledgeSchema>;
 
 export const ContentTopologySchema = z.object({
-  /** "linkedin": the workflow is one LinkedIn post on its own (CAROUSELS_ENABLED, src/lib/content/create/ownPost.ts). */
-  hubChannel: z.enum(["newsletter", "blog", "ebook", "linkedin"]).default("newsletter"),
+  /** "linkedin": the workflow is one LinkedIn post on its own (CAROUSELS_ENABLED, src/lib/content/create/ownPost.ts). "press_release": it is one press release (PRESS_RELEASES_ENABLED, src/lib/pressReleases/kind.ts). */
+  hubChannel: z.enum(["newsletter", "blog", "ebook", "linkedin", "press_release"]).default("newsletter"),
   /** Social/channel ids to generate spokes for. */
   spokeChannels: z.array(z.string().max(40)).max(8).default([]),
   /**

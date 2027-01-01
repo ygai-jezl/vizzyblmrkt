@@ -20,6 +20,8 @@ import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { createHubs, type CreateNewsletterView, type HubChoice } from "@/lib/newsletter/createHub";
 import { OWN_POST } from "@/lib/content/create/ownPost";
 import { OWN_POST_WORDS } from "@/lib/carousel/words";
+import { PRESS_RELEASE, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { RELEASE_KIND_WORDS } from "@/lib/pressReleases/words";
 import { CREATE_WORDS } from "@/lib/newsletter/words";
 import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 
@@ -96,6 +98,7 @@ export function CreateWizard({
   newsletter = null,
   figuresHref = null,
   ownPosts = false,
+  releases = false,
   onCreated,
   onCancel,
 }: {
@@ -130,6 +133,8 @@ export function CreateWizard({
   figuresHref?: string | null;
   /** The brand may make a LinkedIn post that stands on its own (CAROUSELS_ENABLED). */
   ownPosts?: boolean;
+  /** The brand may write press releases (PRESS_RELEASES_ENABLED). */
+  releases?: boolean;
   onCreated: (plan: ContentPlan) => void;
   onCancel: () => void;
 }) {
@@ -160,10 +165,13 @@ export function CreateWizard({
   const [groundingScope, setGroundingScope] = useState<"global" | "scoped">("global");
   const [proof, setProof] = useState("");
   // With one newsletter per brand, other programmes write a blog (or eBook) and point to the newsletter.
-  const hubPlan = createHubs(newsletter, Boolean(prefill || prefillNumbers), ownPosts);
+  const hubPlan = createHubs(newsletter, Boolean(prefill || prefillNumbers), ownPosts, releases);
   const offersNewsletter = hubPlan.hubs.includes("newsletter");
   const offersPost = hubPlan.hubs.includes("linkedin");
+  const offersRelease = hubPlan.hubs.includes(PRESS_RELEASE_CHANNEL);
   const [hubChannel, setHubChannel] = useState<HubChoice>(hubPlan.defaultHub);
+  // A post or a press release on its own: one piece, with no spokes.
+  const alone = hubChannel === "linkedin" ? OWN_POST_WORDS : hubChannel === PRESS_RELEASE_CHANNEL ? RELEASE_KIND_WORDS : null;
   const [spokeChannels, setSpokeChannels] = useState<string[]>(["linkedin", "x"]);
   // The product a newsletter takes What's new from (NEWSLETTER_WHATS_NEW_ENABLED): undefined until
   // chosen, so the only product can be picked for you. The picker shows nothing while it's off.
@@ -335,7 +343,7 @@ export function CreateWizard({
               ? { hubChannel: "newsletter", spokeChannels: [] }
               : useEbook
                 ? { hubChannel: "ebook", spokeChannels }
-                : hubChannel === "linkedin"
+                : alone
                   ? { hubChannel, spokeChannels: [] }
                   : { hubChannel, spokeChannels, ...(hubChannel === "blog" && shownLanguages ? { languages: shownLanguages } : {}) },
             // A newsletter hub's What's new product; the server keeps it only with the switch on.
@@ -371,8 +379,8 @@ export function CreateWizard({
             ? "Check the form fields."
             : created.error === "product_not_found"
               ? WHATS_NEW_WORDS.productGone
-              : created.error === "not_included"
-                ? OWN_POST_WORDS.notIncluded
+              : created.error === "not_included" && alone
+                ? alone.notIncluded
                 : "Couldn't create the workflow.",
         );
         return;
@@ -513,8 +521,8 @@ export function CreateWizard({
                   <Radio
                     checked={!isEbook}
                     onChange={() => setIsEbook(false)}
-                    label={`${offersNewsletter ? "Newsletter / Blog" : CREATE_WORDS.blogHub}${offersPost ? ` / ${OWN_POST}` : ""}`}
-                    hint={offersPost ? OWN_POST_WORDS.kindHint : "Short-form hub + social spokes"}
+                    label={[offersNewsletter ? "Newsletter / Blog" : CREATE_WORDS.blogHub, ...(offersPost ? [OWN_POST] : []), ...(offersRelease ? [PRESS_RELEASE] : [])].join(" / ")}
+                    hint={offersRelease ? RELEASE_KIND_WORDS.kindHint : offersPost ? OWN_POST_WORDS.kindHint : "Short-form hub + social spokes"}
                   />
                   <Radio checked={isEbook} onChange={() => setIsEbook(true)} label="eBook" hint="Long-form chapters + images" />
                 </div>
@@ -689,11 +697,12 @@ export function CreateWizard({
             </div>
           ) : (
             <div className="space-y-4">
-              <Field label="Hub channel" hint={offersPost ? OWN_POST_WORDS.hubHint : "The comprehensive centerpiece."}>
+              <Field label="Hub channel" hint={offersRelease ? RELEASE_KIND_WORDS.hubHint(offersPost) : offersPost ? OWN_POST_WORDS.hubHint : "The comprehensive centerpiece."}>
                 <div className="flex flex-wrap gap-2">
                   {offersNewsletter ? <Radio checked={hubChannel === "newsletter"} onChange={() => setHubChannel("newsletter")} label="Newsletter" /> : null}
                   <Radio checked={hubChannel === "blog"} onChange={() => setHubChannel("blog")} label="Blog (SEO/GEO)" />
                   {offersPost ? <Radio checked={hubChannel === "linkedin"} onChange={() => setHubChannel("linkedin")} label={OWN_POST} /> : null}
+                  {offersRelease ? <Radio checked={hubChannel === PRESS_RELEASE_CHANNEL} onChange={() => setHubChannel(PRESS_RELEASE_CHANNEL)} label={PRESS_RELEASE} /> : null}
                 </div>
               </Field>
               {!offersNewsletter || hubChannel === "newsletter" ? <NewsletterNote note={hubPlan.note} /> : null}
@@ -799,8 +808,8 @@ export function CreateWizard({
                   </Field>
                 </>
               ) : null}
-              {/* A post on its own has no spokes: nothing else is made with it. */}
-              {hubChannel === "linkedin" ? null : (
+              {/* A piece on its own has no spokes: nothing else is made with it. */}
+              {alone ? null : (
                 <Field label="Spoke channels" hint="Atomize the hub into these native formats.">
                   <div className="flex flex-wrap gap-2">
                     {SPOKE_OPTIONS.map((c) => (
@@ -824,8 +833,8 @@ export function CreateWizard({
                 <LanguagesBox view={brandLanguages} chosen={shownLanguages} onChange={setArticleLanguages} />
               ) : null}
               <p className="rounded-md bg-neutral-50 p-3 text-xs text-neutral-500 dark:bg-neutral-900/40">
-                {hubChannel === "linkedin" ? (
-                  OWN_POST_WORDS.note
+                {alone ? (
+                  alone.note
                 ) : (
                   <>
                     The Architect will build a canvas: a pre-hub teaser, the {hubChannel} hub,

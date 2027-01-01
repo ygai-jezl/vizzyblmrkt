@@ -60,6 +60,7 @@ export default async function WorkspaceIndex({ params }: { params: Promise<{ wor
     posts,
     newsletters,
     now: new Date(),
+    role: ctx.role,
   });
   const base = `/admin/workspace/${workspaceId}`;
   const brandVoice = !!tenant && renderBrandVoice(tenant.brandVoice).trim().length > 0;

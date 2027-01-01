@@ -1414,7 +1414,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       ],
     },
     export: { none: NOT_PERSONAL },
-    search: { kinds: ["article", "newsletter", "ebook", "post", "journey_email"] },
+    search: { kinds: ["article", "newsletter", "ebook", "post", "journey_email", "press_release"] },
     numbers: { none: "a post's numbers are post results" },
   },
   {

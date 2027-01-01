@@ -427,6 +427,22 @@ describe("organisationUsage", () => {
     expect(kept.features.find((f) => f.feature === "carousels")).toMatchObject({ usable: false });
   });
 
+  it("lists Press releases only where they are switched on, in every plan, and says when a copy keeps them for granted brands", async () => {
+    for (const orgPlan of ["free", "ultra"]) {
+      control.seed("tenants", "ten_A", brand("Acme", "us", { organisationId: "org_ten_A", orgPlan }));
+      vi.stubEnv("PRESS_RELEASES_ENABLED", "");
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "");
+      const off = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+      expect(off.features.map((f) => f.feature)).not.toContain("press_releases");
+      vi.stubEnv("PRESS_RELEASES_ENABLED", "true");
+      const on = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+      expect(on.features.find((f) => f.feature === "press_releases"), orgPlan).toMatchObject({ label: "Press releases", included: true, usable: true });
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "press_releases");
+      const kept = await organisationUsage(ctxOf("ten_A", "us", "usr_owner"), deps);
+      expect(kept.features.find((f) => f.feature === "press_releases")).toMatchObject({ usable: false });
+    }
+  });
+
   it("lists Talk with Vizzy by voice and its seconds only where voice is on, or when some were counted this month", async () => {
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("ONBOARDING_ENABLED", "true");

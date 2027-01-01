@@ -79,6 +79,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   brand_skills: "The Skills page is hidden, skills can't be written or changed, and Vizzy stops using them. Skills already written are kept.",
   // src/lib/carousel/access.ts (the editor and every carousel route ask)
   carousels: "The carousel editor is hidden and no carousels are made or changed. Carousels already made stay on their posts.",
+  // src/lib/pressReleases/access.ts (Create, the release page, every release route and Vizzy ask)
+  press_releases: "No new press releases are written, and none are changed or approved. Ones already written are kept, to read and copy.",
 };
 
 export interface FeatureChange {

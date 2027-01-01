@@ -16,6 +16,8 @@ import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
 import { OWN_POST_WORDS } from "@/lib/carousel/words";
+import { PRESS_RELEASE, isReleasePlan } from "@/lib/pressReleases/kind";
+import { RELEASE_KIND_WORDS } from "@/lib/pressReleases/words";
 import { FRESHNESS_STATE } from "./blog/FreshnessCard";
 
 /**
@@ -53,6 +55,7 @@ export function CreatePanel({
   newsletter = null,
   figuresHref = null,
   ownPosts = false,
+  releases = false,
 }: {
   workspaceId: string;
   initialPlans: ContentPlan[];
@@ -86,6 +89,8 @@ export function CreatePanel({
   figuresHref?: string | null;
   /** The brand may make a LinkedIn post that stands on its own (CAROUSELS_ENABLED). */
   ownPosts?: boolean;
+  /** The brand may write press releases (PRESS_RELEASES_ENABLED). */
+  releases?: boolean;
 }) {
   const router = useRouter();
   const [plans] = useState<ContentPlan[]>(initialPlans);
@@ -153,6 +158,7 @@ export function CreatePanel({
           newsletter={newsletter}
           figuresHref={figuresHref}
           ownPosts={ownPosts}
+          releases={releases}
           onCreated={onCreated}
           onCancel={() => setShowWizard(false)}
         />
@@ -209,6 +215,11 @@ export function CreatePanel({
                         <>📖 eBook · {p.ebookDraft?.chapters.length ?? 0} chapters · resume in studio</>
                       ) : written !== null ? (
                         ISSUES_WORDS.issue
+                      ) : isReleasePlan(p) ? (
+                        // One made before the switch went off says so too.
+                        <>
+                          {PRESS_RELEASE} · {RELEASE_KIND_WORDS[p.graph.nodes.some((n) => n.status === "approved") ? "approved" : done ? "written" : "notWritten"]}
+                        </>
                       ) : isPostPlan(p) && nodes <= 1 ? (
                         <>
                           {OWN_POST} · {!nodes ? OWN_POST_WORDS.notBuilt : done ? OWN_POST_WORDS.written : OWN_POST_WORDS.notWritten}

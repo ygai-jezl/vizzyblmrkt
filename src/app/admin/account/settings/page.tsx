@@ -16,6 +16,7 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isSitesBlocksEnabled } from "@/lib/sites/flags";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { SearchSettingsCard } from "@/components/admin/search/SearchSettingsCard";
+import { mayWriteReleases } from "@/lib/pressReleases/access";
 import { isSearchUiEnabled } from "@/lib/search/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { GoogleMarketCard } from "@/components/admin/signals/GoogleMarketCard";
@@ -113,7 +114,7 @@ async function learningSetting(ctx: TenantContext): Promise<ReactElement | null>
 export default async function AccountSettingsPage() {
   const ctx = await requireAdminContext();
   const search = isSearchUiEnabled() ? (
-    <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} voiceChats={ctx.role === "admin" && isSearchKindVoiceChatEnabled()} lists={isListsEnabled()} applications={isRaiseApplicationsEnabled()} pages={isSitesBlocksEnabled()} whatsNew={await brandHasWhatsNew(ctx)} />
+    <SearchSettingsCard isAdmin={ctx.role === "admin"} decks={isRaiseKitEnabled()} voiceChats={ctx.role === "admin" && isSearchKindVoiceChatEnabled()} lists={isListsEnabled()} applications={isRaiseApplicationsEnabled()} pages={isSitesBlocksEnabled()} whatsNew={await brandHasWhatsNew(ctx)} pressReleases={await mayWriteReleases(ctx)} />
   ) : null;
   const market = isBrandSignalsEnabled() ? <GoogleMarketCard isAdmin={ctx.role === "admin"} /> : null;
   const zone = isBlogDatesEnabled() ? <TimeZoneCard isAdmin={ctx.role === "admin"} /> : null;

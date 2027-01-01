@@ -48,5 +48,16 @@ export const releaseGraph = ({ name, spark }: { name: string; spark: string }): 
   edges: [],
 });
 
+/**
+ * What the release is about, as somebody put it. All of it is kept as the workflow's angle, and its
+ * piece's brief holds the start of it, for everything else that reads briefs. A workflow made with no
+ * angle has only its name.
+ */
+export function newsOf(plan: Pick<ContentPlan, "scope">, node: Pick<ContentNode, "brief">): string {
+  const all = plan.scope.spark.trim();
+  const brief = node.brief?.trim() ?? "";
+  return all.startsWith(brief) ? all : brief;
+}
+
 /** Whether this is the release itself. */
 export const isRelease = (plan: Made, node: Pick<ContentNode, "type">): boolean => isReleasePlan(plan) && node.type === "hub";

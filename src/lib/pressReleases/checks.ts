@@ -1,7 +1,7 @@
 import { languageName } from "@/lib/i18n/locale";
 import { isNotEnglish } from "@/lib/i18n/writingLanguage";
 import { knownNumbers, unsourcedNumbers } from "@/lib/sites/vizzy/floor";
-import { LINK } from "./links";
+import { LINK, plainAddress } from "./links";
 import { dayWords } from "./text";
 import { hasWords, RELEASE_LIMITS, type Release } from "./types";
 import { RELEASE_CHECK_WORDS as SAY } from "./words";
@@ -34,24 +34,43 @@ const ADDRESS = /https?:\/\/[^\s()<>]+/g;
 /** Words whose numbers say something: no web address, and no name with a digit in it, such as B2B. */
 const sayingNumbers = (text: string) => text.replace(LINK, "$1").replace(ADDRESS, " ").replace(/(?<=\p{Script=Latin})\p{Nd}[\p{L}\p{Nd}]*/gu, " ");
 
-/** The numbers in a release that what it was written from doesn't have, in any script or way of writing them. Its own day doesn't count. */
-export function numbersNotGiven(release: Words & Pick<Release, "date">, given: string): string[] {
-  const known = knownNumbers([given, release.date && dayWords(release.date, "en")].join("\n"));
-  return [...new Set(unsourcedNumbers(sayingNumbers(everything(release)), known))].slice(0, RELEASE_LIMITS.unsure);
+const UNDER_TWENTY = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+const TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+const TIMES: Record<string, number> = { dozen: 12, hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+const TIMES_WORDS = Object.keys(TIMES).join("|");
+/** "One" and "a" count only before a hundred or the like: on their own they are seldom a number ("one of the riders"). */
+const IN_WORDS = new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:(${TENS.join("|")})(?:[ -](${UNDER_TWENTY.slice(0, 9).join("|")}))?|(${UNDER_TWENTY.slice(1).join("|")}))(?:[ -](${TIMES_WORDS}))?|(?:an?|one) (${TIMES_WORDS}))(?![\\p{L}\\p{N}])`, "giu");
+/** English numbers in words as figures, so that "twelve" and "12" are the same number. */
+const inFigures = (text: string) =>
+  text.replace(IN_WORDS, (_all, ...[tens, one, small, times, single]: Array<string | undefined>) => {
+    const at = (list: readonly string[], word = "") => list.indexOf(word.toLowerCase()) + 1;
+    const count = tens ? (at(TENS, tens) + 1) * 10 + at(UNDER_TWENTY, one) : small ? at(UNDER_TWENTY, small) : 1;
+    return String(count * (TIMES[(times ?? single ?? "").toLowerCase()] ?? 1));
+  });
+
+/**
+ * The numbers in a release that what it was written from doesn't have, in any script or way of
+ * writing them, and in words where it is in English. Its own day doesn't count.
+ */
+export function numbersNotGiven(release: Words & Pick<Release, "date" | "language">, given: string): string[] {
+  const known = knownNumbers([given, inFigures(given), release.date && dayWords(release.date, "en")].join("\n"));
+  const said = sayingNumbers(everything(release));
+  return [...new Set(unsourcedNumbers(isNotEnglish(release.language) ? said : inFigures(said), known))].slice(0, RELEASE_LIMITS.unsure);
 }
 
 /** The ones on the list that the release still says. */
 export const stillUnsure = (release: Words, unsure: readonly string[]): string[] => {
-  const said = knownNumbers(sayingNumbers(everything(release)));
+  const text = sayingNumbers(everything(release));
+  const said = knownNumbers(`${text}\n${inFigures(text)}`);
   return unsure.filter((n) => said.has(n));
 };
 
-/** A number as the release writes it: "£1,200" for 1200. */
-const asWritten = (release: Words, number: string): string =>
-  everything(release)
-    .match(/\p{Sc}?\p{Nd}[\p{Nd}.,٫٬，．\u00a0\u202f]*(?:[ \u00a0\u202f]?[%٪％])?/gu)
-    ?.find((said) => knownNumbers(said).has(number))
-    ?.replace(/[.,]$/, "") ?? number;
+/** A number as the release writes it: "£1,200" for 1200, or "twelve" for 12. */
+const asWritten = (release: Words, number: string): string => {
+  const text = everything(release);
+  const figures = text.match(/\p{Sc}?\p{Nd}[\p{Nd}.,٫٬，．\u00a0\u202f]*(?:[ \u00a0\u202f]?[%٪％])?/gu) ?? [];
+  return [...figures, ...(text.match(IN_WORDS) ?? [])].find((said) => knownNumbers(inFigures(said)).has(number))?.replace(/[.,]$/, "") ?? number;
+};
 
 /** What an advert says and news doesn't. English, as is every list here. */
 const ADVERT = [
@@ -71,11 +90,9 @@ const advertWordsIn = (text: string): string[] => {
 /** News about money from investors. Money raised for a good cause can read the same, so what it says starts with "If". */
 const RAISE = /\b(?:pre-?seed|seed (?:round|funding|investment)|series [a-h]\b|(?:funding|investment|equity) round|round of (?:funding|investment)|rais(?:e|es|ed|ing) (?:(?:a|an|over|more|than|nearly|almost|another|up|to|its|our|first) )*\p{Sc}|venture capital|angel invest\w*|new investors?|crowdfund\w*|share offer|equity (?:funding|investment|raise))/iu;
 
-/** An address as people say it: no https, no www, no slash at its end. */
-const plain = (address: string) => address.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
 /** Links whose words are neither the company's name nor the address itself. Search engines take those in a press release for spam. */
 const keywordLinksIn = (text: string, company: string): string[] =>
-  [...text.matchAll(LINK)].filter(([, on, to]) => ![plain(to!), plain(to!).split("/")[0]!, company.trim().toLowerCase()].includes(plain(on!))).map(([, on]) => on!);
+  [...text.matchAll(LINK)].filter(([, on, to]) => ![plainAddress(to!), plainAddress(to!).split("/")[0]!, company.trim().toLowerCase()].includes(plainAddress(on!))).map(([, on]) => on!);
 
 /** The day as the page says it: "1 February", with its year when that isn't this one. */
 const sayDay = (day: string, today: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }), timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));

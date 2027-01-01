@@ -22,7 +22,7 @@ import { planListedFor, planReviewId } from "@/lib/review/ids";
 import { agentContentPlanItem, contentHubItem } from "@/lib/review/summary";
 import { contentPlanSources } from "@/lib/search/feeders";
 import { ScheduledPostChannel } from "@/lib/types/scheduledPost";
-import { PRESS_RELEASE_CHANNEL, isRelease, isReleasePlan, releaseGraph } from "./kind";
+import { PRESS_RELEASE_CHANNEL, isRelease, isReleasePlan, newsOf, releaseGraph } from "./kind";
 import { wrenfold } from "./testing/wrenfold";
 
 /**
@@ -138,5 +138,17 @@ describe("laying one out", () => {
     expect(nodes).toHaveLength(1);
     expect(nodes[0]).toMatchObject({ type: "hub", channel: PRESS_RELEASE_CHANNEL, role: "Press release", status: "empty", body: "", brief: "A repair van for villages." });
     expect(releaseGraph({ name: " Repair van ", spark: "  " }).nodes[0]!.brief).toBe("Repair van");
+  });
+
+  it("is written from all of the news, though its brief holds only the start of it", () => {
+    const news = `${"The van stops in Hexley. ".repeat(100)}It costs £35.`;
+    const [node] = releaseGraph({ name: "Repair van", spark: news }).nodes;
+    expect(node!.brief!.length).toBeLessThan(news.length);
+    const about = (spark: string) => ({ scope: { ...planOf().scope, spark } });
+    expect(newsOf(about(` ${news} `), node!)).toBe(news);
+    // A brief somebody changed is what they want now, and a workflow with no angle has its name.
+    expect(newsOf(planOf(), { brief: "The van's second month." })).toBe("The van's second month.");
+    expect(newsOf(about(""), { brief: "Repair van" })).toBe("Repair van");
+    expect(newsOf(planOf(), {})).toBe("A repair van for villages with no bike shop.");
   });
 });

@@ -11,6 +11,8 @@ import { z } from "zod";
  */
 
 export const RELEASE_LIMITS = {
+  /** What somebody tells YouGrow the release is about. It is kept as the workflow's angle. */
+  news: 4000,
   /** What a headline is best kept to: services cut or refuse longer ones. */
   headline: 70,
   /** What one may be while it's being written. */

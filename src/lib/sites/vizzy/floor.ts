@@ -251,6 +251,19 @@ export function quotesSomeone(whole: string, sources = ""): boolean {
   return false;
 }
 
+const ANY_ADDRESS = new RegExp(`${LINKS.source}|${BARE_DOMAIN.source}`, "gi");
+/** Where an address stops: in a script with no spaces the next word follows straight on, and what ends a sentence isn't part of one. */
+const AFTER_ADDRESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\u3000-\u303F\uFF00-\uFFEF].*$|[.,;:!?)\]}"'”’»*_]+$/gsu;
+
+/** A text with every web and email address in it, a bare one too, as `to` gives it back. */
+export function eachAddress(text: string, to: (address: string) => string): string {
+  return text.replace(ANY_ADDRESS, (found) => {
+    const address = found.replace(AFTER_ADDRESS, "").replace(AFTER_ADDRESS, "");
+    // What ran on from it may hold another.
+    return address ? to(address) + eachAddress(found.slice(address.length), to) : found;
+  });
+}
+
 /** Takes out any address the model wrote, a bare one too unless `keep` has it, and tidies what's left. */
 export function stripLinks(text: string, keep: ReadonlySet<string> = NONE): string {
   return text

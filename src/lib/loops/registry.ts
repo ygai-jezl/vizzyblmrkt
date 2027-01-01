@@ -367,6 +367,10 @@ export const LOOPS = {
   content_write: own("post_learning", "Where those parts are turned on, LinkedIn and X posts learn from how your past posts did and from how each team member edits them, while posts for other channels learn nothing yet."),
   content_email: own("post_learning", "Where turned on, a workflow email follows the emails your team approved, kept as examples of the brand's own writing, though how your team edited each draft teaches it nothing yet."),
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
+  press_release_write: gap(
+    "The first draft of each press release is kept beside the one an admin approves, and the approval counts it kept or edited, but a brand sends only a few a year, so the next one doesn't learn from those changes yet.",
+    EDITS_LATER,
+  ),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
   content_angle: learns("ANGLE_LEARNING_ENABLED", "edits", ANGLE_SCOPES),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),

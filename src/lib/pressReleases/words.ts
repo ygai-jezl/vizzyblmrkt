@@ -39,6 +39,14 @@ export const RELEASE_MISSING_WORDS = {
   fill: (gap: string) => `Fill in “${gap}”, or take out its square brackets.`,
 } as const;
 
+/** What stands in for something an AI wrote and nobody gave it (write.ts). Like any gap, each keeps Approve off until somebody has seen to it. */
+export const RELEASE_GAPS = {
+  web: "[Add the web address]",
+  email: "[Add the email address]",
+  /** After a paragraph with somebody's words in it, which no box asks them to agree to. */
+  said: "[Check they said this]",
+} as const;
+
 /** Over a quote nobody has agreed to yet, wherever its words are read outside its page. */
 export const SUGGESTED_QUOTE = "Suggested quote, not agreed yet:";
 

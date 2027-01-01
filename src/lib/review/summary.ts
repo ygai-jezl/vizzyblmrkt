@@ -245,7 +245,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   content_hub: {
     title: "Content waiting for approval",
     description: "Written, and yours to approve. A plan's other pieces are written once its hub is approved.",
-    from: ["content_hub", "blog_write", "ebook", "blog_refresh"],
+    from: ["content_hub", "press_release_write", "blog_write", "ebook", "blog_refresh"],
   },
   failed_post: {
     title: "Posts that need you",

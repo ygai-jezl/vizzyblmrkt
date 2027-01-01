@@ -35,7 +35,7 @@ export const leadOf = ({ place, date, language }: Pick<Release, "place" | "date"
 
 const MARKS = /["“”„«»「」]/g;
 /** Somebody's own quote marks around the whole quote come off: the release puts in its language's. */
-const unmarked = (words: string) => (/^["“„«「]/.test(words) && /["”“»」]$/.test(words) && words.match(MARKS)?.length === 2 ? words.slice(1, -1).trim() : words);
+export const unmarked = (words: string) => (/^["“„«「]/.test(words) && /["”“»」]$/.test(words) && words.match(MARKS)?.length === 2 ? words.slice(1, -1).trim() : words);
 
 export function partsOf(release: Release): ReleasePart[] {
   const { language } = release;
@@ -62,8 +62,8 @@ const exactly = (text: string) =>
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
     .replace(/^(?=>|(?:#{1,6}|[-+*])(?:\s|$)|(?:[-*_]\s*){3,}$)/, "\\");
 
-/** The release as Markdown. `suggested` goes over each quote nobody has agreed to. */
-export function releaseMarkdown(release: Release, { suggested }: { suggested?: string } = {}): string {
+/** The release as Markdown. `suggested` goes over each quote nobody has agreed to. `lead` false leaves out the place and the day. */
+export function releaseMarkdown(release: Release, { suggested, lead = true }: { suggested?: string; lead?: boolean } = {}): string {
   return partsOf(release)
     .map((part) => {
       switch (part.kind) {
@@ -72,7 +72,7 @@ export function releaseMarkdown(release: Release, { suggested }: { suggested?: s
         case "heading":
           return `## ${exactly(part.text)}`;
         case "opening":
-          return `${exactly(part.lead)} ${part.text.replace(/</g, "\\<")}`;
+          return lead ? `${exactly(part.lead)} ${part.text.replace(/</g, "\\<")}` : exactly(part.text);
         case "quote":
           return [...(suggested && !part.agreed ? [suggested, ""] : []), `> ${exactly(part.words)}`, ">", `> ${exactly(part.said)}`].join("\n");
         default:
@@ -88,3 +88,10 @@ export function releaseMarkdown(release: Release, { suggested }: { suggested?: s
  * and the press contact is never in it.
  */
 export const releaseBody = (release: Release): string => (hasWords(release) ? releaseMarkdown(release, { suggested: SUGGESTED_QUOTE }) : "");
+
+/**
+ * The text an AI's draft and the release somebody approved are compared as, so YouGrow can tell what
+ * they changed. Without the place and the day, which a person nearly always adds, and without who
+ * agreed to what: neither says anything about the writing.
+ */
+export const releaseDraft = (release: Release): string => (hasWords(release) ? releaseMarkdown(release, { lead: false }) : "");

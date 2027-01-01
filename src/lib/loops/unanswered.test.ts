@@ -22,6 +22,7 @@ const ANSWERED: readonly LoopKind[] = [
   "content_write",
   "content_email",
   "content_hub",
+  "press_release_write",
   "blog_write",
   "blog_refresh",
   "fact_check",

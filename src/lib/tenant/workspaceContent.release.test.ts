@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseGraph } from "@/lib/pressReleases/kind";
 import { wrenfold } from "@/lib/pressReleases/testing/wrenfold";
 import { releaseWordsOf, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { ContentGraphSchema, ContentPlanSchema } from "@/lib/types/contentPlan";
-import { approveRelease, createContentPlan, saveRelease, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
+import { approveRelease, createContentPlan, keepReleaseNews, saveRelease, updateContentPlan, updateContentPlanNode } from "./workspaceContent";
 import { FakeFirestore } from "./testing/fakeFirestore";
 import type { TenantContext } from "./types";
 
@@ -111,6 +112,76 @@ describe("saving a press release", () => {
     expect(await save({ ...words, headline: "Mine" }, 1, other)).toEqual({ ok: false, error: "not_found" });
     expect(await approveRelease(other, at, { version: 1, approved: true }, {}, db)).toEqual({ ok: false, error: "not_found" });
     expect(db.raw(PATH, "plan_1")).toEqual(before);
+  });
+});
+
+describe("a release an AI wrote whole", () => {
+  const made = { made: "m1.press_release_write.0.n", kind: "press_release_write", scope: "press_release_write", v: 0, arm: "none", items: [], prompt: null, tokens: { rules: 0, examples: 0 }, at: T } as const;
+  const skills = PieceSkillsSchema.parse({ used: [{ skillId: "bs_1", version: 1, name: "House style" }], from: "x" });
+  const byAi = (said: ReleaseWords, base: number, over: object = {}, language = "en") => saveRelease(member, at, said, base, { ...brand, language }, { unsure: [], drafted: { made: { ...made, items: [] }, skills, warnings: [], ...over } }, db);
+  beforeEach(() => vi.stubEnv("LOOPS_ENABLED", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("says on its piece what made it, what it followed and what it was written without", async () => {
+    await byAi(words, 0, { warnings: ["ideas_unread"] });
+    expect(piece()).toMatchObject({ made: { kind: "press_release_write" }, skills: { used: [{ skillId: "bs_1" }] }, warnings: ["ideas_unread"] });
+    // Somebody's own change leaves all of that, and the next one the AI writes takes it over.
+    await save({ ...words, headline: "Shorter" }, 1);
+    expect(piece()).toMatchObject({ made: { kind: "press_release_write" }, warnings: ["ideas_unread"] });
+    await byAi(words, 2, { skills: null });
+    expect(piece()).toMatchObject({ warnings: [], skills: { used: [{ skillId: "bs_1" }] } });
+  });
+
+  it("is in the brand's language as it is now, and keeps what somebody said isn't for it", async () => {
+    await save(words, 0);
+    db.seed(PATH, "plan_1", planOf({ graph: { nodes: [{ ...piece(), skills: { not: ["bs_2"] } }], edges: [] } }));
+    await byAi(words, 1, {}, "de");
+    expect(piece()).toMatchObject({ release: { version: 2, language: "de" }, skills: { used: [{ skillId: "bs_1" }], not: ["bs_2"] } });
+  });
+});
+
+describe("its workflow", () => {
+  const status = () => ContentPlanSchema.parse(db.raw(PATH, "plan_1")).status;
+  it("is ready once the release has words, and no sooner", async () => {
+    for (const before of ["draft", "generating"]) {
+      db.seed(PATH, "plan_1", planOf({ status: before }));
+      await save({ ...words, headline: "", opening: "", blocks: [] }, 0);
+      expect(status()).toBe(before);
+      await save(words, 1);
+      expect(status()).toBe("ready");
+    }
+  });
+});
+
+describe("what a release is about", () => {
+  const NEWS = "The van stops in Hexley. ".repeat(120).trim();
+  const keep = (news: string, base: number, who = member) => keepReleaseNews(who, at, news, base, db);
+  const plan = () => ContentPlanSchema.parse(db.raw(PATH, "plan_1"));
+
+  it("is kept whole, and changes no word of the release or its approval", async () => {
+    await save(words, 0);
+    await approveRelease(admin, at, { version: 1, approved: true }, {}, db);
+    const before = piece();
+    expect(await keep(NEWS, 1)).toMatchObject({ ok: true, plan: { scope: { spark: NEWS } }, node: { id: before.id } });
+    expect(plan().scope.spark).toBe(NEWS);
+    expect(piece()).toEqual({ ...before, brief: NEWS.slice(0, 2000) });
+  });
+
+  it("is left alone when it is the same, or somebody saved the release since", async () => {
+    await keep(NEWS, 0);
+    const before = structuredClone(db.raw(PATH, "plan_1"));
+    expect(await keep(NEWS, 0)).toMatchObject({ ok: true });
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
+    await save(words, 0);
+    expect(await keep("Other news.", 0)).toMatchObject({ ok: false, error: "changed", release: { version: 1 } });
+    expect(plan().scope.spark).toBe(NEWS);
+  });
+
+  it("finds nothing in another brand, or in a workflow that isn't a release", async () => {
+    expect(await keep(NEWS, 0, { ...member, tenantId: "ten_other" })).toEqual({ ok: false, error: "not_found" });
+    db.seed(PATH, "plan_1", planOf({ topology: { hubChannel: "newsletter" } }));
+    expect(await keep(NEWS, 0)).toEqual({ ok: false, error: "not_a_release" });
+    expect(plan().scope.spark).toBe("");
   });
 });
 
@@ -256,7 +327,17 @@ describe("a press release through every other write", () => {
     db.seed(PATH, "plan_1", planOf({ topology: {}, graph: { nodes: [plain], edges: [] } }));
     await updateContentPlan(admin, "ws_1", "plan_1", { graph: ContentGraphSchema.parse({ nodes: [{ ...plain, release }, { ...plain, id: "n2", release }], edges: [] }) }, db);
     expect(ContentPlanSchema.parse(db.raw(PATH, "plan_1")).graph.nodes.map((n) => n.release)).toEqual([undefined, undefined]);
-    const made = await createContentPlan(admin, "ws_1", planOf({ graph: { nodes: [{ ...plain, release }], edges: [] } }), db);
+    const made = await createContentPlan(admin, "ws_1", planOf({ topology: {}, graph: { nodes: [{ ...plain, release }], edges: [] } }), db);
     expect(made.graph.nodes[0]).not.toHaveProperty("release");
+  });
+
+  it("has its one piece from the start, whoever makes it, and laying it out again changes nothing", async () => {
+    const graph = releaseGraph({ name: "Repair van", spark: "The van stops in Hexley." });
+    for (const sent of [{}, { graph: { nodes: [{ ...graph.nodes[0]!, body: "Mine.", status: "approved", release: wrenfold() }], edges: [] } }]) {
+      const made = await createContentPlan(admin, "ws_1", planOf({ graph: undefined, scope: { spark: "The van stops in Hexley." }, ...sent }), db);
+      expect(made.graph).toEqual(graph);
+      await updateContentPlan(admin, "ws_1", made.id, { graph, status: "generating" }, db);
+      expect(await saveRelease(member, { ...at, planId: made.id }, words, 0, brand, { byPerson: true }, db)).toMatchObject({ ok: true, plan: { status: "ready" }, release: { version: 1 } });
+    }
   });
 });

@@ -175,7 +175,7 @@ export interface GeneratedNodePatch {
 }
 
 /** The names of what a writer read, in WRITER_SOURCES' words. */
-function sourcesOf(read: Partial<Record<WriterSource, unknown>>): WriterSource[] {
+export function sourcesOf(read: Partial<Record<WriterSource, unknown>>): WriterSource[] {
   return (Object.entries(read) as Array<[WriterSource, unknown]>)
     .filter(([, v]) => (typeof v === "string" ? v.trim().length > 0 : Array.isArray(v) ? v.length > 0 : Boolean(v)))
     .map(([k]) => k);

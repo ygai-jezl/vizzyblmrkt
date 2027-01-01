@@ -5,7 +5,7 @@ import { firstDraft } from "../blocks/firstDraft";
 import { blockOf, findBlock, PageDraftSchema, type PageDraft } from "../blocks/schema";
 import { addBlock, moveBlock, removeBlock, setHidden } from "../blocks/order";
 import { fullPage } from "../blocks/testing/fullPage";
-import { applyFloor, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
+import { applyFloor, eachAddress, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageOffer, PageSources } from "./sources";
 
@@ -62,6 +62,15 @@ describe("the small rules", () => {
     expect(stripLinks("NOW AT GROWKIT.COM")).toBe("NOW AT");
     // A product name the brand map writes stays.
     expect(stripLinks("Built on ASP.NET for teams", new Set(["asp.net"]))).toBe("Built on ASP.NET for teams");
+  });
+
+  it("finds each address where it stands, and no more than the address", () => {
+    const marked = (text: string) => eachAddress(text, (address) => `<${address}>`);
+    expect(marked("Book at https://plants.example/box, or www.plants.example. Ask sam@plants.example!")).toBe("Book at <https://plants.example/box>, or <www.plants.example>. Ask <sam@plants.example>!");
+    expect(marked("(see plants.example/care) and “plants.example”")).toBe("(see <plants.example/care>) and “<plants.example>”");
+    // The next word follows straight on where no spaces stand between them.
+    expect(marked("https://plants.example/boxで予約。plants.example。")).toBe("<https://plants.example/box>で予約。<plants.example>。");
+    expect(marked("No address, at 9.30 for £3.50.")).toBe("No address, at 9.30 for £3.50.");
   });
 
   it("knows a contact detail and a quotation when it sees one", () => {

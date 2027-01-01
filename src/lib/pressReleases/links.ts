@@ -4,5 +4,8 @@
  */
 export const LINK = /\[([^[\]\n]+)\]\((https?:\/\/[^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*)\)/g;
 
+/** An address as people say it: no https, no www, no slash at its end. */
+export const plainAddress = (address: string): string => address.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
+
 /** Anything still in square brackets that isn't a link, such as "[Add the price]". */
 export const gapsIn = (text: string): string[] => text.replace(LINK, " ").match(/\[[^[\]\n]+\]/g) ?? [];

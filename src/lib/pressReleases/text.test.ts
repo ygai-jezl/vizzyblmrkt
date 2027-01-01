@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newRelease } from "./brand";
 import { wrenfold } from "./testing/wrenfold";
-import { dayWords, leadOf, releaseBody, releaseMarkdown } from "./text";
+import { dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown } from "./text";
 
 const [quote] = wrenfold().blocks;
 const unticked = (over: object = {}) => wrenfold({ blocks: [{ ...quote!, agreed: null, ...over } as never] });
@@ -65,6 +65,17 @@ describe("the text search, Review and Vizzy read", () => {
   });
 
   it("is empty until something is written", () => {
-    expect(releaseBody(newRelease({ company: "Wrenfold Cycles", language: "en" }, "Since 2009."))).toBe("");
+    const blank = newRelease({ company: "Wrenfold Cycles", language: "en" }, "Since 2009.");
+    expect([releaseBody(blank), releaseDraft(blank)]).toEqual(["", ""]);
+  });
+});
+
+describe("the text an AI's draft and the approved one are compared as", () => {
+  it("is the writing alone: no place, no day, and nothing of who agreed", () => {
+    const draft = wrenfold({ place: "", date: "", blocks: [{ ...quote!, agreed: null } as never, ...wrenfold().blocks.slice(1)] });
+    expect(releaseDraft(draft)).toBe(releaseDraft(wrenfold()));
+    expect(releaseDraft(draft)).toContain("\n\nFrom Monday, a repair van");
+    expect(releaseDraft(draft)).not.toMatch(/HEXLEY|2027|Suggested/);
+    expect(releaseDraft({ ...draft, opening: "- Two vans." })).not.toBe(releaseDraft(draft));
   });
 });

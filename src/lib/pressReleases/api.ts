@@ -7,14 +7,18 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { indexPlanAfterSave } from "@/lib/search/writeThrough";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { approveRelease, getContentPlan, saveRelease, type ReleaseApproved, type ReleasePlace } from "@/lib/tenant/workspaceContent";
+import { approveRelease, getContentPlan, keepReleaseNews, saveRelease, type ReleaseApproved, type ReleasePlace } from "@/lib/tenant/workspaceContent";
+import type { ContentPlan } from "@/lib/types/contentPlan";
 import { PressContactSchema } from "@/lib/types/pressDetails";
+import type { Workspace } from "@/lib/types/workspace";
 import { mayWriteReleases } from "./access";
 import { newRelease, releaseBrand } from "./brand";
 import { pressAbout, rememberAbout, savePressContact } from "./details";
+import { fillRelease, REFUSED_STATUS } from "./fill";
 import { isPressReleasesEnabled } from "./flags";
 import { isRelease } from "./kind";
-import { ReleaseWordsSchema } from "./types";
+import { releaseDraft } from "./text";
+import { RELEASE_LIMITS, ReleaseWordsSchema } from "./types";
 
 /**
  * The APIs behind a press release's page (PRESS_RELEASES_ENABLED): origin, switch, sign in, plan,
@@ -29,7 +33,7 @@ const refuse = (error: string, status: number, more: object = {}) => answer({ er
 const refuseInput = ({ issues }: z.ZodError) => refuse("invalid_input", 400, { issues: issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) });
 
 type Who = { ok: true; ctx: TenantContext } | { ok: false; response: Response };
-type Gate = { ok: true; ctx: TenantContext; at: ReleasePlace } | { ok: false; response: Response };
+type Gate = { ok: true; ctx: TenantContext; workspace: Workspace; at: ReleasePlace } | { ok: false; response: Response };
 
 /** Who is asking, and whether they may. `always` leaves the switch and the brand's plan out of it. */
 async function who(req: Request, { admin = false, always = false }: { admin?: boolean; always?: boolean } = {}): Promise<Who> {
@@ -48,15 +52,14 @@ async function gate(req: Request, { params }: ReleaseParams, may: { admin?: bool
   const w = await who(req, may);
   if (!w.ok) return w;
   const { workspaceId, planId } = await params;
-  if (!(await forTenant(w.ctx).workspaces.getById(workspaceId))) return { ok: false, response: refuse("not_found", 404) };
-  return { ok: true, ctx: w.ctx, at: { workspaceId, planId } };
+  const workspace = await forTenant(w.ctx).workspaces.getById(workspaceId);
+  if (!workspace) return { ok: false, response: refuse("not_found", 404) };
+  return { ok: true, ctx: w.ctx, workspace, at: { workspaceId, planId } };
 }
 
-type Refused = Extract<ReleaseApproved, { ok: false }>;
-const STATUS: Record<Refused["error"], number> = { not_found: 404, not_a_release: 409, unreadable: 409, changed: 409, not_ready: 409, too_long: 413, too_big: 413, forbidden: 403 };
 /** Why nothing was written, with what the page needs to go on: the newer release, or what is missing. */
-function refuseSave({ ok: _no, error, ...more }: Refused): Response {
-  return refuse(error, STATUS[error], more);
+function refuseSave({ ok: _no, error, ...more }: Extract<ReleaseApproved, { ok: false }>): Response {
+  return refuse(error, REFUSED_STATUS[error], more);
 }
 
 /** The release as its page opens it: as it is stored, or one nobody has saved yet. */
@@ -87,6 +90,34 @@ export async function saveFromRequest(req: Request, params: ReleaseParams): Prom
   return answer({ release: saved.release });
 }
 
+const WriteSchema = z.object({
+  /** The version on the page, 0 for one nobody has saved yet. */
+  base: z.number().int().min(0),
+  /** What the release is about. */
+  news: z.string().trim().min(1).max(RELEASE_LIMITS.news),
+});
+
+/**
+ * Has the AI write the release from the news, over whatever is there. What somebody typed is kept
+ * first. When somebody else saved in between, before it starts or while it writes, theirs comes back
+ * and stays.
+ */
+export async function writeFromRequest(req: Request, params: ReleaseParams): Promise<Response> {
+  const g = await gate(req, params);
+  if (!g.ok) return g.response;
+  const sent = WriteSchema.safeParse(await req.json().catch(() => null));
+  if (!sent.success) return refuseInput(sent.error);
+  const kept = await keepReleaseNews(g.ctx, g.at, sent.data.news, sent.data.base);
+  if (!kept.ok) return refuseSave(kept);
+  const written = await fillRelease(g.ctx, { workspace: g.workspace, plan: kept.plan, node: kept.node });
+  if (!written.ok) return refuse(written.error, written.status, written.release ? { release: written.release } : {});
+  indexPlanAfterSave(g.ctx, written.plan);
+  return answer({ release: written.release, warnings: written.node.warnings, skills: written.node.skills ?? null });
+}
+
+/** The workflow with the release as an AI's draft of it is kept, so that only what somebody changed in the writing counts as a change. */
+const asDrafted = (plan: ContentPlan): ContentPlan => ({ ...plan, graph: { ...plan.graph, nodes: plan.graph.nodes.map((n) => (isRelease(plan, n) && n.release ? { ...n, body: releaseDraft(n.release) } : n)) } });
+
 const ApproveSchema = z.object({ /** The version the admin read. */ version: z.number().int().min(1), approved: z.boolean() });
 
 /** An admin approves the release they read, or takes that back. */
@@ -98,7 +129,7 @@ export async function approveFromRequest(req: Request, params: ReleaseParams): P
   const done = await approveRelease(g.ctx, g.at, sent.data);
   if (!done.ok) return refuseSave(done);
   // What follows any piece's approval: its first draft is kept beside it, and Vizzy's own draft counts as used.
-  await recordApprovals(g.ctx, { before: done.before, after: done.plan });
+  await recordApprovals(g.ctx, { before: done.before, after: asDrafted(done.plan) });
   await closePlanDraft(g.ctx, g.at.workspaceId, done.before, done.plan);
   if (done.release.approved) await rememberAbout(g.ctx, done.release.about);
   indexPlanAfterSave(g.ctx, done.plan);

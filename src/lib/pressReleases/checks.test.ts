@@ -44,6 +44,16 @@ describe("its numbers", () => {
     expect(own("バンは１２の村を回り、３００台を修理")).toEqual(["300"]);
   });
 
+  it("count in words too, where it is in English", () => {
+    const own = (words: string, given: string, language = "en") => numbersNotGiven(wrenfold({ ...text(words), opening: "", about: "", language }), given);
+    expect(own("Twelve villages, a dozen riders and Thirty-five pounds.", GIVEN)).toEqual([]);
+    expect(own("It has 12 stops and 2,000 riders.", "Twelve stops, two thousand riders.")).toEqual([]);
+    expect(own("Fourteen villages, forty bikes, twenty two riders and a million miles.", GIVEN)).toEqual(["14", "40", "22", "1000000"]);
+    // "One" and "a" alone are seldom a number, and a word with a number in it isn't one.
+    expect(own("One of the riders has a van, and no one else does. He often tends a hundredweight of parts.", "")).toEqual([]);
+    expect(own("Douze villages et dix vélos.", GIVEN, "fr")).toEqual([]);
+  });
+
   it("don't count in its own day, an address or a name", () => {
     expect(numbersNotGiven(wrenfold({ ...text("It starts on 3 February 2027. See https://wrenfold.example/van/7 or [the plan](https://wrenfold.example/24). A B2B service."), opening: "", about: "" }), "")).toEqual([]);
   });
@@ -56,6 +66,9 @@ describe("its numbers", () => {
       { name: "numbers", ok: false, say: "Check “£1,200”. It isn't in what you told YouGrow.", number: "1200" },
       { name: "numbers", ok: false, say: "Check “£35”. It isn't in what you told YouGrow.", number: "35" },
     ]);
+    const inWords = { opening: "It has mended Nine Hundred bikes.", unsure: ["900"] };
+    expect(on(inWords).filter((c) => c.name === "numbers")).toMatchObject([{ say: "Check “Nine Hundred”. It isn't in what you told YouGrow.", number: "900" }]);
+    expect(stillUnsure(wrenfold(inWords), ["900"])).toEqual(["900"]);
   });
 });
 

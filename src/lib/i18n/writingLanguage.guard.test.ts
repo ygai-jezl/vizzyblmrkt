@@ -66,6 +66,8 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "raise.deck_revise": "lib/raise/docs/rewrite.ts",
   // A pitch script is written in its deck's language (RAISE_SCRIPTS_ENABLED).
   "raise.pitch_script": "lib/raise/docs/scripts.ts",
+  "carousel.write_story": "lib/carousel/vizzy/story.ts",
+  "carousel.rewrite_slide": "lib/carousel/vizzy/story.ts",
 };
 
 const IMAGE_BRIEF = "briefs the image model, which paints no words";
@@ -136,6 +138,9 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "i18n.translate_email": "translates into the language it is given, which is not the brand's default",
   "i18n.translate_launch": "translates into the language it is given, which is not the brand's default",
   "i18n.translate_article": "translates into the language it is given, which is not the brand's default",
+  "carousel.map_screen": READS,
+  "carousel.choose_crops": READS,
+  "carousel.look_over": "says what to put right on a slide; carousel.rewrite_slide writes the words",
 };
 
 describe("which prompts are written in the brand's language", () => {

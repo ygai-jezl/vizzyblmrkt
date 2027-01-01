@@ -7,12 +7,13 @@ import { __resetConnectionCaches } from "@/lib/connect/connectionAuth";
 import { LOVABLE_EDGE_FUNCTION, LOVABLE_FILES, LOVABLE_FUNCTION, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
 import { checkAuthorizeRequest, openAllow } from "@/lib/oauth/authorize";
 import { consent, ConsentBodySchema } from "@/lib/oauth/consent";
-import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { tokenAnswer } from "@/lib/oauth/tokens";
 import { saveClientDocument } from "@/lib/tenant/oauthClients";
 import type { TenantContext } from "@/lib/tenant/types";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
-import type { WorkKey } from "@/lib/work/keys/types";
+import { WORK_KEY_ACCESS_LABEL, type WorkKey } from "@/lib/work/keys/types";
+import { handleWorkMcp } from "@/lib/work/keys/http";
+import { revokeWorkKey } from "@/lib/tenant";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedConnection, storedKey } from "@/lib/work/testing/keys";
@@ -23,8 +24,8 @@ import { handleSitesMcp, type SitesMcpDeps } from "./server";
 import { LOVABLE_PRODUCTS_INSTRUCTIONS, LOVABLE_PRODUCTS_WORDS, PRODUCTS_FOR, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_CALL_WORDS, SITES_INSTRUCTIONS, SITES_WRITE_WORDS } from "./words";
 
 // The Products tools for Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED), on the made up Work world. It
-// signs in, so it calls with a connection marked as Lovable's. Nina is an admin of Lumen Notes (US) and
-// Lumen Europe, Sam a member of Lumen Notes. Base44's own tests are in connect.test.ts.
+// calls with a key made for Lovable. Nina is an admin of Lumen Notes (US) and Lumen Europe, Sam a member
+// of Lumen Notes. Base44's own tests are in connect.test.ts.
 
 type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 let w: World;
@@ -36,7 +37,7 @@ const LOVABLE_APP = { client: "https://api.lovable.dev/.well-known/oauth-client"
 const HOST = "app.lumen.test";
 const ORIGIN = `https://${HOST}`;
 const PRODUCTS = ["get_connect_kit", "check_connection", "propose_catalog"];
-const LOVABLE_ON = ["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED", "MCP_SIGN_IN_ENABLED"];
+const LOVABLE_ON = ["LOVABLE_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED"];
 const BASE44_ON = ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED"];
 
 const ctxOf = (tenantId: string, region: "us" | "eu"): TenantContext => ({ tenantId, region, source: "idtoken", role: "admin", email: "nina@example.com", userId: NINA });
@@ -65,12 +66,12 @@ const names = async (header: string) => (await listed(header)).map((t) => t.name
 const instructions = async (header: string) =>
   (await rpc(header, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).result.instructions as string;
 
-/** A connection Lovable signed in for, as consent makes one, with a token that outlives the test. */
-const lovable = async (userId = NINA, over: Partial<WorkKey> = {}) => {
-  const signIn = over.signIn ?? { ...LOVABLE_APP, builder: "lovable" };
-  const key: Partial<WorkKey> = { name: "Lovable", permissions: ["sites", "products"], ...over, signIn };
-  return (await storedConnection(w.control, userId, LUMEN_US, "sites", { key, token: { clientId: signIn.client, expiresAt: "2099-12-31T09:00:00.000Z" } })).header;
-};
+/** A key made for Lovable, as Work keys and the product's Integration guide make one. */
+const lovable = async (userId = NINA, over: Partial<WorkKey> = {}) =>
+  (await storedKey(w.control, userId, LUMEN_US, { name: "Lovable", app: "lovable", permissions: ["sites", "products"], sessions: false, ...over })).header;
+/** A connection an app signed in for, as consent makes one, with a token that outlives the test. */
+const signedIn = async (signIn: NonNullable<WorkKey["signIn"]>, permissions: WorkKey["permissions"] = ["sites", "products"]) =>
+  (await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "App", permissions, signIn }, token: { clientId: signIn.client, expiresAt: "2099-12-31T09:00:00.000Z" } })).header;
 const base44 = async () => (await storedKey(w.control, NINA, LUMEN_US, { app: "base44", permissions: ["sites", "products"], sessions: false })).header;
 
 /** A product connection made the way Connect a product makes one. */
@@ -85,7 +86,7 @@ const stored = (id: string) => w.us.raw("product_connections", id) as Body;
 beforeEach(() => {
   __resetWorkKeyCaches();
   __resetConnectionCaches();
-  for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "API_V2_ENABLED", "LIFECYCLE_ENABLED", "SITES_PAGES_ENABLED", ...LOVABLE_ON, ...BASE44_ON]) vi.stubEnv(k, "true");
+  for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "API_V2_ENABLED", "LIFECYCLE_ENABLED", "SITES_PAGES_ENABLED", "MCP_SIGN_IN_ENABLED", ...LOVABLE_ON, ...BASE44_ON]) vi.stubEnv(k, "true");
   vi.stubEnv("CONNECT_SECRET_ENC_KEY", "unit-test-connect-root-key-rotate-me");
   w = makeWorld(new Date().toISOString());
   w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: SAM, tenantId: LUMEN_US, role: "member", joinedAt: T0 });
@@ -97,7 +98,7 @@ afterEach(() => {
 });
 
 describe("who gets Lovable's Products tools", () => {
-  it("is Lovable's AI with the tick on: its own three, once each, and the instructions that go with them", async () => {
+  it("is a key made for Lovable: its own three, once each, and the instructions that go with them", async () => {
     const l = await lovable();
     const tools = await listed(l);
     for (const name of PRODUCTS) {
@@ -112,26 +113,69 @@ describe("who gets Lovable's Products tools", () => {
     expect(await instructions(b)).toBe(`${SITES_INSTRUCTIONS} ${PRODUCTS_FOR.base44!.instructions}`);
   });
 
-  it.each([
-    ["with the tick off", { permissions: ["sites"] as WorkKey["permissions"] }, LOVABLE_PRODUCTS_WORDS.noProducts],
-    ["made before, so with no mark", { signIn: LOVABLE_APP }, PRODUCTS_WORDS.noProducts],
-    ["of an app that only calls itself Lovable", { signIn: { client: "https://lovable.example/app.json", host: "lovable.example", back: "lovable.example" } }, PRODUCTS_WORDS.noProducts],
-  ])("gives a connection %s the Sites tools only", async (_, over, words) => {
+  it("gives a Lovable key with Products left unticked the Sites tools only", async () => {
     await connect("Fern care");
-    const l = await lovable(NINA, over as Partial<WorkKey>);
+    const l = await lovable(NINA, { permissions: ["sites"] });
     const all = await names(l);
     expect(all).toContain("get_page_kit");
     for (const name of PRODUCTS) {
       expect(all).not.toContain(name);
-      expect(await tool(l, name, { steps: [{ id: "a", label: "A" }] }), name).toEqual({ refused: words });
+      expect(await tool(l, name, { steps: [{ id: "a", label: "A" }] }), name).toEqual({ refused: LOVABLE_PRODUCTS_WORDS.noProducts });
     }
     expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
   });
 
-  it.each([...LOVABLE_ON.slice(0, 2), "LIFECYCLE_ENABLED"])("goes with %s off, while its Sites tools stay", async (k) => {
+  it("gives an app that signed in the Sites tools only, whatever it calls itself", async () => {
+    await connect("Fern care");
+    const l = await signedIn({ client: "https://lovable.example/app.json", host: "lovable.example", back: "lovable.example" });
+    const all = await names(l);
+    expect(all).toContain("get_page_kit");
+    for (const name of PRODUCTS) {
+      expect(all).not.toContain(name);
+      expect(await tool(l, name, { steps: [{ id: "a", label: "A" }] }), name).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+    }
+    expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
+  });
+
+  it.each(LOVABLE_ON)("has no tools at all with %s off, says why, and leaves Base44's key alone", async (k) => {
+    await connect("Fern care");
+    await connect("Fern shop", { builtWith: "base44" });
+    const l = await lovable();
+    const b = await base44();
+    const before = await names(b);
+    vi.stubEnv(k, "");
+    expect(await names(l)).toEqual([]);
+    expect(await instructions(l)).toBe(KEY_CALL_MESSAGES.lovable_off);
+    for (const name of ["get_brand", ...PRODUCTS]) expect(await tool(l, name), name).toEqual({ refused: KEY_CALL_MESSAGES.lovable_off });
+    expect(await names(b)).toEqual(before);
+    expect((await tool(b, "check_connection")).app.name).toBe("Fern shop");
+    vi.stubEnv(k, "true");
+    vi.stubEnv(BASE44_ON[0]!, "");
+    expect(await names(l)).toEqual(expect.arrayContaining(PRODUCTS));
+    expect(await instructions(b)).toBe(KEY_CALL_MESSAGES.base44_off);
+  });
+
+  it("is never let into Work, and is refused once it's revoked or has run out", async () => {
+    await connect("Fern care");
+    const key = { app: "lovable", permissions: ["sites", "products"], sessions: false } as Partial<WorkKey>;
+    const post = (path: string, header: string) =>
+      new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", host: HOST, authorization: header }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
+    const work = (await (await handleWorkMcp(post("/api/mcp/work", await lovable()), deps)).json()) as Body;
+    expect(work.result.tools).toEqual([]);
+    const revoked = await storedKey(w.control, NINA, LUMEN_US, key);
+    await revokeWorkKey(revoked.key.id, { by: NINA, why: "not_needed", at: new Date().toISOString() }, w.control);
+    const old = await storedKey(w.control, NINA, LUMEN_US, { ...key, expiresAt: new Date(Date.now() - 1000).toISOString() });
+    for (const [header, error] of [[revoked.header, "key_revoked"], [old.header, "key_expired"]] as const) {
+      const r = await handleSitesMcp(post("/api/mcp/sites", header), deps);
+      expect(r.status, error).toBe(401);
+      expect(((await r.json()) as Body).error).toBe(error);
+    }
+  });
+
+  it("keeps its Sites tools with lifecycle journeys off, which its own three need", async () => {
     await connect("Fern care");
     const l = await lovable();
-    vi.stubEnv(k, "");
+    vi.stubEnv("LIFECYCLE_ENABLED", "");
     const all = await names(l);
     expect(all).toContain("get_page_kit");
     for (const name of PRODUCTS) expect(all).not.toContain(name);
@@ -142,7 +186,7 @@ describe("who gets Lovable's Products tools", () => {
 
   it("are unknown tools to a connection marked for a builder this version doesn't know, which keeps the Sites tools", async () => {
     await connect("Fern care");
-    const l = await lovable(NINA, { signIn: { client: "ygc_bolt", host: null, back: "bolt.example", builder: "bolt" } });
+    const l = await signedIn({ client: "ygc_bolt", host: null, back: "bolt.example", builder: "bolt" });
     const all = await names(l);
     expect(all).toContain("get_page_kit");
     for (const name of PRODUCTS) {
@@ -153,11 +197,10 @@ describe("who gets Lovable's Products tools", () => {
     expect(await instructions(l)).toBe(SITES_INSTRUCTIONS);
   });
 
-  it("are unknown tools when no builder's AI is on, and never read a product", async () => {
+  it("are unknown tools to every other key when no builder's AI is on", async () => {
     await connect("Fern care");
-    const l = await lovable();
     for (const k of [LOVABLE_ON[0]!, BASE44_ON[0]!]) vi.stubEnv(k, "");
-    expect(await unknown(l, "check_connection")).toBe(true);
+    expect(await unknown((await storedKey(w.control, NINA, LUMEN_US, { app: "cursor", permissions: ["sites"], sessions: false })).header, "check_connection")).toBe(true);
   });
 
   it("work with Base44's AI off, and Base44's with Lovable's off", async () => {
@@ -172,7 +215,7 @@ describe("who gets Lovable's Products tools", () => {
     expect((await tool(await base44(), "check_connection")).app.name).toBe("Fern shop");
   });
 
-  it("a member's and a Read only connection read and check, and can't propose", async () => {
+  it("a member's and a Read only key read and check, and can't propose", async () => {
     await connect("Fern care");
     for (const l of [await lovable(SAM), await lovable(NINA, { access: "read" })]) {
       expect((await tool(l, "check_connection")).app.name).toBe("Fern care");
@@ -180,12 +223,12 @@ describe("who gets Lovable's Products tools", () => {
     }
     const steps = [{ id: "first_plant", label: "Add your first plant" }];
     expect(await tool(await lovable(SAM), "propose_catalog", { steps })).toEqual({ refused: LOVABLE_PRODUCTS_WORDS.adminPropose });
-    // It holds no Work key to make again, so it hears what a person can do, and before it's asked: the tool isn't listed.
+    // It hears what a person can do in Lovable, and before it's asked: the tool isn't listed.
     const read = await lovable(NINA, { access: "read" });
     expect(await names(read)).not.toContain("propose_catalog");
     expect(await tool(read, "propose_catalog", { steps })).toEqual({ refused: LOVABLE_PRODUCTS_WORDS.readOnly });
     expect(await instructions(read)).toBe(`${SITES_INSTRUCTIONS} ${LOVABLE_PRODUCTS_INSTRUCTIONS} ${LOVABLE_PRODUCTS_WORDS.readOnly}`);
-    expect(LOVABLE_PRODUCTS_WORDS.readOnly).toContain(`adds it again with ${ALLOW_WORDS.readWrite}`);
+    expect(LOVABLE_PRODUCTS_WORDS.readOnly).toContain(`makes a new key with ${WORK_KEY_ACCESS_LABEL.read_write}`);
     expect(w.us.dump("repo_analyses")).toHaveLength(0);
   });
 
@@ -357,9 +400,9 @@ describe("what Lovable's AI is given", () => {
     }
   });
 
-  it("is said in words that never name Base44 or tell it to use a key", () => {
+  it("is said in words that never name Base44, or tell anyone to sign in from Lovable", () => {
     const all = [LOVABLE_PRODUCTS_INSTRUCTIONS, ...Object.values(LOVABLE_PRODUCTS_WORDS), SITES_WRITE_WORDS.lovableKit, SITES_WRITE_WORDS.lovableTag, SITES_WRITE_WORDS.lovableDomain];
-    for (const line of all) expect(line).not.toMatch(/Base44|base44|Work keys|\bkey\b(?! id)/);
+    for (const line of all) expect(line).not.toMatch(/Base44|base44|\bAllow\b|[Tt]his connection/);
     // Written out in full so the help page can quote it: the label is the one on the Settings tab.
     expect(LOVABLE_PRODUCTS_WORDS.noApp).toContain(`picks it under ${BUILT_WORDS.setting.label} on the Settings tab`);
     // The secret goes in Lovable's form, wherever it's asked for, and nothing it proposes is kept until a person adds it.
@@ -382,7 +425,7 @@ describe("get_page_kit for a Lovable app", () => {
     w.us.seed("launch_page_keys", "spring", { tenantId: LUMEN_US, campaignId: "spring", keyId: PAGE_KEY, createdBy: NINA, createdAt: T0, updatedAt: T0, replacedAt: null, replacedBy: null });
   });
 
-  it("says that an admin can connect the page, to a connection that only reads and has no tool for it", async () => {
+  it("says that an admin can connect the page, to a key that only reads and has no tool for it", async () => {
     await connect("Fern care");
     const read = await lovable(NINA, { access: "read" });
     expect(await names(read)).not.toContain("connect_page");

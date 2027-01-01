@@ -16,7 +16,7 @@ import { HookEventSchema, WORK_SESSION_LIMITS } from "../sessions/types";
 import { workScopeFor } from "../scope";
 import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
-import { isSessionApp, keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
+import { isSessionApp, keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type BuilderOff, type WorkKey, type WorkKeyPermission } from "./types";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { issuerOf, offersSignIn, requestOrigin, signInChallenge } from "@/lib/oauth/metadata";
 import type { SignInServer } from "@/lib/oauth/types";
@@ -162,7 +162,7 @@ export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { read
  * initialize with the refusal as its instructions, lists no tools, and answers any tool call with
  * the same words. It opens no scope and reads no tenant data.
  */
-export async function closedDoorMcp(req: Request, body: string, serverInfo: { name: string; title: string; version: string }, why: "no_work" | "no_sites" | "base44_off"): Promise<{ response: Response; rpcMethod: string | null }> {
+export async function closedDoorMcp(req: Request, body: string, serverInfo: { name: string; title: string; version: string }, why: "no_work" | "no_sites" | BuilderOff): Promise<{ response: Response; rpcMethod: string | null }> {
   const message = KEY_CALL_MESSAGES[why];
   const a = await serveMcp({ method: req.method, header: (n) => req.headers.get(n), body }, { serverInfo, instructions: message, tools: () => [], call: async () => ({ ok: false, message }) });
   return { response: a.body === null ? new Response(null, { status: a.status, headers: a.headers }) : json(a.status, a.body, a.headers), rpcMethod: a.tool ?? a.rpcMethod ?? null };

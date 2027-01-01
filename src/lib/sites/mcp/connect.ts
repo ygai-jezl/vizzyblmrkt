@@ -18,7 +18,8 @@ import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_CALL_WO
 /**
  * The Products tools: what an app builder's AI reads about the brand's app built there, so it can wire
  * the app to YouGrow from inside the builder and check it worked. Base44's AI has them with a key
- * (Work task 34, BASE44_MCP_ENABLED), and Lovable's with a sign in (Work task 85, LOVABLE_MCP_ENABLED).
+ * made for Base44 (Work task 34, BASE44_MCP_ENABLED), and Lovable's with one made for Lovable (Work task 85,
+ * LOVABLE_MCP_ENABLED).
  * Each builder has its own three, under the same names, and reads only the products built with it
  * (SitesTool.builder). Only with Products ticked, and only the caller's brand: the connection is always
  * one of the brand's own, read through forTenant.

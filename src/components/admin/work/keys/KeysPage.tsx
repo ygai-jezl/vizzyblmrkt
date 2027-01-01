@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
+import { isLocalOrigin } from "@/lib/sites/origins";
 import type { AppRow, KeyRow, KeysScreen } from "@/lib/work/keys/screen";
 import { CONNECTED_APPS_COPY, KEYS_PAGE_COPY, KEYS_PAGE_PATH } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
@@ -114,7 +115,8 @@ export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; ope
         <MakeKeyDialog
           key={making}
           open
-          facts={{ ...page, transcripts: screen.transcripts }}
+          // Lovable calls over the internet, so a copy only this computer reaches offers it no key.
+          facts={{ ...page, lovable: page.lovable && !isLocalOrigin(screen.urls.mcp), transcripts: screen.transcripts }}
           freshUntil={screen.freshUntil}
           urls={screen.urls}
           onClose={(made) => {

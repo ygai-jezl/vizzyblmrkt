@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { Button, Tabs } from "@/components/admin/connect/ui";
-import { connectLines, isSignInEditor, KEYS_PAGE_COPY, maskedKey, signInConnectLines, type ConnectUrls } from "@/lib/work/keys/screenWords";
-import { WORK_KEY_APPS, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
+import { connectLines, isSignInEditor, KEYS_PAGE_COPY, maskedKey, signInConnectLines, type ConnectLines, type ConnectUrls } from "@/lib/work/keys/screenWords";
+import { isBuilderKeyApp, WORK_KEY_APPS, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 
 /**
@@ -14,11 +14,12 @@ import { WORK_KEY_LINES } from "@/lib/work/keys/words";
  * shell history, repos and chats. Work keeps only a fingerprint, so this is the only time it shows.
  */
 
-function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { value: string; label: string; copiedLabel?: string }) {
+/** `about` names what it copies, for a row of several that all say Copy. */
+function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied, about }: { value: string; label: string; copiedLabel?: string; about?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
-      aria-label={label}
+      aria-label={about ? `${label} ${about}` : label}
       onClick={() => {
         void navigator.clipboard
           ?.writeText(value)
@@ -54,6 +55,25 @@ function LinesBlock({ lines, label, terminal }: { lines: string[]; label: string
   );
 }
 
+/** An app's own form, one field a row, with Copy beside each value to paste there. */
+function SettingRows({ settings }: { settings: NonNullable<ConnectLines["settings"]> }) {
+  return (
+    <dl className="divide-y divide-neutral-200 rounded-md border border-neutral-200 text-xs dark:divide-neutral-800 dark:border-neutral-800">
+      {settings.map((s) => (
+        <div key={s.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 sm:grid-cols-[8.5rem_minmax(0,1fr)_auto]">
+          <dt className="col-span-2 text-neutral-500 sm:col-span-1 dark:text-neutral-400">{s.label}</dt>
+          <dd className={`min-w-0 break-all ${s.copy ? "select-all font-mono" : "font-medium"}`}>{s.value}</dd>
+          {s.copy ? (
+            <dd>
+              <CopyButton value={s.value} label={KEYS_PAGE_COPY.copy} about={s.label} />
+            </dd>
+          ) : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /**
  * The lines that connect one app, with Copy; for a Claude Code or Antigravity key that records
  * sessions, with the hook's line. For Grok Build and VS Code with a key that opens Sites (website
@@ -78,7 +98,11 @@ export function ConnectSteps({ app, urls, records = false, opens, signIn = false
       ) : null}
       <p className="text-neutral-700 dark:text-neutral-300">{c.intro}</p>
       {c.file ? <p className="font-mono text-xs text-neutral-500 dark:text-neutral-400">{c.file}</p> : null}
-      <LinesBlock lines={c.lines} label={c.file ? c.file : `${c.label} lines`} terminal={!(c.file || c.app === "mcp_other" || c.app === "base44")} />
+      {c.settings ? (
+        <SettingRows settings={c.settings} />
+      ) : (
+        <LinesBlock lines={c.lines} label={c.file ? c.file : `${c.label} lines`} terminal={!(c.file || c.app === "mcp_other" || c.app === "base44")} />
+      )}
       <p className="text-xs text-neutral-500 dark:text-neutral-400">{c.note}</p>
     </div>
   );
@@ -86,8 +110,8 @@ export function ConnectSteps({ app, urls, records = false, opens, signIn = false
 
 /** The apps whose lines a new key shows: VS Code's only while SITES_MORE_EDITORS_ENABLED is on. Exported for its test. */
 export function tabsFor(app: WorkKeyApp, urls: ConnectUrls): WorkKeyApp[] {
-  if (app === "base44") return ["base44"];
-  return WORK_KEY_APPS.filter((a) => a !== "base44" && (a !== "antigravity" || (urls.plugin && app === "antigravity")) && (a !== "vscode" || urls.pluginRepo));
+  if (isBuilderKeyApp(app)) return [app];
+  return WORK_KEY_APPS.filter((a) => !isBuilderKeyApp(a) && (a !== "antigravity" || (urls.plugin && app === "antigravity")) && (a !== "vscode" || urls.pluginRepo));
 }
 
 export function KeyShownOnce({ token, app, urls, records = false, opens }: { token: string; app: WorkKeyApp; urls: ConnectUrls; records?: boolean; opens?: readonly WorkKeyPermission[] }) {
@@ -106,7 +130,7 @@ export function KeyShownOnce({ token, app, urls, records = false, opens }: { tok
         <li>{WORK_KEY_LINES.shownOnce}</li>
         <li className="font-medium">{WORK_KEY_LINES.keepItOut}</li>
       </ul>
-      {/* Antigravity's lines replace both of its YouGrow servers, so only an Antigravity key shows them: another app's key would switch its Sites tools off. A Base44 key opens no Work, so it shows only Base44's settings, and no other key shows them. The other editors' lines add only the servers this key opens (website builder 8). */}
+      {/* Antigravity's lines replace both of its YouGrow servers, so only an Antigravity key shows them: another app's key would switch its Sites tools off. An app builder's key opens no Work, so it shows only that builder's settings, and no other key shows them. The other editors' lines add only the servers this key opens (website builder 8). */}
       <Tabs tabs={tabsFor(app, urls).map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
       <div role="tabpanel">
         <ConnectSteps app={tab} urls={urls} records={records && tab === app} opens={opens} />

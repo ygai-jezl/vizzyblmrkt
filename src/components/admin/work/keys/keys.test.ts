@@ -16,7 +16,7 @@ vi.mock("next/link", () => ({
 vi.mock("firebase/auth", () => ({ signOut: vi.fn() }));
 vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
 const { KeysPage } = await import("./KeysPage");
-const { KeyShownOnce, tabsFor } = await import("./KeyShownOnce");
+const { ConnectSteps, KeyShownOnce, tabsFor } = await import("./KeyShownOnce");
 const { KeyList } = await import("./KeyList");
 const { MakeKeyFields, accessFor, appsFor, permissionsFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
 const { TranscriptsSetting } = await import("./TranscriptsSetting");
@@ -54,6 +54,7 @@ const facts = {
   learnsRules: false,
   sites: false,
   base44: false,
+  lovable: false,
   moreEditors: false,
 };
 const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
@@ -207,6 +208,21 @@ describe("making a key", () => {
     const fields = (app: "base44" | "claude_code") => html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, base44: true }, form: { name: "", app, access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
     expect(fields("base44")).toMatch(/Base44\s*(<!-- -->)?\s*<span[^>]*>Beta<\/span>/);
     expect(html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }))).not.toContain(">Beta<");
+    // Lovable (Work task 85): the same, by its own switch, with a Products tick that names it.
+    for (const off of [appsFor(true, true, true), appsFor(true, true, true, false), appsFor(false, true, true, true)]) expect(off).not.toContain("lovable");
+    expect(appsFor(true, false, false, true)).toContain("lovable");
+    expect(appsFor(true, false, false, true)).not.toContain("base44");
+    expect(permissionsFor({ app: "lovable", permissions: ["work", "products"] }, true)).toEqual(["products"]);
+    const lovable = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, lovable: true }, form: { name: "", app: "lovable", access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    expect(lovable).toMatch(/Lovable\s*(<!-- -->)?\s*<span[^>]*>Beta<\/span>/);
+    expect(lovable).toContain(KEYS_PAGE_COPY.opensProductsLovable.replace(/'/g, "&#x27;"));
+    expect(lovable).not.toContain("Base44");
+    expect(lovable).not.toContain(KEYS_PAGE_COPY.opensWork);
+    expect(tabsFor("lovable", sitesUrls)).toEqual(["lovable"]);
+    expect(tabsFor("base44", sitesUrls)).toEqual(["base44"]);
+    for (const app of ["claude_code", "antigravity", "mcp_other"] as const) expect(tabsFor(app, sitesUrls)).not.toContain("lovable");
+    const steps = html(createElement(ConnectSteps, { app: "lovable", urls: sitesUrls }));
+    for (const line of ["Server name", "Server URL", "/api/mcp/sites", "Bearer token or API key", "Only me", "Copy Server URL"]) expect(steps).toContain(line);
     expect(permissionsFor({ app: "base44" }, true)).toEqual(["sites", "products"]);
     expect(permissionsFor({ app: "base44", permissions: ["work", "sites"] }, true)).toEqual(["sites"]);
     expect(permissionsFor({ app: "cursor", permissions: ["products", "sites"] }, true)).toEqual(["sites"]);

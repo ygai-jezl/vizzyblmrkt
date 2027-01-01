@@ -7,7 +7,7 @@ import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { useSignInAgain } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
-import { defaultPermissions, isSessionApp, permissionsAllowed, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, workKeyAppLabel, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
+import { defaultPermissions, isBuilderKeyApp, isSessionApp, permissionsAllowed, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, workKeyAppLabel, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
@@ -34,6 +34,8 @@ type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly
   sites?: boolean;
   /** YouGrow inside Base44's AI is on: the Base44 app shows, with its Products tick. */
   base44?: boolean;
+  /** YouGrow inside Lovable's AI is on: the Lovable app shows, with its Products tick. */
+  lovable?: boolean;
   /** SITES_MORE_EDITORS_ENABLED is on: the VS Code app shows, and Cursor goes by its new name. */
   moreEditors?: boolean;
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
@@ -56,7 +58,7 @@ export interface MakeKeyForm {
 /**
  * What a key opens while the Sites tools are on: what the person ticked of what its app may open,
  * else its app's default: Sites alone for an Antigravity key (building a page needs no more; Work is
- * a tick away), Sites and Products for a Base44 key, and Work alone for the rest. Null while they're
+ * a tick away), Sites and Products for an app builder's key, and Work alone for the rest. Null while they're
  * off, when keys open Work as before.
  */
 export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, sites: boolean | undefined): WorkKeyPermission[] | null {
@@ -66,15 +68,17 @@ export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, s
 }
 
 /**
- * The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while
- * its tools are, VS Code only while SITES_MORE_EDITORS_ENABLED is (website builder 8).
+ * The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 and Lovable
+ * only while their own tools are, VS Code only while SITES_MORE_EDITORS_ENABLED is (website builder 8).
  */
-export function appsFor(sites: boolean | undefined, base44?: boolean, moreEditors?: boolean): WorkKeyApp[] {
-  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)) && (a !== "vscode" || (sites === true && moreEditors === true)));
+export function appsFor(sites: boolean | undefined, base44?: boolean, moreEditors?: boolean, lovable?: boolean): WorkKeyApp[] {
+  const needs: Partial<Record<WorkKeyApp, boolean>> = { antigravity: true, base44: base44 === true, lovable: lovable === true, vscode: moreEditors === true };
+  return WORK_KEY_APPS.filter((a) => needs[a] === undefined || (sites === true && needs[a]));
 }
 
-/** What each tick says. */
-const OPENS_LABEL: Record<WorkKeyPermission, string> = { work: KEYS_PAGE_COPY.opensWork, sites: KEYS_PAGE_COPY.opensSites, products: KEYS_PAGE_COPY.opensProducts };
+/** What each tick says: Products names the app builder the key is for. */
+const opensLabel = (app: WorkKeyApp, p: WorkKeyPermission): string =>
+  p === "work" ? KEYS_PAGE_COPY.opensWork : p === "sites" ? KEYS_PAGE_COPY.opensSites : app === "lovable" ? KEYS_PAGE_COPY.opensProductsLovable : KEYS_PAGE_COPY.opensProducts;
 
 /** A key keeps transcripts only when it records sessions, is Claude Code's, and the organisation keeps them (decision S15). */
 export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts" | "permissions">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
@@ -151,7 +155,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44, facts.moreEditors).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : workKeyAppLabel(a, facts.moreEditors === true) }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44, facts.moreEditors, facts.lovable).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : isBuilderKeyApp(a) ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : workKeyAppLabel(a, facts.moreEditors === true) }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}
@@ -170,7 +174,7 @@ export function MakeKeyFields({
                 checked={opens.includes(p)}
                 onChange={(e) => onChange({ ...form, permissions: e.target.checked ? [...opens, p] : opens.filter((x) => x !== p) })}
               />
-              <span>{OPENS_LABEL[p]}</span>
+              <span>{opensLabel(form.app, p)}</span>
             </label>
           ))}
           {opens.length === 0 ? <p className="text-xs text-red-700 dark:text-red-400">{KEYS_PAGE_COPY.opensNone}</p> : null}

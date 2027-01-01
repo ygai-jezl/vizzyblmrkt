@@ -1,7 +1,7 @@
 import { BUILT_WITH_PLATFORMS, type BuiltWithPlatform } from "@/lib/types/productConnection";
 import { isBase44ConnectEnabled, isBase44McpEnabled, isLovableConnectEnabled, isLovableMcpEnabled, isN8nConnectEnabled } from "@/lib/connect/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
-import type { WorkKey } from "@/lib/work/keys/types";
+import { isBuilderKeyApp, type BuilderKeyApp, type BuilderOff, type WorkKey } from "@/lib/work/keys/types";
 import { builderOf, BUILDERS, type Builder, type BuilderFlags } from "./index";
 
 /**
@@ -35,8 +35,8 @@ export function builderFor(builtWith: { platform: string } | null | undefined): 
   return builder && isBuilderOn(builder.id) ? builder : null;
 }
 
-/** The builders whose own AI YouGrow works inside, each by its own switch. */
-const AI_SWITCH: Readonly<Partial<Record<BuiltWithPlatform, () => boolean>>> = { base44: isBase44McpEnabled, lovable: isLovableMcpEnabled };
+/** The builders whose own AI YouGrow works inside, each by its own switch and with a key made for it. */
+const AI_SWITCH: Readonly<Partial<Record<BuiltWithPlatform, () => boolean>> & Record<BuilderKeyApp, () => boolean>> = { base44: isBase44McpEnabled, lovable: isLovableMcpEnabled };
 
 /** Whether any builder's AI may propose a product's steps here, by the switches alone. */
 export const isAnyBuilderAiOn = (): boolean => Object.values(AI_SWITCH).some((on) => on());
@@ -44,6 +44,14 @@ export const isAnyBuilderAiOn = (): boolean => Object.values(AI_SWITCH).some((on
 /** Whether a builder's AI may have the Products tools here: its switch, and the product connections they read. */
 export function isBuilderAiOn(id: BuiltWithPlatform): boolean {
   return AI_SWITCH[id]?.() === true && isLifecycleEnabled();
+}
+
+/**
+ * Why a key made for an app builder has no tools now, or null for one that does and for every other key:
+ * turning a builder's AI off stops all its keys at once.
+ */
+export function builderKeyOff(key: Pick<WorkKey, "app">): BuilderOff | null {
+  return isBuilderKeyApp(key.app) && !AI_SWITCH[key.app]() ? `${key.app}_off` : null;
 }
 
 /**

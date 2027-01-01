@@ -38,11 +38,12 @@ describe("BASE44_MCP_ENABLED", () => {
 });
 
 describe("LOVABLE_MCP_ENABLED", () => {
-  const NEEDS = ["API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED"];
+  const NEEDS = ["API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"];
   const on = () => [...NEEDS, "LOVABLE_MCP_ENABLED"].forEach((v) => vi.stubEnv(v, "true"));
 
-  it("is on only at exactly true, with Built with Lovable, the Sites server and apps signing in on", () => {
+  it("is on only at exactly true, with Built with Lovable and the Sites server on, and asks nothing of apps signing in", () => {
     on();
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "");
     expect(isLovableMcpEnabled()).toBe(true);
     for (const v of NOT_ON) {
       vi.stubEnv("LOVABLE_MCP_ENABLED", v);

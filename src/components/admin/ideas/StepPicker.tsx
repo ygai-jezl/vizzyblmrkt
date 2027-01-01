@@ -23,6 +23,7 @@ export function StepPicker({
   choices,
   disabled,
   yes,
+  before,
   onCounts,
 }: {
   step: { label: string; counts?: StepCounts | null };
@@ -33,6 +34,8 @@ export function StepPicker({
   disabled: boolean;
   /** Whether this step is the yes, and how to make it so. Null when there is nothing to choose between. */
   yes: { on: boolean; name: string; onPick: () => void } | null;
+  /** What the steps above count: picked again, it starts as the people who came back. */
+  before: ReadonlyArray<StepCounts | null | undefined>;
   onCounts: (counts: StepCounts | null) => void;
 }) {
   const id = useId();
@@ -49,7 +52,7 @@ export function StepPicker({
   function pick(next: string) {
     if (next === "signedUp" || next === "activated") return onCounts({ kind: "app", stage: next });
     const a = actions.find((x) => `${x.connectionId}|${x.event}` === next);
-    onCounts(a ? { kind: "event", connectionId: a.connectionId, event: a.event, times: counts?.kind === "event" ? counts.times : 1 } : null);
+    onCounts(a ? { kind: "event", connectionId: a.connectionId, event: a.event, times: counts?.kind === "event" ? counts.times : before.some((b) => b && actionKey(b) === next) ? 2 : 1 } : null);
   }
 
   return (

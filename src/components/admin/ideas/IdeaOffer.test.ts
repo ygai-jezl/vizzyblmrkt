@@ -551,7 +551,8 @@ describe("what each step counts (IDEA_SIGNALS_ENABLED)", () => {
     await choose(select(/^What it counts, step 1/)[0]!, "pcn_shop|crate.ordered");
     expect(text()).toContain("Juices counts Crate ordered too. If they're different products, give each its own action.");
     await choose(select(/^What it counts, step 2/)[0]!, "pcn_shop|crate.ordered");
-    await choose(select(/^How often, step 2/)[0]!, "2");
+    // Picked again, it starts as the people who came back.
+    expect([1, 2].map((n) => select(new RegExp(`^How often, step ${n}`))[0]!.value)).toEqual(["1", "2"]);
     const yes = [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
     expect(yes.map((y) => y.checked), "nobody has picked").toEqual([false, false]);
     await act(async () => yes[1]!.click());

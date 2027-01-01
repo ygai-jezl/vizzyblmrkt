@@ -186,7 +186,7 @@ export function IdeaLines({
               </button>
             </div>
             {choices && s.label.trim() ? (
-              <StepPicker step={s} n={i + 1} run={form.run} choices={choices} disabled={disabled} yes={picksYes ? { on: i === yesAt, name: yesGroup, onPick: () => setYes(i) } : null} onCounts={(counts) => setStep(i, { counts })} />
+              <StepPicker step={s} n={i + 1} run={form.run} choices={choices} disabled={disabled} yes={picksYes ? { on: i === yesAt, name: yesGroup, onPick: () => setYes(i) } : null} before={form.then.slice(0, i).map((b) => b.counts)} onCounts={(counts) => setStep(i, { counts })} />
             ) : null}
           </div>
         ))}

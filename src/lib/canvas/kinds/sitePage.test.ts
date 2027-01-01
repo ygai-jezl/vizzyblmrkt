@@ -229,7 +229,10 @@ describe("site_page canvas kind", () => {
     const asked = await call(A, { ...block, ask: "say they're organic" });
     expect(asked.ok && asked.summary).toContain(says);
     const same = await call(A, { ...block, ask: "say they're organic" });
+    expect(asked.ok && asked.card.title).toMatch(/^Waitlist changed: /);
     expect(same.ok && same.summary).toMatch(/^The Waitlist stays as it was.*Vizzy's words leave out “organic”/);
+    // The card above those words doesn't say the block changed.
+    expect(same.ok && same.card.title).toMatch(/^Waitlist stays as it was: /);
     // An ask that makes no claim says nothing of one.
     generate.mockResolvedValue(JSON.stringify({ heading: "Be the first", line: "We'll write when boxes open." }));
     const plain = await call(A, { ...block, ask: "shorter" });
@@ -275,6 +278,9 @@ describe("site_page canvas kind", () => {
     const look = await call(A, { mode: "change", look: "bold", scope: { campaignId: "box" } });
     expect(look).toMatchObject({ ok: true, saved: "rewritten" });
     if (look.ok) expect(look.summary).toContain("now in the Bold look. No credits used.");
+    // The look it's in already: the card says so, and nothing is saved.
+    const again = await call(A, { mode: "change", look: "bold", scope: { campaignId: "box" } });
+    expect(again).toMatchObject({ ok: true, saved: "none", card: { title: "Already in the Bold look: Rare plant box" } });
     expect(generate).not.toHaveBeenCalled();
     expect(counted).toEqual(["page_block_change"]);
   });

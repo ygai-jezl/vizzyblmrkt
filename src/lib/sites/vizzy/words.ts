@@ -30,7 +30,10 @@ export const CARD_WORDS = {
   planTitle: (idea: string) => `Page plan: ${idea}`,
   drafted: (idea: string) => `Page drafted: ${idea}`,
   changed: (block: string, idea: string) => `${block} changed: ${idea}`,
+  /** Asked for, and nothing on the page moved. */
+  unchanged: (block: string, idea: string) => `${block} stays as it was: ${idea}`,
   lookChanged: (look: string, idea: string) => `Look changed to ${look}: ${idea}`,
+  lookSame: (look: string, idea: string) => `Already in the ${look} look: ${idea}`,
   write: "Write the draft",
   replace: "Replace the draft",
   changePlan: "Change the plan",

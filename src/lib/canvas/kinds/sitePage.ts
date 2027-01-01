@@ -224,12 +224,12 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
   const { page, idea, what, block, changed, checks, leftOut } = r.value;
   if (what === "look") {
     const look = lookName(page.draft.look);
-    const card = pageCard(page, CARD_WORDS.lookChanged(look, idea), checks);
+    const card = pageCard(page, changed ? CARD_WORDS.lookChanged(look, idea) : CARD_WORDS.lookSame(look, idea), checks);
     return saved(page, card, changed ? SAY_WORDS.lookChanged(look, idea) : SAY_WORDS.lookSame(look, idea), changed ? "rewritten" : "none");
   }
   const name = blockName(block!);
   const but = leftOut.length ? ` ${SAY_WORDS.leftOut(leftOut)}` : "";
-  if (!changed) return saved(page, pageCard(page, CARD_WORDS.changed(name, idea), checks), `${SAY_WORDS.unchanged(name)}${but}`, "none");
+  if (!changed) return saved(page, pageCard(page, CARD_WORDS.unchanged(name, idea), checks), `${SAY_WORDS.unchanged(name)}${but}`, "none");
   // A block change is one paid action, counted once it saved: never for a refusal, a failure or the same words.
   await (deps.counted ?? ((c, a) => countAction(c, a, 1, { db: deps.db })))(ctx, "page_block_change").catch(() => undefined);
   return saved(page, pageCard(page, CARD_WORDS.changed(name, idea), checks), `${SAY_WORDS.changed(name, idea, checks.length)}${but}`, "rewritten");

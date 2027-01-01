@@ -161,6 +161,7 @@ describe("the page card's words", () => {
       SAY_WORDS.fellBack,
       SAY_WORDS.noLooks,
       SAY_WORDS.lookChanged("Bold", "Rare plant box"),
+      SAY_WORDS.lookSame("Bold", "Rare plant box"),
     ];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);

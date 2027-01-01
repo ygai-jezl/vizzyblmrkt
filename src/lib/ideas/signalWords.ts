@@ -31,9 +31,9 @@ export function ownWordsLine(answered: number): string {
 /** Where those words are. */
 export const OWN_WORDS_WHERE = "What each person wrote is on their page in People.";
 
-/** "25 of 52 would pay your £12 or more." */
+/** "25 of 52 picked your £12 or more." What they picked, and no more: a price between two others was never asked about. */
 export function wouldPayLine(pay: { price: string; wouldPay: number; gavePrice: number }): string {
-  return `${num(pay.wouldPay)} of ${num(pay.gavePrice)} would pay your ${pay.price} or more.`;
+  return `${num(pay.wouldPay)} of ${num(pay.gavePrice)} picked your ${pay.price} or more.`;
 }
 
 /** The editor for what each step counts. */
@@ -84,13 +84,18 @@ export const PROGRESS_WORDS = {
   invited: "Invited",
   notCounted: "Not counted",
   counting: "Counting…",
-  /** More have joined than we look through, so nobody can be told apart. */
-  listUnknown: "More than 10,000 people have joined, so we can't tell who is from your waitlist.",
   notPicked: "Nobody has picked what this counts yet.",
   /** After it, on the idea's own Overview. */
   pickAbove: "An admin can, with Change the lines above.",
   unread: "We couldn't count this just now. Reload the page to try again.",
   shopGone: "The shop or app this counted isn't connected any more.",
+  tooManyInvited: "More than 10,000 people you invited have signed up. That's more than we can look through, so there's no count.",
+} as const;
+
+/** Why a step counts everyone, and can't say who is from the list. */
+export const LIST_UNKNOWN = {
+  too_many: "More than 10,000 people have joined, so we can't tell who is from your waitlist.",
+  no_email: "Some people gave no email address, so we can't tell who is from your waitlist.",
 } as const;
 
 /** "Biscuits ordered twice or more, from Thimble shop". */
@@ -103,7 +108,7 @@ export const WHY_LINES = {
   gone: (a: { source: string }) => `${a.source} isn't connected any more, so this can't be counted.`,
   test_copy: (a: { source: string }) => `${a.source} is marked as a test copy, so the people in it aren't counted.`,
   never_sent: (a: { name: string; source: string }) => `${a.source} hasn't sent “${a.name}” yet.`,
-  too_many: (a: { source: string }) => `More than 10,000 people have used ${a.source} since you made this idea. That's more than we can look through, so there's no count.`,
+  too_many: (a: { source: string }) => `${a.source} has told us about more than 10,000 people since you made this idea. That's more than we can look through, so there's no count.`,
 } as const;
 
 /** "30% of waitlisted". */
@@ -112,11 +117,11 @@ export function shareLine(percent: number, of: string): string {
 }
 
 /** How a yes is going: "25 so far: 19 from your waitlist and 6 who found you another way." */
-export function yesSoFar(y: { wanted: number; people: number; fromList: number | null; listOnly: boolean }): string {
+export function yesSoFar(y: { wanted: number; people: number; fromList: number | null; listWhy: keyof typeof LIST_UNKNOWN | null; listOnly: boolean }): string {
   if (!y.people) return "Nobody yet.";
   const got = `${num(y.people)} so far`;
   const reached = y.people >= y.wanted ? " You have your yes." : "";
-  if (y.fromList === null) return `${got}.${reached} ${PROGRESS_WORDS.listUnknown}`;
+  if (y.fromList === null) return `${got}.${reached}${y.listWhy ? ` ${LIST_UNKNOWN[y.listWhy]}` : ""}`;
   const others = y.people - y.fromList;
   if (y.listOnly) return `${got}, all people you invited.${reached}`;
   if (!others) return `${got}, all from your waitlist.${reached}`;
@@ -128,6 +133,14 @@ export function yesSoFar(y: { wanted: number; people: number; fromList: number |
 export function countedFromLine(day: string): string {
   return `Counted from ${day}, when you made this idea.`;
 }
+
+/** What a count may be missing: a shop connected after the idea was made, */
+export function connectedLaterLine(source: string, day: string): string {
+  return `${source} was connected on ${day}. Anything before that counts only if it has told us since.`;
+}
+
+/** or a time when the brand was stopped, and nothing it sent was kept. */
+export const STOPPED_LINE = "Your brand was stopped in YouGrow for part of this time. What your shop or app sent then isn't counted.";
 
 /** The tiles the steps take the place of, as one line: "12 referrals. Last signup 3h ago." */
 export function referralsLine(referrals: number, last: string | null): string {

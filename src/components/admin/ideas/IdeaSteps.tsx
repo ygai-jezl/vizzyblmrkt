@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import type { IdeaProgress } from "@/lib/ideas/steps";
 import { ideaProgress } from "@/lib/ideas/steps";
 import { alsoCountsLine, countedFromLine, PROGRESS_WORDS as W, yesSoFar } from "@/lib/ideas/signalWords";
-import { countsLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
+import { countsLine, listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
 import { ideaDay } from "@/lib/ideas/words";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -58,7 +58,7 @@ export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; 
             n={shownPeople(s)}
             top={top}
             share={stepShare(s, p)}
-            note={s.why ? [whyLine(s), s.why === "not_picked" ? W.pickAbove : null].filter(Boolean).join(" ") : [countsLine(s), s.fromList === null ? W.listUnknown : null].filter(Boolean).join(". ")}
+            note={s.why ? [whyLine(s), s.why === "not_picked" ? W.pickAbove : null].filter(Boolean).join(" ") : [countsLine(s), listLine(s)].filter(Boolean).join(". ")}
           />
         ))}
       </ol>
@@ -68,12 +68,17 @@ export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; 
             {OFFER_LINES.yes} {yesLine({ count: p.yes.wanted, words: p.yes.words })}
           </p>
           <p className="text-neutral-600 dark:text-neutral-300">
-            {p.yes.step.label}: {p.yes.step.people === null ? W.notCounted.toLowerCase() : yesSoFar({ wanted: p.yes.wanted, people: p.yes.step.people, fromList: p.yes.step.fromList, listOnly: p.yes.step.listOnly })}
+            {p.yes.step.label}: {p.yes.step.people === null ? W.notCounted.toLowerCase() : yesSoFar({ ...p.yes.step, people: p.yes.step.people, wanted: p.yes.wanted })}
           </p>
         </div>
       ) : null}
       {also.map((line) => (
         <p key={line} className="mt-3 text-xs text-amber-700 dark:text-amber-400">
+          {line}
+        </p>
+      ))}
+      {p.notes.map((line) => (
+        <p key={line} className="mt-3 text-xs text-neutral-500">
           {line}
         </p>
       ))}

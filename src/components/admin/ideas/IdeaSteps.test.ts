@@ -5,6 +5,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "@/lib/ideas/signalWords";
 import { ideaProgress, loadIdeaProgress } from "@/lib/ideas/steps";
 import { AFTER, BISCUITS, buys, joins, MADE, seedIdea, seedShop, THIMBLE } from "@/lib/ideas/testing/thimble";
+import { ideaDay } from "@/lib/ideas/words";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { IdeaSteps, IdeaStepsCard } from "./IdeaSteps";
 
@@ -35,6 +36,19 @@ describe("how far people have got, on the page", () => {
     expect(text).toContain("when you made this idea. 12 referrals.");
     expect(text).not.toContain("Invited");
   });
+  it("counts everyone where people join by phone, as nobody can be told apart", async () => {
+    for (const n of ["ash", "bea", "cal"]) joins(db, n, { email: null });
+    for (const n of ["ash", "bea", "cal"]) buys(db, n, 1);
+    const text = await card();
+    expect(text).toContain("Ordered 3 Biscuits ordered, from Thimble shop. Some people gave no email address, so we can't tell who is from your waitlist.");
+    expect(text).not.toContain("found you another way");
+    expect(text).not.toContain("0% of waitlisted Biscuits ordered, from");
+  });
+  it("says what the count may be missing", async () => {
+    buys(db, "ash", 1);
+    seedShop(db, { createdAt: AFTER });
+    expect(await card()).toContain(words.connectedLaterLine("Thimble shop", ideaDay(AFTER)));
+  });
   it("says a step isn't counted, and never shows a nought for it", async () => {
     joins(db, "ash");
     const text = await card();
@@ -53,8 +67,8 @@ describe("how far people have got, on the page", () => {
 });
 
 it("says how a yes is going, whoever they are", () => {
-  const so = (people: number, fromList: number | null, listOnly = false) => words.yesSoFar({ wanted: 30, people, fromList, listOnly });
-  expect([so(25, 19), so(19, 19), so(6, 0), so(31, 20), so(0, 0), so(12, 12, true), so(40, null)]).toEqual([
+  const so = (people: number, fromList: number | null, listOnly = false, listWhy: "too_many" | "no_email" | null = null) => words.yesSoFar({ wanted: 30, people, fromList, listOnly, listWhy });
+  expect([so(25, 19), so(19, 19), so(6, 0), so(31, 20), so(0, 0), so(12, 12, true), so(40, null, false, "too_many"), so(3, null, false, "no_email")]).toEqual([
     "25 so far: 19 from your waitlist and 6 who found you another way.",
     "19 so far, all from your waitlist.",
     "6 so far, all of them people who found you another way.",
@@ -62,6 +76,7 @@ it("says how a yes is going, whoever they are", () => {
     "Nobody yet.",
     "12 so far, all people you invited.",
     "40 so far. You have your yes. More than 10,000 people have joined, so we can't tell who is from your waitlist.",
+    "3 so far. Some people gave no email address, so we can't tell who is from your waitlist.",
   ]);
 });
 
@@ -72,6 +87,9 @@ it("keeps to the house writing rules, every line", () => {
     ...Object.values(words.PROGRESS_WORDS),
     ...Object.values(words.STEP_WORDS).map((w) => (typeof w === "function" ? w("biscuits.ordered") : w)),
     ...Object.values(words.WHY_LINES).map((w) => w(a)),
+    ...Object.values(words.LIST_UNKNOWN),
+    words.connectedLaterLine(a.source, "20 March"),
+    words.STOPPED_LINE,
     words.alsoCountsLine(["Treats", "Chews"], a.name),
     words.alsoCountsLine(["Treats"], a.name),
     words.noEventsLine(a.source),

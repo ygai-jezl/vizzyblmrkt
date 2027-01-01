@@ -4,7 +4,7 @@ import { forTenant, readResultWeeks } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
 import type { ResultWeekDoc } from "@/lib/types/resultWeek";
-import { actionSince } from "./count";
+import { actionSince } from "./app";
 import { readyOn, readyWeek, weekOf, WEEKS_SHOWN, weeksTo, zoneOf } from "./week";
 
 /**

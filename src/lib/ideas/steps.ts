@@ -1,15 +1,17 @@
 import { liveProductConnections } from "@/lib/insights/overview";
 import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
-import { actionSince } from "@/lib/results/count";
-import { countableEvents } from "@/lib/results/options";
+import { actionSince, countableEvents } from "@/lib/results/app";
 import { forTenant } from "@/lib/tenant";
+import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign, StepCounts } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { offerOf } from "./offer";
+import { connectedLaterLine, STOPPED_LINE } from "./signalWords";
 import { countedElsewhere } from "./stepChoices";
 import { actionKey, countsOf, yesStepOf } from "./stepCounts";
+import { ideaDay } from "./words";
 
 /**
  * How far people have got with an idea (IDEA_SIGNALS_ENABLED, Work task 87): its waitlist, then each
@@ -18,12 +20,13 @@ import { actionKey, countsOf, yesStepOf } from "./stepCounts";
  * A step counts people, and one person is one email address, however many accounts they have. Somebody
  * counts when the shop or app says they did the thing as often as the step asks, the latest time since
  * the idea was made. Staff the product leaves out and anyone deleted are left out. The people on the
- * waitlist are told apart by their address, and everyone else came another way.
+ * waitlist are told apart by their address, and everyone else came another way. Where an address is
+ * missing, on the list or in the shop, nobody is said to have come either way.
  *
  * A step that can't be counted says why, and is never a nought.
  */
 
-/** Customers of one shop or app looked through for one idea. Past that we say we can't count them. */
+/** Customers of one shop or app, or people who signed up from an invite, looked through for one idea. Past that we say we can't count them. */
 export const CUSTOMERS_MAX = 10_000;
 /** Sign-ups read to tell who is on the list. */
 const JOINED_MAX = 10_000;
@@ -41,6 +44,9 @@ export type StepWhy =
   /** Our own records couldn't be read just now. */
   | "unread";
 
+/** Why nobody can say who is from the list: more have joined than we look through, or somebody gave no address. */
+export type ListWhy = "too_many" | "no_email";
+
 export interface IdeaStepCount {
   id: string;
   label: string;
@@ -50,8 +56,9 @@ export interface IdeaStepCount {
   isYes: boolean;
   /** Everyone who did it. Null when it can't be counted, with `why`. */
   people: number | null;
-  /** How many of them are on the idea's list. Null when that can't be told: more have joined than we look through. */
+  /** How many of them are on the idea's list. Null when that can't be told, with `listWhy` beside a step that is counted. */
   fromList: number | null;
+  listWhy: ListWhy | null;
   /** Only people from the list can be in it: those it invited into the app. */
   listOnly: boolean;
   why: StepWhy | null;
@@ -66,6 +73,8 @@ export interface IdeaProgress {
   yes: { wanted: number; words: string; step: IdeaStepCount } | null;
   /** The day counting starts: when the idea was made. */
   since: string;
+  /** What may be missing from the numbers, in sentences: a shop connected after that day, or a time the brand was stopped. */
+  notes: string[];
 }
 
 export interface ProgressDeps {
@@ -81,14 +90,33 @@ interface Customer {
   done: Record<string, { count: number; lastAt: string }>;
 }
 
-/** Everyone the shop or app has told us about since a moment, or null when there are too many to look through. */
-async function customersSince(ctx: TenantContext, connectionId: string, since: string, db?: FirestoreLike): Promise<Customer[] | null> {
-  const rows = await forTenant(ctx, db).productUsers.findFields(["emailNormalized", "status", "excluded", "milestones"], {
+/** Reads for many people, a part at a time. */
+async function inParts<T, R>(items: readonly T[], size: number, read: (part: T[]) => Promise<R[]>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await read(items.slice(i, i + size))));
+  return out;
+}
+
+/**
+ * Everyone the shop or app has told us about since a moment, or null when there are too many to look
+ * through. Somebody who did one of these actions has all their accounts read, as one that has been quiet
+ * since before then is still theirs: what they did there counts too, and so does being left out there.
+ */
+async function customersSince(ctx: TenantContext, connectionId: string, events: readonly string[], since: string, db?: FirestoreLike): Promise<Customer[] | null> {
+  const { productUsers } = forTenant(ctx, db);
+  const fields = ["emailNormalized", "status", "excluded", "milestones"] as const;
+  const seen = await productUsers.findFields(fields, {
     where: [["connectionId", "==", connectionId], ["lastSeenAt", ">=", since]],
     orderBy: [["lastSeenAt", "desc"]],
     limit: CUSTOMERS_MAX + 1,
   });
-  if (rows.length > CUSTOMERS_MAX) return null;
+  if (seen.length > CUSTOMERS_MAX) return null;
+  const did = [...new Set(seen.flatMap((r) => (r.emailNormalized && events.some((e) => Object.hasOwn(r.milestones ?? {}, e)) ? [r.emailNormalized] : [])))];
+  const theirs = await inParts(did, 300, async (some) => {
+    const parts = Array.from({ length: Math.ceil(some.length / 30) }, (_, i) => some.slice(i * 30, i * 30 + 30));
+    return (await Promise.all(parts.map((part) => productUsers.findFields(fields, { where: [["connectionId", "==", connectionId], ["emailNormalized", "in", part]] })))).flat();
+  });
+  const rows = [...new Map([...seen, ...theirs].map((r) => [r.id, r])).values()];
   const email = (r: (typeof rows)[number]) => (r.emailNormalized ? normalizeEmail(r.emailNormalized) : null);
   // Somebody left out on one of their accounts is left out on all of them.
   const out = new Set(rows.filter((r) => r.excluded).map((r) => email(r) ?? r.id));
@@ -108,6 +136,21 @@ export function peopleWho(customers: readonly Customer[], event: string, times: 
     people.set(c.who, { email: p.email, count: p.count + done.count, lastAt: done.lastAt > p.lastAt ? done.lastAt : p.lastAt });
   }
   return [...people].flatMap(([who, p]) => (p.count >= times && p.lastAt >= since ? [{ who, email: p.email }] : []));
+}
+
+/**
+ * The invited people who got as far as signing up, and whether each became active, or null when there are
+ * too many to look through. Without staff the app leaves out, and anyone deleted, whose invite no longer
+ * says who they were.
+ */
+async function invitedSignedUp(ctx: TenantContext, campaignId: string, db?: FirestoreLike): Promise<Array<{ activated: boolean }> | null> {
+  const { invites, productUsers } = forTenant(ctx, db);
+  const rows = await invites.findFields(["productUserId", "activated"], { where: [["campaignId", "==", campaignId], ["signedUp", "==", true]], limit: CUSTOMERS_MAX + 1 });
+  if (rows.length > CUSTOMERS_MAX) return null;
+  return inParts(rows.filter((r) => r.productUserId), 50, async (part) => {
+    const users = await Promise.all(part.map((r) => productUsers.getById(r.productUserId!)));
+    return part.filter((_, i) => users[i] && users[i]!.status !== "deleted" && !users[i]!.excluded);
+  });
 }
 
 /** A page read again within the minute shows the same count: a busy shop has thousands of customers to look through. */
@@ -142,14 +185,16 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
   const since = Number.isNaN(made.getTime()) ? "" : made.toISOString();
   const yes = yesStepOf(offer);
   const picked = steps.map((s) => countsOf(s, offer.run));
-  const events = picked.filter((c) => c?.kind === "event");
+  const events = picked.flatMap((c) => (c?.kind === "event" ? [c] : []));
 
   const unread = (what: string) => (err: unknown) => {
     console.warn(`[ideas] an idea's ${what} couldn't be read:`, err instanceof Error ? err.message : err);
     return "unread" as const;
   };
-  const [funnel, products, list, elsewhere] = await Promise.all([
+  const [funnel, invited, brand, products, list, elsewhere] = await Promise.all([
     loadFunnel(ctx, { campaignId: campaign.id }, db),
+    picked.some((c) => c?.kind === "app") ? invitedSignedUp(ctx, campaign.id, db).catch(unread("invites")) : null,
+    events.length ? getTenantById(ctx.tenantId, db).catch(unread("brand")) : null,
     events.length ? repos.productConnections.find({ limit: 100 }).catch(unread("shops and apps")) : [],
     events.length ? emailsOnList(ctx, campaign.id, deps).catch(unread("list")) : null,
     events.length ? countedElsewhere(ctx, campaign.id, db).catch(() => new Map<string, string[]>()) : new Map<string, string[]>(),
@@ -160,16 +205,23 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
   const customersOf = (connectionId: string) => {
     const known = read.get(connectionId);
     if (known) return known;
-    const fresh = customersSince(ctx, connectionId, since, db).catch(unread("customers"));
+    const actions = events.flatMap((c) => (c.connectionId === connectionId ? [c.event] : []));
+    const fresh = customersSince(ctx, connectionId, actions, since, db).catch(unread("customers"));
     read.set(connectionId, fresh);
     return fresh;
   };
 
-  async function count(counts: StepCounts | null): Promise<Pick<IdeaStepCount, "action" | "people" | "fromList" | "listOnly" | "why">> {
-    const none = (why: StepWhy, action: IdeaStepCount["action"] = null) => ({ action, people: null, fromList: null, listOnly: false, why });
+  const notes = new Set<string>();
+  async function count(counts: StepCounts | null): Promise<Pick<IdeaStepCount, "action" | "people" | "fromList" | "listWhy" | "listOnly" | "why">> {
+    const none = (why: StepWhy, action: IdeaStepCount["action"] = null) => ({ action, people: null, fromList: null, listWhy: null, listOnly: false, why });
     if (!counts) return none("not_picked");
-    if (counts.kind === "app") return { action: null, people: funnel[counts.stage], fromList: funnel[counts.stage], listOnly: true, why: null };
-    if (products === "unread" || list === "unread") return none("unread");
+    if (counts.kind === "app") {
+      if (invited === "unread") return none("unread");
+      if (!invited) return none("too_many");
+      const people = counts.stage === "signedUp" ? invited.length : invited.filter((i) => i.activated).length;
+      return { action: null, people, fromList: people, listWhy: null, listOnly: true, why: null };
+    }
+    if (products === "unread" || list === "unread" || brand === "unread") return none("unread");
     const product = products.find((p) => p.id === counts.connectionId);
     if (!product) return none("gone");
     const action = { name: countableEvents(product).get(counts.event) ?? counts.event, source: product.name };
@@ -180,9 +232,15 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     if (!customers) return none("too_many", action);
     const did = peopleWho(customers, counts.event, counts.times, since);
     // None is a real nought only once the shop has sent this for somebody, whoever they are and whenever it was.
-    const sent = did.length > 0 || customers.some((c) => Object.hasOwn(c.done, counts.event)) || (await actionSince(ctx, product, counts.event, db).catch(() => "unknown"));
+    const sent = did.length > 0 || customers.some((c) => Object.hasOwn(c.done, counts.event)) || (await actionSince(ctx, product, counts.event, db).catch(unread("events")));
+    if (sent === "unread") return none("unread", action);
     if (!sent) return none("never_sent", action);
-    return { action, people: did.length, fromList: list ? did.filter((p) => p.email && list.has(p.email)).length : null, listOnly: false, why: null };
+    if (product.createdAt.slice(0, 10) > since.slice(0, 10)) notes.add(connectedLaterLine(product.name, ideaDay(product.createdAt)));
+    if (brand?.stops?.some((s) => s.to > since)) notes.add(STOPPED_LINE);
+    // Of nobody, nobody is from the list. Of anyone else it takes an address on both sides.
+    const listWhy = !did.length ? null : typeof list === "string" ? list : did.some((p) => !p.email) ? "no_email" : null;
+    const fromList = listWhy ? null : did.filter((p) => list instanceof Set && list.has(p.email!)).length;
+    return { action, people: did.length, fromList, listWhy, listOnly: false, why: null };
   }
 
   const counted = await Promise.all(
@@ -196,13 +254,15 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     })),
   );
   const yesStep = counted.find((s) => s.isYes);
-  return { funnel, steps: counted, yes: offer.yes && yesStep ? { wanted: offer.yes.count, words: offer.yes.words, step: yesStep } : null, since };
+  return { funnel, steps: counted, yes: offer.yes && yesStep ? { wanted: offer.yes.count, words: offer.yes.words, step: yesStep } : null, since, notes: [...notes] };
 }
 
-/** The addresses on an idea's list, or null when more have joined than we look through. */
-async function emailsOnList(ctx: TenantContext, campaignId: string, deps: ProgressDeps): Promise<Set<string> | null> {
+/** The addresses on an idea's list, or why they can't tell who is on it. */
+async function emailsOnList(ctx: TenantContext, campaignId: string, deps: ProgressDeps): Promise<Set<string> | ListWhy> {
   const joined = deps.joined ?? (await readJoined(ctx, campaignId, deps.db));
-  return joined.truncated ? null : new Set(joined.signups.flatMap((s) => (s.email ? [normalizeEmail(s.email)] : [])));
+  if (joined.truncated) return "too_many";
+  // Somebody who joined by phone may well be among the customers, and nothing would say so.
+  return joined.signups.some((s) => !s.email) ? "no_email" : new Set(joined.signups.map((s) => normalizeEmail(s.email!)));
 }
 
 async function readJoined(ctx: TenantContext, campaignId: string, db?: FirestoreLike) {

@@ -65,7 +65,7 @@ describe("one idea's numbers, for an agent", () => {
       answers: {
         answeredPeople: 2,
         questions: [
-          { question: "What would you pay for a box?", answeredPeople: 2, choices: [{ choice: "£10", pickedPeople: 1 }, { choice: "£12", pickedPeople: 1 }, { choice: "£15", pickedPeople: 0 }], wouldPay: "1 of 2 would pay your £12 or more." },
+          { question: "What would you pay for a box?", answeredPeople: 2, choices: [{ choice: "£10", pickedPeople: 1 }, { choice: "£12", pickedPeople: 1 }, { choice: "£15", pickedPeople: 0 }], wouldPay: "1 of 2 picked your £12 or more." },
           { question: "Why can't your dog eat meat?", answeredPeople: 1, inTheirOwnWords: SIGNALS_WORDS.ownWords },
         ],
       },

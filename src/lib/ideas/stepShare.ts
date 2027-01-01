@@ -1,4 +1,4 @@
-import { countedLine, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
+import { countedLine, LIST_UNKNOWN, PROGRESS_WORDS as W, shareLine, STEP_WORDS, WHY_LINES } from "./signalWords";
 import type { IdeaProgress, IdeaStepCount } from "./steps";
 import { actionKey } from "./stepCounts";
 
@@ -12,8 +12,12 @@ export function whyLine({ why, action }: Pick<IdeaStepCount, "why" | "action">):
   if (!why) return null;
   if (why === "not_picked") return W.notPicked;
   if (why === "unread") return W.unread;
-  return action ? WHY_LINES[why](action) : W.shopGone;
+  if (action) return WHY_LINES[why](action);
+  return why === "too_many" ? W.tooManyInvited : W.shopGone;
 }
+
+/** Why a step that is counted can't say who is from the list. Null when it can. */
+export const listLine = ({ listWhy }: Pick<IdeaStepCount, "listWhy">): string | null => (listWhy ? LIST_UNKNOWN[listWhy] : null);
 
 /** "30% of waitlisted", or null with nobody to divide by. Never past 100%: somebody invited may have left the list since. */
 export function shareOf(n: number, all: number, of: string): string | null {

@@ -7,9 +7,9 @@ import { addUpAnswers } from "./answers";
 import { countsOfIdea } from "./counts";
 import { isIdeaSignalsEnabled } from "./flags";
 import { offerOf } from "./offer";
-import { alsoCountsLine, ANSWERS_WORDS, countedFromLine, countLine, PROGRESS_WORDS, SIGNALS_WORDS as W, wouldPayLine, yesSoFar } from "./signalWords";
+import { alsoCountsLine, ANSWERS_WORDS, countedFromLine, countLine, SIGNALS_WORDS as W, wouldPayLine, yesSoFar } from "./signalWords";
 import { ideaProgress } from "./steps";
-import { countsLine, stepShare, whyLine } from "./stepShare";
+import { countsLine, listLine, stepShare, whyLine } from "./stepShare";
 import { ideaDay } from "./words";
 
 /**
@@ -46,13 +46,14 @@ async function read(ctx: TenantContext, campaign: Campaign, db?: FirestoreLike):
       stepFromWaitlist: s.fromList,
       counts: countsLine(s),
       ofThoseBefore: stepShare(s, progress),
-      ...(s.why ? { notCounted: whyLine(s) } : s.fromList === null ? { note: PROGRESS_WORDS.listUnknown } : {}),
+      ...(s.why ? { notCounted: whyLine(s) } : s.listWhy ? { note: listLine(s) } : {}),
       ...(s.action && s.alsoIn.length ? { alsoCounted: alsoCountsLine(s.alsoIn, s.action.name) } : {}),
     })) ?? [],
     ...(progress?.yes
       ? { aYes: { yesWanted: progress.yes.wanted, step: progress.yes.step.label, soFar: progress.yes.step.people === null ? whyLine(progress.yes.step) : yesSoFar({ ...progress.yes, ...progress.yes.step, people: progress.yes.step.people }) } }
       : {}),
     ...(progress?.since ? { countedFrom: countedFromLine(ideaDay(progress.since)) } : {}),
+    ...(progress?.notes.length ? { mayBeMissing: progress.notes } : {}),
     answers: answers
       ? {
           answeredPeople: answers.answered,

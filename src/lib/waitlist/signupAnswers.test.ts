@@ -26,6 +26,18 @@ describe("the answers a sign-up may send", () => {
     expect(ask([{ question_value: "Your age?", answer_value: "40" }]).errors).toEqual(["unknown question: Your age?", "missing answer for: Which treats?"]);
     expect(ask([{ question_value: "What would you pay?", answer_value: "£9" }]).errors).toContain("invalid option for: What would you pay?");
   });
+  it("lets people join where two questions say the same words", () => {
+    const name = (over: object) => ({ question_value: "Pet's name?", optional: false, answer_value: null, ...over }) as Question;
+    const send = (questions: Question[], answers: object[]) => validateSignupAgainstCampaign({ ...campaign, questions } as Campaign, SignupInputSchema.parse({ email: "ana@example.com", answers })).errors;
+    const said = (answer_value: string, over: object = {}) => ({ question_value: "Pet's name?", answer_value, ...over });
+    // From before ids, and from a page that sends none.
+    expect(send([name({}), name({})], [said("Rex"), said("Mo")])).toEqual([]);
+    expect(send([name({ id: "q_cccccccc" }), name({ id: "q_dddddddd" })], [said("Rex"), said("Mo")])).toEqual([]);
+    expect(send([name({ answer_value: ["Rex"] }), name({})], [said("Rex"), said("Mo")])).toEqual([]);
+    expect(send([name({ answer_value: ["Rex"] }), name({ answer_value: ["Mo"] })], [said("Jip")])).toEqual(["invalid option for: Pet's name?"]);
+    // With its id, an answer is to that one alone.
+    expect(send([name({ id: "q_cccccccc" }), name({ id: "q_dddddddd" })], [said("Rex", { question_id: "q_cccccccc" })])).toEqual(["missing answer for: Pet's name?"]);
+  });
   it("has room for ten questions that take every one of twenty choices, on a page with a key too", () => {
     const answers = Array.from({ length: 200 }, (_, i) => ({ question_value: "Q", answer_value: String(i) }));
     for (const schema of [SignupInputSchema, PageSignupInputSchema]) {

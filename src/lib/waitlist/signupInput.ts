@@ -126,12 +126,14 @@ export function validateSignupAgainstCampaign(
       errors.push(`unknown question: ${a.question_value}`);
       continue;
     }
-    answered.add(q);
+    // Two questions can say the same words. An answer with no id names both, so it is to whichever takes it.
+    const same = q.id && a.question_id === q.id ? [q] : campaign.questions.filter((x) => x.question_value === q.question_value);
+    for (const x of same) answered.add(x);
     // Dropdown question (answer_value is an option list) — answer must be in it.
-    if (q.answer_value && !q.answer_value.includes(a.answer_value)) {
+    if (same.every((x) => x.answer_value && !x.answer_value.includes(a.answer_value))) {
       errors.push(`invalid option for: ${a.question_value}`);
     }
-    if (!a.answer_value && !q.optional) {
+    if (!a.answer_value && same.every((x) => !x.optional)) {
       errors.push(`answer required for: ${a.question_value}`);
     }
   }

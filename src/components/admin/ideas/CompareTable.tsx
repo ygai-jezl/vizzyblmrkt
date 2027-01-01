@@ -5,7 +5,7 @@ import { FUNNEL_STAGES } from "@/lib/invites/funnel";
 import type { ComparedIdea, OwnTerms } from "@/lib/ideas/compare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
 import { COMPARE_WORDS as C, ofWanted, PROGRESS_WORDS as P } from "@/lib/ideas/signalWords";
-import { shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
+import { listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { IDEA_STATUS_LABEL, IDEA_STATUS_TONE, ideaDay } from "@/lib/ideas/words";
 import { ideaWord } from "@/lib/nav/terms";
 import { Chip } from "../people/Chip";
@@ -167,7 +167,7 @@ function OwnSteps({ column: { own, funnel } }: { column: ComparedIdea }) {
   const rows: Array<{ key: string; label: string; n: number | null; line: string | null }> = [
     ...(invites ? [{ key: "invited", label: P.invited, n: funnel.invited, line: shareOf(funnel.invited, funnel.waitlisted, P.waitlisted) }] : []),
     ...(progress
-      ? progress.steps.map((s) => ({ key: s.id, label: s.label, n: shownPeople(s), line: whyLine(s) ?? (s.fromList === null ? P.listUnknown : stepShare(s, progress)) }))
+      ? progress.steps.map((s) => ({ key: s.id, label: s.label, n: shownPeople(s), line: whyLine(s) ?? listLine(s) ?? stepShare(s, progress) }))
       : [
           { key: "signedUp", label: "Signed up", n: funnel.signedUp, line: shareOf(funnel.signedUp, funnel.invited, P.invited) },
           { key: "activated", label: "Activated", n: funnel.activated, line: shareOf(funnel.activated, funnel.signedUp, "Signed up") },

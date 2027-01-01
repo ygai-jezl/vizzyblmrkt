@@ -78,7 +78,7 @@ it("adds up the answers to its questions once the switch is on, and never shows 
   vi.stubEnv("IDEA_SIGNALS_ENABLED", "true");
   const html = await overview();
   expect(html).toContain("2 of the 3 people who joined answered");
-  expect(html).toContain("1 of 2 would pay your £25 or more.");
+  expect(html).toContain("1 of 2 picked your £25 or more.");
   expect(html).toContain("1 person answered in their own words.");
   expect(html).not.toContain("Anchovies");
 });

@@ -3,8 +3,13 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Campaign } from "@/lib/types/campaign";
 import { loadIdeaProgress, type IdeaProgress } from "./steps";
+import { connectedLaterLine, STOPPED_LINE } from "./signalWords";
 import { stepShare } from "./stepShare";
 import { AFTER, BEFORE, BISCUITS, buys, joins, MADE, ORDERED, seedIdea, seedShop, SHOP, THIMBLE } from "./testing/thimble";
+import { ideaDay } from "./words";
+
+/** The bakery's own record, as far as counting reads it. */
+const TENANT = { tenantName: "Thimble Dog Bakery", rootDomain: "thimble.test", region: "us", status: "active", allowedOrigins: [], ownerId: "usr_wren", createdAt: BEFORE, updatedAt: BEFORE };
 
 // The steps of a made-up dog bakery's idea, counted by hand beside what the code says.
 let db: FakeFirestore;
@@ -49,10 +54,50 @@ describe("how far people have got", () => {
     joins(db, "ash", { email: "Ash@Example.com " });
     buys(db, "ash", 1);
     buys(db, "ash-phone", 1, { emailNormalized: "ash@example.com" });
-    // No address at all: each account is its own person, and none is on the list.
+    expect(numbers(await load())).toEqual([["Ordered", 1, 1, null], ["Ordered again", 1, 1, null]]);
+    // No address at all: each account is its own person, and either may be somebody on the list.
     buys(db, "counter-1", 1, { emailNormalized: null });
     buys(db, "counter-2", 1, { emailNormalized: null });
-    expect(numbers(await load())).toEqual([["Ordered", 3, 1, null], ["Ordered again", 1, 1, null]]);
+    const p = await load();
+    expect(numbers(p)).toEqual([["Ordered", 3, null, null], ["Ordered again", 1, 1, null]]);
+    expect(p.steps.map((s) => s.listWhy)).toEqual(["no_email", null]);
+  });
+
+  it("can't say who is from the list once somebody joined by phone alone", async () => {
+    joins(db, "ash");
+    joins(db, "bea", { email: null });
+    for (const name of ["ash", "bea"]) buys(db, name, 1);
+    const p = await load();
+    expect(numbers(p)).toEqual([["Ordered", 2, null, null], ["Ordered again", 0, 0, null]]);
+    expect(p.steps[0]!.listWhy).toBe("no_email");
+    expect(stepShare(p.steps[0]!, p)).toBeNull();
+  });
+
+  it("counts what somebody did on an account that has been quiet since before the idea", async () => {
+    const quiet = (count: number) => ({ lastSeenAt: BEFORE, milestones: { "biscuits.ordered": { firstAt: BEFORE, lastAt: BEFORE, count } } });
+    // Once on each: that's twice, and the last is since.
+    buys(db, "ash", 1);
+    buys(db, "ash-old", 1, { emailNormalized: "ash@example.com", ...quiet(1) });
+    // Quiet on both: not since the idea was made.
+    buys(db, "old", 3, quiet(3));
+    // Staff there are staff here.
+    buys(db, "staff", 5);
+    buys(db, "staff-old", 1, { emailNormalized: "staff@example.com", ...quiet(1), excluded: { reason: "staff", at: BEFORE } });
+    // The same address in another shop is somebody else's business.
+    buys(db, "bea", 1);
+    buys(db, "bea-elsewhere", 1, { emailNormalized: "bea@example.com", connectionId: "pcn_another", ...quiet(4) });
+    expect(numbers(await load())).toEqual([["Ordered", 2, 0, null], ["Ordered again", 1, 0, null]]);
+  });
+
+  it("says what may be missing: a shop connected after the idea, and a time the brand was stopped", async () => {
+    buys(db, "ash", 1);
+    expect((await load()).notes).toEqual([]);
+    seedShop(db, { createdAt: "2027-02-10T09:00:00.000Z" });
+    db.seed("tenants", THIMBLE.tenantId, { ...TENANT, stops: [{ from: BEFORE, to: "2027-01-20T12:00:00.000Z" }] });
+    expect((await load()).notes).toEqual([connectedLaterLine("Thimble shop", ideaDay("2027-02-10T09:00:00.000Z"))]);
+    seedShop(db);
+    db.seed("tenants", THIMBLE.tenantId, { ...TENANT, stops: [{ from: BEFORE, to: AFTER }] });
+    expect((await load()).notes).toEqual([STOPPED_LINE]);
   });
 
   it("counts from the day the idea was made", async () => {
@@ -104,14 +149,27 @@ describe("an app", () => {
 
   it("keeps the numbers it has: the people it invited who signed up and became active", async () => {
     joins(db, "ash");
-    invited("ash", { signedUp: true, activated: true });
-    invited("bea", { signedUp: true });
+    for (const name of ["ash", "bea"]) buys(db, name, 0);
+    invited("ash", { signedUp: true, activated: true, productUserId: "pu_ash" });
+    invited("bea", { signedUp: true, productUserId: "pu_bea" });
     invited("cal", {});
     const p = await load(withOffer(app));
     expect(p.funnel).toMatchObject({ invited: 3, signedUp: 2, activated: 1 });
     expect(numbers(p)).toEqual([["Signed up", 2, 2, null], ["Activated", 1, 1, null]]);
     expect(p.steps.every((s) => s.listOnly)).toBe(true);
     expect(p.steps.map((s) => stepShare(s, p))).toEqual(["67% of invited", "50% of signed up"]);
+  });
+  it("leaves out staff it invited, and anyone deleted since", async () => {
+    buys(db, "ash", 0);
+    buys(db, "staff", 0, { excluded: { reason: "staff", at: AFTER } });
+    buys(db, "gone", 0, { status: "deleted", emailNormalized: null });
+    invited("ash", { signedUp: true, productUserId: "pu_ash" });
+    invited("staff", { signedUp: true, activated: true, productUserId: "pu_staff" });
+    invited("gone", { signedUp: true, activated: true, productUserId: "pu_gone" });
+    invited("erased", { signedUp: true, activated: true, productUserId: null });
+    const p = await load(withOffer(app));
+    expect(numbers(p)).toEqual([["Signed up", 1, 1, null], ["Activated", 0, 0, null]]);
+    expect(p.yes!.step.people).toBe(1);
   });
   it("says it for those two words and for an app only", async () => {
     expect((await load(withOffer({ ...app, then: [{ id: "st_aaaaaaaa", label: "Planned a week" }] }))).steps[0]).toMatchObject({ people: null, why: "not_picked" });
@@ -142,7 +200,17 @@ describe("a step that can't be counted says why, and is never nought", () => {
     expect(p.steps.map((s) => [s.people, s.why])).toEqual([[null, "too_many"], [null, "too_many"]]);
     expect(p.yes!.step.people).toBeNull();
   });
-  it.each(["product_users", "product_connections"])("while our own %s can't be read, and leaves the other steps alone", async (broken) => {
+  it.each(["product_events", "connection_diagnostics"])("while our own %s can't say whether it was ever sent", async (broken) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await why(idea, failingFirestore(db, { collections: [broken] }))).toEqual(both("unread"));
+  });
+  it("for the people it invited, while the invites can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const c = withOffer({ run: "app", then: [{ id: "st_aaaaaaaa", label: "Signed up" }] });
+    db.seed("invites", "inv_ash", { tenantId: THIMBLE.tenantId, campaignId: "dog-biscuits", invited: true, signedUp: true, activated: false, productUserId: "pu_ash" });
+    expect(await why(c, failingFirestore(db, { collections: ["product_users"] }))).toEqual([[null, null, "unread"]]);
+  });
+  it.each(["product_users", "product_connections", "tenants"])("while our own %s can't be read, and leaves the other steps alone", async (broken) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const c = withOffer({ then: [{ id: "st_aaaaaaaa", label: "Ordered", counts: ORDERED }, { id: "st_bbbbbbbb", label: "Invited and joined", counts: { kind: "app", stage: "signedUp" } }] });
     expect(await why(c, failingFirestore(db, { collections: [broken] }))).toEqual([[null, null, "unread"], [0, 0, null]]);
@@ -150,7 +218,8 @@ describe("a step that can't be counted says why, and is never nought", () => {
   it("counts everyone, and says nobody can be told apart, once more have joined than we look through", async () => {
     buys(db, "ash", 1);
     const p = (await loadIdeaProgress(THIMBLE, idea, { db, joined: { signups: [{ email: "ash@example.com" }], truncated: true } }))!;
-    expect(numbers(p)).toEqual([["Ordered", 1, null, null], ["Ordered again", 0, null, null]]);
+    expect(numbers(p)).toEqual([["Ordered", 1, null, null], ["Ordered again", 0, 0, null]]);
+    expect(p.steps[0]!.listWhy).toBe("too_many");
     expect(stepShare(p.steps[0]!, p)).toBeNull();
   });
 });

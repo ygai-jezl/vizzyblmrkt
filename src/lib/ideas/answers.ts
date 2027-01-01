@@ -26,7 +26,7 @@ export interface AddedUp {
   answered: number;
   /** What they picked, in the order the form offers it. None for a question answered in their own words. */
   choices: AnswerChoice[];
-  /** How many would pay what the idea costs. Only when both are in one currency and it sits among the prices offered. */
+  /** How many picked what the idea costs, or more. Only when both are in one currency and it sits among the prices offered. */
   pay: { price: string; wouldPay: number; gavePrice: number } | null;
 }
 
@@ -96,7 +96,7 @@ function addUp(q: Question, questions: readonly Question[], people: ReadonlyArra
   };
 }
 
-/** Everyone who would pay the idea's own price or more. Past either end of the prices offered nobody was asked, so it says nothing. */
+/** Everyone who picked the idea's own price or more. Past either end of the prices offered nobody was asked, so it says nothing. */
 function payOf(q: Question, gave: readonly number[], price: string | null | undefined): AddedUp["pay"] {
   const costs = q.currency ? priceIn(price, q.currency) : null;
   const amounts = q.amounts ?? [];

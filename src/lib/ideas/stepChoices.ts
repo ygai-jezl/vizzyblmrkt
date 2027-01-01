@@ -1,4 +1,4 @@
-import { appOptions } from "@/lib/results/options";
+import { appOptions } from "@/lib/results/app";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { OfferChange } from "./offer";
@@ -8,7 +8,7 @@ import { actionKey, countsOf, type StepChoices } from "./stepCounts";
 /**
  * What an idea's steps can count (IDEA_SIGNALS_ENABLED, Work task 87): what the brand's own shops and
  * apps say they send, from the same list the brand's one number is picked from
- * (src/lib/results/options.ts), so nobody types the name of an action.
+ * (src/lib/results/app.ts), so nobody types the name of an action.
  */
 
 /** The brand's campaigns looked through for another idea that counts the same thing. */

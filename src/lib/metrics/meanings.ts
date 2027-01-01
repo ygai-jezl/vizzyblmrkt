@@ -1817,7 +1817,7 @@ export const MEANINGS = {
     grain: "one email address, however many accounts it has",
     unit: "count",
     source: "what the brand's own shop or app sends, or for an app's first steps the people YouGrow invited",
-    caveat: "Staff and deleted people are left out. Empty when it can't be counted, with the reason beside it: that is never zero.",
+    caveat: "Staff and deleted people are left out. Empty when it can't be counted, with the reason beside it: that is never zero. What may be missing from it is beside the steps.",
   },
   stepFromWaitlist: {
     name: "From the waitlist",
@@ -1825,7 +1825,7 @@ export const MEANINGS = {
     grain: "one email address",
     unit: "count",
     source: "what the brand's own shop or app sends, matched to the waitlist by email address",
-    caveat: "Somebody who used another address in the shop counts as having found the brand another way.",
+    caveat: "Somebody who used another address in the shop counts as having found the brand another way. Empty when somebody gave no address at all, as nobody can be told apart then.",
   },
   yesWanted: {
     name: "A yes is",

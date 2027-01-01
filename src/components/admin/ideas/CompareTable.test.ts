@@ -131,7 +131,11 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
     seedIdea(db, "older-app", { idea: { status: "testing" } });
     seedIdea(db, "dog-shirts", { idea: { offer: { run: "shop" } } });
     for (const [campaignId, n] of [["walk-planner", 4], ["older-app", 2]] as const)
-      for (let i = 0; i < n; i++) db.seed("invites", `inv_${campaignId}_${i}`, { tenantId: THIMBLE.tenantId, campaignId, invited: true, signedUp: i < n / 2, activated: false });
+      for (let i = 0; i < n; i++) {
+        const signedUp = i < n / 2;
+        if (signedUp) buys(db, `walker-${i}`, 0);
+        db.seed("invites", `inv_${campaignId}_${i}`, { tenantId: THIMBLE.tenantId, campaignId, invited: true, signedUp, activated: false, productUserId: signedUp ? `pu_walker-${i}` : null });
+      }
     joins(db, "kit", {}, "walk-planner");
     const { row } = await table("walk-planner", "dog-biscuits", "older-app", "dog-shirts");
     expect(row("Then")).toEqual([

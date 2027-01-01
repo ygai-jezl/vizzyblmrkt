@@ -21,6 +21,7 @@ export const KEEP_WORDS = {
   binning: "Binning…",
   kept: (n: number) => `Kept ${pictures(n)}. ${n === 1 ? "It's" : "They're"} in Brand › Screenshots, and only people in your brand can open ${n === 1 ? "it" : "them"}.`,
   notKept: "Couldn't keep that picture. Try again.",
+  notBinned: "Couldn't bin that picture. Try again.",
   cantOpen: "This picture can't be opened any more. Take it again.",
   /** A browser is in one brand at a time, whichever tab it was switched in. */
   otherBrand: "You switched to another brand in another tab, so nothing was done here. Switch back there, then try again.",
@@ -65,12 +66,16 @@ export const SHOW_WORDS = {
   /** Why a link gave no picture. */
   cantOpen: (page: string) => `Couldn't open ${page}. Check that it opens without signing in, or take the picture yourself.`,
   refused: (page: string) => `${page} wouldn't open for YouGrow. Some sites turn away anything but a person. Take the picture yourself, or upload one.`,
+  noAnswer: (page: string) => `Nothing came back for ${page}. Try again in a few minutes, or take the picture yourself.`,
+  /** When looking for them doesn't get through. */
+  cantLook: "Couldn't check for your pictures.",
+  lookAgain: "Look again",
   badLink: "That isn't a link YouGrow can open. Paste the address of a page that anyone can open, such as https://yoursite.com/prices.",
   tooMany: "You have 10 pages waiting. Keep or bin some of their pictures, then add another.",
   tooFast: "That's a lot of pages at once. Wait a minute, then try again.",
   notStarted: "Couldn't start that. Try again in a minute.",
   /** Asked before somebody closes it on pictures that are only in this tab. */
-  leave: (n: number) => `${pictures(n)} ${n === 1 ? "isn't" : "aren't"} kept yet, and will be gone if you close this. Close it anyway?`,
+  leave: (n: number) => `${pictures(n)} ${n === 1 ? "isn't" : "aren't"} kept yet, and will be gone if you leave. Leave anyway?`,
   skip: "Skip",
   next: "Next",
   done: "Done",

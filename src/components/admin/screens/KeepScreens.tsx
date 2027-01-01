@@ -26,8 +26,9 @@ export function KeepScreens({ pictures, onKept, onGone }: { pictures: readonly T
     let many = 0;
     setWorking(W.binning);
     for (const picture of pictures.filter(({ key }) => said[key]?.bin)) {
-      onGone(picture.key);
-      await picture.forget();
+      const why = await picture.forget();
+      if (why) setProblems((now) => ({ ...now, [picture.key]: why }));
+      else onGone(picture.key);
     }
     for (const [i, picture] of keeping.entries()) {
       setWorking(W.keeping(i + 1, keeping.length));
@@ -39,9 +40,12 @@ export function KeepScreens({ pictures, onKept, onGone }: { pictures: readonly T
       many += 1;
       onKept(out.asset);
       onGone(picture.key);
+      // It's in Brand now, so one that stays behind is only a copy, and goes by itself in a day.
       await picture.forget();
     }
     setKept(many);
+    // Said of the ones just kept, and not of whatever comes next.
+    if (many === keeping.length) setMadeUp(false);
     setWorking(null);
   }
 

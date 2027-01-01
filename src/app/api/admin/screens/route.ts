@@ -39,12 +39,14 @@ export async function POST(req: Request) {
   if ((await listWaitingScreens(tenantId)).length >= MAX_WAITING) return no("too_many_waiting", 409);
   if (await isRateLimited(tenantId, { prefix: "product_screens", burstLimit: 4, hourlyLimit: 30 })) return no("rate_limited", 429);
 
-  const { id, putAt } = await askForScreen(tenantId, page.url);
+  let id: string | undefined;
   try {
-    await triggerScreensJob({ url: page.url, putAt });
+    const asked = await askForScreen(tenantId, page.url);
+    id = asked.id;
+    await triggerScreensJob({ url: page.url, putAt: asked.putAt });
   } catch (err) {
-    console.error("[screens] the knowledge worker couldn't be started:", err instanceof Error ? err.message : err);
-    await forgetWaitingScreen(tenantId, id).catch(() => {});
+    console.error("[screens] a page's pictures couldn't be asked for:", err instanceof Error ? err.message : err);
+    if (id) await forgetWaitingScreen(tenantId, id).catch(() => {});
     return no("not_started", 502);
   }
   return NextResponse.json({ id, url: page.url });

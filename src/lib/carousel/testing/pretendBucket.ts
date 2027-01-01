@@ -29,12 +29,14 @@ export const bucket = {
   names: (folder: string) => [...bucket.files.keys()].filter((key) => key.startsWith(folder)).map((key) => key.slice(folder.length)),
 };
 
+const missing = () => Object.assign(new Error("No such object"), { code: 404 });
 const unavailable = () => Promise.reject(new Error("unavailable"));
 
 export const app = { getApps: () => [{}], initializeApp: () => ({}), applicationDefault: () => ({}) };
 const fileAt = (key: string) => ({
   name: key,
-  metadata: { timeCreated: bucket.made.get(key) ?? new Date().toISOString() },
+  metadata: { timeCreated: bucket.made.get(key) ?? new Date().toISOString(), size: String(bucket.files.get(key)?.length ?? 0) },
+  getMetadata: async () => (bucket.files.has(key) ? [{ size: String(bucket.files.get(key)!.length) }] : Promise.reject(missing())),
   save: async (bytes: Buffer | string) => {
     const meanwhile = bucket.onSave;
     bucket.onSave = null;
@@ -46,7 +48,7 @@ const fileAt = (key: string) => ({
     const meanwhile = bucket.onRead;
     bucket.onRead = null;
     await meanwhile?.();
-    return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(Object.assign(new Error("No such object"), { code: 404 }));
+    return bucket.files.has(key) ? [bucket.files.get(key)] : Promise.reject(missing());
   },
   delete: async () => (bucket.fails === "delete" ? unavailable() : void bucket.files.delete(key)),
   createResumableUpload: async () => {

@@ -18,8 +18,8 @@ export interface Taken {
   densityGuessed?: boolean;
   /** Something to know about it before it's kept. */
   note?: string;
-  /** Lets go of it, once it's kept or binned. */
-  forget: () => void | Promise<void>;
+  /** Lets go of it, once it's kept or binned, or says in words why it couldn't. */
+  forget: () => Promise<string | null>;
 }
 
 export interface Facts {

@@ -121,7 +121,7 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
         </li>
       </Steps>
       <P>
-        The ones you took, captured or uploaded are only in that tab until you keep them, so keep them before you close it.
+        The ones you took, captured or uploaded are only in that tab until you keep them, so keep them before you close it or go to another page.
       </P>
 
       <H2 id="check">Check it worked</H2>
@@ -145,7 +145,8 @@ export default function ShowVizzyYourProductHelp({ ideaWords }: HelpBodyProps = 
           [ADDON_SAYS.failed, "If it happens twice on one page, take a screenshot with your computer and upload it."],
           [W.badLink, "Copy the address from the top of your browser. It has to start with https, and open without signing in."],
           [W.tooMany, "They go by themselves about a day after you asked for them, too."],
-          [K.notKept, "The picture is still there. If it keeps saying this, check that it's a PNG or JPG of 8 MB or less."],
+          [W.cantLook, `Press ${W.lookAgain}. If it says this again, check that you're online and still signed in.`],
+          [K.notKept, "The picture is still there. If it keeps saying this, check that you're still signed in, and that it's a PNG or JPG of 8 MB or less."],
           [K.otherBrand, "Your browser is in one brand at a time, in every tab. Your pictures are still there, for the brand you took them for."],
           [K.cantOpen, "A picture from a link is deleted about a day after you asked for it, or someone in your brand has dealt with it already."],
         ]}

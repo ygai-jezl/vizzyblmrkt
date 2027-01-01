@@ -10,7 +10,7 @@ import type { Taken } from "./taken";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** Somebody at a made up yoga studio, with three pictures of its app to keep or bin. */
-const forget = vi.fn();
+const forget = vi.fn(async (_key: string): Promise<string | null> => null);
 const taken = (key: string, title: string, more: Partial<Taken> = {}): Taken => ({ key, brandId: "ten_A", title, src: `blob:${key}`, file: new Blob([key], { type: "image/png" }), density: 2, forget: () => forget(key), ...more });
 const THREE = [taken("a", "Timetable / This week"), taken("b", "Bookings", { densityGuessed: true }), taken("c", "Takings", { note: "2 covered" })];
 
@@ -19,9 +19,12 @@ let sent: Record<string, string>[];
 let answer: (form: FormData) => Response;
 const kept = vi.fn();
 let root: Root;
+/** Takes one more picture. */
+let take: (picture: Taken) => void;
 
 function Page({ pictures: first }: { pictures: readonly Taken[] }) {
   const [pictures, setPictures] = useState(first);
+  take = (picture) => setPictures((now) => [...now, picture]);
   return createElement(KeepScreens, { pictures, onKept: kept, onGone: (key) => setPictures((now) => now.filter((p) => p.key !== key)) });
 }
 
@@ -97,6 +100,29 @@ describe("keeping or binning what was taken", () => {
     await press();
     expect(sent.map(({ file }) => file)).toEqual(["Home (image/png)"]);
     expect([document.querySelectorAll("img").length, document.querySelector('[role="alert"]')!.textContent]).toEqual([1, W.cantOpen]);
+  });
+
+  it("keeps showing one that couldn't be binned, and says why", async () => {
+    forget.mockImplementationOnce(async () => W.notBinned);
+    await tick(W.one("Bookings"));
+    await press();
+    expect([document.querySelectorAll("img").length, document.querySelector('[role="alert"]')!.textContent, main().textContent]).toEqual([1, W.notBinned, "Bin it"]);
+    await press();
+    expect([document.querySelectorAll("img").length, forget.mock.calls.flat()]).toEqual([0, ["b", "a", "c", "b"]]);
+  });
+
+  it("says made up of the ones it was ticked for, and not of the next ones", async () => {
+    const madeUp = () => [...document.querySelectorAll("label")].find((l) => l.textContent!.startsWith(W.madeUp))!.querySelector("input")!;
+    answer = (form) => ((form.get("file") as File).name === "Bookings" ? new Response(null, { status: 500 }) : Response.json({ asset: { id: "ok" } }));
+    await act(async () => madeUp().click());
+    await press();
+    // One of them is still here to keep.
+    expect(madeUp().checked).toBe(true);
+    answer = () => Response.json({ asset: { id: "ok" } });
+    await press();
+    expect(sent.map((form) => form.madeUp)).toEqual(Array(4).fill("true"));
+    await act(async () => take(taken("f", "Members")));
+    expect(madeUp().checked).toBe(false);
   });
 
   it("can bin them all, and stores nothing", async () => {

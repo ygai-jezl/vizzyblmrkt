@@ -14,6 +14,6 @@ export interface WaitingScreen {
   /** The pictures there are, until they're kept or binned. */
   sizes: ScreenSize[];
   state: "taking" | "taken" | "failed";
-  /** Why there is no picture: the page couldn't be opened, or its site answered no. */
-  problem?: "cant_open" | "refused";
+  /** Why there is no picture: the page couldn't be opened, its site answered no, or nothing came back at all. */
+  problem?: "cant_open" | "refused" | "no_answer";
 }

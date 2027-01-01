@@ -6,7 +6,10 @@ import type { Taken } from "./taken";
 
 const AT = "/api/admin/screens";
 const LOOKS_EVERY_MS = 3_000;
+/** About a minute of looks that don't get through, and then it says so. */
+const GIVES_UP_AFTER = 20;
 const SAYS: Record<string, string> = { bad_link: W.badLink, too_many_waiting: W.tooMany, rate_limited: W.tooFast, other_brand: KEEP_WORDS.otherBrand };
+const errorIn = async (res: Response | null) => ((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? "";
 
 /** "stillpoint.example/prices", as people say it. */
 export const pageOf = (url: string): string => {
@@ -16,37 +19,60 @@ export const pageOf = (url: string): string => {
 
 /** The pages somebody gave a link to, whose pictures wait on the server until they're kept, binned or a day old. */
 export function useLinkScreens(on: boolean, brandId: string) {
-  const [screens, setScreens] = useState<WaitingScreen[]>([]);
+  /** Null until the server has said. */
+  const [screens, setScreens] = useState<WaitingScreen[] | null>(null);
   /** Dealt with here, and maybe still on its way out there. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
+  /** Why it stopped looking. */
+  const [trouble, setTrouble] = useState<string | null>(null);
+  const misses = useRef(0);
+  /** The newest look, or change made here. An older look that comes back after it knows less. */
+  const newest = useRef(0);
+  useEffect(
+    () => () => {
+      newest.current += 1;
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
+    const mine = ++newest.current;
     const res = await fetch(AT, { headers: forBrand(brandId) }).catch(() => null);
     const out = res?.ok ? ((await res.json().catch(() => null)) as { screens?: WaitingScreen[] } | null) : null;
-    if (here.current && out?.screens) setScreens(out.screens);
+    if (mine !== newest.current) return;
+    if (out?.screens) {
+      misses.current = 0;
+      setScreens(out.screens);
+    } else if (res?.status === 409) setTrouble(KEEP_WORDS.otherBrand);
+    else if (++misses.current >= GIVES_UP_AFTER) setTrouble(W.cantLook);
   }, [brandId]);
+  const lookAgain = useCallback(() => {
+    misses.current = 0;
+    setTrouble(null);
+    void load();
+  }, [load]);
   useEffect(() => {
-    if (on) void load();
-  }, [on, load]);
-  const waiting = screens.filter(({ id }) => !gone.has(id));
-  const taking = waiting.some(({ state }) => state === "taking");
+    if (on) lookAgain();
+  }, [on, lookAgain]);
+
+  const waiting = (screens ?? []).filter(({ id }) => !gone.has(id));
+  const looking = on && !trouble && (!screens || waiting.some(({ state }) => state === "taking"));
   useEffect(() => {
-    if (!taking) return;
+    if (!looking) return;
     const timer = setInterval(() => void load(), LOOKS_EVERY_MS);
     return () => clearInterval(timer);
-  }, [taking, load]);
+  }, [looking, load]);
 
   const leave = (key: string) => setGone((now) => new Set(now).add(key));
-  const forget = async (id: string, size?: ScreenSize) => void (await fetch([AT, id, size].filter(Boolean).join("/"), { method: "DELETE", headers: forBrand(brandId) }).catch(() => null));
+  /** Or says in words why it's still there. */
+  const forget = async (id: string, size?: ScreenSize): Promise<string | null> => {
+    const res = await fetch([AT, id, size].filter(Boolean).join("/"), { method: "DELETE", headers: forBrand(brandId) }).catch(() => null);
+    return res?.ok ? null : (SAYS[await errorIn(res)] ?? KEEP_WORDS.notBinned);
+  };
 
   return {
+    trouble,
+    lookAgain,
     taking: waiting.filter(({ state }) => state === "taking"),
     failed: waiting.filter(({ state }) => state === "failed"),
     pictures: waiting.flatMap(({ id, url, title, sizes }): Taken[] =>
@@ -67,12 +93,13 @@ export function useLinkScreens(on: boolean, brandId: string) {
     /** Has a page's pictures taken, or says in words why not. */
     ask: async (url: string): Promise<string | null> => {
       const res = await fetch(AT, { method: "POST", headers: { ...forBrand(brandId), "content-type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => null);
-      const out = (await res?.json().catch(() => null)) as { error?: string; id?: string; url?: string } | null;
-      if (!out?.id || !out.url) return SAYS[out?.error ?? ""] ?? W.notStarted;
+      if (!res?.ok) return SAYS[await errorIn(res)] ?? W.notStarted;
+      const out = (await res.json().catch(() => null)) as { id: string; url: string } | null;
+      if (!out) return W.notStarted;
       // It's on its way, and looked for from now on, even when the first look doesn't get through.
-      const asked: WaitingScreen = { id: out.id, url: out.url, at: new Date().toISOString(), title: "", sizes: [], state: "taking" };
-      setScreens((now) => [asked, ...now]);
-      await load();
+      newest.current += 1;
+      setScreens((now) => [{ id: out.id, url: out.url, at: new Date().toISOString(), title: "", sizes: [], state: "taking" }, ...(now ?? [])]);
+      lookAgain();
       return null;
     },
   };

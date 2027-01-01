@@ -10,6 +10,7 @@ import { openLine } from "@/lib/productScreens/addon";
 import { SHOW_WORDS as W } from "@/lib/productScreens/words";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { KeepScreens } from "./KeepScreens";
+import { mayLeave } from "./leaving";
 import type { Taken } from "./taken";
 import { pageOf, useLinkScreens } from "./useLinkScreens";
 
@@ -28,9 +29,10 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
   const add = (file: Blob, more: Omit<Taken, "key" | "brandId" | "src" | "file" | "forget">) => {
     const src = URL.createObjectURL(file);
     made.addresses.add(src);
-    const forget = () => {
+    const forget = async () => {
       URL.revokeObjectURL(src);
       made.addresses.delete(src);
+      return null;
     };
     setOwn((all) => [...all, { ...more, key: `own-${++made.many}`, brandId: options.brandId, src, file, forget }]);
   };
@@ -42,8 +44,19 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
     tell.current?.(many);
     if (!many) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    // A link to another page of YouGrow closes this one too, and the browser doesn't ask about those.
+    const askOnLink = (e: MouseEvent) => {
+      const link = e.target instanceof Element ? e.target.closest("a[href]") : null;
+      if (!link || link.getAttribute("target") === "_blank" || link.getAttribute("href")!.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey || mayLeave(many)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
     window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
+    document.addEventListener("click", askOnLink, true);
+    return () => {
+      window.removeEventListener("beforeunload", ask);
+      document.removeEventListener("click", askOnLink, true);
+    };
   }, [many]);
   useEffect(() => () => made.addresses.forEach((src) => URL.revokeObjectURL(src)), [made]);
 
@@ -164,6 +177,14 @@ function PasteLink({ links }: { links: ReturnType<typeof useLinkScreens> }) {
               <Banner tone="err">{problem}</Banner>
             </div>
           ) : null}
+          {links.trouble ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1 basis-60">
+                <Banner tone="err">{links.trouble}</Banner>
+              </div>
+              <Button onClick={links.lookAgain}>{W.lookAgain}</Button>
+            </div>
+          ) : null}
           <div role="status" className="space-y-2 empty:hidden">
             {links.taking.map(({ id, url }) => (
               <p key={id} className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -173,7 +194,7 @@ function PasteLink({ links }: { links: ReturnType<typeof useLinkScreens> }) {
             {links.failed.map(({ id, url, problem }) => (
               <div key={id} className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1 basis-60">
-                  <Banner tone="err">{(problem === "refused" ? W.refused : W.cantOpen)(pageOf(url))}</Banner>
+                  <Banner tone="err">{(problem === "refused" ? W.refused : problem === "no_answer" ? W.noAnswer : W.cantOpen)(pageOf(url))}</Banner>
                 </div>
                 <Button onClick={() => links.clear(id)}>{W.clear}</Button>
               </div>

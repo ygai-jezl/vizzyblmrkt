@@ -22,6 +22,8 @@ let whose: Set<unknown>;
 /** How the server answers every look, when it can't. */
 let fails: number | null;
 let refuse: { status: number; error: string } | null;
+/** How it answers every bin, when it can't. */
+let stays: { status: number; error?: string } | null;
 const kept = vi.fn();
 const told = vi.fn();
 let root: Root;
@@ -46,7 +48,7 @@ const paste = async (url: string) => {
 const read = (id: string, more: Partial<WaitingScreen> = {}): WaitingScreen => ({ id, url: "https://www.stillpoint.example/prices/", at: "2027-01-02T09:00:00Z", title: "", sizes: [], state: "taking", ...more });
 
 beforeEach(() => {
-  [waiting, asked, refuse, fails, whose] = [[], [], null, null, new Set()];
+  [waiting, asked, refuse, fails, stays, whose] = [[], [], null, null, null, new Set()];
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("fetch", async (url: string, { method = "GET", body, headers }: { method?: string; body?: BodyInit; headers?: Record<string, string> } = {}) => {
     whose.add(headers?.["x-for-brand"]);
@@ -57,6 +59,7 @@ beforeEach(() => {
       waiting = [read("r1"), ...waiting];
       return Response.json({ id: "r1", url: waiting[0]!.url });
     }
+    if (method === "DELETE" && stays) return Response.json({ error: stays.error }, { status: stays.status });
     if (method === "GET" && fails) return new Response(null, { status: fails });
     return url === "/api/admin/screens" ? Response.json({ screens: waiting }) : new Response("png", { headers: { "content-type": "image/png" } });
   });
@@ -118,7 +121,27 @@ it("adds the files somebody has, and lets go of them when it's closed", async ()
   const leaving = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(leaving);
   expect([leaving.defaultPrevented, told.mock.lastCall]).toEqual([true, [2]]);
+
+  // A link to another page of YouGrow leaves them too, and the browser doesn't ask about those.
+  const went = vi.fn();
+  const agree = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const follow = (html: string) => {
+    document.body.insertAdjacentHTML("beforeend", html);
+    const link = document.body.lastElementChild as HTMLElement;
+    link.addEventListener("click", (e) => (went(link.textContent), e.preventDefault()));
+    link.firstElementChild!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  };
+  follow('<a href="/admin/brand"><b>Brand</b></a>');
+  expect([went.mock.calls.length, agree.mock.calls]).toEqual([0, [[W.leave(2)]]]);
+  follow('<a href="/help" target="_blank"><b>Help</b></a>');
+  follow('<a href="#top"><b>Up</b></a>');
+  expect([went.mock.calls.flat(), agree.mock.calls.length]).toEqual([["Help", "Up"], 1]);
+  agree.mockReturnValue(true);
+  follow('<a href="/admin/brand"><b>Brand</b></a>');
+  expect(went).toHaveBeenLastCalledWith("Brand");
   await act(async () => root.render(null));
+  follow('<a href="/admin"><b>Home</b></a>');
+  expect([went.mock.lastCall, agree.mock.calls.length]).toEqual([["Home"], 2]);
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
 });
 
@@ -197,6 +220,53 @@ describe("a link to a public page", () => {
     expect(document.querySelectorAll("li img").length).toBe(1);
   });
 
+  it("says so when looking doesn't get through, and looks again when asked", async () => {
+    waiting = [read("r1")];
+    fails = 500;
+    await show();
+    await seconds(54);
+    expect([text().includes(W.cantLook), asked.length]).toEqual([false, 19]);
+    for (let i = 0; i < 10; i++) await seconds(3);
+    expect([text().includes(W.cantLook), asked.length]).toEqual([true, 20]);
+    fails = null;
+    await press(W.lookAgain);
+    expect([text().includes(W.cantLook), text().includes(W.linkTaking("stillpoint.example/prices"))]).toEqual([false, true]);
+  });
+
+  it("stops looking when the browser is in another brand", async () => {
+    fails = 409;
+    await show();
+    await seconds(30);
+    expect([text().includes(KEEP_WORDS.otherBrand), asked.length]).toEqual([true, 1]);
+  });
+
+  it("goes by the newest look, whichever comes back last", async () => {
+    await show();
+    await paste("stillpoint.example/prices");
+    const answers: (() => void)[] = [];
+    const server = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...sent: Parameters<typeof fetch>) => {
+      const answer = await server(...sent);
+      await new Promise<void>((done) => answers.push(done));
+      return answer;
+    });
+    await seconds(3);
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
+    await seconds(3);
+    await act(async () => answers[1]!());
+    await act(async () => answers[0]!());
+    expect([document.querySelectorAll("li img").length, text().includes(W.linkTaking("stillpoint.example/prices"))]).toEqual([1, false]);
+  });
+
+  it.each([[{ status: 500 }, KEEP_WORDS.notBinned], [{ status: 409, error: "other_brand" }, KEEP_WORDS.otherBrand]])("is still there when it couldn't be binned: %o", async (answer, says) => {
+    waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
+    await show();
+    await act(async () => document.querySelector<HTMLInputElement>(`input[aria-label="${KEEP_WORDS.one("Prices")}"]`)!.click());
+    stays = answer;
+    await press(KEEP_WORDS.keep(0, 1));
+    expect([document.querySelector("[role=alert]")?.textContent, document.querySelectorAll("li img").length]).toEqual([says, 1]);
+  });
+
   it.each([[500, KEEP_WORDS.notKept], [404, KEEP_WORDS.cantOpen], [409, KEEP_WORDS.otherBrand]])("isn't called gone unless it is: %s", async (status, says) => {
     waiting = [read("r1", { state: "taken", title: "Prices", sizes: ["computer"] })];
     await show();
@@ -206,10 +276,11 @@ describe("a link to a public page", () => {
   });
 
   it("shows the ones from before, and says why there is none", async () => {
-    waiting = [read("r1", { state: "failed", problem: "refused" }), read("r2", { state: "failed", problem: "cant_open", url: "https://stillpoint.example/" }), read("r3", { state: "taken", sizes: ["computer"] })];
+    waiting = [read("r1", { state: "failed", problem: "refused" }), read("r2", { state: "failed", problem: "cant_open", url: "https://stillpoint.example/" }), read("r3", { state: "taken", sizes: ["computer"] }), read("r4", { state: "failed", problem: "no_answer", url: "https://stillpoint.example/shop" })];
     await show();
     expect(text()).toContain(W.refused("stillpoint.example/prices"));
     expect(text()).toContain(W.cantOpen("stillpoint.example"));
+    expect(text()).toContain(W.noAnswer("stillpoint.example/shop"));
     // A page with no name goes by its address.
     expect(text()).toContain("Keep this picture?");
     await press(W.clear);

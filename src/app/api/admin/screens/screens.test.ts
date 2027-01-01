@@ -114,6 +114,10 @@ describe("a link to a public page", () => {
     worker.runJob.mockRejectedValueOnce(new Error("denied"));
     expect(await ask("https://stillpoint.example")).toEqual([502, { error: "not_started" }]);
     expect(bucket.files.size).toBe(0);
+    bucket.onSave = () => Promise.reject(new Error("no room"));
+    expect(await ask("https://stillpoint.example")).toEqual([502, { error: "not_started" }]);
+    bucket.onSave = null;
+    expect([bucket.files.size, worker.runJob.mock.calls.length]).toEqual([0, 1]);
     limits.isRateLimited.mockResolvedValueOnce(true);
     expect((await ask("https://stillpoint.example"))[0]).toBe(429);
     for (let i = 0; i < 10; i++) await asked();
@@ -152,6 +156,14 @@ describe("what comes back", () => {
     expect((await one.GET(req("GET"), at(id, "phone"))).status).toBe(404);
     put(id, "result", "x".repeat(20_000));
     expect(await list()).toMatchObject([{ title: "", sizes: ["phone"] }]);
+    put(id, "phone", Buffer.concat([PNG, Buffer.alloc(40_000_000)]));
+    expect((await one.GET(req("GET"), at(id, "phone"))).status).toBe(404);
+  });
+
+  it("isn't called failed while its last picture is being kept or binned", async () => {
+    const id = await asked();
+    answer(id, { title: "Prices" }, []);
+    expect(await list()).toEqual([]);
   });
 
   it.each(["asked", "result"])("leaves out one that is binned while the list is read, and doesn't say it failed: %s", async (file) => {
@@ -168,7 +180,7 @@ describe("what comes back", () => {
     const states = async () => Object.fromEntries((await list() as { id: string; state: string; problem?: string }[]).map(({ id, state, problem }) => [id, [state, problem]]));
     expect(await states()).toEqual({ [refused]: ["failed", "refused"], [silent]: ["taking", undefined] });
     vi.advanceTimersByTime(6 * 60_000);
-    expect(await states()).toEqual({ [refused]: ["failed", "refused"], [silent]: ["failed", "cant_open"] });
+    expect(await states()).toEqual({ [refused]: ["failed", "refused"], [silent]: ["failed", "no_answer"] });
   });
 
   it("goes one picture at a time, and its folder with the last", async () => {

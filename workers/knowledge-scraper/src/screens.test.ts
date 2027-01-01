@@ -83,6 +83,12 @@ describe("a picture of a public page", () => {
     await runScreens({ url: "https://stillpoint.example/", putAt }, put);
     expect(answer()).toEqual({ title: "", problem: "refused" });
 
+    for (const [status, problem] of [[429, "refused"], [404, "cant_open"], [500, "cant_open"]] as const) {
+      site = [{ status }, { status }];
+      await runScreens({ url: "https://stillpoint.example/", putAt }, put);
+      expect(answer(), String(status)).toEqual({ title: "", problem });
+    }
+
     site = [{ url: "chrome-error://chromewebdata/" }, { url: "http://stillpoint.example/" }];
     await runScreens({ url: "https://stillpoint.example/", putAt }, put);
     expect(answer()).toEqual({ title: "", problem: "cant_open" });

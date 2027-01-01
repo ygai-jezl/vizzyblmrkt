@@ -37,6 +37,9 @@ export type PutAt = Record<ScreenSize | "result", string>;
 /** Why there is no picture: the page couldn't be opened, or its site answered no. */
 const ProblemSchema = z.enum(["cant_open", "refused"]);
 const ResultSchema = z.object({ title: z.string().transform((title) => title.replace(/\s+/g, " ").trim().slice(0, 200)).catch(""), problem: ProblemSchema.optional() });
+/** The worker writes a few words. Anything longer isn't one of its answers, and no picture is this big. */
+const MOST_WORDS = 10_000;
+const MOST_PICTURE = 40_000_000;
 const AskedSchema = z.object({ url: z.string().max(2048), at: z.string() });
 
 function bucket() {
@@ -45,17 +48,15 @@ function bucket() {
   return getStorage(filesApp()).bucket(name);
 }
 
+type File = ReturnType<ReturnType<typeof bucket>["file"]>;
 /** Null for anything that isn't an answer, and undefined once it's gone: somebody may bin one while it's read. */
-const wordsIn = async <T>(schema: z.ZodType<T>, key: string): Promise<T | null | undefined> => {
-  const found = await bucket()
-    .file(key)
+const wordsIn = async <T>(schema: z.ZodType<T>, file: File): Promise<T | null | undefined> => {
+  if (Number(file.metadata.size) > MOST_WORDS) return null;
+  const found = await file
     .download()
     .catch((err: { code?: unknown }) => (err.code === 404 ? null : Promise.reject(err)));
   if (!found) return undefined;
-  const [bytes] = found;
-  // The worker writes a few words. Anything longer isn't one of its answers.
-  if (bytes.length > 10_000) return null;
-  const read = schema.safeParse(jsonOf(bytes.toString("utf8")));
+  const read = schema.safeParse(jsonOf(found[0].toString("utf8")));
   return read.success ? read.data : null;
 };
 function jsonOf(text: string): unknown {
@@ -71,9 +72,10 @@ export async function askForScreen(tenantId: string, url: string, now = new Date
   const id = randomUUID();
   const folder = folderOf(tenantId, id);
   const words = (contentType: string) => ({ metadata: { contentType, cacheControl: "private, no-store" } });
-  await bucket().file(`${folder}asked`).save(JSON.stringify({ url, at: now.toISOString() }), { resumable: false, ...words("application/json") });
   const address = async (name: keyof PutAt, type: string) => (await bucket().file(folder + name).createResumableUpload(words(type)))[0];
   const [computer, phone, result] = await Promise.all([address("computer", "image/png"), address("phone", "image/png"), address("result", "application/json")]);
+  // Last, as from here on it's on the brand's list.
+  await bucket().file(`${folder}asked`).save(JSON.stringify({ url, at: now.toISOString() }), { resumable: false, ...words("application/json") });
   return { id, putAt: { computer, phone, result } };
 }
 
@@ -81,24 +83,28 @@ export async function askForScreen(tenantId: string, url: string, now = new Date
 export async function listWaitingScreens(tenantId: string, now = new Date()): Promise<WaitingScreen[]> {
   const root = folderOf(tenantId);
   const [files] = await bucket().getFiles({ prefix: root });
-  const reads = new Map<string, Set<string>>();
-  for (const { name } of files) {
-    const [id = "", file = ""] = name.slice(root.length).split("/");
-    if (READ_ID.test(id)) reads.set(id, (reads.get(id) ?? new Set()).add(file));
+  const reads = new Map<string, Map<string, File>>();
+  for (const file of files) {
+    const [id = "", name = ""] = file.name.slice(root.length).split("/");
+    if (READ_ID.test(id)) reads.set(id, (reads.get(id) ?? new Map<string, File>()).set(name, file));
   }
   const all = await Promise.all(
-    [...reads].map(async ([id, names]): Promise<WaitingScreen | null> => {
+    [...reads].map(async ([id, put]): Promise<WaitingScreen | null> => {
       // Without the note of what was asked, it is something the worker finished after it was binned.
-      const asked = names.has("asked") ? await wordsIn(AskedSchema, `${root}${id}/asked`) : null;
+      const asked = put.has("asked") ? await wordsIn(AskedSchema, put.get("asked")!) : null;
       if (!asked || now.getTime() - Date.parse(asked.at) >= WAITS_MS) return null;
-      const answer = names.has("result") ? await wordsIn(ResultSchema, `${root}${id}/result`) : null;
-      if (answer === undefined) return null;
-      const result = names.has("result") ? (answer ?? { title: "", problem: "cant_open" as const }) : null;
-      const sizes = SCREEN_SIZES.filter((size) => names.has(size));
-      const late = now.getTime() - Date.parse(asked.at) >= ANSWERS_WITHIN_MS;
+      if (!put.has("result")) {
+        const late = now.getTime() - Date.parse(asked.at) >= ANSWERS_WITHIN_MS;
+        return { id, ...asked, title: "", sizes: [], ...(late ? { state: "failed", problem: "no_answer" } : { state: "taking" }) };
+      }
       // The answer is put there last, so the pictures are all in once it is.
-      const state = result ? (sizes.length ? "taken" : "failed") : late ? "failed" : "taking";
-      return { id, ...asked, title: result?.title ?? "", sizes: state === "taken" ? sizes : [], state, ...(state === "failed" ? { problem: result?.problem ?? "cant_open" } : {}) };
+      const result = await wordsIn(ResultSchema, put.get("result")!);
+      if (result === undefined) return null;
+      const sizes = SCREEN_SIZES.filter((size) => put.has(size));
+      if (sizes.length) return { id, ...asked, title: result?.title ?? "", sizes, state: "taken" };
+      // With nothing wrong and no picture left, somebody is dealing with the last one right now.
+      const problem = result ? result.problem : "cant_open";
+      return problem ? { id, ...asked, title: result?.title ?? "", sizes, state: "failed", problem } : null;
     }),
   );
   return all.filter((read) => read !== null).sort((a, b) => b.at.localeCompare(a.at));
@@ -107,10 +113,11 @@ export async function listWaitingScreens(tenantId: string, now = new Date()): Pr
 /** One of a brand's waiting pictures, when it is a picture. */
 export async function readWaitingScreen(tenantId: string, readId: string, size: ScreenSize): Promise<{ bytes: Buffer; contentType: string } | null> {
   if (!READ_ID.test(readId)) return null;
-  const found = await bucket()
-    .file(folderOf(tenantId, readId) + size)
-    .download()
-    .catch(() => null);
+  const file = bucket().file(folderOf(tenantId, readId) + size);
+  const found = await file
+    .getMetadata()
+    .then(([{ size: bytes }]) => (Number(bytes) > MOST_PICTURE ? null : file.download()))
+    .catch((err: { code?: unknown }) => (err.code === 404 ? null : Promise.reject(err)));
   const contentType = found && sniffImageMime(found[0]);
   return found && contentType ? { bytes: found[0], contentType } : null;
 }
@@ -119,13 +126,11 @@ export async function readWaitingScreen(tenantId: string, readId: string, size: 
 export async function forgetWaitingScreen(tenantId: string, readId: string, size?: ScreenSize): Promise<void> {
   if (!READ_ID.test(readId)) return;
   const folder = folderOf(tenantId, readId);
-  if (size) {
-    await bucket().file(folder + size).delete({ ignoreNotFound: true });
-    const [files] = await bucket().getFiles({ prefix: folder });
-    if (files.some(({ name }) => SCREEN_SIZES.some((other) => name === folder + other))) return;
-  }
-  const [left] = await bucket().getFiles({ prefix: folder });
-  await Promise.all(left.map((file) => file.delete({ ignoreNotFound: true })));
+  const [files] = await bucket().getFiles({ prefix: folder });
+  const only = size && files.some(({ name }) => SCREEN_SIZES.some((other) => other !== size && name === folder + other));
+  // What was asked goes first: without it the page isn't on anybody's list, however much is left of it.
+  const going = files.filter(({ name }) => !only || name === folder + size).sort((a, b) => Number(b.name === `${folder}asked`) - Number(a.name === `${folder}asked`));
+  for (const file of going) await file.delete({ ignoreNotFound: true });
 }
 
 /** Deletes every brand's waiting pictures that are a day old, and whatever else is left in their folders. Says how many files went. */

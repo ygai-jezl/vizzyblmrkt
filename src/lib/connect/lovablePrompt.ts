@@ -98,7 +98,7 @@ export function buildLovablePrompt(p: BuilderPromptInput): string {
     "Consent",
     [
       "Only if the app asks people whether they want marketing email: keep their answer with the user in the database, read it in the server code, and send `consent: \"consent\"` when they said yes and `consent: \"none\"` when they didn't. When someone turns marketing email off later, send `subscribed: false`, and `subscribed: true` when they turn it back on. Leave `consent` out for anyone who was never asked, such as people who joined before the app asked: YouGrow keeps the answer it has.",
-      "If the app never asks, leave both out and tell me, because people then get the welcome and nothing after it: the other emails in the journey YouGrow starts me with are marketing, and need their yes. **Ask me** whether to add an unticked box for it where people sign up. If I say yes, add that and change nothing else there.",
+      "If the app never asks, leave both out and tell me what that means: people still get the welcome and the getting started emails, which need no yes, and no marketing, such as offers, news and the journeys that follow getting started. **Ask me** whether to add an unticked box for it where people sign up. If I say yes, add that and change nothing else there.",
     ],
     `a test account that said yes shows consent in YouGrow → Products → ${p.productName} → **Users** → Look up, by its user id, or I've said I don't want to ask people yet.`,
   );

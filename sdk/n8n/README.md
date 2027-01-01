@@ -42,9 +42,10 @@ YouGrow node, with your field's name: an email typed two ways is then still one 
 After the step that has their details, add **Create or update a user**. Give it their **Email** and these:
 
 - **Signed Up At**: the expression `{{ $now }}`. Without it, they get no welcome.
-- **Marketing Consent**: true if they said yes. Without a yes they get the welcome, and nothing after it. For a
-  field in n8n's own form, use `{{ $json['Tips by email']?.includes('Yes, email me') }}`, with your field's name
-  and the words of the answer that is a yes.
+- **Marketing Consent**: true if they said yes. Without a yes they get the welcome and the getting started
+  emails, and no marketing. For a field in n8n's own form, use
+  `{{ $json['Tips by email']?.includes('Yes, email me') }}`, with your field's name and the words of the answer
+  that is a yes.
 
 ### When something changes
 

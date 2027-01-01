@@ -79,6 +79,17 @@ describe("what a prompt is told about an idea", () => {
     expect(out.match(/organic/gi)).toHaveLength(1);
   });
 
+  it("says never to fill a gap once an idea has lines, and nothing of it before", () => {
+    const rule = "Never fill a gap with a detail that only sounds right";
+    const offer = { what: "Biscuits baked with peas", price: null, proven: [], unproven: [] };
+    expect(ideaSection({ strategy, audience: null, offer }).split(rule)).toHaveLength(2);
+    // Who it's for is a line too, when it's the only one they gave.
+    expect(ideaSection({ strategy, audience: { from: "idea_line", words: ["dog owners"] }, offer: null })).toContain(rule);
+    expect(ideaSection({ strategy, audience: { from: "brand_map", words: ["dog owners"] }, offer: null })).not.toContain(rule);
+    // A picture says nothing of the thing in words.
+    expect(ideaPictureSection({ strategy, audience: null, offer })).not.toContain(rule);
+  });
+
   it("leaves out what nobody has said, with no empty line in its place", () => {
     expect(ideaSection({ audience: null, offer: null })).toBe("Campaign goal: build a waitlist before launch\n");
     // The audience and tone every idea used to be stored with, which nobody picked.

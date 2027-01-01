@@ -114,6 +114,13 @@ function claimSections(offer: OfferToTell | null): string[] {
 }
 
 /**
+ * For an idea with lines. Asked how its peas are grown, which nobody had said, a writer answered "across
+ * farmland fields". Not in the fences above: this is ours to say, and the founder's words can't change it.
+ */
+const GAPS =
+  "What you are told about this idea, here, in the request and in any knowledge you are given, is all anyone has said of it. When the request wants more than that, such as how it is grown, where it is made or how it was tested, leave it out of what you write, and if a person wants to know, say you don't know yet. Never fill a gap with a detail that only sounds right, however small.";
+
+/**
  * The tone a person picked, in words, which comes before the brand's voice where the two differ;
  * "" when nobody did, and the voice speaks for itself.
  */
@@ -133,6 +140,7 @@ export function ideaSection(idea: IdeaPrompt): string {
     ideaAudienceSection(audience, offer),
     fencedContext("What it costs, in its founder's words. Give it only where a price helps, with the amount as written, and never give another", "price", saidOf(offer?.price, offer)),
     ...claimSections(offer),
+    offer || audience?.from === "idea_line" ? GAPS : "",
     toneLine(idea),
     notes ? `Extra tone notes from the founder: ${notes}` : "",
     brandVoiceSection(brandVoice),

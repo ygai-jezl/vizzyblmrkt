@@ -37,6 +37,14 @@ def test_never_claims_research_or_a_fact_check_the_tool_did_not_report():
     assert "never tell the operator an article was researched, sourced or fact-checked unless the message says so" in text
 
 
+def test_a_carousel_follows_its_post_and_is_never_said_to_be_posted():
+    text = " ".join(CONTENT_OPS_INSTRUCTION.lower().split())
+    assert "the post comes first" in text
+    assert "only when `allowed.hubchannels` lists it" in text
+    assert "never start again to change a slide or two" in text
+    assert "you can't post a carousel" in text
+
+
 def test_root_routes_content_to_content_ops():
     assert "content_ops_agent" in ROOT_SYSTEM_INSTRUCTION
 

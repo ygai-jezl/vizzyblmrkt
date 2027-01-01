@@ -53,6 +53,7 @@ import { hubSaid, type HubWord } from "./hubSaid";
 import { isIssuePlan } from "@/lib/newsletter/issuesTab";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { isPostPlan } from "@/lib/content/create/ownPost";
+import { carouselHref } from "@/lib/carousel/paths";
 import { EDITOR_WORDS, OWN_POST_WORDS } from "@/lib/carousel/words";
 import { ContentPreviewModal } from "./preview/ContentPreviewModal";
 import type { EmailLayout } from "@/lib/types/emailLayout";
@@ -1309,7 +1310,7 @@ export function ContentCanvas({
   async function openCarousel(id: string) {
     setBusy(true);
     setMsg(null);
-    if (await save()) return router.push(`/admin/workspace/${workspaceId}/create/${planId}/carousel?post=${encodeURIComponent(id)}`);
+    if (await save()) return router.push(carouselHref(workspaceId, planId, id));
     setBusy(false);
     setMsg(EDITOR_WORDS.cardNotSaved);
   }

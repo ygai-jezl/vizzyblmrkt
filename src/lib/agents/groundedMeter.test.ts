@@ -283,6 +283,7 @@ const UNRESOLVED: Record<string, Unresolved> = {
   "src/lib/content/blog/refreshReview.ts": { why: "The review's steps call the model; the copy a person applies is saved and read for in refreshPropose.ts.", reads: { blog_refresh: [REFRESH_PROPOSE] } },
   "src/lib/content/create/nodeBrief.ts": { why: "Writes a piece's brief; the brief route saves it on the node and reads for it.", reads: { content_brief: [`${PLAN_ROUTES}/content-plans/[planId]/nodes/[nodeId]/brief/route.ts`] } },
   "src/lib/distribute/carousel/build.ts": { why: "Builds a carousel's slides; the carousel route saves them and reads for them.", reads: { carousel: [`${PLAN_ROUTES}/distribute/carousel/route.ts`] } },
+  "src/lib/carousel/vizzy/change.ts": { why: "Changes one slide of a carousel the draft already counted, or hands it back to the editor; the draft stamps and counts the carousel.", reads: { carousel_write: ["src/lib/carousel/vizzy/draft.ts"] } },
   "src/app/api/agent/article-review/route.ts": { why: "Vizzy starts or moves on an article's review; the copy a person applies is saved and read for in refreshPropose.ts.", reads: { blog_refresh: [REFRESH_PROPOSE] } },
   "src/app/api/agent/brand-notes/route.ts": { why: "Vizzy files the notes it wrote as suggestions; agentSuggestNotes counts them as it files them.", reads: { brand_notes: ["src/lib/brandNotes/agentApi.ts"] } },
   "src/app/api/agent/business-profile/route.ts": { why: "Vizzy writes down a fact it heard for an admin to keep; agentSuggestFact counts it as it saves it.", reads: { onboarding: ["src/lib/onboarding/agentApi.ts"] } },
@@ -328,6 +329,8 @@ const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/lib/brandSkills/writers/pick.ts": "reads_only",
   // What a founder typed about an idea, sorted into lines in their own words. It saves nothing: the lines go back to them.
   "src/app/api/admin/ideas/draft/route.ts": "reads_only",
+  // What one of the brand's screenshots shows, as named parts. The carousel made from it keeps its own stamp.
+  "src/lib/carousel/vizzy/screenMap.ts": "reads_only",
   // find_investors: a connected tool's own firms, listed or put on a card as the tool gave them.
   "src/app/api/agent/raise/investors/route.ts": "connected_data",
   "src/app/api/v2/signups/route.ts": "connected_data",

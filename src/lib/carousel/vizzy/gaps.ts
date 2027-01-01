@@ -14,6 +14,8 @@ const COLUMN_GAP = 10;
 const LEAST = { width: 240, height: 60 };
 /** What stays of the empty space at a part's foot, and the least there has to be to take any. */
 const FOOT = { left: 14, from: 34 };
+/** As wide as this, one solid thing on a line is a bar or a button, never a line between two columns. */
+const SOLID = 12;
 
 interface Measured {
   greys: Greys;
@@ -27,15 +29,14 @@ const inGreys = ({ x, y, width, height }: Area, { greys, width: whole }: Measure
   return { scale, left: Math.round(x * scale), top: Math.round(y * scale), right: Math.round((x + width) * scale), bottom: Math.round((y + height) * scale) };
 };
 
-/** Whether nothing stands on a line: only the ground, and thin rules. */
-function clear({ data, width }: Greys, upright: boolean, line: number, from: number, to: number): boolean {
+/** How many pixels of a line stand out from its ground. Thin rules don't. */
+function standing({ data, width }: Greys, upright: boolean, line: number, from: number, to: number): number {
   const at = (i: number) => (upright ? data[i * width + line]! : data[line * width + i]!);
   const seen = new Uint32Array(256);
   for (let i = from; i < to; i++) seen[at(i)]!++;
   let [ground, half] = [0, (to - from) / 2];
   while (ground < 255 && (half -= seen[ground]!) > 0) ground++;
-  for (let i = from; i < to; i++) if (Math.abs(at(i) - ground) > SOMETHING) return false;
-  return true;
+  return seen.reduce((sum, times, grey) => (Math.abs(grey - ground) > SOMETHING ? sum + times : sum), 0);
 }
 
 /** The left side of a part that is too wide, as far as its widest clear gap. Null when it has none. `most` is in the page's pixels. */
@@ -47,7 +48,7 @@ export function leftSide(area: Area, most: number, picture: Measured): Area | nu
   const rules = Math.max(2, 2 * Math.ceil((inside[1] - inside[0]) / (RULES_EVERY * px)));
   let [best, at, run] = [0, 0, 0];
   for (let line = from; line <= to; line++) {
-    run = crossed(picture.greys, true, line, inside) <= rules && clear(picture.greys, true, line, ...inside) ? run + 1 : 0;
+    run = crossed(picture.greys, true, line, inside) <= rules && !standing(picture.greys, true, line, ...inside) ? run + 1 : 0;
     if (run > 0 && run >= best) [best, at] = [run, line - run / 2];
   }
   return best < COLUMN_GAP * px ? null : { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
@@ -88,8 +89,9 @@ export function withoutFoot(area: Area, picture: Measured): Area {
   const px = scale * picture.density;
   const across: [number, number] = [left + Math.round((right - left) * 0.06), left + Math.round((right - left) * 0.94)];
   let [line, busy] = [bottom - 1, 0];
-  // Its own border is a line or two. Words are more.
-  for (; line > top + LEAST.height * px && busy <= 3; line--) busy = crossed(picture.greys, false, line, across) > 2 ? busy + 1 : 0;
+  // Its own border is a line or two. Words, bars and buttons are more.
+  const holds = (at: number) => crossed(picture.greys, false, at, across) > 2 || standing(picture.greys, false, at, ...across) >= SOLID * px;
+  for (; line > top + LEAST.height * px && busy <= 3; line--) busy = holds(line) ? busy + 1 : 0;
   const blank = (bottom - 1 - line) / px;
   return blank > FOOT.from ? { ...area, height: Math.max(1, Math.round(area.height - (blank - FOOT.left) * picture.density)) } : area;
 }

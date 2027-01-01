@@ -279,5 +279,28 @@ export const FILE_WORDS = {
   picturesGone: (numbers: readonly number[]) => `A picture is missing on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}. Choose another one there, then try again.`,
 } as const;
 
+/** What Vizzy says when it made or changed a carousel from the chat, and on the card under it. */
+export const VIZZY_WORDS = {
+  drafted: (title: string, numbers: number) => `Made “${title}”, a carousel of ${slides(numbers)}, and kept it as a draft on the post.`,
+  again: (title: string, numbers: number) => `Made the carousel again as “${title}”, with ${slides(numbers)}, and kept it as a draft on the post.`,
+  check: "Look through the slides before you approve the post, above all for anyone's name or details in a picture.",
+  noScreens: "Your brand has no screenshots yet, so the slides are words and numbers. Add screens of your product, or photos of what you sell, in Brand › Screenshots, and ask me to show them.",
+  unread: "I couldn't open your screenshots just now, so the slides are words and numbers.",
+  guessed: (numbers: readonly number[]) => `I couldn't tell what to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the largest part of the screenshot that reads on a phone.`,
+  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because neither the post nor your brand's facts say it.`,
+  stopped: "Somebody changed it while I was working, so I stopped there and kept theirs.",
+  changed: (number: number) => `Changed slide ${number}. The others are as they were.`,
+  added: (number: number) => `Added a slide. It's slide ${number} now.`,
+  moved: (number: number) => `Moved it. It's slide ${number} now.`,
+  removed: (number: number) => `Took slide ${number} out.`,
+  same: (number: number) => `Slide ${number} came out just as it was, so nothing changed.`,
+  noName: "A carousel with no name yet",
+  cardNote: "Draft: nothing is posted. Look through it, then approve the post.",
+  slides: "slides",
+  slide: (number: number, kind: string) => `${number}. ${kind}`,
+  /** A slide with no words, such as a screen on its own. */
+  noWords: "No words",
+} as const;
+
 /** 2, 4 and 5 */
-const listed = (numbers: readonly number[]) => [numbers.slice(0, -1).join(", "), ...numbers.slice(-1)].filter(String).join(" and ");
+const listed = (numbers: readonly (number | string)[]) => [numbers.slice(0, -1).join(", "), ...numbers.slice(-1)].filter(String).join(" and ");

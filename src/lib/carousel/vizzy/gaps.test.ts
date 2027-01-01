@@ -34,4 +34,13 @@ describe("where a part can be cut", () => {
     expect(short.height / 2).toBeGreaterThan(95);
     expect(withoutFoot(px(280, 140, 1000, 120), empty).height).toBe(240);
   });
+
+  it("keeps the last bar of a chart, which has no words on its line", () => {
+    const chart = testScreen([]);
+    const bars = px(280, 140, 600, 400);
+    for (const y of [180, 300, 420]) for (let row = y * 2; row < (y + 30) * 2; row++) (chart.greys.data as Uint8Array).fill(40, row * chart.width + 620, row * chart.width + 1400);
+    const { height } = withoutFoot(bars, chart);
+    expect(height / 2).toBeGreaterThan(310);
+    expect(height / 2).toBeLessThan(340);
+  });
 });

@@ -65,6 +65,23 @@ _ERRORS = {
     "ebook_in_studio": "eBooks are written in the eBook studio, not from chat",
     "nodes_locked": "I can't rewrite some of those pieces",
     "rate_limited": "I've drafted several plans just now. Please try again in a few minutes.",
+    "not_included": "This brand can't make LinkedIn carousels yet.",
+    "not_found": "I couldn't find that post in this account.",
+    "which_post": "That plan has more than one LinkedIn post. Which one is it for",
+    "not_linkedin": "Carousels go with a LinkedIn post, and that plan has none.",
+    "no_post": "That post has no words yet. Write the post first, then I can make its carousel.",
+    "post_locked": "A person approved or scheduled that post, so its carousel is theirs to change. They can open it themselves.",
+    "has_slides": "That post has a carousel already. Ask whether to change a slide or start again.",
+    "no_carousel": "That post has no carousel yet. I can make one.",
+    "no_slide": "The carousel has no slide with that number.",
+    "only_slide": "That's the only slide, so it stays.",
+    "too_many": "The carousel has as many slides as LinkedIn carousels here can have.",
+    "changed": "Somebody changed the carousel while I was working, so I kept theirs. Read it again before you change more.",
+    "which_screenshot": "I couldn't tell which screenshot to show. The brand has",
+    "no_screenshots": "The brand has no screenshots yet. A person adds them in Brand, under Screenshots.",
+    "write_failed": "I couldn't write that well enough just now, so nothing changed. Please try again.",
+    "busy": "Lots of slides are being drawn right now. Please try again in a minute.",
+    "too_big": "There's no room for more in that plan. Make the carousel in a plan of its own.",
     "canvas_auth_unconfigured": "Drafting from chat isn't enabled in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
@@ -205,6 +222,71 @@ def draft_plan(state: "dict | None", workspace_id: str, intake: dict, brief: str
         payload["heroStyleId"] = style
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
+
+
+def _carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: str, request: dict) -> dict:
+    """One request about a LinkedIn post's carousel, which the app keeps as a draft on the post."""
+    ws = _workspace(state, workspace_id)
+    plan = plan_id or (state or {}).get("planId")
+    if not ws or not plan:
+        return {"status": "needs_plan", "message": "Which LinkedIn post is the carousel for?"}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    scope = {"workspaceId": ws, "planId": plan}
+    if post_id:
+        scope["nodeId"] = post_id
+    payload = {"kind": "post_carousel", "action": "save_draft", "scope": scope, "brief": request.get("ask", ""), **request}
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    out = parse_author_response(status_code, body_text)
+    if out["status"] == "success":
+        # What the app calls the draft's id is the post here. Its plan is the one that was asked for.
+        out.update(planId=plan, postId=out.pop("planId"))
+        out.pop("planStatus", None)
+    elif out["code"] == "unavailable":
+        out["message"] = "Making carousels from chat isn't switched on in this environment."
+    elif out["code"] == "rate_limited":
+        out["message"] = "I've made a lot of slides just now. Please try again in a few minutes."
+    return out
+
+
+def draft_carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: str, ask: str, start_again: bool = False) -> dict:
+    request: dict = {"mode": "draft", "ask": (ask or "")[:1500]}
+    if start_again:
+        request["replace"] = True
+    return _carousel(state, workspace_id, plan_id, post_id, request)
+
+
+#: What may change about one slide.
+SLIDE_CHANGES = ("words", "picture", "add", "remove", "move")
+SLIDE_KINDS = ("cover", "screens", "phone", "numbers", "words", "close")
+
+
+def change_carousel(
+    state: "dict | None",
+    workspace_id: str,
+    plan_id: str,
+    post_id: str,
+    change: str,
+    slide: int,
+    ask: str = "",
+    to: int = 0,
+    slide_kind: str = "",
+    screenshot: str = "",
+) -> dict:
+    what = (change or "").strip().lower()
+    if what not in SLIDE_CHANGES:
+        return {"status": "needs_change", "message": "What should change: a slide's words, its picture, or should I add, remove or move one?"}
+    request: dict = {"mode": "change", "what": what, "slide": int(slide or 0), "ask": (ask or "")[:1500]}
+    if to:
+        request["to"] = int(to)
+    kind = (slide_kind or "").strip().lower()
+    if kind in SLIDE_KINDS:
+        request["slideKind"] = kind
+    if (screenshot or "").strip():
+        request["screenshot"] = screenshot.strip()[:200]
+    return _carousel(state, workspace_id, plan_id, post_id, request)
 
 
 def rewrite_nodes(state: "dict | None", workspace_id: str, plan_id: str, node_ids: list, instructions: str) -> dict:

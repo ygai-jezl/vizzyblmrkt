@@ -1,0 +1,160 @@
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import type { TenantContext } from "@/lib/tenant/types";
+import { getContentPlan } from "@/lib/tenant/workspaceContent";
+import type { BrandAsset } from "@/lib/types/brandAsset";
+import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import type { Workspace } from "@/lib/types/workspace";
+import { loadSlideBrand } from "../brand";
+import { addSlide, asKind, changeSlide, emptySlide, removeSlide, wordsOf } from "../edit";
+import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type SlideKind } from "../types";
+import { chooseCuts, phoneShows, type Chosen } from "./crops";
+import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
+import { fitted } from "./fit";
+import { withCovers, withCuts } from "./put";
+import { withMaps } from "./screenMap";
+import { gatherSources, openScreen } from "./sources";
+import { rewriteSlide } from "./story";
+
+/**
+ * Vizzy changes one slide of a post's carousel: its words, what it shows, or where it stands. Each
+ * change is asked for, and the other slides stay exactly as they were. From the chat it's saved as the
+ * next version (changeCarousel). In the editor it's handed back, for the person to keep or undo
+ * (askForSlide).
+ */
+
+type Post = { workspace: Pick<Workspace, "id" | "brandVoice" | "audience">; plan: ContentPlan; node: ContentNode };
+
+export type AskRefusal =
+  | "no_slide"
+  /** It isn't clear which screenshot is meant, or the brand has none of that name. `titles` are the ones it has. */
+  | "which_screenshot"
+  | "no_screenshots"
+  /** The model didn't answer, or its answer didn't hold. The slide stays as it was. */
+  | "write_failed";
+
+export interface Asked {
+  words: CarouselWords;
+  /** The slide, by its id. */
+  slide: string;
+  what: "words" | "picture";
+  /** What should change, as the person said it. */
+  ask: string;
+  /** Another screenshot to show, by its id in Brand or its title. The slide's own when left out. */
+  screenshot?: string;
+}
+
+export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** The crop is only the largest part that fits. */ guessed?: true } | { ok: false; error: AskRefusal; titles?: string[] };
+
+/** One slide, changed as somebody asked. Nothing is saved. */
+export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, deps: DraftDeps = {}): Promise<AskAnswer> {
+  const slide = asked.words.slides.find(({ id }) => id === asked.slide);
+  if (!slide) return { ok: false, error: "no_slide" };
+  const { tenant, facts, assets } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
+  if (asked.what === "words") {
+    const written = await rewriteSlide(slide, asked.ask, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
+    return written ? { ok: true, slide: written, covers: [] } : { ok: false, error: "write_failed" };
+  }
+
+  const wanted = pick(assets, slide, asked.screenshot);
+  if (!wanted.length) return assets.length ? { ok: false, error: "which_screenshot", titles: assets.map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
+  const mapped = await withMaps(ctx, wanted, { ask: deps.ask, read: deps.read });
+  const open = (await Promise.all(mapped.map((asset) => openScreen(ctx, asset, deps)))).flatMap((screen) => screen ?? []);
+  if (!open.length) return { ok: false, error: "write_failed" };
+  const [first] = open;
+  // Words, figures and the ask make room for a picture on a slide of screens. So does a phone, for a screen that isn't one's.
+  const showing = slide.kind === "cover" || slide.kind === "screens" || (slide.kind === "phone" && first!.height > first!.width) ? slide : asKind(slide, "screens");
+  const chosen: Chosen | null = showing.kind === "cover" || showing.kind === "screens" ? await chooseCuts(showing, open, { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region }, asked.ask) : phoneShows(first!);
+  if (!chosen) return { ok: false, error: "write_failed" };
+  const brand = await (deps.brand ?? loadSlideBrand)(ctx, tenant, wordsOn(showing));
+  const place = { number: asked.words.slides.indexOf(slide) + 1, of: asked.words.slides.length };
+  return { ok: true, slide: fitted(withCuts(showing, chosen.cuts), place, brand, new Map(open.map((screen) => [screen.id, screen]))), covers: chosen.covers, ...(chosen.guessed ? { guessed: true } : {}) };
+}
+
+/** The screenshot somebody named, by its id, its title or the one title that holds their words. Without a name, the slide's own. */
+function pick(assets: readonly BrandAsset[], slide: CarouselSlide, named?: string): BrandAsset[] {
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+  const name = plain(named ?? "");
+  if (!name) return assets.filter(({ id }) => cutsOn(slide).some(({ picture }) => picture === id));
+  const exact = assets.find(({ id, title }) => id === named || plain(title) === name);
+  const like = assets.filter(({ title }) => plain(title).includes(name));
+  return exact ? [exact] : like.length === 1 ? like : [];
+}
+
+export type SlideChange =
+  | { what: "words"; slide: number; ask: string }
+  | { what: "picture"; slide: number; ask: string; screenshot?: string }
+  /** A new slide after this one, or before them all after 0. */
+  | { what: "add"; after: number; kind: SlideKind; ask: string; screenshot?: string }
+  | { what: "remove"; slide: number }
+  | { what: "move"; slide: number; to: number };
+
+export type ChangeRefusal = Exclude<Refusal, "no_post" | "has_slides"> | AskRefusal | "no_carousel" | "too_many" | "only_slide";
+
+export interface ChangedCarousel {
+  plan: ContentPlan;
+  carousel: Carousel;
+  /** The slide it was about, by its number now. For one taken out, the number it had. */
+  slide: number;
+  /** False when the slide came out just as it was: nothing was saved. */
+  changed: boolean;
+  guessed?: true;
+}
+
+export type ChangeResult = { ok: true; value: ChangedCarousel } | { ok: false; error: ChangeRefusal; titles?: string[] };
+
+export interface ChangeDeps extends DraftDeps {
+  counted?: typeof countAction;
+}
+
+/** Makes one change to a post's slides and keeps it as their next version. Writing or choosing is a paid action, counted once it's kept. A move or a delete is free. */
+export async function changeCarousel(ctx: TenantContext, { workspace, planId, nodeId, change }: { workspace: Post["workspace"]; planId: string; nodeId: string; change: SlideChange }, deps: ChangeDeps = {}): Promise<ChangeResult> {
+  const plan = await getContentPlan(ctx, workspace.id, planId, deps.db);
+  const node = plan && plan.status !== "archived" ? plan.graph.nodes.find((n) => n.id === nodeId) : undefined;
+  if (!plan || !node) return { ok: false, error: "not_found" };
+  const locked = lockedFor(node);
+  if (locked === "not_linkedin" || locked === "post_locked") return { ok: false, error: locked };
+  const now = carouselOf(node);
+  if (!now) return { ok: false, error: "no_carousel" };
+  const words = wordsOf(now);
+  const { slides } = words;
+  const at = change.what === "add" ? change.after : change.slide;
+  if (at < (change.what === "add" ? 0 : 1) || at > slides.length) return { ok: false, error: "no_slide" };
+
+  let next: CarouselWords;
+  let guessed: true | undefined;
+  let number = at;
+  if (change.what === "remove") {
+    if (slides.length === 1) return { ok: false, error: "only_slide" };
+    next = removeSlide(words, slides[at - 1]!.id);
+  } else if (change.what === "move") {
+    number = Math.min(Math.max(1, change.to), slides.length);
+    const moved = slides.filter((_, i) => i !== at - 1);
+    moved.splice(number - 1, 0, slides[at - 1]!);
+    next = { ...words, slides: moved };
+  } else {
+    let base = words;
+    let id = slides[at - 1]?.id ?? "";
+    if (change.what === "add") {
+      if (slides.length >= CAROUSEL_LIMITS.slides) return { ok: false, error: "too_many" };
+      const fresh = emptySlide(change.kind);
+      base = at ? addSlide(words, fresh, id) : { ...words, slides: [fresh, ...slides] };
+      id = fresh.id;
+      number = at + 1;
+    }
+    const asked = async (what: Asked["what"], from: CarouselWords, ask: string) => askForSlide(ctx, { workspace, plan, node }, { words: from, slide: id, what, ask, screenshot: "screenshot" in change ? change.screenshot : undefined }, deps);
+    const showing = change.what === "picture" || (change.what === "add" && (change.kind === "screens" || change.kind === "phone" || !!change.screenshot));
+    next = base;
+    // A new slide's words come first, since what it shows is chosen to prove them.
+    for (const what of [...(change.what === "picture" ? [] : ["words" as const]), ...(showing ? ["picture" as const] : [])]) {
+      const answer = await asked(what, next, change.what === "add" && what === "words" ? `This slide is new and has no words yet. Write all of it: ${change.ask}` : change.ask);
+      if (!answer.ok) return answer;
+      next = withCovers(changeSlide(next, id, () => answer.slide), answer.covers);
+      guessed = answer.guessed;
+    }
+  }
+  if (JSON.stringify(next) === JSON.stringify(words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };
+  const saved = await keepSlides(ctx, { workspaceId: workspace.id, planId, nodeId }, next, now.version, deps.db);
+  if (!saved.ok) return { ok: false, error: saved.error };
+  if (change.what !== "remove" && change.what !== "move") await (deps.counted ?? countAction)(ctx, "carousel_change", 1, { db: deps.db }).catch(() => undefined);
+  return { ok: true, value: { plan: saved.plan, carousel: saved.carousel, slide: number, changed: true, ...(guessed ? { guessed } : {}) } };
+}

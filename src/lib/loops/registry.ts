@@ -476,6 +476,7 @@ export const LOOPS = {
     "With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.",
     PAGES_BY,
   ),
+  "canvas.post_carousel": none("The carousel only gathers slides, and their words and what they show each say how they learn, under Writing carousels and Choosing what slides show."),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: counted(

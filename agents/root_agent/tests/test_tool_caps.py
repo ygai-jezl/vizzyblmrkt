@@ -45,6 +45,7 @@ CAPS = {
     "content_ops_agent": [
         ("2026-12-08", 4, "Content Ops' count when the ratchet started (piece 6)."),
         ("2026-12-24", 6, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
+        ("2027-01-01", 8, "LinkedIn carousels (CAROUSELS_ENABLED, Work task 90): draft_carousel makes a post's slides whole, a build that takes a minute or two; change_carousel changes one slide and leaves the rest, so a small ask never makes them all again. Neither can post."),
     ],
     "raise_ops_agent": [
         ("2026-12-08", 14, "Raise Ops' count when the ratchet started (piece 6)."),

@@ -1,0 +1,136 @@
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bucket } from "@/lib/carousel/testing/pretendBucket";
+import { seedBrand } from "@/lib/newsletter/testing/seed";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import { ContentPlanSchema, type ContentNode } from "@/lib/types/contentPlan";
+import type { SlideChange } from "./change";
+
+// Vizzy changing one slide of a saved carousel, over the real stores, with a pretend bucket, database and model.
+const store = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant/firestore")>()), getDb: () => store.db }));
+vi.mock("@/lib/search/writeThrough", () => ({ indexPlanAfterSave: vi.fn() }));
+vi.mock("firebase-admin/app", async () => (await import("@/lib/carousel/testing/pretendBucket")).app);
+vi.mock("firebase-admin/storage", async () => (await import("@/lib/carousel/testing/pretendBucket")).storage);
+
+const { changeCarousel } = await import("./change");
+const { saveCarousel } = await import("@/lib/tenant/workspaceContent");
+
+const T = "2026-12-01T09:00:00.000Z";
+const ctx = { tenantId: "ten_A", region: "us", source: "capability", role: "member" } as unknown as TenantContext;
+const db = () => store.db as FakeFirestore;
+const node = () => (db().raw("workspaces/ws_1/content_plans", "plan_1") as { graph: { nodes: ContentNode[] } }).graph.nodes[0]!;
+const SLIDES = [
+  { id: "s1", kind: "cover", headline: "Your bread was *up before you.*" },
+  { id: "s2", kind: "words", headline: "We knead by hand.", points: [] },
+  { id: "s3", kind: "close", headline: "Fresh tomorrow.", ask: "Order by Friday." },
+];
+const seedPost = (more: object = {}) =>
+  db().seed("workspaces/ws_1/content_plans", "plan_1", ContentPlanSchema.parse({
+    id: "plan_1", tenantId: "ten_A", workspaceId: "ws_1", name: "P", strategy: { objective: "brand_visibility" }, scope: {}, knowledge: {}, topology: { hubChannel: "linkedin" },
+    graph: { nodes: [{ id: "hub", type: "hub", channel: "linkedin", role: "LinkedIn post", position: { x: 0, y: 0 }, body: "We bake 310 loaves a day.", status: "generated", carousel: { title: "A day", version: 3, slides: SLIDES }, ...more }], edges: [] }, createdAt: T, updatedAt: T,
+  }));
+const seedScreen = async (id: string, title: string, tenantId = "ten_A") => {
+  db().seed("brand_assets", id, { id, tenantId, category: "screenshot", private: true, filename: `${id}.png`, mimeType: "image/png", title, byteSize: 1, width: 2880, height: 1800, createdAt: T });
+  bucket.files.set(`brand/${tenantId}/private-screenshots/${id}.png`, await ROWS);
+};
+/** A page with a row of something every 100 pixels: a crop ends at the last row in it, so an empty page would be cut to nothing. */
+const ROWS = sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="2880" height="1800"><rect width="2880" height="1800" fill="#fff"/>${Array.from({ length: 17 }, (_, i) => `<rect x="620" y="${i * 100 + 40}" width="900" height="30" fill="#333"/>`).join("")}</svg>`)).png().toBuffer();
+const MAP = JSON.stringify({ about: "The orders page.", parts: [{ name: "the orders", kind: "table", words: "Orders", people: false, box_2d: [200, 200, 700, 600] }, { name: "who ordered", kind: "row", words: "", people: true, box_2d: [300, 210, 400, 590] }] });
+const says = { rewrite: "" as string | null, crops: "" as string | null };
+const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("This picture is") ? MAP : prompt.startsWith("This is one slide") ? says.rewrite : says.crops));
+const counted = vi.fn(async () => undefined);
+const change = (it: SlideChange, more: object = {}) => changeCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", change: it, ...more }, { ask: ask as never, knowledge: async () => null, counted: counted as never });
+const ids = () => node().carousel!.slides.map(({ id }) => id);
+
+beforeEach(async () => {
+  vi.stubEnv("EMAIL_ASSET_BUCKET", "example-assets");
+  Object.assign(says, { rewrite: JSON.stringify({ headline: "We knead every loaf by hand.", line: "", points: [], figures: [], ask: "" }), crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "" }) });
+  bucket.empty();
+  store.db = new FakeFirestore();
+  seedBrand(db(), "ten_A", { tenantName: "Crumbwick" });
+  seedPost();
+  await seedScreen("orders", "Today's orders");
+  await seedScreen("ovens", "The ovens");
+  await seedScreen("theirs", "Their secret", "ten_B");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  ask.mockClear();
+  counted.mockClear();
+});
+
+describe("Vizzy changing one slide", () => {
+  it("writes a slide's words again, and leaves the others exactly as they were", async () => {
+    expect(await change({ what: "words", slide: 2, ask: "Say every loaf" })).toMatchObject({ ok: true, value: { slide: 2, changed: true, carousel: { version: 4 } } });
+    expect(node().carousel!.slides).toEqual([SLIDES[0], { ...SLIDES[1], headline: "We knead every loaf by hand." }, SLIDES[2]]);
+    expect(node().status).toBe("generated");
+    expect(counted).toHaveBeenCalledWith(ctx, "carousel_change", 1, expect.anything());
+  });
+
+  it("shows a screenshot by its name, on a slide that had none, with nobody's details", async () => {
+    expect(await change({ what: "picture", slide: 2, ask: "Show the orders", screenshot: "today's ORDERS" })).toMatchObject({ ok: true });
+    const { slides, covers } = node().carousel!;
+    expect(slides[1]).toMatchObject({ id: "s2", kind: "screens", headline: "We knead by hand.", cuts: [{ picture: "orders" }] });
+    expect(covers).toHaveLength(1);
+    expect(ask.mock.calls.find(([prompt]) => prompt.startsWith("You choose"))![0]).toContain("Show the orders");
+  });
+
+  it("asks which screenshot when it can't tell, and never names another brand's", async () => {
+    const titles = expect.arrayContaining(["Today's orders", "The ovens"]);
+    expect(await change({ what: "picture", slide: 2, ask: "Show it" })).toEqual({ ok: false, error: "which_screenshot", titles });
+    const named = await change({ what: "picture", slide: 2, ask: "Show it", screenshot: "theirs" });
+    expect(named).toEqual({ ok: false, error: "which_screenshot", titles });
+    expect(JSON.stringify(named)).not.toContain("secret");
+    db().cols.get("brand_assets")!.clear();
+    expect(await change({ what: "picture", slide: 2, ask: "Show it" })).toEqual({ ok: false, error: "no_screenshots" });
+    expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
+  });
+
+  it("adds a slide where it's asked to, words first and then what proves them", async () => {
+    expect(await change({ what: "add", after: 1, kind: "screens", ask: "The orders page", screenshot: "orders" })).toMatchObject({ ok: true, value: { slide: 2, changed: true } });
+    expect(node().carousel!.slides).toMatchObject([SLIDES[0]!, { kind: "screens", headline: "We knead every loaf by hand.", cuts: [{ picture: "orders" }] }, SLIDES[1]!, SLIDES[2]!]);
+    await change({ what: "add", after: 0, kind: "words", ask: "An opening" });
+    expect(ids().slice(1, 2)).toEqual(["s1"]);
+  });
+
+  it("moves a slide and takes one out, for free and without the model", async () => {
+    expect(await change({ what: "move", slide: 3, to: 1 })).toMatchObject({ ok: true, value: { slide: 1 } });
+    expect(ids()).toEqual(["s3", "s1", "s2"]);
+    await change({ what: "remove", slide: 2 });
+    expect(ids()).toEqual(["s3", "s2"]);
+    expect([ask.mock.calls.length, counted.mock.calls.length]).toEqual([0, 0]);
+    // Where it already is, nothing is saved.
+    expect(await change({ what: "move", slide: 1, to: 1 })).toMatchObject({ ok: true, value: { changed: false, carousel: { version: 5 } } });
+  });
+
+  it("leaves the slide as it was when the answer doesn't hold, and counts nothing", async () => {
+    says.rewrite = null;
+    expect(await change({ what: "words", slide: 2, ask: "a" })).toEqual({ ok: false, error: "write_failed" });
+    expect(await change({ what: "add", after: 1, kind: "words", ask: "a" })).toEqual({ ok: false, error: "write_failed" });
+    expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
+  });
+
+  it("never writes over a change somebody made meanwhile", async () => {
+    ask.mockImplementationOnce(async () => {
+      await saveCarousel(ctx, { workspaceId: "ws_1", planId: "plan_1", nodeId: "hub" }, { title: "Mine", slides: node().carousel!.slides }, 3);
+      return says.rewrite;
+    });
+    expect(await change({ what: "words", slide: 2, ask: "a" })).toEqual({ ok: false, error: "changed" });
+    expect(node().carousel).toMatchObject({ title: "Mine", version: 4 });
+  });
+
+  it("refuses what isn't there or isn't Vizzy's to change", async () => {
+    for (const slide of [0, 4]) expect(await change({ what: "words", slide, ask: "a" })).toEqual({ ok: false, error: "no_slide" });
+    expect(await change({ what: "remove", slide: 1 }, { nodeId: "other" })).toEqual({ ok: false, error: "not_found" });
+    for (const [more, error] of [[{ status: "approved" }, "post_locked"], [{ scheduledAt: T }, "post_locked"], [{ carousel: undefined }, "no_carousel"], [{ carousel: { title: "", version: 1, slides: SLIDES.slice(0, 1) } }, "only_slide"]] as const) {
+      seedPost(more);
+      expect(await change({ what: "remove", slide: 1 })).toEqual({ ok: false, error });
+    }
+    seedPost({ carousel: { title: "", version: 1, slides: Array.from({ length: 20 }, (_, i) => ({ ...SLIDES[1], id: `s${i}` })) } });
+    expect(await change({ what: "add", after: 2, kind: "words", ask: "a" })).toEqual({ ok: false, error: "too_many" });
+    expect(ask).not.toHaveBeenCalled();
+  });
+});

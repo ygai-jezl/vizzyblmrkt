@@ -67,6 +67,8 @@ WRITERS = {
     # Content Ops
     "draft_content_plan": "Nothing is approved, scheduled or published.",
     "rewrite_content_nodes": "Pieces a person approved or scheduled can't be changed",
+    "draft_carousel": "Nothing is approved, scheduled or posted",
+    "change_carousel": "A carousel whose post a person approved or scheduled can't be changed.",
     # Raise Ops
     "draft_raise_doc": "Nothing is sent or shared.",
     "revise_raise_doc": "save it as a new draft version",

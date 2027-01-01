@@ -116,7 +116,8 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db);
   if (!words.ok) return { ok: false, error: words.error };
   const now = new Date(clock());
-  const made = (await learnedFor(ctx, "carousel_write", { promptId: "carousel.write_story", by: "vizzy" }, { now }).catch(() => null))?.stamp;
+  const created = !node.carousel?.slides.length;
+  const made = created && (await learnedFor(ctx, "carousel_write", { promptId: "carousel.write_story", by: "vizzy" }, { now }).catch(() => null))?.stamp;
   if (made) await countMade(ctx, "carousel_write", made, { type: "content_piece", db: deps.db, now }).catch(() => undefined);
 
   let kept: { plan: ContentPlan; carousel: Carousel } = words;
@@ -151,7 +152,7 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   });
   return {
     ok: true,
-    value: { ...kept, created: !node.carousel?.slides.length, left: unfinished(kept.carousel), leftOut: story.leftOut, guessed, fixed, screens: unread ? "unread" : assets.length ? "used" : "none", ...(mine ? {} : { stopped: true }) },
+    value: { ...kept, created, left: unfinished(kept.carousel), leftOut: story.leftOut, guessed, fixed, screens: unread ? "unread" : assets.length ? "used" : "none", ...(mine ? {} : { stopped: true }) },
   };
 }
 

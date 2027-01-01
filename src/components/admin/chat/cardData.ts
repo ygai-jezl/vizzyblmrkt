@@ -1,3 +1,4 @@
+import { CAROUSEL_LIMITS } from "@/lib/carousel/types";
 import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
 
@@ -31,7 +32,7 @@ export interface CanvasCardData {
   cta?: string;
   /** The cap table tool couldn't be read, so the draft's numbers went unchecked: the words that say so, shown on the card. */
   unchecked?: string;
-  /** A page plan or drafted page: each block's name, what it says or will say, and whether it shows. */
+  /** A page plan or drafted page: each block's name, what it says or will say, and whether it shows. Or a carousel's slides. */
   outline?: CardOutlineRow[];
   /** A page plan: the looks to pick from, whose buttons send chat words. */
   choice?: CardChoice;
@@ -80,8 +81,8 @@ const NOTE_MAX = 160;
 /** The cap table notice's length at most (capNotCheckedWords with a long tool name). */
 const UNCHECKED_MAX = 240;
 const CTA_MAX = 40;
-// One row per block: a page arranged in the full editor has up to one of each kind.
-const OUTLINE_ROWS = BLOCK_KINDS.length;
+// One row per block: a page arranged in the full editor has up to one of each kind. Or one per slide.
+const OUTLINE_ROWS = { site_page: BLOCK_KINDS.length, post_carousel: CAROUSEL_LIMITS.slides } as const;
 const LOOKS_MAX = 3;
 const LOOK_KEY = /^[a-z]{1,20}$/;
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
@@ -108,10 +109,10 @@ export function statLine(subtitle: string | undefined, stats: readonly CardStat[
   return [subtitle, ...stats.map(read)].filter(Boolean).join(" · ");
 }
 
-/** The outline's rows off the stream: one per block a page can have, each with a name; anything else is dropped. */
-function asOutline(value: unknown): CardOutlineRow[] | undefined {
+/** The outline's rows off the stream: one per block a page can have, or per slide, each with a name; anything else is dropped. */
+function asOutline(value: unknown, kind: unknown): CardOutlineRow[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const rows = value.slice(0, OUTLINE_ROWS).flatMap((row): CardOutlineRow[] => {
+  const rows = value.slice(0, kind === "post_carousel" ? OUTLINE_ROWS.post_carousel : OUTLINE_ROWS.site_page).flatMap((row): CardOutlineRow[] => {
     if (!row || typeof row !== "object") return [];
     const r = row as Record<string, unknown>;
     const name = clip(r.name, 40);
@@ -195,7 +196,7 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
   const note = clip(card.note, NOTE_MAX);
   const cta = clip(card.cta, CTA_MAX);
   const unchecked = clip(card.unchecked, UNCHECKED_MAX);
-  const outline = asOutline((card as Record<string, unknown>).outline);
+  const outline = asOutline((card as Record<string, unknown>).outline, card.kind);
   const choice = asChoice((card as Record<string, unknown>).choice);
   return {
     kind: String(card.kind ?? "canvas"),

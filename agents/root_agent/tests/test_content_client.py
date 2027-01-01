@@ -115,3 +115,61 @@ def test_a_blog_hub_can_be_for_a_buying_situation():
     assert cc.build_intake("x", "brand_visibility", "s", hub_channel="blog", situation_id="none")["blog"]["situationId"] is None
     assert "blog" not in cc.build_intake("x", "newsletter_signups", "s", situation_id="sit_aaaaaaaa")
 
+
+CAROUSEL_CARD = {"kind": "post_carousel", "id": "hub", "url": "/admin/workspace/ws1/create/p1/carousel?post=hub"}
+
+
+def _carousel_app(monkeypatch, status=200, body=None):
+    """The app's answer to a carousel request, and what it was sent."""
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+    sent = []
+
+    def fake(method, url, token, payload=None):
+        sent.append(payload)
+        return status, json.dumps(body or {"ok": True, "id": "hub", "status": "draft", "url": CAROUSEL_CARD["url"], "card": CAROUSEL_CARD, "summary": "Made it"})
+
+    monkeypatch.setattr(cc, "_request", fake)
+    return sent
+
+
+def test_a_carousel_is_made_for_the_post_in_view(monkeypatch):
+    sent = _carousel_app(monkeypatch)
+    out = cc.draft_carousel({"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, "", "", "", "Show a day")
+    assert out["status"] == "success" and out["card"] == CAROUSEL_CARD and out["message"] == "Made it"
+    assert (out["planId"], out["postId"]) == ("p1", "hub")
+    assert sent == [{"kind": "post_carousel", "action": "save_draft", "scope": {"workspaceId": "ws1", "planId": "p1"}, "brief": "Show a day", "mode": "draft", "ask": "Show a day"}]
+    # Only when the operator asked to start again, and only about the post they named.
+    cc.draft_carousel({"ctxToken": "tok"}, "ws1", "p2", "spoke_1", "", True)
+    assert sent[1]["replace"] is True and sent[1]["scope"] == {"workspaceId": "ws1", "planId": "p2", "nodeId": "spoke_1"}
+
+
+def test_one_slide_is_changed_at_a_time(monkeypatch):
+    sent = _carousel_app(monkeypatch)
+    state = {"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}
+    cc.change_carousel(state, "", "", "", "Picture", 3, "Show the ovens", 0, "", " The ovens ")
+    cc.change_carousel(state, "", "", "", "move", 3, "", 1)
+    cc.change_carousel(state, "", "", "", "add", 0, "A hook", 0, "Cover")
+    asked = [{k: v for k, v in p.items() if k not in ("kind", "action", "scope", "brief", "mode")} for p in sent]
+    assert asked == [
+        {"what": "picture", "slide": 3, "ask": "Show the ovens", "screenshot": "The ovens"},
+        {"what": "move", "slide": 3, "ask": "", "to": 1},
+        {"what": "add", "slide": 0, "ask": "A hook", "slideKind": "cover"},
+    ]
+    assert cc.change_carousel(state, "", "", "", "redo", 3)["status"] == "needs_change"
+    assert cc.change_carousel({"ctxToken": "tok"}, "", "", "", "words", 3)["status"] == "needs_plan"
+    assert len(sent) == 3
+
+
+def test_a_carousel_that_cant_be_made_says_why(monkeypatch):
+    state = {"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}
+
+    def refused(code, status=409, issues=None):
+        _carousel_app(monkeypatch, status, {"error": code, **({"issues": issues} if issues else {})})
+        return cc.draft_carousel(state, "", "", "", "x")
+
+    assert "approved or scheduled" in refused("post_locked")["message"]
+    assert refused("which_screenshot", 422, ["The ovens", "Today's orders"])["message"].endswith("The brand has: The ovens; Today's orders")
+    assert "carousels" in refused("unavailable", 503)["message"]
+    assert "plans" not in refused("rate_limited", 429)["message"]
+    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "write_failed", "busy", "too_big"):
+        assert refused(code)["message"] != cc.error_result(409, {"error": "anything else"})["message"], code

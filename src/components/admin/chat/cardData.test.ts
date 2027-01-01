@@ -194,6 +194,12 @@ describe("a page plan card", () => {
     expect(asCard(plan({ outline: "Hero" }))).not.toHaveProperty("outline");
   });
 
+  it("lists every slide of a carousel, up to the most one can have", () => {
+    const slides = Array.from({ length: 30 }, (_, i) => ({ name: `${i + 1}. Words`, says: "x", shown: true }));
+    const card = { kind: "post_carousel", id: "hub", title: "A day", url: "/admin/workspace/ws/create/p/carousel?post=hub", stats: [], warnings: 0, outline: slides };
+    expect(asCard({ card })!.outline).toHaveLength(20);
+  });
+
   it("draws a look only when every colour, number and font is plain", () => {
     expect(asLookPreview(preview)).toEqual(preview);
     expect(asLookPreview({ ...preview, ground: "url(https://evil.example.com/x)" })).toBeUndefined();

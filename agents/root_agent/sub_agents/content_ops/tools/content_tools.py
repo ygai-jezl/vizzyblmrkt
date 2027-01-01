@@ -63,7 +63,8 @@ def draft_content_plan(
         name: A short plan name.
         objective: One of the allowed objectives from get_content_context.
         spark: The operator's idea, in their words.
-        hub_channel: "newsletter" or "blog".
+        hub_channel: "newsletter" or "blog", or "linkedin" for one LinkedIn post on its own,
+            only when get_content_context lists it in allowed.hubChannels.
         spoke_channels: Social channels to post on (allowed ids only).
         topics: Up to three allowed topic ids.
         hub_url: Only if the operator gave a link for people to land on.
@@ -134,3 +135,69 @@ def rewrite_content_nodes(
         workspace_id: Its programme. If empty, the programme on screen is used.
     """
     return client.rewrite_nodes(_state(tool_context), workspace_id, plan_id, node_ids, instructions)
+
+
+def draft_carousel(
+    ask: str,
+    tool_context: ToolContext,
+    plan_id: str = "",
+    post_id: str = "",
+    workspace_id: str = "",
+    start_again: bool = False,
+) -> dict:
+    """Make the carousel of one LinkedIn post: slides people swipe through, kept as a DRAFT.
+
+    The server writes the slides from the post, in the brand's voice and look, shows the
+    brand's own screenshots cropped to what matters, and looks each slide over. It takes one
+    to two minutes. Nothing is approved, scheduled or posted: a person looks through the slides
+    and approves the post. The post needs words first: with no post yet, draft one with
+    draft_content_plan (hub_channel "linkedin"), then call this with the planId it gives.
+
+    Args:
+        ask: What the operator wants the carousel to say or show, in their words.
+        plan_id: The plan that holds the post. If empty, the plan on screen is used.
+        post_id: The post's piece id, only when the plan has more than one LinkedIn post.
+        workspace_id: Its programme. If empty, the programme on screen is used.
+        start_again: True only when the operator asked to start the carousel again. The slides
+            it has are replaced.
+
+    Returns:
+        A status dict to relay (includes a card the chat shows with an Open link).
+    """
+    return client.draft_carousel(_state(tool_context), workspace_id, plan_id, post_id, ask, start_again)
+
+
+def change_carousel(
+    change: str,
+    slide: int,
+    tool_context: ToolContext,
+    ask: str = "",
+    to: int = 0,
+    slide_kind: str = "",
+    screenshot: str = "",
+    plan_id: str = "",
+    post_id: str = "",
+    workspace_id: str = "",
+) -> dict:
+    """Change one slide of a LinkedIn post's carousel (a DRAFT change); the others stay as they are.
+
+    A carousel whose post a person approved or scheduled can't be changed. Call it once for each
+    slide to change, one after another. Slide numbers come from get_content_plan or the last
+    result, and move when a slide is added, removed or moved.
+
+    Args:
+        change: "words" (write the slide again), "picture" (show another part, or another
+            screenshot), "add", "remove" or "move".
+        slide: The slide's number, from 1. For "add", the slide the new one comes after (0 = first).
+        ask: What should change, in the operator's words. Needed for words, picture and add.
+        to: Only for "move": the number the slide should have.
+        slide_kind: Only for "add": cover, screens, phone, numbers, words or close.
+        screenshot: The name of one of the brand's screenshots to show, when the operator named
+            one. If the result says it couldn't tell which, it lists the names.
+        plan_id: The plan that holds the post. If empty, the plan on screen is used.
+        post_id: The post's piece id, only when the plan has more than one LinkedIn post.
+        workspace_id: Its programme. If empty, the programme on screen is used.
+    """
+    return client.change_carousel(
+        _state(tool_context), workspace_id, plan_id, post_id, change, slide, ask, to, slide_kind, screenshot
+    )

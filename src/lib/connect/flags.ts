@@ -1,5 +1,4 @@
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
-import { isMcpSignInEnabled } from "@/lib/work/flags";
 import { isApiV2Enabled } from "./v2/flags";
 
 /**
@@ -43,13 +42,12 @@ export function isBase44McpEnabled(): boolean {
 }
 
 /**
- * YouGrow inside Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED): Lovable signs in to YouGrow, with no
- * key, and its Allow page has a tick for the products a brand built in Lovable. Ticked, the Sites server
- * has get_connect_kit, check_connection and propose_catalog for them. Needs Built with Lovable (the
- * connections these tools read), the Sites server (where they live) and apps signing in (how Lovable
- * connects). Off: a sign in that goes back to Lovable is refused (isForBuilderOff in src/lib/oauth/authorize.ts),
- * and a connection that had Products no longer opens it.
+ * YouGrow inside Lovable's AI (Work task 85, LOVABLE_MCP_ENABLED): a Work key made for Lovable, which
+ * opens Sites and Products, as Base44's does; the Lovable page kit; and get_connect_kit,
+ * check_connection and propose_catalog for the products a brand built in Lovable. Needs Built with
+ * Lovable (the connections these tools read) and the Sites server (where they live). Off: no Lovable key
+ * can be made, one made before has no tools, and no Lovable tool is listed.
  */
 export function isLovableMcpEnabled(): boolean {
-  return process.env.LOVABLE_MCP_ENABLED === "true" && isLovableConnectEnabled() && isSitesMcpEnabled() && isMcpSignInEnabled();
+  return process.env.LOVABLE_MCP_ENABLED === "true" && isLovableConnectEnabled() && isSitesMcpEnabled();
 }

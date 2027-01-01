@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { LOVABLE } from "@/lib/connect/builders/lovable";
 import { HOSTING_TOOLS, LOVABLE_PRODUCTS_TOOLS, PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PROPOSALS_PER_DAY } from "@/lib/sites/mcp/connect";
 import { LOVABLE_PRODUCTS_INSTRUCTIONS, LOVABLE_PRODUCTS_WORDS, PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
@@ -114,7 +113,7 @@ describe("Tools for your editor", () => {
     }
   });
 
-  describe("for Lovable's AI, which signs in (Work task 85)", () => {
+  describe("for Lovable's AI, which calls with a key (Work task 85)", () => {
     const md = () => docToMarkdown(EditorToolsDocs(), "https://app.example.com");
     const products = (text: string) => text.slice(text.indexOf("## Products"), text.indexOf("## Errors"));
     beforeEach(() => {
@@ -129,7 +128,10 @@ describe("Tools for your editor", () => {
       expect(part).toContain(`"${LOVABLE_PRODUCTS_INSTRUCTIONS}"`);
       expect(part).toContain(LOVABLE_PRODUCTS_WORDS.secret);
       expect(part).toContain(`When the latest call used a different secret, it has \`wrongSecretAt\` and says: ${LOVABLE_PRODUCTS_WORDS.wrongSecret}`);
-      expect(part).toContain(`names this server as its \`resource\` and goes back to \`${LOVABLE.signInReturn}\``);
+      expect(part).toContain("with this server's address and the key as a bearer token: YouGrow takes no sign in from Lovable.");
+      expect(part).toContain("For a key with Products, the instructions go on:");
+      const key = text.slice(text.indexOf("## The key"), text.indexOf("## The tools"));
+      expect(key).toContain("A key made for Lovable opens `Sites` and `Products`, and never Work. Products adds the tools for the brand's app built with Lovable:");
       const kit = text.slice(text.indexOf("## The kit"), text.indexOf("## Products"));
       expect(kit).toContain(SITES_WRITE_WORDS.lovableKit);
       expect(kit).not.toContain(SITES_WRITE_WORDS.base44Kit);
@@ -141,7 +143,7 @@ describe("Tools for your editor", () => {
       }
       for (const e of LOVABLE_PRODUCTS_TOOL_ERRORS) expect(text, e.code).toContain(`${e.message.replace(/ …$/, "")}`);
       expect(text).toContain("html, react, next, astro, lovable");
-      expect(text.slice(text.indexOf("## Sign in with YouGrow"), text.indexOf("## The key"))).toContain("Lovable's AI can open Products on this one too.");
+      expect(text.slice(text.indexOf("## Sign in with YouGrow"), text.indexOf("## The key"))).not.toMatch(/lovable|products/i);
       for (const own of [part, text.slice(text.indexOf("And a Products tool:"), text.indexOf("## Limits"))]) expect(own).not.toMatch(/base44/i);
       for (const line of text.replace(/```[\s\S]*?```/g, " ").split("\n")) {
         expect(dashesIn(line), line).toEqual([]);
@@ -154,7 +156,8 @@ describe("Tools for your editor", () => {
       for (const k of ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED"]) vi.stubEnv(k, "true");
       const text = md();
       const part = products(text);
-      for (const line of [PRODUCTS_INSTRUCTIONS, LOVABLE_PRODUCTS_INSTRUCTIONS]) expect(part).toContain(`"${line}"`);
+      for (const [who, line] of [["Base44", PRODUCTS_INSTRUCTIONS], ["Lovable", LOVABLE_PRODUCTS_INSTRUCTIONS]]) expect(part).toContain(`For a ${who} key with Products, the instructions go on: "${line}"`);
+      expect(text).toContain("A key made for Base44 or for Lovable opens `Sites` and `Products`, and never Work. Products adds the tools for the brand's app built with that builder:");
       for (const t of PRODUCTS_TOOLS) {
         expect(part.split(`### ${t.name}`), t.name).toHaveLength(2);
         expect(part, t.name).toContain(t.description);

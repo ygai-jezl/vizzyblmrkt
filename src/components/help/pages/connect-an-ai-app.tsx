@@ -1,11 +1,10 @@
-import type { ReactNode } from "react";
 import { C, H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, LOVABLE_KEY_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { isWorkRulesEnabled } from "@/lib/work/flags";
 import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAGE_COPY, workKeyUrls } from "@/lib/work/keys/screenWords";
@@ -16,7 +15,7 @@ import { ADDRESS_PLACEHOLDER, CONNECTED_APPS_COPY, KEY_CAN_RULES_WORDS, KEYS_PAG
  * no key to copy. It names Sites only while Sites' tools are on (SITES_MCP_ENABLED), as Work keys'
  * Connected apps box does, and suggesting a rule only while brands keep rules for their coding
  * agents (WORK_RULES_ENABLED, `workRules`). It points an app built with Lovable to that builder's own page
- * while its AI signs in (LOVABLE_MCP_ENABLED). The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
+ * while a key can be made for its AI, which doesn't sign in (LOVABLE_MCP_ENABLED). The Allow screen's own words are quoted from src/lib/oauth/words.ts, and
  * the full story of a connection is on Work keys' help (#connected-apps). Claude's and ChatGPT's
  * steps follow their own help pages, read 22 Dec 2026. It renders in the browser too (the How to
  * drawer), so it imports only words and plain data.
@@ -129,7 +128,7 @@ export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), s
       </P>
       {builders.lovableAi ? (
         <P>
-          Built your app with Lovable? Its AI signs in the same way, and can help with that app&apos;s connection too (
+          Built your app with Lovable? Its AI connects with a key instead, which you make on your product&apos;s Integration guide (
           <Open href="/help/grow-your-lovable-app#lovable-ai">Let Lovable&apos;s AI propose your app&apos;s steps</Open>).
         </P>
       ) : null}
@@ -202,7 +201,7 @@ export default function ConnectAnAiAppHelp({ ideaWords = isIdeaWordsEnabled(), s
         rows={[
           [PAGE_REFUSAL_TITLE, <>{PAGE_REFUSAL_NEXT}</>],
           [PAGE_REFUSALS.unknown_app, <>Add the server in the app again, then sign in from there.</>],
-          ...(builders.lovableAi ? [] : [[PAGE_REFUSALS.builder_off, <>{BUILDER_OFF_NEXT}</>] as [string, ReactNode]]),
+          builders.lovableAi ? [PAGE_REFUSALS.lovable_key, <>{LOVABLE_KEY_NEXT}</>] : [PAGE_REFUSALS.builder_off, <>{BUILDER_OFF_NEXT}</>],
           [PAGE_REFUSALS.too_many, <>Wait a minute, then connect again from the app.</>],
           [ALLOW_REFUSALS.request_gone, <>Connect again from the app, and press Allow within 10 minutes.</>],
           [ALLOW_REFUSALS.connections_full_person, <>Disconnect an app you no longer use on Work keys, then connect again.</>],

@@ -23,12 +23,9 @@ export interface Builder {
   /** Its page under /help. */
   help: string;
   /**
-   * Where a sign in to YouGrow goes back to, for a builder whose AI signs in: the whole address, matched
-   * exactly. Only the builder receives what is sent there, so it says which app is asking, where the name
-   * an app gives itself says nothing.
+   * Its own site, for a builder whose AI connects with a key and could sign in too: YouGrow takes no sign in
+   * that goes back there (./signIn.ts). It is the builder's alone: no app built there gets a name on it.
    */
-  signInReturn?: string;
-  /** The site that address is on, which is the builder's alone: no app built there gets a name on it. */
   signInSite?: string;
   words: BuilderWords;
 }
@@ -37,6 +34,25 @@ export interface Builder {
 interface Titled {
   title: string;
   body: string;
+}
+
+/** The steps that make a key for a builder's own AI, add YouGrow there and ask it something. */
+export interface BuilderAiWords {
+  /** The start of the key's name on Work keys, before the product it was made from. */
+  keyName: string;
+  intro: string;
+  keyTitle: string;
+  keyText: string;
+  makeKey: string;
+  making: string;
+  shownOnce: string;
+  signInNote: string;
+  signIn: string;
+  addTitle: string;
+  addWait: string;
+  askTitle: string;
+  prompt: string;
+  askText: string;
 }
 
 /** The words a builder's screens show: each builder writes its own, so they name its own places. */
@@ -98,6 +114,9 @@ export interface BuilderWords {
     next?: { title: string; ai: string; optional: string; aiBody: string; setUp: string };
   };
 
+  /** For a builder whose AI calls with a key of its own (./ai.ts says when one can be made). */
+  ai?: BuilderAiWords;
+
   /** The panel at the top of the product's Integration guide. */
   panel: {
     title: string;
@@ -112,10 +131,17 @@ export interface BuilderWords {
       oldWorks: string;
       shownOnce: string;
     };
-    /** Its AI's own way in, for a builder whose AI calls with a key. */
-    ai?: Titled & { where: string; note: string; setUp: string; hide: string };
-    /** Its AI's own way in, for a builder whose AI signs in (Builder.signInReturn): one address to add there, and no key. */
-    signIn?: Titled & { address: string; where: string; /** In place of `where` on a copy only this computer reaches. */ local: string; steps: string };
+    /** Its AI's key, for a builder with `ai`. */
+    ai?: Titled & {
+      where: string;
+      note: string;
+      setUp: string;
+      hide: string;
+      /** In place of `lead`, for one that counts the credentials: with this one there are two. */
+      lead?: string;
+      /** In place of the steps on a copy only this computer reaches, where the key could never work. */
+      local?: string;
+    };
     /** The product's Settings tab, pointing here in place of Rotate secret. */
     settings: string;
     /** Added to the question Revoke connection asks, for a builder whose apps need something done first. */

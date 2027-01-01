@@ -11,8 +11,7 @@ export const LOVABLE: Builder = {
   secretName: LOVABLE_SECRET,
   guide: "lovable",
   help: "grow-your-lovable-app",
-  // Lovable's app id is a page about itself that gives this address: https://api.lovable.dev/.well-known/oauth-client
-  signInReturn: "https://api.lovable.dev/workspaces/connectors/mcp/oauth/callback",
+  // Where its sign ins go back to, as its own page says: https://api.lovable.dev/.well-known/oauth-client
   signInSite: "lovable.dev",
   words: LOVABLE_WORDS,
 };

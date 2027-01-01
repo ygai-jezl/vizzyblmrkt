@@ -31,7 +31,7 @@ const deps = (): TokenDeps => ({ db: w.control, now: () => clock, log: (l) => li
 
 /** Allow for Nina on a server, and the code it gives. */
 async function codeFor(server: SignInServer = "sites"): Promise<string> {
-  const page = await openAllow({ client: app, redirectUri: RETURN, challenge: CHALLENGE, server, byAddress: true, state: null }, PEOPLE.nina, { db: w.control, now: () => clock });
+  const page = await openAllow({ client: app, redirectUri: RETURN, challenge: CHALLENGE, server, state: null }, PEOPLE.nina, { db: w.control, now: () => clock });
   const r = await consent(ConsentBodySchema.parse({ request: page.request, brandId: LUMEN_US, access: "read_write" }), { home: PEOPLE.nina, ctx: PEOPLE.nina, signedInAt: clock }, ISSUER, {
     db: w.control,
     now: () => clock,

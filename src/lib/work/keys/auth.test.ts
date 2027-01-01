@@ -318,15 +318,15 @@ describe("a sign in token (website builder 9)", () => {
   });
 
   it("holds what the person chose this time at once, for the token that sign in gave, though another instance took it", async () => {
-    const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { permissions: ["sites", "products"] } });
+    const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
     const opens = async (h: string) => {
       const r = await authenticateWorkKey(h, deps, { signIn: "sites" });
       return r.ok ? [r.key.access, ...keyPermissions(r.key)] : r.error;
     };
-    const [before, after] = [["read_write", "sites", "products"], ["read", "sites"]];
+    const [before, after] = [["read_write", "sites"], ["read", "sites"]];
     expect(await opens(header)).toEqual(before);
-    // Signed in again on another instance: Products off and Read only. This one isn't told.
-    await widenSignInConnection(key.id, { server: "sites", access: "read", products: false }, w.control);
+    // Signed in again on another instance: Read only. This one isn't told.
+    await widenSignInConnection(key.id, { server: "sites", access: "read" }, w.control);
     const next = `Bearer ${await storedToken(w.control, key.id, "sites", { createdAt: "2026-11-20T09:00:10.000Z" })}`;
     w.at("2026-11-20T09:00:20.000Z");
     expect(await opens(header)).toEqual(before);

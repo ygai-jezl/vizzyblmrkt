@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { builderOfSignInHost, isClosedConnection } from "@/lib/connect/builders/signIn";
 import { clientIp } from "@/lib/http/clientIp";
 import { readRequestTextCapped } from "@/lib/http/readBody";
 import { getWorkKey, isRateLimited, revokeWorkKey as revokeStoredWorkKey } from "@/lib/tenant";
@@ -9,6 +10,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { forgetSignInToken, forgetSignInTokens, forgetWorkKey } from "@/lib/work/keys/auth";
 import { isLiveWorkKey, keyOpens, signInEnding, type WorkKey } from "@/lib/work/keys/types";
 import { copyOrigins } from "./metadata";
+import { redirectHost } from "./redirects";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
 import { ACCESS_TOKEN_PREFIX, CODE_PREFIX, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS, fingerprint, isSecretShape, newSecret, type SignInServer } from "./types";
 
@@ -136,13 +138,13 @@ async function issuePair(key: WorkKey, clientId: string, server: SignInServer, n
 }
 
 /**
- * The connection a token or code names, when it is live, this app's, and open on the server. A
- * refresh token made before the server's tokens were last ended (`token.ending` below the count)
- * finds none.
+ * The connection a token or code names, when it is live, this app's, open on the server, and not from an
+ * app builder YouGrow takes no sign in from. A refresh token made before the server's tokens were last
+ * ended (`token.ending` below the count) finds none.
  */
 async function liveConnection(grantId: string, clientId: string, server: SignInServer, now: Date, deps: TokenDeps, token?: { ending?: number }): Promise<WorkKey | null> {
   const key = await getWorkKey(grantId, deps.db);
-  if (!key || !key.signIn || key.signIn.client !== clientId || !isLiveWorkKey(key, now) || !keyOpens(key, server)) return null;
+  if (!key || !key.signIn || key.signIn.client !== clientId || !isLiveWorkKey(key, now) || isClosedConnection(key) || !keyOpens(key, server)) return null;
   if (token && (token.ending ?? 0) < signInEnding(key, server)) return null;
   return key;
 }
@@ -160,13 +162,13 @@ async function endServerTokens(grantId: string, server: SignInServer, deps: Toke
 }
 
 /**
- * Whether a token was made before its server's tokens were last ended: it is refused everywhere
- * already, so it is treated as gone. Handing it back or using it again removes only that row, and
- * ends nothing the person made since.
+ * Whether a token was made before its server's tokens were last ended, or is from an app builder
+ * YouGrow takes no sign in from: it is refused everywhere already, so it is treated as gone. Handing
+ * it back or using it again removes only that row, and ends nothing the person made since.
  */
 async function endedAlready(t: { grantId: string; server: SignInServer; ending?: number }, deps: TokenDeps): Promise<boolean> {
   const key = await getWorkKey(t.grantId, deps.db);
-  return key !== null && (t.ending ?? 0) < signInEnding(key, t.server);
+  return key !== null && (isClosedConnection(key) || (t.ending ?? 0) < signInEnding(key, t.server));
 }
 
 /** End a connection whose refresh token came back after it was used: the record first, then every token. */
@@ -246,7 +248,8 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     }
     const c = taken.code;
     if (!c.grantId) return codeRefused("app");
-    const key = await liveConnection(c.grantId, clientId, c.server, now, deps);
+    // A code goes by where it was sent too, whatever its connection was made from.
+    const key = builderOfSignInHost(redirectHost(c.redirectUri)) ? null : await liveConnection(c.grantId, clientId, c.server, now, deps);
     if (!key) return oauthError("invalid_grant", "The connection has ended.");
     const pair = await issuePair(key, clientId, c.server, now, deps);
     log({ severity: "INFO", message: "[oauth] tokens", event: "oauth_tokens", keyId: key.id, server: c.server, grant: "authorization_code" });

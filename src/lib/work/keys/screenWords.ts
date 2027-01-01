@@ -37,6 +37,7 @@ export const KEYS_PAGE_COPY = {
   opensWork: "Work: tasks, plans, the Log and coding sessions",
   opensSites: "Sites: this brand's ideas, look and waitlist, connecting pages and their results, for building a page in your own AI editor",
   opensProducts: "Products: this brand's product connections, their checks and catalog proposals, for Base44's AI",
+  opensProductsLovable: "Products: this brand's product connections, their checks and catalog proposals, for Lovable's AI",
   opensNone: "Tick at least one.",
   makeIt: "Make the key",
   making: "Making…",
@@ -317,6 +318,13 @@ export const ANTIGRAVITY_NOTE =
 export const BASE44_KEY_NOTE =
   "Base44 keeps the key in your workspace's settings and sends it only to your YouGrow. Everyone in that workspace, and every app in it, can use the key with your role in this brand, so add it only to a workspace your own team uses. With Read only, Base44's AI can read but can't make a page key or propose your catalog. Never paste the key into the AI chat or into your app's code.";
 
+/**
+ * What Lovable's settings say about the key (Work task 85): who can use the connection there, what Read
+ * only stops, and where the key never goes.
+ */
+export const LOVABLE_KEY_NOTE =
+  "In Lovable, only you can use this connection, with your role in this brand. Keep Sharing on Only me. With Read only, Lovable's AI can look and check, and can't propose anything. Paste the key only into that form, never into the chat or your app's code.";
+
 /** What the Antigravity lines say to do once they have run. */
 export const ANTIGRAVITY_READY = "Then open Antigravity, or restart it if it's open: the YouGrow tools are there, with nothing to fill in.";
 
@@ -380,6 +388,8 @@ export interface ConnectLines {
   note: string;
   /** How the YouGrow plugin goes in first, for Grok Build and VS Code with a key that opens Sites. */
   plugin?: PluginPart;
+  /** An app's own form to fill in, one field a row, in place of `lines`, which say the same in text. `copy` marks a value to paste. */
+  settings?: readonly { label: string; value: string; copy?: true }[];
 }
 
 const PASTE =
@@ -620,6 +630,27 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
         hookLine: null,
         file: null,
         note: BASE44_KEY_NOTE,
+      };
+    }
+    // Lovable's AI calls from Lovable's own servers too (Work task 85): the fields of Add MCP server, in
+    // its order and by its names, with the key where it asks for a bearer token.
+    case "lovable": {
+      const settings = [
+        { label: "Server name", value: "YouGrow", copy: true },
+        { label: "Server URL", value: `${antigravityOrigin(origin)}/api/mcp/sites`, copy: true },
+        { label: "Authentication", value: "Bearer token or API key" },
+        { label: "Token", value: "Your new key" },
+        { label: "Sharing", value: "Only me" },
+      ] as const;
+      return {
+        app,
+        label,
+        intro: "In Lovable, open Connectors, press Add custom, then MCP server. Fill in these, then press Add server.",
+        lines: settings.map((s) => `${s.label}: ${s.value}`),
+        hookLine: null,
+        file: null,
+        note: LOVABLE_KEY_NOTE,
+        settings,
       };
     }
     // One block, one paste (website builder 4): the plugin (skills, rules and the hooks, no servers

@@ -175,6 +175,17 @@ describe("a pass", () => {
     expect(await said(await send(await pass("spring", theirs)))).toEqual([401, "key_stopped"]);
   });
 
+  it("stops when the builder its key was made for is turned off, as its key does", async () => {
+    for (const k of ["LOVABLE_CONNECT_ENABLED", "LOVABLE_MCP_ENABLED", "API_V2_ENABLED"]) vi.stubEnv(k, "true");
+    const lovable = (await storedKey(w.control, NINA, LUMEN_US, { app: "lovable", permissions: ["sites", "products"], sessions: false })).key;
+    const p = await pass("spring", lovable);
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "");
+    expect(await said(await send(p))).toEqual([401, "key_stopped"]);
+    vi.stubEnv("LOVABLE_MCP_ENABLED", "true");
+    expect((await send(p)).status).toBe(200);
+    expect((await page())!.draft).toMatchObject({ savedWith: "lovable" });
+  });
+
   it("stops with a sign in, too: while apps may sign in it works, and turning that off ends it", async () => {
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
     const signedIn = (await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { app: "antigravity" } })).key;

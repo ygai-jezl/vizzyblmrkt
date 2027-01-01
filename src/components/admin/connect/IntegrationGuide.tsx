@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Circle, Info } from "lucide-react";
 import { builderOf, builderPromptOf } from "@/lib/connect/builders";
-import type { BuilderSignIn } from "@/lib/connect/builders/signIn";
+import type { BuilderAis } from "@/lib/connect/builders/ai";
 import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/connect/integrationGuide";
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
 import { BuilderCopies, CopyAgentPrompt } from "./CopyAgentPrompt";
-import type { Base44Ai } from "./Base44AiKey";
 import { BuilderConnection } from "./BuilderConnection";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { CodeText } from "./CodeText";
@@ -60,16 +59,14 @@ function FieldList({ fields }: { fields: GuideField[] }) {
 
 export function IntegrationGuide({
   connection,
-  base44Ai = null,
-  signIn = {},
+  ais = {},
   canEdit = false,
   logo = false,
   onSaved,
 }: {
   connection: PublicConnection;
-  base44Ai?: Base44Ai | null;
-  /** The address a builder's AI adds to sign in, for the ones that do. */
-  signIn?: BuilderSignIn;
+  /** The builders whose AI a key can be made for now. */
+  ais?: BuilderAis;
   /** Make a new secret, in a builder's panel. */
   canEdit?: boolean;
   /** A builder's own logo beside its panel's title (newBuildersOn). */
@@ -101,8 +98,7 @@ export function IntegrationGuide({
           builder={builder}
           connection={connection}
           canEdit={canEdit}
-          ai={builder.id === "base44" ? base44Ai : null}
-          signInAt={signIn[builder.id] ?? null}
+          ai={ais[builder.id] ?? null}
           logo={logo}
           onSaved={onSaved}
         />

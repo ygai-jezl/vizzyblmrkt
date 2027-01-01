@@ -1,4 +1,5 @@
 import { base44AppId } from "@/lib/connect/builtWith";
+import { builderKeyOff } from "@/lib/connect/builders/on";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { serveMcp, type McpServerTool } from "@/lib/connectors/mcp/server";
 import { lookOriginFrom } from "@/lib/looks/view";
@@ -88,10 +89,11 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     return opened.response;
   }
   const { key, brand, ctx, body, organisationId, via } = opened;
-  // A Base44 key does nothing here while BASE44_MCP_ENABLED is off: a quiet answer with no tools, as
-  // for a key without Sites, so turning the switch off stops every Base44 app's AI at once.
-  if (key.app === "base44" && !isBase44McpEnabled()) {
-    const c = await closedDoorMcp(req, body, SERVER_INFO, "base44_off");
+  // A key made for an app builder does nothing here while that builder's AI is off: a quiet answer with no
+  // tools, as for a key without Sites, so turning the switch off stops that builder's AI everywhere at once.
+  const off = builderKeyOff(key);
+  if (off) {
+    const c = await closedDoorMcp(req, body, SERVER_INFO, off);
     logCall(deps, { keyId: key.id, organisationId, tool: c.rpcMethod, status: c.response.status, started });
     return c.response;
   }

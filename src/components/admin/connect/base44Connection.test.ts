@@ -43,7 +43,7 @@ const conn = (over: Partial<PublicConnection> = {}): PublicConnection =>
 describe("the product's Base44 panel", () => {
   it("names both credentials plainly, each with where it goes in Base44", () => {
     const html = text(renderToStaticMarkup(createElement(Base44Connection, { connection: conn(), canEdit: true, ai: { urls: URLS } })));
-    expect(html).toContain(`${P.title} ${P.lead} ${BETA_LABEL}`);
+    expect(html).toContain(`${P.title} ${P.ai.lead} ${BETA_LABEL}`);
     expect(html).toContain(`${P.secret.title} ${P.secret.waiting} ${P.secret.body} ${P.secret.where} ${BASE44_SECRET}`);
     expect(html).toContain(`${P.ai.title} ${P.ai.body} ${P.ai.where} ${P.ai.note} ${P.ai.setUp}`);
     expect(html).toContain(P.secret.makeNew);
@@ -60,11 +60,12 @@ describe("the product's Base44 panel", () => {
     expect(html).toContain('aria-expanded="false"');
   });
 
-  it("shows no Base44's AI card while BASE44_MCP_ENABLED is off", () => {
-    const html = text(renderToStaticMarkup(createElement(Base44Connection, { connection: conn(), canEdit: true })));
-    expect(html).toContain(P.secret.title);
-    expect(html).not.toContain(P.ai.title);
-    expect(html).not.toContain(BASE44_WORDS.ai.keyTitle);
+  it("shows the app secret alone while BASE44_MCP_ENABLED is off, and for a revoked product, which its AI can't read", () => {
+    for (const over of [{ connection: conn() }, { connection: conn({ status: "revoked" }), ai: { urls: URLS } }]) {
+      const html = text(renderToStaticMarkup(createElement(Base44Connection, { canEdit: true, ...over })));
+      expect(html).toContain(`${P.title} ${P.lead} ${BETA_LABEL} ${P.secret.title}`);
+      for (const gone of [P.ai.lead, P.ai.title, P.ai.setUp, BASE44_WORDS.ai.keyTitle]) expect(html).not.toContain(gone);
+    }
   });
 
   it("offers Make a new secret only to someone who can edit a live connection", () => {

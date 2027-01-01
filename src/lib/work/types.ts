@@ -100,7 +100,7 @@ export const WORK_SESSION_ID = /^ws_[a-z2-7]{20}$/;
  * The apps a Work key is made for. A script is always read only. VS Code (GitHub Copilot) comes with
  * website builder 8, and its keys are made only while SITES_MORE_EDITORS_ENABLED is on.
  */
-export const WORK_KEY_APPS = ["claude_code", "cursor", "vscode", "mcp_other", "script", "antigravity", "base44"] as const;
+export const WORK_KEY_APPS = ["claude_code", "cursor", "vscode", "mcp_other", "script", "antigravity", "base44", "lovable"] as const;
 export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
 /**
  * The apps whose chats Work records as coding sessions: Claude Code, and from website builder

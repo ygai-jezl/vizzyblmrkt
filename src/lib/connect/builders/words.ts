@@ -46,3 +46,14 @@ export const SECRET_ROW_WORDS = {
   makeNew: "Make a new secret",
   making: "Making a new secret",
 } as const;
+
+/** The steps that make a key for a builder's AI, the lines that are the same for each. */
+export const AI_KEY_WORDS = {
+  makeKey: "Make key",
+  making: "Making the key",
+  signInNote: "After you sign in you come back to this product's Integration guide to make the key.",
+  signIn: "Sign in again",
+  addWait: "Make the key first. Then these are the settings to fill in.",
+  copy: "Copy",
+  copied: "Copied",
+} as const;

@@ -139,12 +139,12 @@ describe("the builder whose AI a call comes from", () => {
   const app = { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev" };
   const KEYS = {
     base44: { app: "base44" },
-    lovable: { app: "mcp_other", signIn: { ...app, builder: "lovable" } },
+    lovable: { app: "lovable" },
   } as const;
   const on = () =>
     ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "LIFECYCLE_ENABLED", ...Object.values(SWITCHES), ...Object.values(AI_SWITCHES)].forEach((v) => vi.stubEnv(v, "true"));
 
-  it("is the one its key was made for, or its sign in went back to, while that builder's AI is on", () => {
+  it("is the one its key was made for, while that builder's AI is on", () => {
     on();
     for (const id of ["base44", "lovable"] as const) {
       expect(aiBuilderOf(KEYS[id])).toBe(BUILDERS[id]);
@@ -157,17 +157,15 @@ describe("the builder whose AI a call comes from", () => {
     expect([aiBuilderOf(KEYS.base44), aiBuilderOf(KEYS.lovable)]).toEqual([null, null]);
   });
 
-  it("is none for any other key or app, however it is named and wherever it says it came from", () => {
+  it("is none for any other key, or for an app that signed in, whatever its record says", () => {
     on();
     for (const key of [
       { app: "claude_code" },
       { app: "mcp_other" },
       { app: "mcp_other", signIn: app },
-      { app: "mcp_other", signIn: { ...app, client: "ygc_abcdefghijklmnopqrst", host: null } },
-      { app: "mcp_other", signIn: { ...app, builder: "bolt" } },
-      { app: "mcp_other", signIn: { ...app, builder: "constructor" } },
-      // A connection is only ever its sign in's builder's, never by the app a key would be made for.
+      { app: "mcp_other", signIn: { ...app, builder: "lovable" } },
       { app: "base44", signIn: app },
+      { app: "lovable", signIn: { ...app, builder: "lovable" } },
     ] as const) {
       expect(aiBuilderOf(key), JSON.stringify(key)).toBeNull();
     }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isClosedConnection } from "@/lib/connect/builders/signIn";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { findWorkLogRow, findWorkSession, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkKeysByUser, listWorkPlans, type TenantContext } from "@/lib/tenant";
 import { listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
@@ -311,7 +312,7 @@ const smallNumber = (text: string | null | undefined): number | null => (text &&
 async function yourKeys(scope: WorkScope, deps: WorkDeps) {
   const now = nowOf(deps);
   const brands = new Set(scope.brands.map((b) => b.id));
-  const keys = (await listWorkKeysByUser(scope.userId, deps.controlDb).catch(() => [])).filter((k) => brands.has(k.brandId) && isLiveWorkKey(k, now));
+  const keys = (await listWorkKeysByUser(scope.userId, deps.controlDb).catch(() => [])).filter((k) => brands.has(k.brandId) && isLiveWorkKey(k, now) && !isClosedConnection(k));
   const tz = scope.session.timeZone;
   const today = dayIn(now, tz);
   return keys.map((k) => ({

@@ -17,6 +17,7 @@ export const WORK_KEY_MESSAGES = {
   key_missing: "There's no Work key with that id that you can see.",
   sites_off: "Sites isn't switched on in this copy of YouGrow, so keys open Work only and can't be made for Antigravity.",
   base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so keys can't be made for Base44.",
+  lovable_off: "YouGrow inside Lovable's AI isn't switched on in this copy of YouGrow, so keys can't be made for Lovable.",
   vscode_off: "Keys for VS Code aren't switched on in this copy of YouGrow. Pick Another MCP app instead.",
   opens_not_for_app: "A key for that app can't open what was ticked. Tick what this app's key may open, then try again.",
   // A key's own calls (the Work MCP server and REST reads).
@@ -132,6 +133,7 @@ export const KEY_CALL_MESSAGES = {
   no_sites: "This key doesn't open Sites. Your person can make a key with Sites ticked, on Work keys.",
   sites_off: "YouGrow's Sites tools aren't switched on in this copy of YouGrow.",
   base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so this key has no tools here.",
+  lovable_off: "YouGrow inside Lovable's AI isn't switched on in this copy of YouGrow, so this key has no tools here.",
   // Coding sessions (K's Work slice).
   no_session: "This call names no coding session. Pass session: the id this chat's first lines name. Only Claude Code and Antigravity chats recorded through a key with Record coding sessions on have one.",
   session_unknown: "That session isn't one this key recorded. Pass the id this chat's first lines name, or leave session out.",
@@ -175,8 +177,6 @@ export function keyNote(delivery: boolean): string {
 export function keyOpensLine(opens: readonly ("work" | "sites" | "products")[]): string {
   const work = opens.includes("work");
   const sites = opens.includes("sites");
-  if (work && sites && opens.includes("products"))
-    return "This key opens Work, Sites and Products: Work's tools here, and the Sites tools and the tools for this brand's product connections on YouGrow's Sites server.";
   if (sites && opens.includes("products")) return "This key opens Sites and Products: the Sites tools and the tools for this brand's product connections, on YouGrow's Sites server, not Work.";
   if (work && sites) return "This key opens Work and Sites: Work's tools here, and the Sites tools on YouGrow's Sites server.";
   if (sites) return "This key opens Sites only: the Sites tools on YouGrow's Sites server, not Work.";

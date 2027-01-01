@@ -18,7 +18,8 @@ import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP, SITES_CALL_WO
 /**
  * The Products tools: what an app builder's AI reads about the brand's app built there, so it can wire
  * the app to YouGrow from inside the builder and check it worked. Base44's AI has them with a key
- * (Work task 34, BASE44_MCP_ENABLED), and Lovable's with a sign in (Work task 85, LOVABLE_MCP_ENABLED).
+ * made for Base44 (Work task 34, BASE44_MCP_ENABLED), and Lovable's with one made for Lovable (Work task 85,
+ * LOVABLE_MCP_ENABLED).
  * Each builder has its own three, under the same names, and reads only the products built with it
  * (SitesTool.builder). Only with Products ticked, and only the caller's brand: the connection is always
  * one of the brand's own, read through forTenant.
@@ -49,8 +50,6 @@ const CONNECTIONS_READ = 50;
 interface ProductsKit {
   builder: Builder;
   words: ProductsWords;
-  /** What its AI calls with, as the descriptions say it. */
-  holds: "key" | "connection";
   /** What the app writes to send a sign up, and its name there. */
   code: string;
   functionName: string | { newer: string; older: string };
@@ -63,7 +62,6 @@ interface ProductsKit {
 const BASE44_KIT: ProductsKit = {
   builder: BUILDERS.base44,
   words: PRODUCTS_WORDS,
-  holds: "key",
   code: "the backend function to write",
   functionName: BASE44_FUNCTION,
   noApp: () => sitesRefuse(404, "no_base44_app", PRODUCTS_WORDS.noApp),
@@ -73,7 +71,6 @@ const BASE44_KIT: ProductsKit = {
 const LOVABLE_KIT: ProductsKit = {
   builder: BUILDERS.lovable,
   words: LOVABLE_PRODUCTS_WORDS,
-  holds: "connection",
   code: "the server code to write",
   functionName: { newer: LOVABLE_FUNCTION, older: LOVABLE_EDGE_FUNCTION },
   noApp: () => sitesRefuse(404, "no_lovable_app", LOVABLE_PRODUCTS_WORDS.noApp),
@@ -239,7 +236,7 @@ function productsTools(kit: ProductsKit): readonly SitesTool[] {
   const proposeCatalog = sitesTool({
     name: "propose_catalog",
     title: "Propose the app's steps and facts",
-    description: `Proposes the ${builder.label} app's getting started steps (up to 20) and the facts it keeps about each person (up to 30), so YouGrow's emails can name them. A person reviews the proposal in YouGrow and keeps what's right: nothing changes until they do. An admin's ${kit.holds} only.`,
+    description: `Proposes the ${builder.label} app's getting started steps (up to 20) and the facts it keeps about each person (up to 30), so YouGrow's emails can name them. A person reviews the proposal in YouGrow and keeps what's right: nothing changes until they do. An admin's key only.`,
     kind: "write",
     ...forBuilder,
     input: z

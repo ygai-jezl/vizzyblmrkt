@@ -69,6 +69,7 @@ describe("the lines with no key", () => {
   it("are for the four editors only", () => {
     expect([...SIGN_IN_EDITORS].sort()).toEqual(["antigravity", "claude_code", "cursor", "vscode"]);
     expect(isSignInEditor("base44")).toBe(false);
+    expect(isSignInEditor("lovable")).toBe(false);
     expect(isSignInEditor("mcp_other")).toBe(false);
   });
 

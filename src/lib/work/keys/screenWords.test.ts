@@ -188,7 +188,20 @@ describe("the lines that connect an app", () => {
     expect(b44.intro).toContain("paste the key in place of <your key>");
     expect(b44.note).toContain("Never paste the key into the AI chat");
     expect(connectLines("base44", workKeyUrls("http://app.lumen.example")).lines[1]).toBe("Address: https://app.lumen.example/api/mcp/sites");
+    // Lovable (Work task 85): the fields of its own form, by its names, the same Sites server; the key is never in them.
+    const lov = connectLines("lovable", urls);
+    expect(lov.settings).toEqual([
+      { label: "Server name", value: "YouGrow", copy: true },
+      { label: "Server URL", value: "https://app.lumen.example/api/mcp/sites", copy: true },
+      { label: "Authentication", value: "Bearer token or API key" },
+      { label: "Token", value: "Your new key" },
+      { label: "Sharing", value: "Only me" },
+    ]);
+    expect(lov.lines).toEqual(lov.settings!.map((s) => `${s.label}: ${s.value}`));
+    expect(lov.note).toContain("never into the chat or your app's code");
+    expect(connectLines("lovable", workKeyUrls("http://app.lumen.example")).lines[1]).toBe("Server URL: https://app.lumen.example/api/mcp/sites");
     for (const app of WORK_KEY_APPS) {
+      if (app !== "lovable") expect(connectLines(app, urls).settings, app).toBeUndefined();
       const all = JSON.stringify(connectLines(app, urls));
       expect(all, app).not.toMatch(/ygw_[a-z2-7]{20}_/);
       expect(all, app).not.toContain("--scope project ");

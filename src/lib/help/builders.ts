@@ -14,7 +14,7 @@ export function buildersHelp(): Required<BuildersHelp> {
     anyPage: isSitesPanelEnabled(),
     tagAddresses: isSitesTagVerifyEnabled(),
     base44Ai: isBase44McpEnabled(),
-    // As its sign in is taken or refused (src/lib/oauth/authorize.ts), so the help never says otherwise.
+    // As its refused sign in says whether to make a key (src/lib/oauth/authorize.ts), so the help never says otherwise.
     lovableAi: isBuilderAiOn("lovable"),
   };
 }

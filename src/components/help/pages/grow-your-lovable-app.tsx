@@ -9,18 +9,17 @@ import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { place } from "@/lib/nav/places";
 import { ideaWord } from "@/lib/nav/terms";
-import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { LOVABLE_PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
-import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
+import { KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
 
 /**
  * Grow your Lovable app (Work task 85, LOVABLE_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
  * app built? in Connect a product, then Connect your Lovable app in one step: the prompt, the secret
  * when Lovable asks for it, and the live check. Then the product's Lovable panel on its Integration
  * guide, Built with for a product already connected, the app's own steps, the people it already has, the
- * waitlist and a sending domain on lovable.app, and Home's card. With LOVABLE_MCP_ENABLED, how Lovable's AI
- * signs in too: its steps follow Lovable's own page on custom MCP servers, read 28 Dec 2026. Every label of
+ * waitlist and a sending domain on lovable.app, and Home's card. With LOVABLE_MCP_ENABLED, a key for
+ * Lovable's AI too: its steps follow Lovable's own form for an MCP server, read 1 Jan 2027. Every label of
  * ours is quoted from src/lib/connect/lovableWords.ts. It renders in the browser too (the How to drawer), so it imports
  * only words and plain data.
  */
@@ -40,7 +39,7 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
   const waitlist = builders.anyPage;
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
   const tagAddresses = waitlist && builders.tagAddresses;
-  // Lovable's AI signs in to YouGrow (LOVABLE_MCP_ENABLED).
+  // A key can be made for Lovable's AI (LOVABLE_MCP_ENABLED).
   const ai = builders.lovableAi;
   return (
     <article>
@@ -130,8 +129,8 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
 
       <H2 id="panel">{PW.title}</H2>
       <P>
-        Your product&apos;s <strong>Integration guide</strong> opens with <strong>{PW.title}</strong>: the secret your app uses, and
-        where it goes in Lovable.
+        Your product&apos;s <strong>Integration guide</strong> opens with <strong>{PW.title}</strong>: the secret your app uses
+        {ai ? ", a second one for Lovable's AI, and where each goes in Lovable." : ", and where it goes in Lovable."}
       </P>
       <UL>
         <li>
@@ -143,6 +142,11 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
           <strong>Add secret</strong> and save it as <C>{LOVABLE_SECRET}</C>, which replaces the value there. Then publish.{" "}
           {PW.secret.oldWorks}
         </li>
+        {ai ? (
+          <li>
+            <strong>{PW.ai.title}</strong>. {PW.ai.body} <Open href="/help/grow-your-lovable-app#lovable-ai">How to set it up</Open>
+          </li>
+        ) : null}
       </UL>
       <P>
         A Lovable product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. The same prompt is
@@ -175,34 +179,32 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
 
       {ai ? (
         <>
-          <H2 id="lovable-ai">Let Lovable&apos;s AI propose your app&apos;s steps</H2>
-          <P>
-            Once your app is connected, Lovable&apos;s AI can sign in to YouGrow too. {PW.signIn.body}
-          </P>
+          <H2 id="lovable-ai">{CW.next.ai}</H2>
+          <P>Optional, once your app is connected. {W.ai.intro}</P>
           <Steps>
             <li>
-              On your product&apos;s <strong>Integration guide</strong>, under <strong>{PW.signIn.title}</strong>, copy the{" "}
-              <strong>{PW.signIn.address}</strong>.
+              On the connected step, under <strong>{CW.next.title}</strong>, press <strong>{CW.next.setUp}</strong>. Or on your
+              product&apos;s <strong>Integration guide</strong>, under <strong>{PW.ai.title}</strong>, press{" "}
+              <strong>{PW.ai.setUp}</strong>.
+            </li>
+            <li>
+              Under <strong>{W.ai.keyTitle}</strong>, press <strong>{W.ai.makeKey}</strong>. If YouGrow asks you to sign in again,
+              press <strong>{W.ai.signIn}</strong>. {W.ai.signInNote} Then press <strong>{W.ai.copy}</strong> beside the key.{" "}
+              {W.ai.shownOnce}
             </li>
             <li>
               In Lovable, open <strong>Connectors</strong>, press <strong>Add custom</strong>, then choose <strong>MCP server</strong>.
               If that&apos;s greyed out, an admin of your Lovable workspace has turned off servers people add themselves, and can turn
-              them on. Name it YouGrow, paste the address as its <strong>Server URL</strong> and keep <strong>OAuth</strong>. Then
-              press <strong>Add &amp; authorize</strong>.
+              them on.
             </li>
             <li>
-              YouGrow opens in your browser. Sign in if it asks. Check that the page says &quot;
-              {ALLOW_WORDS.sendsBack("api.lovable.dev")}&quot;, Lovable&apos;s own address. It also names the address you should have added
-              in Lovable: if yours is a different one, press <strong>{ALLOW_WORDS.cancel}</strong>.
+              Fill in what YouGrow lists under <strong>{W.ai.addTitle}</strong>: copy the <strong>Server name</strong> and the{" "}
+              <strong>Server URL</strong> across. Under <strong>Authentication</strong>, choose{" "}
+              <strong>Bearer token or API key</strong> and paste the key. Keep <strong>Sharing</strong> on <strong>Only me</strong>, then
+              press <strong>Add server</strong>.
             </li>
             <li>
-              Pick the brand your product is in, and make sure <strong>{ALLOW_WORDS.products}</strong> is ticked. Under{" "}
-              <strong>{ALLOW_WORDS.access}</strong>, pick <strong>{ALLOW_WORDS.readWrite}</strong>: with{" "}
-              <strong>{ALLOW_WORDS.readOnly}</strong> it can check, but not propose. Then press <strong>{ALLOW_WORDS.allow}</strong>.
-            </li>
-            <li>
-              In your app&apos;s chat in Lovable, ask: &quot;Check my YouGrow connection, then propose my app&apos;s getting started steps
-              to YouGrow.&quot; Lovable asks for your OK before it sends the proposal.
+              In your app&apos;s chat in Lovable, ask: &quot;{W.ai.prompt}&quot; Lovable asks for your OK before it sends the proposal.
             </li>
             <li>
               In YouGrow, open your product&apos;s <strong>Learn from repo</strong> tab. The proposal waits there, marked{" "}
@@ -216,22 +218,21 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
             </li>
           </Steps>
           <P>
-            On a plan that connects apps read only, such as Free, <strong>{ALLOW_WORDS.access}</strong> is fixed to{" "}
-            <strong>{ALLOW_WORDS.readOnly}</strong>. Add the steps yourself on the <strong>Catalog</strong> tab, then ask Lovable&apos;s AI
-            to send them, as in the last step.
+            The key is not the app secret: your app never holds it. It acts as you, in that brand only. It opens Products and Sites, so it
+            works with the brand&apos;s {w.many} and waitlists too, and never Work. It never gets your app&apos;s secret or anyone&apos;s
+            details. It&apos;s on <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other keys. Press{" "}
+            <strong>{KEYS_PAGE_COPY.revoke}</strong> there to stop Lovable&apos;s AI. Your app keeps sending its sign ups.
           </P>
           <P>
-            Lovable&apos;s AI acts as you, in that brand only, so it can propose only if you&apos;re an admin. It works with the
-            brand&apos;s {w.many} and waitlists too, as <Open href="/help/connect-an-ai-app#can">any AI app that signs in</Open> does. It
-            never gets your app&apos;s secret or anyone&apos;s details. In Lovable the connection is yours alone. To stop Lovable&apos;s AI,
-            press <strong>{CONNECTED_APPS_COPY.disconnect}</strong> on{" "}
-            <Open href="/help/work-keys#connected-apps">Work keys</Open>. Your app keeps sending its sign ups.
+            Can it only check? On a plan whose keys only read, such as Free, or if you&apos;re not an admin, it can&apos;t propose. An admin
+            can add the steps on the <strong>Catalog</strong> tab. Then ask Lovable&apos;s AI to send them, as in the last step.
           </P>
           <P>
-            Connected Lovable to YouGrow before, left <strong>{ALLOW_WORDS.products}</strong> unticked or picked{" "}
-            <strong>{ALLOW_WORDS.readOnly}</strong>? Press <strong>{CONNECTED_APPS_COPY.disconnect}</strong> beside it on Work keys, take
-            YouGrow out of Lovable&apos;s Connectors, where the button is Disconnect too, then add it again. Lovable reaches YouGrow over
-            the internet, so it can&apos;t use a copy that runs only on your computer.
+            <strong>To use a new key</strong>, such as when yours runs out after 90 days: Lovable has no way to change the key on a server
+            you&apos;ve added. Make a new one as above. In Lovable&apos;s <strong>Connectors</strong>, open YouGrow and press{" "}
+            <strong>Disconnect</strong>, then add it again with the new key. Did you connect Lovable before by signing in to YouGrow? That
+            way no longer works, so do the same. Lovable reaches YouGrow over the internet, so it can&apos;t use a copy that runs only on
+            your computer.
           </P>
         </>
       ) : null}
@@ -409,15 +410,16 @@ export default function GrowYourLovableAppHelp({ ideaWords = isIdeaWordsEnabled(
                 [
                   LOVABLE_PRODUCTS_WORDS.noProducts,
                   <>
-                    {ALLOW_WORDS.products} was unticked. Press {CONNECTED_APPS_COPY.disconnect} beside Lovable on Work keys and take YouGrow
-                    out of Lovable&apos;s Connectors. Then add it again as above, with {ALLOW_WORDS.products} ticked.
+                    The key was made without Products. Make a new one on your product&apos;s Integration guide. In Lovable&apos;s
+                    Connectors, open YouGrow and press Disconnect, then add it again with the new key.
                   </>,
                 ],
                 [
                   LOVABLE_PRODUCTS_WORDS.noApp,
                   <>
                     Choose {LOVABLE} under {BUILT_WORDS.setting.label} on the product&apos;s Settings tab. Is the product in another brand?
-                    Take YouGrow out of Lovable&apos;s Connectors, then add it again as above and pick that brand.
+                    A key opens one brand, so make a new one in that brand. In Lovable&apos;s Connectors, open YouGrow and press Disconnect,
+                    then add it again with the new key.
                   </>,
                 ],
                 [LOVABLE_PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Lovable&apos;s AI again.</>],

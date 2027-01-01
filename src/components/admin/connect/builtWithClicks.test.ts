@@ -3,9 +3,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILDERS, type BuilderFlags } from "@/lib/connect/builders";
+import type { BuilderAis } from "@/lib/connect/builders/ai";
 import type { BuilderOffer } from "@/lib/connect/builders/offers";
-import type { BuilderSignIn } from "@/lib/connect/builders/signIn";
-import { proposedWords } from "@/lib/connect/builders/words";
+import { AI_KEY_WORDS, proposedWords } from "@/lib/connect/builders/words";
 import { buildIntegrationGuide } from "@/lib/connect/integrationGuide";
 import { ProductMapSchema } from "@/lib/connect/productMapSchema";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
@@ -202,57 +202,89 @@ describe("Built with in Settings, when it changed somewhere else since", () => {
   });
 });
 
-describe("where a builder's AI signs in, on the Integration guide", () => {
-  const at = "https://app.example.test/api/mcp/sites";
-  const says = BUILDERS.lovable.words.panel.signIn!.body;
+describe("a key for Lovable's AI, on the Integration guide", () => {
+  const W = BUILDERS.lovable.words;
+  const AI = { urls: { mcp: "https://app.example.test/api/mcp/work", rest: "https://app.example.test/api/v2/work", plugin: "https://app.example.test/plugin" } };
+  const KEY = "ygw_madeupkeyid_abcdefghijklmnopqrstuvwxyz0123456789";
+  const ON = ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED"];
 
+  const guideOf = (connection: PublicConnection) => buildIntegrationGuide({ connection: connection as never, origin: "https://app.example.test", productName: connection.name });
   /** The guide of a product built with one builder, or with none, once it has loaded. */
-  async function open(builtWith: BuiltWithPlatform | null, signIn?: BuilderSignIn) {
-    for (const name of ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "LOVABLE_CONNECT_ENABLED"]) vi.stubEnv(name, "true");
+  async function open(builtWith: BuiltWithPlatform | null, ais?: BuilderAis, made: unknown = { key: KEY }) {
+    for (const name of ON) vi.stubEnv(name, "true");
     const connection = conn(builtWith);
-    const guide = buildIntegrationGuide({ connection: connection as never, origin: "https://app.example.test", productName: connection.name });
-    answer = async () => ({ guide });
+    const guide = guideOf(connection);
+    answer = async (path) => (path.endsWith("/keys") ? made : { guide });
     // Each opened afresh, as the tab is.
-    await act(async () => root.render(createElement(IntegrationGuide, { key: `${builtWith} ${JSON.stringify(signIn)}`, connection, canEdit: true, signIn })));
+    await act(async () => root.render(createElement(IntegrationGuide, { key: `${builtWith} ${JSON.stringify(ais)}`, connection, canEdit: true, ais })));
     expect(text()).toContain("Integration guide");
   }
+  const steps = () => host.querySelector<HTMLElement>("#lovable-ai");
   afterEach(() => vi.unstubAllEnvs());
 
-  it("shows Lovable's on a Lovable product, to copy", async () => {
-    await open("lovable", { lovable: at });
-    expect(text()).toContain(says);
+  it("is made in the steps Set it up opens, hidden at first, with what to fill in Lovable's form", async () => {
+    await open("lovable", { lovable: AI });
+    expect(steps()!.hidden).toBe(true);
+    await click(button(W.panel.ai!.setUp));
+    expect(steps()!.hidden).toBe(false);
+    expect(text()).toContain(W.ai!.addWait);
+    await click(button(W.ai!.makeKey));
+    const asked = calls.find((c) => c.method === "POST")!;
+    expect(asked.path).toMatch(/\/keys$/);
+    expect(asked.body).toMatchObject({ app: "lovable", name: "Lovable, from Fernhill Plant Care", permissions: ["sites", "products"], expiresInDays: 90 });
+    // Masked on screen, whole when copied.
+    expect(host.innerHTML).not.toContain(KEY);
+    expect(text()).toContain("ygw_…6789");
+    expect(text()).toContain(W.ai!.shownOnce);
     const copied: string[] = [];
     vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => void copied.push(t) } });
-    await click(host.querySelector('[aria-label="Copy Address"]'));
-    expect(copied).toEqual([at]);
+    await click([...steps()!.querySelectorAll("button")].find((b) => b.textContent === AI_KEY_WORDS.copy));
+    await click(steps()!.querySelector('[aria-label="Copy Server URL"]'));
+    expect(copied).toEqual([KEY, "https://app.example.test/api/mcp/sites"]);
+    for (const field of ["Server name", "Bearer token or API key", "Only me"]) expect(steps()!.textContent).toContain(field);
+    await click(steps()!.querySelector('[aria-label="Show the key"]'));
+    expect(steps()!.textContent).toContain(KEY);
   });
 
-  it("gets there from the product's own page, with this copy's address", async () => {
-    for (const name of ["LIFECYCLE_ENABLED", "LOVABLE_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "MCP_SIGN_IN_ENABLED"]) vi.stubEnv(name, "true");
+  it("asks for a fresh sign in first, and comes back here", async () => {
+    await open("lovable", { lovable: AI }, { error: "sign_in_again" });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "sign_in_again" }), { status: 403 }));
+    await click(button(W.panel.ai!.setUp));
+    await click(button(W.ai!.makeKey));
+    expect(text()).toContain(W.ai!.signInNote);
+    expect(button(W.ai!.signIn)).toBeTruthy();
+    expect(text()).not.toContain(W.ai!.shownOnce);
+  });
+
+  it("gets there from the product's own page only while the switch is on, and opens from What's next's link", async () => {
+    for (const name of [...ON, "LIFECYCLE_ENABLED", "LOVABLE_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(name, "true");
     vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
-    window.history.replaceState(null, "", "?tab=guide");
+    window.history.replaceState(null, "", "?tab=guide#lovable-ai");
     const connection = conn("lovable");
     const shown = async () => {
-      const guide = buildIntegrationGuide({ connection: connection as never, origin: "https://app.example.test", productName: connection.name });
+      const guide = guideOf(connection);
       answer = async (path) => (path.endsWith("/guide") ? { guide } : { connection, diagnostics: null, features: { base44: true, lovable: true } });
       const page = await ConnectionPage({ params: Promise.resolve({ connectionId: connection.id }) });
       await act(async () => root.render(createElement("div", { key: String(process.env.LOVABLE_MCP_ENABLED) }, page)));
-      expect(text()).toContain(BUILDERS.lovable.words.panel.title);
-      return host.innerHTML;
+      expect(text()).toContain(W.panel.title);
+      return steps();
     };
-    for (const name of ["API_V2_ENABLED", "LOVABLE_CONNECT_ENABLED"]) vi.stubEnv(name, "true");
-    expect(await shown()).toContain(at);
+    expect((await shown())!.hidden).toBe(false);
     vi.stubEnv("LOVABLE_MCP_ENABLED", "");
-    expect(await shown()).not.toContain(at);
+    expect(await shown()).toBeNull();
+    expect(text()).not.toContain(W.panel.ai!.title);
     window.history.replaceState(null, "", "/");
   });
 
-  it("shows none while its AI can't sign in, or on a product built with something else", async () => {
-    for (const [builtWith, signIn] of [["lovable", {}], ["lovable", undefined], ["base44", { lovable: at }], [null, { lovable: at }]] as const) {
-      await open(builtWith, signIn);
-      expect(host.innerHTML, `${builtWith}`).not.toContain(at);
-      expect(text(), `${builtWith}`).not.toContain(says);
+  it("is offered on no product built with something else, and Base44's is its own", async () => {
+    for (const [builtWith, ais] of [["lovable", {}], ["lovable", undefined], ["base44", { lovable: AI }], [null, { lovable: AI }]] as const) {
+      await open(builtWith, ais);
+      expect(steps(), `${builtWith}`).toBeNull();
+      expect(text(), `${builtWith}`).not.toContain(W.panel.ai!.title);
     }
+    await open("base44", { base44: AI, lovable: AI });
+    expect(text()).toContain(BUILDERS.base44.words.panel.ai!.title);
+    expect(text()).not.toMatch(/Lovable/);
   });
 });
 

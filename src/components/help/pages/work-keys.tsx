@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BUILDERS } from "@/lib/connect/builders";
 import { buildersHelp } from "@/lib/help/builders";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { DRAFT_DAYS } from "@/lib/work/draft";
@@ -23,6 +23,7 @@ import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import { isMcpSignInEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_RULES_WORDS, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
+  BUILDER_KEY_APPS,
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
   WORK_KEY_APP_LABEL,
@@ -95,9 +96,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
   const script = lines("script");
   const day = WORK_KEY_LIMITS.day;
   const expiry = WORK_KEY_EXPIRY_DAYS.map(String);
-  // Keys for Base44's AI (BASE44_MCP_ENABLED, Work task 34).
-  const base44Keys = sitesKeys && builders.base44Ai;
-  const base44 = lines("base44");
+  // Keys for an app builder's AI (BASE44_MCP_ENABLED, LOVABLE_MCP_ENABLED; Work tasks 34 and 85).
+  const builderKeys = BUILDER_KEY_APPS.filter((app) => sitesKeys && (app === "base44" ? builders.base44Ai : builders.lovableAi)).map((app) => ({
+    builder: BUILDERS[app],
+    lines: lines(app),
+    opens: app === "base44" ? KEYS_PAGE_COPY.opensProducts : KEYS_PAGE_COPY.opensProductsLovable,
+  }));
   return (
     <article>
       <H1>Use Work from Claude Code, Cursor or a script</H1>
@@ -160,15 +164,15 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             made before this open {WORK_KEY_PERMISSION_LABEL.work} only.
           </li>
         ) : null}
-        {base44Keys ? (
-          <li>
-            For an app built with Base44, pick {WORK_KEY_APP_LABEL.base44}. Its key opens {WORK_KEY_PERMISSION_LABEL.sites} and{" "}
-            <strong>{WORK_KEY_PERMISSION_LABEL.products}</strong> ({KEYS_PAGE_COPY.opensProducts.replace(/^Products: /, "")}), and never{" "}
-            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make on a Base44 product&apos;s Integration guide, under{" "}
-            {BASE44_WORDS.panel.ai.title} (
-            <Open href="/help/grow-your-base44-app#base44-ai">Grow your Base44 app</Open>). {BASE44_WORDS.beta}
+        {builderKeys.map(({ builder, lines: l, opens }) => (
+          <li key={builder.id}>
+            For an app built with {builder.label}, pick {l.label}. Its key opens {WORK_KEY_PERMISSION_LABEL.sites} and{" "}
+            <strong>{WORK_KEY_PERMISSION_LABEL.products}</strong> ({opens.replace(/^Products: /, "")}), and never{" "}
+            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make on a {builder.label} product&apos;s Integration guide, under{" "}
+            {builder.words.panel.ai!.title} (
+            <Open href={`/help/${builder.help}#${builder.id}-ai`}>Grow your {builder.label} app</Open>). {builder.words.beta}
           </li>
-        ) : null}
+        ))}
         <li>
           Pick the <strong>{KEYS_PAGE_COPY.access}</strong>: {WORK_KEY_ACCESS_LABEL.read_write} or{" "}
           {WORK_KEY_ACCESS_LABEL.read}. Then pick how long it lasts under <strong>{KEYS_PAGE_COPY.expires}</strong>:{" "}
@@ -260,14 +264,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           </P>
         </>
       ) : null}
-      {base44Keys ? (
-        <>
-          <H3>{base44.label}</H3>
-          <P>{base44.intro}</P>
-          <Code title="In Base44">{base44.lines.join("\n")}</Code>
-          <P>{base44.note}</P>
-        </>
-      ) : null}
+      {builderKeys.map(({ builder, lines: l }) => (
+        <Fragment key={builder.id}>
+          <H3>{l.label}</H3>
+          <P>{l.intro}</P>
+          <Code title={`In ${builder.label}`}>{l.lines.join("\n")}</Code>
+          <P>{l.note}</P>
+        </Fragment>
+      ))}
       <P>
         Then ask your agent to call <C>whoami</C>. It answers with the key, its person, what it sees, whether it may write back
         and when it expires. The tools, the reads for scripts and their errors are in{" "}
@@ -863,7 +867,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
                 [KEY_CALL_MESSAGES.no_sites, `Make a key with ${WORK_KEY_PERMISSION_LABEL.sites} ticked on Work keys, and connect it in place of this one.`],
               ] as Array<[string, string]>)
             : []),
-          ...(base44Keys ? ([[WORK_KEY_MESSAGES.opens_not_for_app, "Tick only what the app you chose may open, as its list shows, then make the key."]] as Array<[string, string]>) : []),
+          ...(builderKeys.length ? ([[WORK_KEY_MESSAGES.opens_not_for_app, "Tick only what the app you chose may open, as its list shows, then make the key."]] as Array<[string, string]>) : []),
           [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],

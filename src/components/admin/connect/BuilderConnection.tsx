@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import type { Builder } from "@/lib/connect/builders";
+import type { BuilderAi } from "@/lib/connect/builders/ai";
 import { connectStatus } from "@/lib/connect/builders/status";
 import { BetaTag, ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { isLocalOrigin } from "@/lib/sites/origins";
+import { isBuilderKeyApp } from "@/lib/work/keys/types";
 import { api, errorText, type PublicConnection } from "./api";
-import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
+import { BuilderAiKey } from "./BuilderAiKey";
 import { aiAnchor, SecretLine } from "./BuilderSteps";
 import { Button, CopyField, Section } from "./ui";
 
@@ -29,25 +31,22 @@ export function secretStatus(builder: Builder, health: PublicConnection["health"
  * A builder app's connection (Work tasks 34 and 85), at the top of its product's Integration guide:
  * the app secret by a plain name, with where it goes in the builder, its status and Make a new secret
  * (what Rotate secret does elsewhere), the new one shown once here. With `ai`, a second credential
- * beside it: a key for Base44's AI, made in the steps Set it up opens (BASE44_MCP_ENABLED). With
- * `signInAt`, the one address Lovable's AI adds to sign in, and no key (LOVABLE_MCP_ENABLED), with its
- * steps on the builder's help page.
+ * beside it: a key for the builder's AI, made in the steps Set it up opens (BASE44_MCP_ENABLED,
+ * LOVABLE_MCP_ENABLED). Its tools read no revoked product, so a revoked one offers none.
  */
 export function BuilderConnection({
   builder,
   connection,
   canEdit,
-  ai = null,
-  signInAt = null,
+  ai: offered = null,
   logo = false,
   onSaved,
 }: {
   builder: Builder;
   connection: PublicConnection;
   canEdit: boolean;
-  ai?: Base44Ai | null;
-  /** Where the builder's AI signs in, for one that does; null while it can't. */
-  signInAt?: string | null;
+  /** What its AI's key steps need; null while no key can be made for it. */
+  ai?: BuilderAi | null;
   /** The builder's own logo beside the title (newBuildersOn). */
   logo?: boolean;
   onSaved?: () => void;
@@ -55,6 +54,9 @@ export function BuilderConnection({
   const W = builder.words.panel;
   const C = builder.words.connect;
   const anchor = aiAnchor(builder);
+  const ai = connection.status === "revoked" ? null : offered;
+  // A builder that says so calls over the internet only, so a copy this computer alone reaches makes it no key.
+  const unreachable = ai && isLocalOrigin(ai.urls.mcp) ? W.ai?.local : undefined;
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function BuilderConnection({
   const live = canEdit && connection.status !== "revoked";
 
   return (
-    <Section title={W.title} icon={logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null} description={W.lead} actions={<BetaTag />}>
+    <Section title={W.title} icon={logo ? <ConnectorTile id={builder.id} name={builder.label} icon={builder.icon} size="sm" /> : null} description={(ai && W.ai?.lead) || W.lead} actions={<BetaTag />}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <div className="flex items-center justify-between gap-2">
@@ -118,33 +120,26 @@ export function BuilderConnection({
           <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
             <p className="text-sm font-semibold">{W.ai.title}</p>
             <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.ai.body}</p>
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.ai.where}</p>
-            <p className="text-xs text-neutral-500">{W.ai.note}</p>
-            <div className="mt-auto">
-              <Button tone={aiOpen ? "secondary" : "primary"} aria-expanded={aiOpen} aria-controls={anchor} onClick={() => setAiOpen((v) => !v)}>
-                {aiOpen ? W.ai.hide : W.ai.setUp}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Its tools read no revoked product, so a revoked one has no use for the address. */}
-        {signInAt && W.signIn && connection.status !== "revoked" ? (
-          <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-            <p className="text-sm font-semibold">{W.signIn.title}</p>
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.signIn.body}</p>
-            <CopyField label={W.signIn.address} value={signInAt} />
-            <p className="text-xs text-neutral-600 dark:text-neutral-400">{isLocalOrigin(signInAt) ? W.signIn.local : W.signIn.where}</p>
-            <a className="text-xs text-neutral-500 underline hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200" href={`/help/${builder.help}#${anchor}`} target="_blank" rel="noreferrer">
-              {W.signIn.steps}
-            </a>
+            {unreachable ? (
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">{unreachable}</p>
+            ) : (
+              <>
+                <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.ai.where}</p>
+                <p className="text-xs text-neutral-500">{W.ai.note}</p>
+                <div className="mt-auto">
+                  <Button tone={aiOpen ? "secondary" : "primary"} aria-expanded={aiOpen} aria-controls={anchor} onClick={() => setAiOpen((v) => !v)}>
+                    {aiOpen ? W.ai.hide : W.ai.setUp}
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         ) : null}
       </div>
 
-      {ai ? (
+      {ai && !unreachable && builder.words.ai && isBuilderKeyApp(builder.id) ? (
         <div id={anchor} hidden={!aiOpen} className="rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
-          <Base44AiKey ai={ai} productName={connection.name} afterSignIn={`/admin/products/${encodeURIComponent(connection.id)}?tab=guide#${anchor}`} />
+          <BuilderAiKey app={builder.id} words={builder.words.ai} ai={ai} productName={connection.name} afterSignIn={`/admin/products/${encodeURIComponent(connection.id)}?tab=guide#${anchor}`} />
         </div>
       ) : null}
 

@@ -64,7 +64,7 @@ describe("the How to drawer's help bodies", () => {
       const shown = Object.fromEntries(await Promise.all(slugs.map(async (slug) => [slug, await page(slug, ALL)] as const)));
       const links = slugs.flatMap((from) => [...shown[from]!.matchAll(/href="\/help\/([a-z0-9-]+)#([a-z0-9-]+)"/g)].map(([, to, id]) => ({ from, to: to!, id: id! })));
       const among = links.filter((l) => l.to in shown);
-      for (const id of ["waitlist", "address", "domain", "base44-ai", "make-a-key", "lovable-ai", "connected-apps", "can"]) expect(among.map((l) => l.id), id).toContain(id);
+      for (const id of ["waitlist", "address", "domain", "base44-ai", "make-a-key", "lovable-ai", "connected-apps"]) expect(among.map((l) => l.id), id).toContain(id);
       for (const { from, to, id } of among) expect(shown[to], `${from} links to ${to}#${id}`).toContain(`id="${id}"`);
     });
 

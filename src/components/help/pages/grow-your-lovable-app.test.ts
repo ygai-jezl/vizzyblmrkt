@@ -13,7 +13,7 @@ import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
 import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
-import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
+import { connectLines, KEYS_PAGE_COPY } from "@/lib/work/keys/screenWords";
 import ConnectAnAiAppHelp from "./connect-an-ai-app";
 import ConnectYourProductHelp from "./connect-your-product";
 import GrowYourBase44AppHelp from "./grow-your-base44-app";
@@ -137,37 +137,39 @@ describe("Grow your Lovable app", () => {
     for (const label of [PAGE_ADDRESS_WORDS.title, PAGE_ADDRESS_WORDS.add, PAGE_ADDRESS_WORDS.copyTag, PAGE_ADDRESS_WORDS.check, PAGE_ADDRESS_WORDS.states.proven]) expect(on, label).toContain(label);
   });
 
-  it("walks Lovable's AI signing in only with LOVABLE_MCP_ENABLED on, in the panel's and the Allow page's words", () => {
-    const TITLE = "## Let Lovable's AI propose your app's steps";
+  it("walks making a key for Lovable's AI only with LOVABLE_MCP_ENABLED on, in the steps' own words and Lovable's form's", () => {
+    const W = LOVABLE_WORDS.ai;
+    const P = LOVABLE_WORDS.panel.ai;
+    const N = LOVABLE_WORDS.connect.next;
+    const TITLE = `## ${N.ai}`;
     SIGN_IN_ON.forEach((k) => vi.stubEnv(k, "true"));
     expect(md(() => GrowYourLovableAppHelp())).not.toContain(TITLE);
+    expect(md(() => GrowYourLovableAppHelp())).not.toContain(P.title);
     aiOn();
     const text = md(() => GrowYourLovableAppHelp());
     const section = text.slice(text.indexOf(TITLE), text.indexOf("## Moved your app to Lovable?"));
-    const S = LOVABLE_WORDS.panel.signIn;
-    expect(section).toContain(S.body);
-    for (const label of [S.title, S.address, "Connectors", "Add custom", "MCP server", "Server URL", "OAuth", "Add & authorize", ALLOW_WORDS.products, ALLOW_WORDS.access, ALLOW_WORDS.readWrite, ALLOW_WORDS.readOnly, ALLOW_WORDS.allow, proposedWords(LOVABLE.label).from, CONNECTED_APPS_COPY.disconnect]) {
+    for (const said of [W.intro, W.signInNote, W.shownOnce, W.prompt]) expect(section).toContain(said);
+    for (const label of [N.title, N.setUp, P.title, P.setUp, W.keyTitle, W.makeKey, W.signIn, W.copy, W.addTitle, "Connectors", "Add custom", "MCP server", "Authentication", "Add server", KEYS_PAGE_COPY.revoke, proposedWords(LOVABLE.label).from]) {
       expect(section, label).toContain(`**${label}**`);
     }
-    // What to look for before Allow: the one thing on that page Lovable can't be copied on.
-    const back = ALLOW_WORDS.sendsBack(new URL(LOVABLE.signInReturn!).hostname);
-    expect(section).toContain(`Check that the page says "${back}", Lovable's own address.`);
-    expect(section).toContain(`It also names the address you should have added in Lovable: if yours is a different one, press **${ALLOW_WORDS.cancel}**.`);
-    // In the order they're done: copy the address, add it in Lovable, allow it here, then ask.
-    const at = [S.address, "Add custom", back, `**${ALLOW_WORDS.allow}**`, "Check my YouGrow connection"].map((w) => section.indexOf(w));
+    // Every field Lovable's form asks for, as the settings under the key name it.
+    const fields = connectLines("lovable", { mcp: "https://app.example.com/api/mcp/work", rest: "https://app.example.com/api/v2/work" }).settings!;
+    for (const f of fields) if (f.label !== "Token") expect(section, f.label).toContain(`**${f.label}**`);
+    for (const value of ["Bearer token or API key", "Only me"]) expect(fields.map((f) => f.value)).toContain(value);
+    for (const value of ["Bearer token or API key", "Only me"]) expect(section).toContain(`**${value}**`);
+    // In the order they're done: make the key, add it in Lovable, ask, review, then have the app send the steps.
+    const at = [W.makeKey, "Add custom", "Add server", W.prompt, "**Add selected to the catalog**", "Get the YouGrow connect kit again"].map((w) => section.indexOf(w));
+    expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(section).toContain(`pick **${ALLOW_WORDS.readWrite}**: with **${ALLOW_WORDS.readOnly}** it can check, but not propose.`);
-    // What it is held to: a person's review, their role and their brand. No key or secret is part of it.
     expect(section).toContain("New ones come ticked: untick what isn't right. Fill in **Your app's web address**, so the buttons in your emails have a link. Then press **Add selected to the catalog**. Nothing changes until you do.");
-    // Then the app sends the steps, which is the last thing to ask for.
-    expect(section.indexOf("Get the YouGrow connect kit again")).toBeGreaterThan(section.indexOf("**Add selected to the catalog**"));
-    // Adding it again starts by taking it out in both places.
-    expect(section).toContain(`unticked or picked **${ALLOW_WORDS.readOnly}**? Press **${CONNECTED_APPS_COPY.disconnect}** beside it on Work keys, take YouGrow out of Lovable's Connectors`);
-    expect(section).toContain("it can propose only if you're an admin");
-    expect(section).not.toMatch(new RegExp(`${LOVABLE_SECRET}|ygs_|Bearer`));
-    // On Free it can only check, and stopping it leaves the app's sign ups coming.
-    expect(section).toContain(`such as Free, **${ALLOW_WORDS.access}** is fixed to **${ALLOW_WORDS.readOnly}**`);
+    // What it is held to, what it can't do on Free, how to stop it, and how to swap a key Lovable can't change.
+    expect(section).toContain("It acts as you, in that brand only.");
+    expect(section).toContain("On a plan whose keys only read, such as Free, or if you're not an admin, it can't propose.");
     expect(section).toContain("Your app keeps sending its sign ups.");
+    expect(section).toMatch(/runs out after 90 days: Lovable has no way to change the key .+ press \*\*Disconnect\*\*, then add it again with the new key\./);
+    // Nothing of the way it used to connect, but that it's gone.
+    expect(section).not.toMatch(/OAuth|press \*\*Allow|ygs_/);
+    expect(section).not.toContain(LOVABLE_SECRET);
   });
 
   it("says what to do about each thing Lovable's AI may pass on, only while it signs in", () => {
@@ -215,6 +217,24 @@ describe("the pages beside it", () => {
       expect(renderToStaticMarkup(page()), name).toContain('href="/help/grow-your-lovable-app#lovable-ai"');
     }
     expect(md(signIn.workKeys)).toContain(`"${ALLOW_WORDS.productsTick(LOVABLE.label)}"`);
+  });
+
+  it("give a Lovable key's settings on Work keys beside Base44's, each only while it can be made", () => {
+    SIGN_IN_ON.forEach((k) => vi.stubEnv(k, "true"));
+    const shown = () => {
+      const text = md(() => WorkKeysHelp());
+      return (["base44", "lovable"] as const).map((app) => {
+        const l = connectLines(app, { mcp: "https://your-yougrow-address/api/mcp/work", rest: "https://your-yougrow-address/api/v2/work" });
+        return [text.includes(`For an app built with ${l.label}, pick ${l.label}.`), text.includes(l.lines.join("\n")), text.includes(l.note)];
+      });
+    };
+    const [NO, YES] = [[false, false, false], [true, true, true]];
+    expect(shown()).toEqual([NO, NO]);
+    aiOn();
+    expect(shown()).toEqual([NO, YES]);
+    vi.stubEnv("BASE44_MCP_ENABLED", "true");
+    expect(shown()).toEqual([YES, YES]);
+    expect(md(() => WorkKeysHelp())).toContain(KEYS_PAGE_COPY.opensProductsLovable.replace(/^Products: /, ""));
   });
 
   it("quote the day's limit on proposals as Base44's AI hears it, which names neither once Lovable's shares it", () => {

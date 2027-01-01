@@ -11,13 +11,12 @@ import { ContextTester } from "./ContextTester";
 import { CatalogEditor } from "./CatalogEditor";
 import { LearnFromRepo } from "./LearnFromRepo";
 import { IntegrationGuide } from "./IntegrationGuide";
-import type { Base44Ai } from "./Base44AiKey";
 import { SandboxPanel } from "./SandboxPanel";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SetupPanel } from "./SetupPanel";
 import { Badge, Banner, Tabs } from "./ui";
 import { BUILDER_LIST, newBuildersOn, type BuilderFlags } from "@/lib/connect/builders";
-import type { BuilderSignIn } from "@/lib/connect/builders/signIn";
+import type { BuilderAis } from "@/lib/connect/builders/ai";
 import { ENVIRONMENT_LABEL, environmentOf } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
@@ -28,7 +27,7 @@ type Tab = "setup" | "sandbox" | "events" | "users" | "figures" | "test" | "lear
 const PHASE3 = isNavV2Phase3Enabled();
 
 /** One connected product: debugger, users, context test, catalog, settings. */
-export function ConnectionDetail({ connectionId, canEdit, base44Ai = null, signIn }: { connectionId: string; canEdit: boolean; base44Ai?: Base44Ai | null; signIn?: BuilderSignIn }) {
+export function ConnectionDetail({ connectionId, canEdit, ais }: { connectionId: string; canEdit: boolean; ais?: BuilderAis }) {
   const [connection, setConnection] = useState<PublicConnection | null>(null);
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(null);
   /** API v2 entities are on (CONNECT_ENTITIES_ENABLED): the catalog can name them. */
@@ -180,7 +179,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null, signI
           onSaved={() => void load()}
         />
       ) : null}
-      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} signIn={signIn} canEdit={canEdit} logo={newBuildersOn(builders)} onSaved={() => void load()} /> : null}
+      {tab === "guide" ? <IntegrationGuide connection={connection} ais={ais} canEdit={canEdit} logo={newBuildersOn(builders)} onSaved={() => void load()} /> : null}
       {tab === "settings" ? (
         <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} {...builders} whatsNew={whatsNew} newsletter={newsletter} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
       ) : null}

@@ -78,7 +78,7 @@ export type BuilderKeyApp = (typeof BUILDER_KEY_APPS)[number];
 export type BuilderOff = `${BuilderKeyApp}_off`;
 
 /** Whether a key for this app is for an app builder's AI, and not for a person's own editor or script. */
-export function isBuilderKeyApp(app: WorkKeyApp): app is BuilderKeyApp {
+export function isBuilderKeyApp(app: string): app is BuilderKeyApp {
   return (BUILDER_KEY_APPS as readonly string[]).includes(app);
 }
 

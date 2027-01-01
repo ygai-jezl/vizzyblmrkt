@@ -62,9 +62,18 @@ const exactly = (text: string) =>
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
     .replace(/^(?=>|(?:#{1,6}|[-+*])(?:\s|$)|(?:[-*_]\s*){3,}$)/, "\\");
 
-/** The release as Markdown. `suggested` goes over each quote nobody has agreed to. `lead` false leaves out the place and the day. */
-export function releaseMarkdown(release: Release, { suggested, lead = true }: { suggested?: string; lead?: boolean } = {}): string {
-  return partsOf(release)
+interface MarkdownAs {
+  /** What goes over each quote nobody has agreed to. */
+  suggested?: string;
+  /** False leaves out the place and the day. */
+  lead?: boolean;
+}
+
+export const releaseMarkdown = (release: Release, as?: MarkdownAs): string => markdownOf(partsOf(release), as);
+
+/** A release's parts as Markdown. */
+export function markdownOf(parts: readonly ReleasePart[], { suggested, lead = true }: MarkdownAs = {}): string {
+  return parts
     .map((part) => {
       switch (part.kind) {
         case "headline":

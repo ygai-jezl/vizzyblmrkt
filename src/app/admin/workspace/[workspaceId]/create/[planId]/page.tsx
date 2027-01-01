@@ -34,6 +34,7 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { ISSUES_WORDS } from "@/lib/newsletter/words";
 import { isPostPlan } from "@/lib/content/create/ownPost";
 import { mayMakeCarousels } from "@/lib/carousel/access";
+import { isReleasePlan } from "@/lib/pressReleases/kind";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,8 @@ export default async function ContentPlanPage({
       : null,
   ]);
   if (!plan) notFound();
+  // A press release has a page of its own, and nothing to lay out on a canvas.
+  if (isReleasePlan(plan)) redirect(`/admin/workspace/${workspaceId}/create/${planId}/release`);
   // In the brand's one newsletter the way back is to its Issues (Work task 57).
   const inNewsletter = isOneNewsletterEnabled() && emailPreview?.newsletterId === workspaceId;
   // The answers to a blog article's questions are read live: one given on Brand › What we've seen shows here.

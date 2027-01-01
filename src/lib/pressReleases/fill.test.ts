@@ -11,6 +11,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { approveRelease, saveRelease } from "@/lib/tenant/workspaceContent";
 import { ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
+import { stillUnsure } from "./checks";
 import { rememberAbout, savePressContact } from "./details";
 import { fillRelease, type FillReleaseDeps } from "./fill";
 import { isRelease, releaseGraph } from "./kind";
@@ -100,7 +101,10 @@ describe("a release written from its news", () => {
     const offer = mergeOffer(undefined, { what: "100% natural chain oil", price: "£7 a bottle", claims: [{ word: "100% natural", proof: null }] }, { userId: "usr_1", nowIso: T });
     db.seed("campaigns", "oil", { id: "oil", tenantId: "ten_wrenfold", waitlistName: "Chain oil", createdAt: T, idea: { status: "testing", offer } } as never);
     says("The van sells chain oil that is 100% natural, at £7 a bottle.");
-    expect(await write()).toMatchObject({ ok: true, release: { unsure: ["100%"] } });
+    const again = await write();
+    // Undo can bring the 40 back, so it stays on the list. Only the 100% is said: the words have no 40 now.
+    expect(again).toMatchObject({ ok: true, release: { unsure: ["100%", "40"] } });
+    expect(again.ok && stillUnsure(again.release, again.release.unsure)).toEqual(["100%"]);
     expect(asked()).toContain("£7 a bottle");
   });
 

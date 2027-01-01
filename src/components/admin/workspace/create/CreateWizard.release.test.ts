@@ -10,7 +10,8 @@ import { CreateWizard } from "./CreateWizard";
 
 /** Choosing a press release in Create, and its row in the list (PRESS_RELEASES_ENABLED). Wrenfold Cycles is made up. */
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let container: HTMLDivElement;
@@ -99,6 +100,17 @@ describe("a press release in Create", () => {
     expect(container.textContent).toContain("Spoke channels");
   });
 
+  it("opens its own page, with nothing to lay out first", async () => {
+    answer = { status: 200, body: { plan: { id: "plan_1", topology: { hubChannel: PRESS_RELEASE_CHANNEL, spokeChannels: [] } } } };
+    await act(async () => root.render(createElement(CreatePanel, { workspaceId: "ws_1", initialPlans: [], topics: [], initialSources: [], releases: true })));
+    await typeName("Repair van for villages");
+    for (let i = 0; i < 3; i++) await press("Next");
+    await press("Press release");
+    await press("Build workflow");
+    expect(sent.map((s) => s.url).filter((url) => url.includes("content-plans"))).toEqual(["/api/admin/workspace/ws_1/content-plans"]);
+    expect(push.mock.calls).toEqual([["/admin/workspace/ws_1/create/plan_1/release"]]);
+  });
+
   it("says why when the brand can't write one", async () => {
     await atTopology();
     await press("Press release");
@@ -121,6 +133,11 @@ describe("its row in the list", () => {
     await act(async () => root.render(createElement(CreatePanel, { key: p.id, workspaceId: "ws_1", initialPlans: [p], topics: [], initialSources: [] })));
     return container.querySelector("li")!.textContent;
   };
+
+  it("opens the page it is written on", async () => {
+    await rowOf(plan([{ type: "hub", status: "empty" }]));
+    expect(container.querySelector("li a")!.getAttribute("href")).toBe("/admin/workspace/ws_1/create/plan_1_empty/release");
+  });
 
   it("says what it is and where it stands, not how many spokes it has", async () => {
     expect(await rowOf(plan([{ type: "hub", status: "generated" }]))).toContain("Press release · not approved yet");

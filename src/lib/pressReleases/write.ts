@@ -189,7 +189,7 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
   });
   if (!words.success) return null;
 
-  // One nobody has looked at yet in a part that stays is still on the list.
+  // One nobody has looked at yet stays on the list: a part that stays may say it, and Undo can bring the others back.
   const known = knownNumbers(facts);
   const before = (stored?.unsure ?? []).filter((n) => !known.has(n));
   return { words: words.data, unsure: [...new Set([...numbersNotGiven({ ...words.data, language: m.language }, given), ...before])].slice(0, L.unsure) };

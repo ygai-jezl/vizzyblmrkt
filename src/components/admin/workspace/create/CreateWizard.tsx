@@ -20,7 +20,7 @@ import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { createHubs, type CreateNewsletterView, type HubChoice } from "@/lib/newsletter/createHub";
 import { OWN_POST } from "@/lib/content/create/ownPost";
 import { OWN_POST_WORDS } from "@/lib/carousel/words";
-import { PRESS_RELEASE, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { isReleasePlan, PRESS_RELEASE, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
 import { RELEASE_KIND_WORDS } from "@/lib/pressReleases/words";
 import { CREATE_WORDS } from "@/lib/newsletter/words";
 import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
@@ -387,7 +387,8 @@ export function CreateWizard({
       }
       // eBook plans are authored in the studio BEFORE the Architect runs — skip the
       // canvas-skeleton generate here; the parent routes to the eBook studio instead.
-      if (useEbook) {
+      // A press release has its one piece already, and the parent routes to its own page.
+      if (useEbook || isReleasePlan(created.plan)) {
         onCreated(created.plan);
         return;
       }

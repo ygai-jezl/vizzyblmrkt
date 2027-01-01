@@ -33,7 +33,6 @@ import type { Made } from "@/lib/types/loopStamp";
 import { CarouselSkillsSchema, withNotForPiece, type CarouselSkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 import { isRelease, isReleasePlan, newsOf, releaseGraph } from "@/lib/pressReleases/kind";
-import { stillUnsure } from "@/lib/pressReleases/checks";
 import { whatIsMissing } from "@/lib/pressReleases/missing";
 import { releaseBody } from "@/lib/pressReleases/text";
 import { hasWords, ReleaseSchema, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
@@ -1180,15 +1179,21 @@ export async function saveRelease(
       const release = ReleaseSchema.parse({
         ...words,
         blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: agreed(b) } : b)),
-        unsure: stillUnsure(words, opts.byPerson ? (stored?.unsure ?? []).filter((n) => !(somebody && words.sure.includes(n))) : opts.unsure),
+        // One taken out of the words stays on the list, as Undo can bring it back. The checks say only the ones that are there.
+        unsure: opts.byPerson ? (stored?.unsure ?? []).filter((n) => !(somebody && words.sure.includes(n))) : opts.unsure,
         version: base + 1,
         // It stays in the language it was started in, whatever the brand's is by now, until it is written anew.
         language: drafted ? brand.language : (stored?.language ?? brand.language),
         company: brand.company,
       });
-      // The same already: nothing was changed, or this save got in before and only its answer was lost.
-      if (stored && JSON.stringify({ ...release, version: stored.version, company: stored.company, approved: stored.approved }) === JSON.stringify(stored)) return "same";
-      if (stored && stored.version !== base) return { ok: false, error: "changed", release: stored };
+      if (stored) {
+        const same = (but: Partial<Release>) => JSON.stringify({ ...release, version: stored.version, approved: stored.approved, ...but }) === JSON.stringify(stored);
+        // Nothing was changed, or this save got in before and only its answer was lost.
+        if (same({ company: stored.company })) return "same";
+        if (stored.version !== base) return { ok: false, error: "changed", release: stored };
+        // Saying that a number is right changes no word, so what an admin approved still stands.
+        if (same({ unsure: stored.unsure })) release.approved = stored.approved;
+      }
       const piece = drafted && {
         ...withoutStamps(node),
         ...nodeStampsAfter(node, drafted.made, { body: true, image: false }),
@@ -1196,7 +1201,7 @@ export async function saveRelease(
         // A "Not for this" pressed while it was being written stays.
         ...(drafted.skills ? { skills: (node.skills?.not ?? []).reduce(withNotForPiece, drafted.skills) } : {}),
       };
-      return { release: stored ? release : { ...release, version: 1 }, status: hasWords(release) ? "generated" : "empty", ...(piece ? { piece } : {}) };
+      return { release: stored ? release : { ...release, version: 1 }, status: release.approved ? "approved" : hasWords(release) ? "generated" : "empty", ...(piece ? { piece } : {}) };
     },
     db,
   );

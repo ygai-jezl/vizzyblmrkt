@@ -1,0 +1,80 @@
+"use client";
+
+import { useState } from "react";
+import { Button, Field, inputClass } from "@/components/admin/connect/ui";
+import { contactLine } from "@/lib/pressReleases/copy";
+import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
+import { PRESS_CONTACT_LIMITS as L, PressContactSchema, type PressContact } from "@/lib/types/pressDetails";
+
+const NOBODY: PressContact = { name: "", email: "", phone: "" };
+
+/**
+ * Who the press can reach. It is kept once for the brand and never in a release, so changing it here
+ * changes every copy made from now on. Only an admin may, and taking it out is always open to them.
+ */
+export function PressContactBox({ contact, admin, canChange = true, onChange }: { contact: PressContact | null; admin: boolean; /** False with press releases off: it can only be taken out. */ canChange?: boolean; onChange: (contact: PressContact | null) => void }) {
+  const [draft, setDraft] = useState<PressContact | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function send(method: "PUT" | "DELETE", body?: { contact: PressContact }): Promise<void> {
+    setBusy(true);
+    setProblem(null);
+    const res = await fetch("/api/admin/press-details", { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setProblem(W.contactNotSaved);
+    setDraft(null);
+    onChange(body?.contact ?? null);
+  }
+  function save(): void {
+    const read = PressContactSchema.safeParse(draft);
+    if (read.success) return void send("PUT", { contact: read.data });
+    setProblem(read.error.issues.some(({ path }) => path[0] === "email") ? W.contactEmailWrong : W.contactNeeds);
+  }
+  const field = (part: keyof PressContact, label: string, type: "text" | "email" | "tel") => (
+    <Field label={label}>
+      <input type={type} value={draft?.[part] ?? ""} maxLength={L[part]} className={inputClass} onChange={(e) => setDraft({ ...(draft ?? NOBODY), [part]: e.target.value })} />
+    </Field>
+  );
+
+  return (
+    // Kept apart from the words, so Undo in its fields is their own.
+    <section aria-label={W.contact} data-own-undo className="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+      <h3 className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.contact}</h3>
+      {draft ? (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {field("name", W.contactName, "text")}
+            {field("email", W.contactEmail, "email")}
+            {field("phone", W.contactPhone, "tel")}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={busy} onClick={save}>
+              {W.contactSave}
+            </Button>
+            <Button disabled={busy} onClick={() => (setDraft(null), setProblem(null))}>
+              {W.contactCancel}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <span>{contact ? contactLine(contact) : W.contactNone}</span>
+          {admin && canChange ? <Button onClick={() => setDraft(contact ?? NOBODY)}>{contact ? W.contactChange : W.contactAdd}</Button> : null}
+          {admin && contact ? (
+            <Button disabled={busy} onClick={() => void send("DELETE")}>
+              {W.contactRemove}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      <div role="status" className="text-xs text-red-700 dark:text-red-400">
+        {problem}
+      </div>
+      <p className="text-xs text-neutral-500">
+        {W.contactHint}
+        {admin ? null : ` ${W.contactAdmin}`}
+      </p>
+    </section>
+  );
+}

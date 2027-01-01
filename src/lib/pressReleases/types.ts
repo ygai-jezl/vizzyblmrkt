@@ -70,7 +70,7 @@ export const ReleaseSchema = z.object({
     .max(L.blocks)
     .default([])
     .refine(apart, OWN_ID),
-  /** Numbers an AI wrote that nobody gave it (checks.ts), until somebody says they are right or takes them out. */
+  /** Numbers an AI wrote that nobody gave it, until somebody says they are right. The ones its words no longer say are still here, and checks.ts leaves those out. */
   unsure: numbers,
   /** The admin who approved exactly these words, and when. Any change takes it off. */
   approved: AgreedSchema.nullable().default(null),

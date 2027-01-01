@@ -233,19 +233,32 @@ describe("a number nobody gave", () => {
   const unsure = () => piece().release!.unsure;
   const byAi = (said: ReleaseWords, base: number, numbers: string[]) => saveRelease(member, at, said, base, brand, { unsure: numbers }, db);
 
-  it("is on the list while the release says it, until somebody says it's right", async () => {
-    await byAi(words, 0, ["12", "35", "900"]);
-    expect(unsure()).toEqual(["12", "35"]);
-    // A person's own save keeps the list, and takes off only what they looked at or took out.
+  it("is on the list until somebody says it's right", async () => {
+    await byAi(words, 0, ["12", "35"]);
     await save({ ...words, headline: "Shorter" }, 1);
     expect(unsure()).toEqual(["12", "35"]);
-    await save({ ...words, sure: ["35"] }, 2);
+    // Somebody takes its sentence out, and then brings it back with Undo.
+    await save({ ...words, opening: "From Monday, a repair van stops in villages that have no bike shop." }, 2);
+    await save(words, 3);
+    expect(unsure()).toEqual(["12", "35"]);
+    await save({ ...words, sure: ["35"] }, 4);
     expect(unsure()).toEqual(["12"]);
-    await save({ ...words, opening: "From Monday, a repair van stops in villages that have no bike shop." }, 3);
-    expect(unsure()).toEqual([]);
-    // Typed back by a person, it is theirs.
-    await save(words, 4);
-    expect(unsure()).toEqual([]);
+  });
+
+  it("can be settled after an approval, which stands only while no word changes", async () => {
+    const settled = async (also: Partial<ReleaseWords>, company = brand.company) => {
+      db.seed(PATH, "plan_1", planOf());
+      await save(words, 0);
+      await byAi({ ...words, place: "Ashby" }, 1, ["35"]);
+      await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+      await saveRelease(member, at, { ...words, place: "Ashby", sure: ["35"], ...also }, 2, { ...brand, company }, { byPerson: true }, db);
+      const { status, release } = piece();
+      return [status, release!.approved?.by, release!.unsure, release!.version];
+    };
+    expect(await settled({})).toEqual(["approved", "usr_owner", [], 3]);
+    expect(await settled({ headline: "Shorter" })).toEqual(["generated", undefined, [], 3]);
+    // The headings say the brand's name, so its new one is a change too.
+    expect(await settled({}, "Wrenfold")).toEqual(["generated", undefined, [], 3]);
   });
 
   it("is never the AI's or Vizzy's to settle, or a person's to add", async () => {

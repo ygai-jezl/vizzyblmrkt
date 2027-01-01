@@ -105,13 +105,10 @@ export function CreatePanel({
   const [showWizard, setShowWizard] = useState((initialPlans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
 
   function onCreated(plan: ContentPlan) {
-    // eBook plans open the authoring studio first; everything else goes straight to the
-    // canvas (the wizard already ran the Architect for those).
-    const dest =
-      plan.topology.hubChannel === "ebook"
-        ? `/admin/workspace/${workspaceId}/create/${plan.id}/ebook`
-        : `/admin/workspace/${workspaceId}/create/${plan.id}`;
-    router.push(dest);
+    // eBook plans open the authoring studio first, and a press release its own page; everything
+    // else goes straight to the canvas (the wizard already ran the Architect for those).
+    const page = plan.topology.hubChannel === "ebook" ? "/ebook" : isReleasePlan(plan) ? "/release" : "";
+    router.push(`/admin/workspace/${workspaceId}/create/${plan.id}${page}`);
   }
 
   return (
@@ -199,9 +196,7 @@ export function CreatePanel({
             // the flag so a flag-off rollback falls back to the canvas (which degrades gracefully)
             // instead of a studio-route 404.
             const isEbookDraft = isEbookUiEnabled() && p.topology.hubChannel === "ebook" && nodes === 0;
-            const href = isEbookDraft
-              ? `/admin/workspace/${workspaceId}/create/${p.id}/ebook`
-              : `/admin/workspace/${workspaceId}/create/${p.id}`;
+            const href = `/admin/workspace/${workspaceId}/create/${p.id}${isEbookDraft ? "/ebook" : isReleasePlan(p) ? "/release" : ""}`;
             return (
               <li key={p.id}>
                 <Link

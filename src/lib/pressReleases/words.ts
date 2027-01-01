@@ -1,3 +1,4 @@
+import { EDITOR_WORDS } from "@/lib/carousel/words";
 import { RELEASE_LIMITS } from "./types";
 
 /**
@@ -49,6 +50,120 @@ export const RELEASE_GAPS = {
 
 /** Over a quote nobody has agreed to yet, wherever its words are read outside its page. */
 export const SUGGESTED_QUOTE = "Suggested quote, not agreed yet:";
+
+/** Saving says the same here as in the carousel's editor. */
+const { undo, redo, saved, notSavedYet, saving, useTheirs, keepMine, tookTheirs, notSaved, tryAgain, leave } = EDITOR_WORDS;
+
+/** The page a release is written on. */
+export const RELEASE_PAGE_WORDS = {
+  back: "Content",
+  undo,
+  redo,
+  saved,
+  notSavedYet,
+  saving,
+  useTheirs,
+  keepMine,
+  tookTheirs,
+  notSaved,
+  tryAgain,
+  leave,
+  changed: "Someone else changed this release while you were working on it. Nothing more is saved until you choose which one to keep.",
+  noRoom: "There's no room for more in this release. Take something out.",
+  notYours: "This release isn't here any more, or you can't change it. Go back to Content to check.",
+
+  news: "What's the news?",
+  newsHint:
+    "Say what happened, where and when, and who can speak about it, with any numbers it should give. YouGrow writes from this and from what it knows about your brand. What it doesn't know, it leaves as a gap for you to fill in.",
+  write: "Write it with AI",
+  writing: "Writing it. This can take a minute.",
+  byHand: "Write it yourself",
+  again: "Write it again",
+  againHint: "This writes the whole release again from your news. Quotes people agreed to, your About text and your press contact stay as they are. Undo brings your words back.",
+  notWritten: "That didn't work, and nothing was changed. Try again.",
+  noAnswer: "No answer came back. Reload this page to see whether it was written, or try again.",
+  ideasUnread: "Your ideas couldn't be read just now, so this was written without what they are, what they cost and which claims have no proof yet. Press Write it again, or check those yourself.",
+
+  headline: "Headline",
+  characters: (n: number) => `${n} of ${RELEASE_LIMITS.headline} characters`,
+  place: "Place",
+  placeHint: "Where the news comes from, such as your town.",
+  date: "Date",
+  dateHint: "The day it goes out.",
+  opening: "First paragraph",
+  openingHint: "The whole story in a few lines: who, what, where, when and why.",
+  paragraph: "Paragraph",
+  suggested: "Suggested quote",
+  agreed: "Agreed quote",
+  said: "What they say",
+  person: "Their full name",
+  role: "What they do",
+  roleHint: "Such as: founder",
+  hasAgreed: (person: string) => `${person || "This person"} has agreed to these words`,
+  /** Read out before each one: "Paragraph, 2 of 5". */
+  at: (what: string, n: number, of: number) => `${what}, ${n} of ${of}`,
+  addParagraph: "Add a paragraph",
+  addQuote: "Add a quote",
+  full: `A release can have up to ${RELEASE_LIMITS.blocks} paragraphs and quotes.`,
+  up: "Move it up",
+  down: "Move it down",
+  remove: "Take it out",
+  about: (company: string) => `About ${company}`,
+  aboutHint: "A few lines about you. Once an admin approves this release, your next one starts with them.",
+
+  contact: "Press contact",
+  contactHint: "Every copy of every press release ends with this, so anyone who gets one can see it.",
+  contactNone: "Nobody yet.",
+  contactAdmin: "An admin can change this.",
+  contactAdd: "Add somebody",
+  contactChange: "Change",
+  contactRemove: "Take out of every release",
+  contactName: "Name",
+  contactEmail: "Email address",
+  contactPhone: "Phone number",
+  contactSave: "Save",
+  contactCancel: "Cancel",
+  contactNeeds: "Give a name, and an email address or a phone number.",
+  contactEmailWrong: "Check the email address.",
+  contactNotSaved: "Couldn't save that. Try again.",
+
+  checks: "Before it goes out",
+  toDo: "To do",
+  look: "Worth a look",
+  fine: "Checked",
+  right: "It's right",
+
+  approve: "Approve",
+  approveWait: "First do what's listed under Before it goes out.",
+  onlyAdmin: "An admin approves it.",
+  approved: "Approved",
+  approvedNote: "These words are approved. Change any of them and they need approving again.",
+  takeBack: "Take the approval back",
+  notApproved: "Couldn't save that. Try again.",
+
+  off: "Press releases aren't on for this brand, so this one can't be changed. You can still copy it.",
+  unreadable: "This release was written in a newer version of YouGrow, so here you can only read it.",
+} as const;
+
+/** Copying a release, to paste it into another service (copy.ts). */
+export const RELEASE_COPY_WORDS = {
+  /** The first line of a copy nobody has approved. */
+  draft: "Draft, not approved yet",
+  open: "Copy for another service",
+  as: "Copy it as",
+  kinds: {
+    text: { name: "Text", hint: "For a form or an email. Each link shows its whole address." },
+    markdown: { name: "Markdown", hint: "For a tool that reads Markdown." },
+    html: { name: "HTML", hint: "Keeps the headings and links. Paste it into an editor, or into a page's code." },
+  },
+  preview: "What gets copied",
+  notApproved: "Nobody has approved this yet, so the copy starts by saying so.",
+  withContact: (contact: string) => `It ends with your press contact: ${contact}. Anyone who gets it can see that.`,
+  noContact: "It has no press contact, so a journalist can't reach anybody.",
+  copy: "Copy",
+  copied: "Copied.",
+  failed: "Your browser didn't let YouGrow copy it. Select the words above and copy them yourself.",
+} as const;
 
 /** What to look at before a release goes out (checks.ts). None of it stops anybody. */
 export const RELEASE_CHECK_WORDS = {

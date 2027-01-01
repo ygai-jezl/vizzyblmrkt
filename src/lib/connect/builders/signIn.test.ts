@@ -1,39 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signInAddresses } from "@/lib/work/keys/screen";
-import { builderSignIn } from "./signIn";
+import { describe, expect, it } from "vitest";
+import { BUILDER_LIST, BUILDERS } from "./index";
+import { builderOfSignInHost, isClosedConnection } from "./signIn";
 
-// The address a product's Integration guide gives for a builder's AI (Work task 85, LOVABLE_MCP_ENABLED).
-// builtWithClicks.test.ts follows it from the product's page to the guide.
+// Which sign ins and connections are closed (Work task 85). What that refuses is in src/lib/oauth/builderSignIn.test.ts.
 
-const ON = ["API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "BASE44_MCP_ENABLED", "LOVABLE_CONNECT_ENABLED", "LOVABLE_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "MCP_SIGN_IN_ENABLED", "LIFECYCLE_ENABLED"];
-const asked = new Headers({ host: "app.example.com", "x-forwarded-proto": "https" });
-
-beforeEach(() => {
-  ON.forEach((name) => vi.stubEnv(name, "true"));
-  vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
-});
-afterEach(() => vi.unstubAllEnvs());
-
-describe("where a builder's AI signs in", () => {
-  it("is this copy's Sites address, for Lovable alone: Base44's AI calls with a key", () => {
-    expect(builderSignIn(asked)).toEqual({ lovable: "https://app.example.com/api/mcp/sites" });
-    // The one Work keys lists for every app that signs in.
-    expect(builderSignIn(asked).lovable).toBe(signInAddresses("https://app.example.com").find((a) => a.label === "Sites")!.url);
+describe("whose site a host is on", () => {
+  it("is Lovable's for its site and every part of it, and nobody's for any other", () => {
+    for (const host of ["lovable.dev", "api.lovable.dev", "a.b.lovable.dev", "API.LOVABLE.DEV", "api.lovable.dev."]) expect(builderOfSignInHost(host), host).toBe(BUILDERS.lovable);
+    for (const host of ["", "localhost", "127.0.0.1", "lovable.app", "fernhill.lovable.app", "notlovable.dev", "lovable.dev.example.test", "base44.app", "dev", ".dev"]) expect(builderOfSignInHost(host), host).toBeNull();
+    // Anyone can publish an app on a builder's app host, so a site on it would be anyone's.
+    for (const b of BUILDER_LIST) if (b.signInSite) expect(b.appHost === b.signInSite || b.appHost?.endsWith(`.${b.signInSite}`), b.id).toBe(false);
   });
 
-  it("is at this copy's own main address, the only one apps sign in at, however the page was opened", () => {
-    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://grow.example.com");
-    expect(builderSignIn(asked)).toEqual({ lovable: "https://grow.example.com/api/mcp/sites" });
-  });
-
-  it("is nothing while any switch it needs is off, so the guide is as it was", () => {
-    for (const name of ON.filter((n) => !n.startsWith("BASE44"))) {
-      vi.stubEnv(name, "");
-      expect(builderSignIn(asked), name).toEqual({});
-      vi.stubEnv(name, "true");
-    }
-    // Base44's own have no say in it.
-    for (const name of ON.filter((n) => n.startsWith("BASE44"))) vi.stubEnv(name, "");
-    expect(Object.keys(builderSignIn(asked))).toEqual(["lovable"]);
+  it("closes no key, whatever it is for", () => {
+    expect(isClosedConnection({})).toBe(false);
+    expect(isClosedConnection({ signIn: { client: "https://api.lovable.dev/x", host: "api.lovable.dev", back: "localhost" } })).toBe(false);
   });
 });

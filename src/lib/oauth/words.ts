@@ -7,7 +7,7 @@ import type { SignInServer } from "./types";
  */
 
 /** Why a sign in link shows the error page and sends nothing back to the app. */
-export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "builder_off" | "bad_state" | "bad_request" | "too_many" | "unavailable";
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "builder_off" | "lovable_key" | "bad_state" | "bad_request" | "too_many" | "unavailable";
 
 export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
 
@@ -17,7 +17,9 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
   app_pages_busy: "YouGrow is reading too many apps' pages just now, so it sent nothing back. Try again in a few minutes.",
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
-  builder_off: "YouGrow doesn't take sign ins from this app yet, so it sent nothing back.",
+  builder_off: "YouGrow doesn't take sign ins from this app, so it sent nothing back.",
+  /** Lovable's AI connects with a key (Work task 85, src/lib/connect/builders/signIn.ts). While none can be made here it's builder_off. */
+  lovable_key: "Lovable connects to YouGrow with a key, not by signing in, so nothing was sent back to it.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
   bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",
   too_many: "Too many sign in pages were opened just now. Wait a minute and try again.",
@@ -25,9 +27,10 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
 };
 
 export const PAGE_REFUSAL_NEXT = "Go back to your app and connect it again. If it keeps happening, the app's maker needs to know.";
-/** The next step for a refusal that connecting again won't change; every other one says PAGE_REFUSAL_NEXT. */
+/** The next step for the refusals that connecting again won't change; every other one says PAGE_REFUSAL_NEXT. */
 export const BUILDER_OFF_NEXT = "You did nothing wrong, and connecting it again won't change this.";
-export const pageRefusalNext = (why: PageRefusal): string => (why === "builder_off" ? BUILDER_OFF_NEXT : PAGE_REFUSAL_NEXT);
+export const LOVABLE_KEY_NEXT = "To make one, open your Lovable product in YouGrow and go to its Integration guide.";
+export const pageRefusalNext = (why: PageRefusal): string => (why === "builder_off" ? BUILDER_OFF_NEXT : why === "lovable_key" ? LOVABLE_KEY_NEXT : PAGE_REFUSAL_NEXT);
 export const PAGE_REFUSAL_SAFE = "Nothing was connected, and no one can use this link.";
 /** The app's error, for its maker, under a bad_request page. */
 export const pageRefusalForMaker = (detail: string) => `For the app's maker: ${detail}`;

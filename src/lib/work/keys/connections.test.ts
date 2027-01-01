@@ -7,7 +7,6 @@ import { storedConnection, storedKey, storedToken } from "../testing/keys";
 import { __resetWorkKeyCaches, authenticateWorkKey } from "./auth";
 import { keysScreen } from "./screen";
 import { listWorkKeys, makeWorkKey, MakeWorkKeyBodySchema, revokeWorkKey, type WorkKeyDeps } from "./service";
-import { keyOpensLine } from "./words";
 
 // Apps connected by signing in (website builder 9, MCP_SIGN_IN_ENABLED) on the Work keys page and
 // its service, on the made up world: Lumen, owned by Nina, with Lumen Notes (Sam a member) and
@@ -55,15 +54,12 @@ describe("the page lists connected apps apart from keys", () => {
     expect(JSON.stringify(s.apps)).not.toMatch(/yg[aroq]_|hash|hint/);
   });
 
-  it("says what Lovable's opens in one list, with Products beside the servers (Work task 85)", async () => {
-    const signIn = { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev", builder: "lovable" };
-    await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Lovable", permissions: ["sites", "products"], signIn } });
-    await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Lovable too", permissions: ["work", "sites", "products"], signIn } });
+  it("leaves out one Lovable made by signing in, which can do nothing now (Work task 85)", async () => {
+    for (const mark of [{}, { builder: "lovable" }]) {
+      await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Lovable", signIn: { client: "https://api.lovable.dev/.well-known/oauth-client", host: "api.lovable.dev", back: "api.lovable.dev", ...mark } } });
+    }
     const s = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
-    expect(s.apps?.map((a) => a.meta).sort()).toEqual(["Sites and Products · Read and make changes · Lumen Notes", "Work, Sites and Products · Read and make changes · Lumen Notes"]);
-    expect(keyOpensLine(["work", "sites", "products"])).toContain("Work, Sites and Products");
-    expect(keyOpensLine(["work", "sites", "products"])).not.toContain("not Work");
-    expect(keyOpensLine(["sites", "products"])).toContain("not Work");
+    expect([s.apps, s.yours]).toEqual([[], []]);
   });
 
   it("leaves out apps that were disconnected or are past their year", async () => {

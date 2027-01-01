@@ -1,19 +1,20 @@
-import { originFromHeaders } from "@/lib/http/origin";
-import type { BuiltWithPlatform } from "@/lib/types/productConnection";
-import { signInAddresses } from "@/lib/work/keys/screen";
-import { BUILDER_LIST } from "./index";
-import { isBuilderAiOn } from "./on";
-
-/** The address each builder's AI adds to sign in to YouGrow, by builder. None for one whose AI calls with a key. */
-export type BuilderSignIn = Partial<Record<BuiltWithPlatform, string>>;
+import type { WorkKey } from "@/lib/work/keys/types";
+import { BUILDER_LIST, type Builder } from "./index";
 
 /**
- * What a product's Integration guide gives a person to add in their builder (Work task 85,
- * LOVABLE_MCP_ENABLED): this copy's Sites server, by the address Work keys lists for every app that
- * signs in. Empty while no such builder's AI is on, so the guide is as it was.
+ * Signing in, for the app builders whose AI connects with a key (Work task 85, Builder.signInSite). YouGrow
+ * takes no sign in that goes back to such a builder's own site, for either server and whatever the switches
+ * say, and a connection one made earlier has ended, though its record still reads as live. Every place that
+ * takes a sign in, or a connection one made, asks here. It reads no switch, so none can open it again.
  */
-export function builderSignIn(h: Headers): BuilderSignIn {
-  const ids = BUILDER_LIST.filter((b) => b.signInReturn && isBuilderAiOn(b.id)).map((b) => b.id);
-  const sites = ids.length ? signInAddresses(originFromHeaders(h)).find((a) => a.label === "Sites")?.url : undefined;
-  return sites ? Object.fromEntries(ids.map((id) => [id, sites])) : {};
+
+/** The builder whose own site this host is on, or null. A host with a dot at the end is the same host. */
+export function builderOfSignInHost(host: string): Builder | null {
+  const name = host.toLowerCase().replace(/\.+$/, "");
+  return BUILDER_LIST.find((b) => b.signInSite !== undefined && (name === b.signInSite || name.endsWith(`.${b.signInSite}`))) ?? null;
+}
+
+/** Whether a sign in from such a builder made this connection: it takes no call, renews nothing and isn't listed. */
+export function isClosedConnection(key: Pick<WorkKey, "signIn">): boolean {
+  return key.signIn !== undefined && builderOfSignInHost(key.signIn.back) !== null;
 }

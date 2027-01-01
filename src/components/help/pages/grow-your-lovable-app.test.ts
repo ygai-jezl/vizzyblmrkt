@@ -9,7 +9,6 @@ import { LOVABLE_WORDS } from "@/lib/connect/lovableWords";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { helpPage, isHelpPageShown, nextHelpPage } from "@/lib/help/pages";
-import { ALLOW_WORDS } from "@/lib/oauth/words";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
 import { LOVABLE_PRODUCTS_WORDS, PRODUCTS_WORDS, SHARED_DAILY_CAP } from "@/lib/sites/mcp/words";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
@@ -25,7 +24,7 @@ import WorkKeysHelp from "./work-keys";
 // screens' own words, and the pages beside it name Lovable only then.
 
 const md = (body: () => unknown) => docToMarkdown(body() as Parameters<typeof docToMarkdown>[0], "https://app.example.com");
-/** What Lovable's AI needs to sign in, besides Built with Lovable, and then its own switch. */
+/** What a key for Lovable's AI needs, besides Built with Lovable and its own switch, and what lets other apps sign in. */
 const SIGN_IN_ON = ["SITES_MCP_ENABLED", "MCP_SIGN_IN_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"];
 const aiOn = () => [...SIGN_IN_ON, "LIFECYCLE_ENABLED", "LOVABLE_MCP_ENABLED"].forEach((k) => vi.stubEnv(k, "true"));
 
@@ -206,17 +205,19 @@ describe("the pages beside it", () => {
     expect(md(pages.base44)).toContain(`Choose Base44 under ${BUILT_WORDS.setting.label} on its Settings tab.`);
   });
 
-  it("say Lovable's AI signs in, with a link to its steps, only while it does", () => {
-    const signIn = { workKeys: () => WorkKeysHelp(), aiApp: () => ConnectAnAiAppHelp() };
+  it("say Lovable's AI connects with a key and doesn't sign in, with a link to its steps, only while a key can be made", () => {
+    const beside = { workKeys: () => WorkKeysHelp(), aiApp: () => ConnectAnAiAppHelp() };
     SIGN_IN_ON.forEach((k) => vi.stubEnv(k, "true"));
-    for (const [name, page] of Object.entries(signIn)) expect(md(page), name).not.toMatch(/lovable/i);
+    for (const [name, page] of Object.entries(beside)) expect(md(page), name).not.toMatch(/lovable/i);
     aiOn();
     // Straight to its section, not the top of a long page.
-    for (const [name, page] of Object.entries(signIn)) {
+    for (const [name, page] of Object.entries(beside)) {
       expect(md(page), name).toContain("(https://app.example.com/help/grow-your-lovable-app.md)");
       expect(renderToStaticMarkup(page()), name).toContain('href="/help/grow-your-lovable-app#lovable-ai"');
+      expect(md(page), name).not.toMatch(/Lovable's AI signs in/);
     }
-    expect(md(signIn.workKeys)).toContain(`"${ALLOW_WORDS.productsTick(LOVABLE.label)}"`);
+    expect(md(beside.workKeys)).toContain("Lovable's AI doesn't sign in: it connects with a key of its own.");
+    expect(md(beside.aiApp)).toContain("Its AI connects with a key instead");
   });
 
   it("give a Lovable key's settings on Work keys beside Base44's, each only while it can be made", () => {

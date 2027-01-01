@@ -18,7 +18,7 @@ import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
-import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, LOVABLE_KEY_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import { isMcpSignInEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_RULES_WORDS, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
@@ -853,7 +853,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
                 [PAGE_REFUSALS.app_page_wrong, PAGE_REFUSAL_NEXT],
                 [PAGE_REFUSALS.app_pages_busy, "Wait a few minutes, then connect the app again."],
                 [PAGE_REFUSALS.bad_return, PAGE_REFUSAL_NEXT],
-                ...(builders.lovableAi ? [] : [[PAGE_REFUSALS.builder_off, BUILDER_OFF_NEXT]]),
+                builders.lovableAi ? [PAGE_REFUSALS.lovable_key, LOVABLE_KEY_NEXT] : [PAGE_REFUSALS.builder_off, BUILDER_OFF_NEXT],
                 [PAGE_REFUSALS.bad_request, "Go back to your app and connect it again. The line under it is for the app's maker: send it to them if it keeps happening."],
                 [ALLOW_REFUSALS.request_gone, "Go back to your app and connect it again."],
                 [ALLOW_REFUSALS.connections_full_person, "Disconnect an app you no longer use under Connected apps, then connect again."],
@@ -914,7 +914,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
 const DISCONNECT_EXAMPLE = disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" });
 const days = (ms: number) => n(ms / 86_400_000);
 
-/** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9), and Lovable's AI among them (LOVABLE_MCP_ENABLED). */
+/** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9). Lovable's AI isn't one of them (LOVABLE_MCP_ENABLED). */
 function SignedInApps({ lovableAi }: { lovableAi: boolean }) {
   return (
     <>
@@ -962,9 +962,7 @@ function SignedInApps({ lovableAi }: { lovableAi: boolean }) {
         </li>
         {lovableAi ? (
           <li>
-            Lovable&apos;s AI signs in this way too. When it signs in to Sites, its page has a tick for{" "}
-            <strong>{ALLOW_WORDS.products}</strong>, which no other app&apos;s has: &quot;{ALLOW_WORDS.productsTick("Lovable")}&quot; The
-            steps are in{" "}
+            Lovable&apos;s AI doesn&apos;t sign in: it connects with a key of its own. The steps are in{" "}
             <Open href="/help/grow-your-lovable-app#lovable-ai">Grow your Lovable app</Open>.
           </li>
         ) : null}

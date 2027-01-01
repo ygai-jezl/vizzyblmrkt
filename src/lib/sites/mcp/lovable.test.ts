@@ -1,14 +1,8 @@
-import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProductConnection } from "@/lib/connect/adminApi";
-import { BUILDERS } from "@/lib/connect/builders";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { __resetConnectionCaches } from "@/lib/connect/connectionAuth";
 import { LOVABLE_EDGE_FUNCTION, LOVABLE_FILES, LOVABLE_FUNCTION, LOVABLE_SECRET } from "@/lib/connect/lovableNames";
-import { checkAuthorizeRequest, openAllow } from "@/lib/oauth/authorize";
-import { consent, ConsentBodySchema } from "@/lib/oauth/consent";
-import { tokenAnswer } from "@/lib/oauth/tokens";
-import { saveClientDocument } from "@/lib/tenant/oauthClients";
 import type { TenantContext } from "@/lib/tenant/types";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { WORK_KEY_ACCESS_LABEL, type WorkKey } from "@/lib/work/keys/types";
@@ -17,7 +11,7 @@ import { revokeWorkKey } from "@/lib/tenant";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "@/lib/work/testing/fixtures";
 import { storedConnection, storedKey } from "@/lib/work/testing/keys";
-import { makeWorld, PEOPLE, T0, type World } from "@/lib/work/testing/world";
+import { makeWorld, T0, type World } from "@/lib/work/testing/world";
 import { tagHtml } from "../tagVerify";
 import { LOVABLE_PRODUCTS_TOOLS, PROPOSALS_PER_DAY, PRODUCTS_TOOLS } from "./connect";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
@@ -462,60 +456,13 @@ describe("get_page_kit for a Lovable app", () => {
   });
 });
 
-/** Lovable signs in for Nina as the routes run it: the Allow page, her choice on it, the code, then the token to call with. */
-async function signIn(choice: { access: "read" | "read_write"; products: boolean }): Promise<string> {
-  const back = BUILDERS.lovable.signInReturn!;
-  const verifier = "a".repeat(43);
-  const now = () => new Date();
-  // Read just now, so the sign in uses this copy and never the real page.
-  const client = await saveClientDocument({ clientId: LOVABLE_APP.client, kind: "document", name: "Lovable", redirectUris: [back], host: LOVABLE_APP.host, createdAt: now().toISOString(), usedAt: null }, w.control);
-  const checked = await checkAuthorizeRequest(
-    { response_type: "code", client_id: client.clientId, redirect_uri: back, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource: `${ORIGIN}/api/mcp/sites` },
-    { origins: [ORIGIN], issuer: ORIGIN },
-    { db: w.control, now },
-  );
-  if (!checked.ok) throw new Error("refused");
-  const page = await openAllow(checked.request, PEOPLE.nina, { db: w.control, now });
-  expect(page.products).toBe("Lovable");
-  const allowed = await consent(ConsentBodySchema.parse({ request: page.request, brandId: LUMEN_US, ...choice }), { home: PEOPLE.nina, ctx: PEOPLE.nina, signedInAt: now() }, ORIGIN, {
-    db: w.control,
-    now,
-    log: () => {},
-    scopeFor: (ctx) => import("@/lib/work/scope").then((m) => m.workScopeFor(ctx, w.deps)),
-  });
-  if (!allowed.ok) throw new Error(`refused: ${allowed.error}`);
-  const to = new URL(allowed.redirect);
-  expect(`${to.origin}${to.pathname}`).toBe(back);
-  const pair = (await (
-    await tokenAnswer(
-      new Request(`${ORIGIN}/oauth/token`, {
-        method: "POST",
-        headers: { host: HOST, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ grant_type: "authorization_code", code: to.searchParams.get("code")!, code_verifier: verifier, client_id: client.clientId, redirect_uri: back }).toString(),
-      }),
-      { db: w.control, now, log: () => {}, limited: async () => false },
-    )
-  ).json()) as { access_token: string };
-  return `Bearer ${pair.access_token}`;
-}
-
-it("opens Products from one sign in, end to end: Allow with the tick on, the code, the token, then the call", async () => {
-  const { connection } = await connect("Fern care");
-  const header = await signIn({ access: "read", products: true });
-  expect(await names(header)).toEqual(expect.arrayContaining(["get_brand", "get_connect_kit", "check_connection"]));
-  expect(await names(header)).not.toContain("propose_catalog");
-  expect((await tool(header, "check_connection")).app.id).toBe(connection.id);
-});
-
-it("closes Products as soon as the tick is taken off, for the token it had before too", async () => {
+it("takes no call from a connection Lovable made by signing in, which YouGrow no longer takes", async () => {
   await connect("Fern care");
-  const first = await signIn({ access: "read_write", products: true });
-  expect(await names(first)).toEqual(expect.arrayContaining(PRODUCTS));
-  const second = await signIn({ access: "read_write", products: false });
-  // The older token first: it's the one that would still find the connection as this instance had it.
-  for (const header of [first, second]) {
-    expect(await names(header)).not.toContain("check_connection");
-    expect(await tool(header, "propose_catalog", { steps: [{ id: "a", label: "A" }] })).toEqual({ refused: LOVABLE_PRODUCTS_WORDS.noProducts });
+  for (const mark of [{}, { builder: "lovable" }]) {
+    const old = await signedIn({ ...LOVABLE_APP, ...mark });
+    for (const mcp of ["true", ""]) {
+      vi.stubEnv("LOVABLE_MCP_ENABLED", mcp);
+      expect(await rpc(old, "tools/list")).toMatchObject({ error: "sign_in_ended" });
+    }
   }
-  expect(w.us.dump("repo_analyses")).toHaveLength(0);
 });

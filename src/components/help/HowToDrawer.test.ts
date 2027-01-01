@@ -68,15 +68,18 @@ describe("the How to drawer's help bodies", () => {
       for (const { from, to, id } of among) expect(shown[to], `${from} links to ${to}#${id}`).toContain(`id="${id}"`);
     });
 
-    it("says Lovable's AI signs in only while the shell says so", async () => {
+    it("says how Lovable's AI connects only while the shell says it can", async () => {
       for (const slug of ["grow-your-lovable-app", "work-keys", "connect-an-ai-app"]) {
         expect(await page(slug, ALL), slug).toMatch(/lovable-ai/);
         expect(await page(slug, { ...ALL, lovableAi: false }), slug).not.toMatch(/lovable-ai|Lovable&#x27;s Connectors/);
       }
-      // While it's off its sign in is refused, and the pages that list sign in messages say what that one means.
+      // Its sign in is refused either way, and the pages that list sign in messages give the one its page shows.
       for (const slug of ["work-keys", "connect-an-ai-app"]) {
-        const refused = PAGE_REFUSALS.builder_off.replace(/'/g, "&#x27;");
-        expect([(await page(slug, ALL)).includes(refused), (await page(slug, { ...ALL, lovableAi: false })).includes(refused)], slug).toEqual([false, true]);
+        const shown = async (b: BuildersHelp) => {
+          const html = await page(slug, b);
+          return [PAGE_REFUSALS.lovable_key, PAGE_REFUSALS.builder_off].map((line) => html.includes(line.replace(/'/g, "&#x27;")));
+        };
+        expect([await shown(ALL), await shown({ ...ALL, lovableAi: false })], slug).toEqual([[true, false], [false, true]]);
       }
     });
 

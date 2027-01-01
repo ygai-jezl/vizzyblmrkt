@@ -1,3 +1,4 @@
+import { isClosedConnection } from "@/lib/connect/builders/signIn";
 import { getTenantById, getTenantMembership, getWorkKey, touchWorkKey, type TenantContext } from "@/lib/tenant";
 import { getOAuthToken } from "@/lib/tenant/oauthTokens";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -33,7 +34,9 @@ import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
  * to an MCP server that asks for it (`signIn`), while MCP_SIGN_IN_ENABLED is on. The token is
  * looked up by its fingerprint (cached as a key is), must be for that server and unexpired, then
  * its connection, a Work key record with `signIn`, is read through the key cache and checked as a
- * key is from step 4 on. Every token refusal is sign_in_ended, so nobody learns which tokens exist.
+ * key is from step 4 on. A connection from an app builder whose AI connects with a key has ended
+ * (src/lib/connect/builders/signIn.ts). Every token refusal is sign_in_ended, so nobody learns which
+ * tokens exist.
  * With the switch off, or on a door that takes keys only, a token is refused as any string that
  * isn't a key is.
  * The limits come after this (the gate, src/lib/work/keys/http.ts), so a bad secret never uses up a
@@ -184,7 +187,7 @@ async function authenticateSignIn(bearer: string, server: SignInServer, now: Dat
     key = await getWorkKey(token.grantId, deps.controlDb);
     remember(token.grantId, key, nowMs + (key ? KEY_CACHE_MS : UNKNOWN_KEY_CACHE_MS));
   }
-  if (!key || !key.signIn || key.signIn.client !== token.clientId || key.revokedAt !== null || key.hash === "" || Date.parse(key.expiresAt) <= nowMs || !keyOpens(key, server)) {
+  if (!key || !key.signIn || key.signIn.client !== token.clientId || isClosedConnection(key) || key.revokedAt !== null || key.hash === "" || Date.parse(key.expiresAt) <= nowMs || !keyOpens(key, server)) {
     return refused("sign_in_ended");
   }
   // Made before this server's tokens were last ended: refused, even if it outran the deletes.
@@ -242,7 +245,7 @@ export async function actingKeyNow(keyId: string, need: WorkKeyPermission, deps:
   if (!key || !keyOpens(key, need)) return refused("key_invalid");
   // A revoke clears the hash first, so either mark means it has stopped.
   if (key.revokedAt !== null || key.hash === "") return refused(key.signIn ? "sign_in_ended" : "key_revoked");
-  if (key.signIn && !isMcpSignInEnabled()) return refused("sign_in_ended");
+  if (key.signIn && (!isMcpSignInEnabled() || isClosedConnection(key))) return refused("sign_in_ended");
   if (Date.parse(key.expiresAt) <= now.getTime()) return refused(key.signIn ? "sign_in_ended" : "key_expired");
   return actingAs(key, now, deps, key.signIn ? "sign_in" : "key");
 }

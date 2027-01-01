@@ -13,6 +13,7 @@ import {
 } from "@/lib/tenant";
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
+import { isClosedConnection } from "@/lib/connect/builders/signIn";
 import { isBase44McpEnabled, isLovableMcpEnabled } from "@/lib/connect/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
@@ -326,10 +327,11 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
 
 /**
  * Keys and connected apps apart (website builder 9). A connection shows only while it works: once
- * disconnected or past its year it is gone, as the app has to sign in again anyway.
+ * disconnected or past its year it is gone, as the app has to sign in again anyway, and so is one from
+ * an app builder YouGrow takes no sign in from any more, which can do nothing.
  */
 function splitConnections(keys: readonly WorkKey[], now: Date): { keys: WorkKey[]; apps: WorkKey[] } {
-  return { keys: keys.filter((k) => !isSignInConnection(k)), apps: keys.filter((k) => isSignInConnection(k) && isLiveWorkKey(k, now)) };
+  return { keys: keys.filter((k) => !isSignInConnection(k)), apps: keys.filter((k) => isSignInConnection(k) && isLiveWorkKey(k, now) && !isClosedConnection(k)) };
 }
 
 /** The keys page: the person's own keys in this organisation, then everyone else's they may see. */

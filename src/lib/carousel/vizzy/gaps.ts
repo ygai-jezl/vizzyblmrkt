@@ -1,0 +1,98 @@
+import { crossed, type Greys } from "../edges";
+import { densityOf } from "../crop";
+import type { Area } from "../types";
+
+/** Where a part of a picture can be cut and still look whole: between two columns, after a row, or where it has nothing more to show. In the picture's own pixels. Pure. */
+
+/** Further from a line's own brightness than this, a pixel belongs to something. A thin rule between two rows is nearer. */
+const SOMETHING = 50;
+/** The steps in brightness a line may cross in this many of the page's pixels: the rules between rows. */
+const RULES_EVERY = 30;
+/** The least clear space between two columns, in the page's pixels. */
+const COLUMN_GAP = 10;
+/** The least to show of a part that is cut short. */
+const LEAST = { width: 240, height: 60 };
+/** What stays of the empty space at a part's foot, and the least there has to be to take any. */
+const FOOT = { left: 14, from: 34 };
+
+interface Measured {
+  greys: Greys;
+  width: number;
+  height: number;
+  density: number;
+}
+
+const inGreys = ({ x, y, width, height }: Area, { greys, width: whole }: Measured) => {
+  const scale = greys.width / whole;
+  return { scale, left: Math.round(x * scale), top: Math.round(y * scale), right: Math.round((x + width) * scale), bottom: Math.round((y + height) * scale) };
+};
+
+/** Whether nothing stands on a line: only the ground, and thin rules. */
+function clear({ data, width }: Greys, upright: boolean, line: number, from: number, to: number): boolean {
+  const at = (i: number) => (upright ? data[i * width + line]! : data[line * width + i]!);
+  const seen = new Uint32Array(256);
+  for (let i = from; i < to; i++) seen[at(i)]!++;
+  let [ground, half] = [0, (to - from) / 2];
+  while (ground < 255 && (half -= seen[ground]!) > 0) ground++;
+  for (let i = from; i < to; i++) if (Math.abs(at(i) - ground) > SOMETHING) return false;
+  return true;
+}
+
+/** The left side of a part that is too wide, as far as its widest clear gap. Null when it has none. `most` is in the page's pixels. */
+export function leftSide(area: Area, most: number, picture: Measured): Area | null {
+  const { scale, left, top, bottom } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const [from, to] = [left + Math.round(LEAST.width * px), left + Math.round(most * px)];
+  const inside: [number, number] = [top + Math.round(3 * px), bottom - Math.round(3 * px)];
+  const rules = Math.max(2, 2 * Math.ceil((inside[1] - inside[0]) / (RULES_EVERY * px)));
+  let [best, at, run] = [0, 0, 0];
+  for (let line = from; line <= to; line++) {
+    run = crossed(picture.greys, true, line, inside) <= rules && clear(picture.greys, true, line, ...inside) ? run + 1 : 0;
+    if (run > 0 && run >= best) [best, at] = [run, line - run / 2];
+  }
+  return best < COLUMN_GAP * px ? null : { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
+}
+
+/** A part made no taller than `most` of the page's pixels, cut after a whole row: on the rule under it, or else in the gap after it. */
+export function wholeRows(area: Area, most: number, picture: Measured): Area {
+  if (area.height <= most * picture.density) return area;
+  const { scale, left, top, right } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const across: [number, number] = [left + Math.round((right - left) * 0.08), left + Math.round((right - left) * 0.92)];
+  const [lowest, highest] = [top + Math.round(most * px), top + Math.round(LEAST.height * px)];
+  const { data, width } = picture.greys;
+  const spread = (line: number) => {
+    let [low, high] = [255, 0];
+    for (let i = line * width + across[0]; i < line * width + across[1]; i++) [low, high] = [Math.min(low, data[i]!), Math.max(high, data[i]!)];
+    return { low, high, plain: high - low <= 6 };
+  };
+  const cutAt = (line: number) => ({ ...area, height: Math.max(1, Math.min(area.height, Math.round(line / scale) - area.y)) });
+  let gap = 0;
+  let inGap: number | null = null;
+  for (let line = lowest; line > highest; line--) {
+    const here = spread(line);
+    const beside = here.plain && spread(Math.max(0, line - Math.round(4 * px)));
+    // A rule is one plain line in another shade than the ground above it.
+    if (beside && beside.plain && Math.abs(here.low - beside.low) >= 4) return cutAt(line);
+    gap = here.plain ? gap + 1 : 0;
+    if (inGap === null && gap >= Math.max(3, 8 * px)) inGap = line + gap / 2;
+    // The gap after the last whole row that fits is nearer to what was asked than a rule a long way up.
+    if (inGap !== null && line < lowest - (lowest - highest) * 0.35) break;
+  }
+  return inGap === null ? { ...area, height: Math.round(most * picture.density) } : cutAt(inGap);
+}
+
+/** A part without the empty space at its foot, but for a small margin. */
+export function withoutFoot(area: Area, picture: Measured): Area {
+  const { scale, left, top, right, bottom } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const across: [number, number] = [left + Math.round((right - left) * 0.06), left + Math.round((right - left) * 0.94)];
+  let [line, busy] = [bottom - 1, 0];
+  // Its own border is a line or two. Words are more.
+  for (; line > top + LEAST.height * px && busy <= 3; line--) busy = crossed(picture.greys, false, line, across) > 2 ? busy + 1 : 0;
+  const blank = (bottom - 1 - line) / px;
+  return blank > FOOT.from ? { ...area, height: Math.max(1, Math.round(area.height - (blank - FOOT.left) * picture.density)) } : area;
+}
+
+export const measured = (greys: Greys, size: { width: number; height: number }, density = densityOf(size)): Measured => ({ greys, ...size, density });
+export type { Measured };

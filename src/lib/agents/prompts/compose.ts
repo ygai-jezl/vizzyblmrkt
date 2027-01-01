@@ -69,6 +69,8 @@ export interface IdeaPrompt {
   offer: OfferToTell | null;
   /** The brand's voice as text (`resolveBrandVoiceText`). */
   brandVoice?: string | null;
+  /** For a chat with a person, who can be told what isn't known. Left out for words that go out to people. */
+  spoken?: boolean;
 }
 
 /** One line under another, leaving out any with nothing to say. The block brings its own line ending, so an empty one leaves no gap. */
@@ -115,10 +117,14 @@ function claimSections(offer: OfferToTell | null): string[] {
 
 /**
  * For an idea with lines. Asked how its peas are grown, which nobody had said, a writer answered "across
- * farmland fields". Not in the fences above: this is ours to say, and the founder's words can't change it.
+ * farmland fields", and told to say it didn't know, it told the customers so. A chat can say that; an
+ * email leaves it out. Not in the fences above: this is ours to say, and the founder's words can't change it.
  */
 const GAPS =
-  "What you are told about this idea, here, in the request and in any knowledge you are given, is all anyone has said of it. When the request wants more than that, such as how it is grown, where it is made or how it was tested, leave it out of what you write, and if a person wants to know, say you don't know yet. Never fill a gap with a detail that only sounds right, however small.";
+  "What you are told about this idea, here, in the request and in any knowledge you are given, is all anyone has said of it. Never fill a gap with a detail that only sounds right, however small.";
+const MORE = "such as how it is grown, where it is made or how it was tested";
+const GAP_WRITTEN = `When the request wants more than that, ${MORE}, write about the rest as if it had not been asked for. Never tell the reader that a fact is missing or not known, and never say that people ask about it.`;
+const GAP_SPOKEN = `When the person wants to know more than that, ${MORE}, say you don't know yet.`;
 
 /**
  * The tone a person picked, in words, which comes before the brand's voice where the two differ;
@@ -132,7 +138,7 @@ function toneLine({ strategy, brandVoice }: IdeaPrompt): string {
 
 /** Everything a writer is told about an idea: its goal, what it is, who it's for, its price, its claims, its tone, the founder's notes and the brand's voice. */
 export function ideaSection(idea: IdeaPrompt): string {
-  const { strategy, audience, offer, brandVoice } = idea;
+  const { strategy, audience, offer, brandVoice, spoken } = idea;
   const notes = saidOf(strategy?.customToneInstructions?.trim(), offer);
   return promptLines(
     `Campaign goal: ${GOAL_WORDS[strategy?.campaignGoal ?? "PRE_LAUNCH_WAITLIST"]}`,
@@ -140,7 +146,7 @@ export function ideaSection(idea: IdeaPrompt): string {
     ideaAudienceSection(audience, offer),
     fencedContext("What it costs, in its founder's words. Give it only where a price helps, with the amount as written, and never give another", "price", saidOf(offer?.price, offer)),
     ...claimSections(offer),
-    offer || audience?.from === "idea_line" ? GAPS : "",
+    offer || audience?.from === "idea_line" ? `${GAPS} ${spoken ? GAP_SPOKEN : GAP_WRITTEN}` : "",
     toneLine(idea),
     notes ? `Extra tone notes from the founder: ${notes}` : "",
     brandVoiceSection(brandVoice),

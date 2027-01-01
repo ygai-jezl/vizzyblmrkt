@@ -115,6 +115,16 @@ describe("what our AI is told of an idea's own lines (IDEA_OFFER_ENABLED)", () =
     }
   });
 
+  it("leaves out of an email what nobody has said, and says so only in a chat", async () => {
+    on();
+    const { email, picture, voice } = await promptsFor("Vegan dog biscuits", OLD, null, null, madeUp("biscuits").offer);
+    for (const prompt of [email, voice]) expect(prompt).toContain("Never fill a gap with a detail that only sounds right");
+    expect(email).toContain("Never tell the reader that a fact is missing");
+    expect(email).not.toContain("don't know yet");
+    expect(voice).toContain("say you don't know yet");
+    expect(picture).not.toContain("Never fill a gap");
+  });
+
   it("is told which claims have proof, and never to make one that hasn't", async () => {
     on();
     const { email, picture, voice } = await promptsFor("Vegan dog biscuits", OLD, null, null, madeUp("biscuits").offer);

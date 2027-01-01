@@ -107,6 +107,17 @@ function fit<T extends { bottom: number }>(limit: number, make: (scale: number) 
   return made;
 }
 
+/** How much larger than usual words may be on a slide that has only them, the most first. */
+const LARGER = [1.35, 1.25, 1.15, 1.07] as const;
+/** Words with the slide to themselves, as much larger as leaves some room under them. Small ones on an empty slide look unfinished, and are hard to read on a phone. */
+function fill<T extends { bottom: number }>(roomy: number, limit: number, make: (scale: number) => T): T {
+  for (const scale of LARGER) {
+    const made = make(scale);
+    if (made.bottom <= roomy) return made;
+  }
+  return fit(limit, make);
+}
+
 /** A headline: as large as it can be on so many lines, with its marked words in their own colour. */
 function headline(raw: string, { most, lines: limit, top, scale }: { most: number; lines: number; top: number; scale: number }, { look, type }: Page): Block {
   // Without its stars, but with a gap where they were: a letter and an accent they keep apart are drawn apart.
@@ -138,12 +149,12 @@ function headline(raw: string, { most, lines: limit, top, scale }: { most: numbe
   return { marks, bottom: y };
 }
 
-/** The headline, the line under it and the small note, none of them lower than `limit`. */
-function intro(slide: { headline: string; line?: string; note?: string }, { most, lines, top = TOP, limit }: { most: number; lines: number; top?: number; limit: number }, page: Page): Block {
+/** The headline, the line under it and the small note, none of them lower than `limit`, and the line `larger` than usual where there is room. */
+function intro(slide: { headline: string; line?: string; note?: string }, { most, lines, top = TOP, limit, larger = 1 }: { most: number; lines: number; top?: number; limit: number; larger?: number }, page: Page): Block {
   const { look, type } = page;
   return fit(limit, (scale) => {
     const head = headline(slide.headline, { most, lines, top, scale }, page);
-    const line = type.block(BODY, slide.line, { size: 31 * scale, top: head.bottom + (slide.line ? 30 * scale : 0), width: 900, color: look.soft });
+    const line = type.block(BODY, slide.line, { size: 31 * scale * larger, top: head.bottom + (slide.line ? 30 * scale : 0), width: 900, color: look.soft });
     const note = type.block(CAPTION, slide.note, { size: 20 * scale, top: line.bottom + 24 * scale, x: MARGIN + 19, width: COLUMN - 19, color: look.dim });
     if (!note.marks.length) return { marks: [...head.marks, ...line.marks], bottom: line.bottom };
     const across = 9 * scale;
@@ -304,15 +315,15 @@ function row(cuts: OpenCut[], top: number, look: Look): PlacedCut[] {
 /** Words with the slide to themselves: larger, and a little above the middle. */
 function alone(slide: { headline: string; line?: string; note?: string }, most: number, page: Page): Mark[] {
   const limit = H - MARGIN;
-  const { bottom } = intro(slide, { most, lines: 5, limit }, page);
-  return intro(slide, { most, lines: 5, top: TOP + (limit - bottom) * 0.4, limit }, page).marks;
+  const { bottom, larger } = fill(TOP + (limit - TOP) * 0.62, limit, (scale) => ({ ...intro(slide, { most, lines: 5, limit, larger: Math.max(1, scale) }, page), larger: Math.max(1, scale) }));
+  return intro(slide, { most, lines: 5, top: TOP + (limit - bottom) * 0.4, limit, larger }, page).marks;
 }
 
 function words(slide: Extract<CarouselSlide, { kind: "words" }>, page: Page): Mark[] {
   if (!slide.points.length) return alone(slide, 92, page);
   const { look, type } = page;
-  return fit(H - MARGIN, (scale) => {
-    const said = intro(slide, { most: 74 * scale, lines: 3, limit: 730 }, page);
+  return fill(H - MARGIN - 90, H - MARGIN, (scale) => {
+    const said = intro(slide, { most: Math.min(92, 74 * scale), lines: 3, limit: 730, larger: Math.max(1, scale) }, page);
     const marks = [...said.marks];
     let y = said.bottom + 64 * scale;
     for (const [i, point] of slide.points.entries()) {

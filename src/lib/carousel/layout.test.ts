@@ -239,7 +239,7 @@ describe("a slide's words", () => {
     expect(headline("One\ntwo three").map(text)).toEqual(["One", "two three"]);
     // All but the last word would go on the first line.
     const line = "We bake every loaf before the sun is up and bring it round by breakfast";
-    expect(said(lay({ kind: "words", headline: "Hi", line })).slice(-2)).toEqual(["We bake every loaf before the sun", "is up and bring it round by breakfast"]);
+    expect(said(lay({ kind: "screens", headline: "Hi", line, cuts: [all("laptop")] })).slice(-2)).toEqual(["We bake every loaf before the sun", "is up and bring it round by breakfast"]);
   });
 
   it("makes long words smaller instead of letting them run off", () => {
@@ -273,7 +273,7 @@ describe("a slide's words", () => {
   it("ends a line of Japanese after a word, and never leaves one alone at the end", () => {
     const any: SlideFont = { ...letters(1), missing: () => [] };
     const japanese = { ...brandOf(any, any), language: "ja" };
-    const body = (line: string) => every(lay({ kind: "words", headline: "毎朝", line }, japanese), "words").filter((m) => m.font === "body").map(text);
+    const body = (line: string) => every(lay({ kind: "screens", headline: "毎朝", line, cuts: [all("laptop")] }, japanese), "words").filter((m) => m.font === "body").map(text);
     // 29 letters fit on a line, so all but the last word would go on the first.
     expect(body("毎朝四時に起きて、焼きたてのパンを近所の皆さまにお届けします。")).toEqual(["毎朝四時に起きて、焼きたてのパンを", "近所の皆さまにお届けします。"]);
     // With two words left for the last line, it stays as it falls.
@@ -287,6 +287,18 @@ describe("a slide's words", () => {
     const laid = lay({ kind: "words", headline: "Three things", points: ["Flour", "Water\nfrom the well", "Salt"] });
     expect(said(laid).slice(3)).toEqual(["1", "Flour", "2", "Water from the well", "3", "Salt"]);
     expect(every(laid, "box")).toHaveLength(3);
+  });
+
+  it("says little in larger letters, and as much as fits in the usual ones", () => {
+    const sizes = (...points: string[]) => {
+      const laid = lay({ kind: "words", headline: "Three things", line: "All from nearby.", points });
+      return [find(laid, "Three things").size, find(laid, "All from nearby.").size, find(laid, points[0]!).size].map(Math.round);
+    };
+    const [few, many] = [sizes("Flour", "Water", "Salt"), sizes("Flour", ...Array.from({ length: 4 }, () => "Water from the well behind the bakery, and nothing that comes in a bag or a bottle from anywhere else"))];
+    expect(few).toEqual([92, 42, 49]);
+    expect([many[0]! <= 74, many[1], many[2]! <= 36]).toEqual([true, 31, true]);
+    const alone = (line: string, headline = "We knead by hand.") => every(lay({ kind: "words", headline, line }), "words").find((m) => m.font === "body")!.size;
+    expect([alone("Every loaf."), alone("Every loaf of the day, from the first to the last. ".repeat(4).trim(), "We\nknead\nby\nhand\nhere.")].map(Math.round)).toEqual([42, 31]);
   });
 
   it("puts a dot before a small note, and stands a cover's marked sentence a little apart", () => {

@@ -59,13 +59,13 @@ interface Offered extends ScreenPart {
   screen: Screen;
 }
 
-const unionOf = (areas: readonly Area[]): Area => {
+export const unionOf = (areas: readonly Area[]): Area => {
   const [x, y] = [Math.min(...areas.map((a) => a.x)), Math.min(...areas.map((a) => a.y))];
   return { x, y, width: Math.max(...areas.map((a) => a.x + a.width)) - x, height: Math.max(...areas.map((a) => a.y + a.height)) - y };
 };
 const sizeOf = ({ width, height }: Area) => width * height;
 /** How much of one box another holds, from 0 to 1. */
-const held = (part: Area, by: Area) => {
+export const held = (part: Area, by: Area) => {
   const width = Math.min(part.x + part.width, by.x + by.width) - Math.max(part.x, by.x);
   const height = Math.min(part.y + part.height, by.y + by.height) - Math.max(part.y, by.y);
   return width > 0 && height > 0 ? (width * height) / sizeOf(part) : 0;
@@ -93,7 +93,9 @@ function partsOf(screens: readonly Screen[], wide: number): Offered[] {
 }
 
 /** The parts of people on a picture that a crop of it would show. None when they're made up. */
-const peopleIn = (crop: Area, { map, madeUp }: Screen): ScreenPart[] => (madeUp ? [] : map.parts.filter((part) => part.people && held(part.area, crop) >= SHOWS_THEM));
+export const peopleIn = (crop: Area, { map, madeUp }: Pick<Screen, "map" | "madeUp">): ScreenPart[] => (madeUp ? [] : map.parts.filter((part) => part.people && held(part.area, crop) >= SHOWS_THEM));
+
+const coversIn = (crop: Area, screen: Screen): Cover[] => peopleIn(crop, screen).map(({ area }) => ({ picture: screen.id, ...area }));
 
 const Answer = z.object({ crops: z.array(z.object({ parts: z.array(z.string()).min(1) })).min(1), ring: z.string().default("") });
 type Said = z.infer<typeof Answer>;
@@ -203,7 +205,7 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
     if (round) ringed = true;
     return { picture: crop.screen.id, area, ...(round ? { ring: round } : {}) };
   });
-  const covers = crops.flatMap(({ screen }, i) => peopleIn(cuts[i]!.area, screen).map((part): Cover => ({ picture: screen.id, ...part.area })));
+  const covers = crops.flatMap(({ screen }, i) => coversIn(cuts[i]!.area, screen));
   return { cuts, covers, ...(kept.length ? {} : { guessed: true }) };
 }
 
@@ -221,8 +223,11 @@ function ringOn({ area }: Offered, within: Area, screen: Screen): Area | null {
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-/** All of a phone's screen, or the left part of a wide one. */
-export const phoneCut = (screen: Screen): Cut => firstCut(screen.id, screen, "phone");
+/** What a phone shows: all of a phone's screen, or the left part of a wide one. */
+export function phoneShows(screen: Screen): Chosen {
+  const cut = firstCut(screen.id, screen, "phone");
+  return { cuts: [cut], covers: coversIn(cut.area, screen) };
+}
 
 function promptFor(slide: Pick<Shown, "kind" | "headline" | "line">, offered: readonly Offered[], screens: readonly Screen[], wanted: string, before: string): string {
   const many = screens.length > 1;

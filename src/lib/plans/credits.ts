@@ -90,7 +90,7 @@ const ACTION_INFO: readonly ActionInfo[] = [
   // A turn in which one of Vizzy's helpers (a sub-agent) built something: a journey, a content plan, a deck
   // or a plan for one person, its building tool answering success (SUB_AGENT_BUILD_TOOLS). Reads are not builds.
   // An idea page Vizzy writes is one build, with the page's words (site_write) inside its price. So is a carousel, with its words and its crops.
-  { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat", "site_write", "carousel_crops"], headline: true },
+  { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat", "site_write", "carousel_write", "carousel_crops"], headline: true },
   // A plan's layout (architect) is priced inside the pieces written from it.
   { id: "post_or_email", label: "Post or email", purposes: ["content_write", "content_email", "email_copy", "email_layout", "architect"], headline: true },
   // Standard or detailed by the model that drew it (imageActionOf), so both cover every purpose that draws images.
@@ -142,7 +142,7 @@ const ACTION_INFO: readonly ActionInfo[] = [
   // One block of an idea page Vizzy changed and saved, counted once it saves; a look change, a refusal or a failure is free.
   { id: "page_block_change", label: "Vizzy changes a page block", purposes: ["site_write"], headline: false },
   // One slide Vizzy wrote or cropped again, counted once it saves or is handed back. A move, a delete or the same words is free.
-  { id: "carousel_change", label: "Vizzy changes a slide", purposes: ["carousel_crops"], headline: false },
+  { id: "carousel_change", label: "Vizzy changes a slide", purposes: ["carousel_write", "carousel_crops"], headline: false },
   // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },
 ];

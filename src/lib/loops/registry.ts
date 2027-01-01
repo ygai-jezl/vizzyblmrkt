@@ -439,6 +439,10 @@ export const LOOPS = {
     "An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.",
     EDITS_LATER,
   ),
+  carousel_write: gap(
+    "A person changes the words of a slide where they stand, and nothing keeps what Vizzy wrote beside them, so there is no pair to learn from until the first version is kept.",
+    EDITS_LATER,
+  ),
   carousel_crops: gap(
     "Which part of a screen each slide shows follows one set of rules for every brand, and when a person moves a crop nothing keeps where Vizzy put it, so the next one doesn't learn from it yet.",
     EDITS_LATER,

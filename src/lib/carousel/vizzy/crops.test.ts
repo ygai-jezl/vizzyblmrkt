@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseCuts, phoneCut, type CropDeps, type Screen } from "./crops";
+import { chooseCuts, phoneShows, type CropDeps, type Screen } from "./crops";
 import { px, testScreen } from "./testing";
 
 const ask = vi.fn();
@@ -156,5 +156,7 @@ describe("a photo", () => {
 });
 
 it("a phone shows all of a phone's screen, and the left part of a wide one", () => {
-  expect(phoneCut(page()).area).toEqual({ x: 0, y: 0, width: 900, height: 1800 });
+  expect(phoneShows(page())).toEqual({ cuts: [{ picture: "pic", area: { x: 0, y: 0, width: 900, height: 1800 } }], covers: [] });
+  const named = testScreen([{ name: "a name", kind: "item", area: px(20, 20, 200, 30), people: true }, { name: "another, further right", kind: "item", area: px(900, 20, 200, 30), people: true }]);
+  expect(phoneShows(named).covers).toEqual([{ picture: "pic", ...px(20, 20, 200, 30) }]);
 });

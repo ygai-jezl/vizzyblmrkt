@@ -97,6 +97,24 @@ describe("a press release over the API", () => {
     for (const nothing of [{ version: 2 }, { approved: true }, null]) expect((await approve(nothing)).status).toBe(400);
   });
 
+  it("starts with the About of the last one an admin approved", async () => {
+    const PLAN = db.raw(PATH, "plan_1") as object;
+    db.seed(PATH, "plan_3", { ...PLAN, id: "plan_3" });
+    const about = async () => (await said(await read("plan_3")))[1].release.about;
+    session.getAdminContext.mockResolvedValue(member);
+    await save({ base: 0, release: words });
+    expect(await about()).toBe("");
+    session.getAdminContext.mockResolvedValue(admin);
+    await approve({ version: 1, approved: true });
+    expect(await about()).toBe(words.about);
+    // Changed in one that isn't approved, or taken back, it stays the brand's.
+    await save({ base: 1, release: { ...words, about: "We mend bikes." } });
+    await approve({ version: 2, approved: true });
+    await approve({ version: 2, approved: false });
+    await save({ base: 2, release: { ...words, about: "Not yet." } });
+    expect(await about()).toBe("We mend bikes.");
+  });
+
   it("can't be changed or approved through the older save, which any member may use", async () => {
     await save({ base: 0, release: words });
     session.getAdminContext.mockResolvedValue(member);

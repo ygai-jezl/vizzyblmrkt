@@ -19,6 +19,7 @@ import type { EmailJob } from "@/lib/types/emailJob";
 import type { Tenant } from "@/lib/types/tenant";
 import { deterministicCompanyId, deterministicContactId } from "./identifiers";
 import { processContactEnrichJob } from "./enrichWorker";
+import { buildSearchTokens } from "./searchTokens";
 import { ActionTally } from "@/lib/plans/meter";
 
 const ctx: TenantContext = { tenantId: "ten_a", region: "us", source: "system" };
@@ -101,6 +102,33 @@ describe("processContactEnrichJob", () => {
     expect(contact?.companyId).toBe(companyId);
     expect(contact?.enrichment.status).toBe("enriched");
     expect(contact?.enrichment.confidence).toBe(0.9);
+  });
+
+  it("keeps the name a pasted list gave the company when the look-up finds none, and takes the one it finds", async () => {
+    for (const [found, name] of [[null, "Acme Tools"], ["Acme Inc", "Acme Inc"]] as const) {
+      const db = new FakeFirestore();
+      const repo = forTenant(ctx, db);
+      await repo.companies.create(companyId, { domain: DOMAIN, name: "Acme Tools", enrichmentStatus: "pending", profile: null, contactCount: 0, searchTokens: [], updatedAt: "t0", createdAt: "t0" } as never);
+      getTenantById.mockResolvedValue(tenantWith({ enrichmentEnabled: true } as never));
+      enrichCompany.mockResolvedValue({ profile: { name: found, industry: "Hardware", confidence: 0.4 }, source: "agent1", model: "gemini-3.8-flash", groundingUsed: true });
+      expect(await processContactEnrichJob(ctx, enrichJob(), db)).toBe("done");
+      const company = await repo.companies.getById(companyId);
+      expect(company).toMatchObject({ name, enrichmentStatus: "enriched" });
+      expect(company!.searchTokens).toEqual(expect.arrayContaining(buildSearchTokens([name])));
+    }
+  });
+
+  it("keeps the name a pasted list gave the company while the look-up ran", async () => {
+    const db = new FakeFirestore();
+    const repo = forTenant(ctx, db);
+    await repo.companies.create(companyId, { domain: DOMAIN, name: null, enrichmentStatus: "pending", profile: null, contactCount: 0, searchTokens: [], updatedAt: "t0", createdAt: "t0" } as never);
+    getTenantById.mockResolvedValue(tenantWith({ enrichmentEnabled: true } as never));
+    enrichCompany.mockImplementationOnce(async () => {
+      await repo.companies.update(companyId, { name: "Acme Tools" } as never);
+      return { profile: { name: null, industry: "Hardware", confidence: 0.4 }, source: "agent1", model: "gemini-3.8-flash", groundingUsed: true };
+    });
+    expect(await processContactEnrichJob(ctx, enrichJob(), db)).toBe("done");
+    expect(await repo.companies.getById(companyId)).toMatchObject({ name: "Acme Tools", enrichmentStatus: "enriched" });
   });
 
   it("leaves someone linked to another company there, and counts everyone linked to this one", async () => {

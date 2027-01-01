@@ -142,6 +142,11 @@ describe("what nobody gave", () => {
     expect(from({ blocks: [{ ...QUOTE, text: "We've mended 900 bikes." }] })!.unsure).toEqual(["900"]);
   });
 
+  it("may be one Vizzy wrote down from a chat, so somebody checks those too", () => {
+    expect(from({}, { passedOn: true })!.unsure).toEqual(["12", "35"]);
+    expect(from({}, { passedOn: true, facts: "12 villages. £35." })!.unsure).toEqual([]);
+  });
+
   it("stays on the list while nobody has looked, until the news gives it", () => {
     const before = { stored: stored({ unsure: ["2009", "12"] }), about: "Wrenfold Cycles has mended bikes in Hexley since 2009." };
     expect(from({}, before)).toMatchObject({ words: { about: before.about }, unsure: ["2009"] });

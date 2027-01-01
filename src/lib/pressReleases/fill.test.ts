@@ -13,7 +13,7 @@ import { approveRelease, saveRelease } from "@/lib/tenant/workspaceContent";
 import { ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { stillUnsure } from "./checks";
 import { rememberAbout, savePressContact } from "./details";
-import { fillRelease, type FillReleaseDeps } from "./fill";
+import { fillRelease, reviseRelease, type FillReleaseDeps } from "./fill";
 import { isRelease, releaseGraph } from "./kind";
 import { releaseDraft } from "./text";
 import { releaseWordsOf, type Release } from "./types";
@@ -159,6 +159,106 @@ describe("writing one again", () => {
     expect(piece().release).toMatchObject({ version: 2, headline: "Ida's own headline" });
     // Nothing came of the second, so it isn't counted.
     expect(counted()).toEqual(ONCE);
+  });
+});
+
+describe("changing one the way somebody asked Vizzy to", () => {
+  const revise = (change = "Say that the van is red.", ctx = admin) => reviseRelease(ctx, { workspace: { id: "ws_1" }, plan: stored(), node: piece(), stored: piece().release!, change }, { db, model, retrieve, now: () => new Date(T), by: "vizzy", quick: true });
+  const answers = (...edits: object[]) => model.mockResolvedValueOnce(JSON.stringify({ edits }));
+  const red = { do: "change", part: "headline", text: "Wrenfold Cycles Sends a Red Van to 12 Villages" };
+  /** A finished release an admin has approved, with a quote somebody agreed to. */
+  const approved = async () => {
+    await write();
+    const first = piece().release!;
+    await person(first, { place: "Hexley", date: "2027-02-03", blocks: [{ ...quoteIn(first)!, agreed: true }] });
+    await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+    return piece();
+  };
+
+  it("takes the approval off, and leaves the rest as it was: its yes to a quote, its first draft and what made it", async () => {
+    const was = await approved();
+    const { original } = (await readOriginal(admin, "plan_1", was.id, { db }))!;
+    answers(red, { do: "change", part: "B1", text: "Ride more." });
+    expect(await revise()).toMatchObject({ ok: true, stays: true, was: { version: 2, approved: { by: "usr_owner" } }, release: { version: 3 } });
+    const now = piece();
+    expect(now.release).toEqual({ ...was.release, version: 3, headline: red.text, approved: null });
+    expect([now.status, now.made, now.warnings]).toEqual(["generated", was.made, was.warnings]);
+    expect((await readOriginal(admin, "plan_1", was.id, { db }))!.original).toEqual(original);
+    // The AI was asked twice, and it is still one release that was made.
+    expect(counted()).toMatchObject([{ v0: { none: { made: 1 } } }, { press_release: 2 }]);
+  });
+
+  it("saves and counts nothing when nothing in it changed, so an approval stands", async () => {
+    await approved();
+    const before = structuredClone(db.raw(PLANS, "plan_1"));
+    for (const same of [[], [{ do: "change", part: "headline", text: piece().release!.headline }], [{ do: "remove", part: "B1" }]]) {
+      answers(...same);
+      expect(await revise()).toMatchObject({ ok: true, release: { version: 2, approved: { by: "usr_owner" } } });
+    }
+    expect(db.raw(PLANS, "plan_1")).toEqual(before);
+    expect(counted()[1]).toEqual({ press_release: 1 });
+  });
+
+  it("goes by the change first, and keeps the language the release is in", async () => {
+    await write();
+    db.seed("tenants", "ten_wrenfold", { ...db.raw("tenants", "ten_wrenfold")!, defaultLocale: "de" });
+    await savePressContact(admin, { name: "Nell Quill", email: "press@wrenfold.example", phone: "01632 960145" }, db);
+    answers(red);
+    expect(await revise("Say that the van is red.")).toMatchObject({ ok: true, release: { language: "en", headline: red.text } });
+    expect(asked()).toContain("<change>\nSay that the van is red.\n</change>");
+    expect(asked()).not.toContain("German");
+    expect(retrieve.mock.calls.at(-1)![0]).toMatchObject({ ctx: admin, queryText: `Say that the van is red.\n\n${NEWS}` });
+    expect(JSON.stringify([model.mock.calls, retrieve.mock.calls])).not.toMatch(/Nell|press@|01632/);
+    // What was asked for is no news of the brand's, so it isn't kept.
+    expect(stored().scope.spark).toBe(NEWS);
+  });
+
+  it("loses nothing somebody saved while the AI was at it", async () => {
+    await write();
+    const first = piece().release!;
+    model.mockImplementationOnce(async () => {
+      await person(first, { headline: "Ida's own headline" });
+      return JSON.stringify({ edits: [red] });
+    });
+    expect(await revise()).toMatchObject({ ok: false, status: 409, error: "changed" });
+    expect(piece().release).toMatchObject({ version: 2, headline: "Ida's own headline" });
+    expect(counted()).toEqual(ONCE);
+  });
+
+  it("changes nothing when the AI gives nothing, for a brand that may not, or in another brand's", async () => {
+    await write();
+    const before = structuredClone(db.raw(PLANS, "plan_1"));
+    model.mockResolvedValueOnce("Done.");
+    expect(await revise()).toEqual({ ok: false, status: 502, error: "generation_failed" });
+    seedBrand(db, "ten_other");
+    answers(red);
+    expect(await revise(undefined, { ...admin, tenantId: "ten_other" })).toEqual({ ok: false, status: 404, error: "not_found" });
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "press_releases");
+    model.mockClear();
+    expect(await revise()).toEqual({ ok: false, status: 403, error: "not_included" });
+    expect(model).not.toHaveBeenCalled();
+    expect(db.raw(PLANS, "plan_1")).toEqual(before);
+    expect(counted()).toEqual(ONCE);
+  });
+});
+
+describe("the numbers in news Vizzy wrote down", () => {
+  const unsure = async (deps: FillReleaseDeps = {}) => {
+    const done = await write(deps);
+    return done.ok && done.release.unsure;
+  };
+
+  it("are somebody's to look at, until they have the AI write from that news themselves", async () => {
+    db.seed(PLANS, "plan_1", { ...stored(), authoredBy: "agent" });
+    expect(await unsure({ by: "vizzy" })).toEqual(["12"]);
+    // On the page the news is in front of them, and they press Write.
+    expect(await unsure()).toEqual([]);
+  });
+
+  it("count as given when a person wrote the news, but not what Vizzy adds to it", async () => {
+    expect(await unsure({ by: "vizzy" })).toEqual([]);
+    expect(await unsure({ by: "vizzy", asked: "Lead with the 12 villages." })).toEqual(["12"]);
+    expect(asked()).toContain(`<news>\n${NEWS}\n\nLead with the 12 villages.\n</news>`);
   });
 });
 

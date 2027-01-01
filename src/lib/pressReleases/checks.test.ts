@@ -63,11 +63,11 @@ describe("its numbers", () => {
     const release = { opening: "A service costs £35. Turnover was £1,200.", unsure };
     expect(stillUnsure(wrenfold(release), unsure)).toEqual(["1200", "35"]);
     expect(on(release).filter((c) => c.name === "numbers")).toEqual([
-      { name: "numbers", ok: false, say: "Check “£1,200”. It isn't in what you told YouGrow.", number: "1200" },
-      { name: "numbers", ok: false, say: "Check “£35”. It isn't in what you told YouGrow.", number: "35" },
+      { name: "numbers", ok: false, say: "Check “£1,200”. The AI wrote it, and YouGrow can't tell where it came from.", number: "1200" },
+      { name: "numbers", ok: false, say: "Check “£35”. The AI wrote it, and YouGrow can't tell where it came from.", number: "35" },
     ]);
     const inWords = { opening: "It has mended Nine Hundred bikes.", unsure: ["900"] };
-    expect(on(inWords).filter((c) => c.name === "numbers")).toMatchObject([{ say: "Check “Nine Hundred”. It isn't in what you told YouGrow.", number: "900" }]);
+    expect(on(inWords).filter((c) => c.name === "numbers")).toMatchObject([{ say: "Check “Nine Hundred”. The AI wrote it, and YouGrow can't tell where it came from.", number: "900" }]);
     expect(stillUnsure(wrenfold(inWords), ["900"])).toEqual(["900"]);
   });
 });

@@ -2,9 +2,8 @@ import { notFound } from "next/navigation";
 import { ReleaseEditor } from "@/components/admin/release/ReleaseEditor";
 import { ReleaseRead } from "@/components/admin/release/ReleaseRead";
 import { requireAdminContext } from "@/lib/auth/session";
-import { localDateKey, resolveTimezone } from "@/lib/lifecycle/sendWindow";
 import { mayWriteReleases } from "@/lib/pressReleases/access";
-import { newRelease, releaseBrand } from "@/lib/pressReleases/brand";
+import { brandToday, newRelease, releaseBrand } from "@/lib/pressReleases/brand";
 import { pressDetails } from "@/lib/pressReleases/details";
 import { isRelease, newsOf } from "@/lib/pressReleases/kind";
 import { forTenant, getTenantById } from "@/lib/tenant";
@@ -36,7 +35,7 @@ export default async function ReleasePage({ params }: { params: Promise<{ worksp
       nodeId={node.id}
       news={newsOf(plan, node)}
       start={release}
-      today={localDateKey(Date.now(), resolveTimezone(tenant?.timeZone))}
+      today={brandToday(tenant)}
       skills={node.skills ?? null}
       ideasUnread={node.warnings.includes("ideas_unread")}
     />

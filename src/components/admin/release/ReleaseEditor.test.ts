@@ -267,6 +267,55 @@ describe("two people at once", () => {
   });
 });
 
+describe("a change Vizzy made in the chat beside the page", () => {
+  /** Vizzy's save, and the page asked for again, as the chat does once its card comes. */
+  const byVizzy = async (headline: string) => {
+    await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(stored().release!), headline }, stored().release!.version, { company: "Wrenfold Cycles", language: "en" }, { unsure: ["12"] }, db);
+    await open();
+  };
+  beforeEach(async () => {
+    seed(wrenfold({ approved: { by: "usr_admin", at: "2027-02-01T08:00:00.000Z" } }));
+    await open();
+  });
+
+  it("is on the page by itself, no longer approved, and Undo brings back the one before", async () => {
+    await byVizzy("Vizzy's");
+    expect([field(W.headline).value, text().includes(W.newest), text().includes(W.approvedNote)]).toEqual(["Vizzy's", true, false]);
+    expect(text()).toContain(RELEASE_CHECK_WORDS.number("12"));
+    await press(W.undo);
+    expect([field(W.headline).value, text().includes(W.newest)]).toEqual([wrenfold().headline, false]);
+    await wait();
+    expect(stored().release).toMatchObject({ version: 3, headline: wrenfold().headline, approved: null });
+    // The same page again changes nothing.
+    await open();
+    expect([field(W.headline).value, sent]).toEqual([wrenfold().headline, ["PUT release"]]);
+  });
+
+  it("never goes over words that aren't saved yet: the person chooses", async () => {
+    await type(W.headline, "Mine");
+    await byVizzy("Vizzy's");
+    expect(field(W.headline).value).toBe("Mine");
+    await wait();
+    expect(text()).toContain(W.changed);
+    expect(stored().release).toMatchObject({ version: 2, headline: "Vizzy's" });
+    await press(W.useTheirs);
+    expect(field(W.headline).value).toBe("Vizzy's");
+  });
+
+  it("waits while something they pressed is on its way", async () => {
+    let answer!: () => void;
+    instead = (call) => (call === "POST release/approve" ? new Promise((done) => (answer = () => done(Response.json({ error: "down" }, { status: 502 })))) : null);
+    await type(W.headline, "Mine");
+    await wait();
+    await press(W.approve);
+    await byVizzy("Vizzy's");
+    expect(field(W.headline).value).toBe("Mine");
+    await act(async () => answer());
+    await wait(50);
+    expect([field(W.headline).value, text().includes(W.newest)]).toEqual(["Vizzy's", true]);
+  });
+});
+
 describe("the press contact", () => {
   const contact = { name: "Nell Quill", email: "press@wrenfold.example", phone: "01632 960145" };
   const keep = () => db.seed("press_details", "prd_ten_wrenfold", { id: "prd_ten_wrenfold", tenantId: "ten_wrenfold", about: "", contact, updatedAt: "2027-02-01T09:00:00.000Z" });

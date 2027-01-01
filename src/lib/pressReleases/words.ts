@@ -69,6 +69,7 @@ export const RELEASE_PAGE_WORDS = {
   tryAgain,
   leave,
   changed: "Someone else changed this release while you were working on it. Nothing more is saved until you choose which one to keep.",
+  newest: "This release has just been changed, and this is the newest one. Undo brings back the one you had.",
   noRoom: "There's no room for more in this release. Take something out.",
   notYours: "This release isn't here any more, or you can't change it. Go back to Content to check.",
 
@@ -145,6 +146,33 @@ export const RELEASE_PAGE_WORDS = {
   unreadable: "This release was written in a newer version of YouGrow, so here you can only read it.",
 } as const;
 
+/** What Vizzy is told about a press release, to pass on in the chat (vizzy.ts). */
+export const RELEASE_CHAT_WORDS = {
+  open: "Open press release",
+  note: "Draft: an admin approves it on its page.",
+  drafted: (name: string, programme: string) => `Drafted “${name}” in ${programme}: one press release.`,
+  notWritten: (name: string, programme: string) => `Made “${name}” in ${programme}: one press release, which still needs writing. Open it and press ${RELEASE_PAGE_WORDS.write}.`,
+  parts: { headline: "the headline", place: "the place", date: "the day", opening: "the first paragraph", about: "the lines about the company" },
+  paragraphs: (n: number) => (n === 1 ? "1 paragraph" : `${n} paragraphs`),
+  quotes: (n: number) => (n === 1 ? "1 quote" : `${n} quotes`),
+  changed: (what: string) => `Changed ${what}.`,
+  added: (what: string) => `Added ${what}.`,
+  removed: (what: string) => `Took out ${what}.`,
+  moved: "Changed the order.",
+  rest: "Everything else stays word for word.",
+  same: "Nothing in this press release changed.",
+  stays: "Quotes people have agreed to, and the lines about the company, only change on its page.",
+  again: "It was approved, so it needs approving again.",
+  toDo: (list: readonly string[]) => `Before an admin can approve it: ${list.join(" ")}`,
+  ready: "An admin can approve it on its page.",
+  look: (list: readonly string[]) => `Worth a look: ${list.join(" ")}`,
+  end: "Nothing is published.",
+  notIncluded: "this brand can't write press releases right now",
+  meanwhile: "somebody else changed this press release just now, so theirs stays. Read it again, then ask for the change again",
+  unreadable: "this press release was written in a newer version of YouGrow, so here it can only be read",
+  full: "there's no room for more in this press release",
+} as const;
+
 /** Copying a release, to paste it into another service (copy.ts). */
 export const RELEASE_COPY_WORDS = {
   /** The first line of a copy nobody has approved. */
@@ -168,7 +196,7 @@ export const RELEASE_COPY_WORDS = {
 /** What to look at before a release goes out (checks.ts). None of it stops anybody. */
 export const RELEASE_CHECK_WORDS = {
   numbers: "Every number came from you",
-  number: (said: string) => `Check “${said}”. It isn't in what you told YouGrow.`,
+  number: (said: string) => `Check “${said}”. The AI wrote it, and YouGrow can't tell where it came from.`,
   news: "Reads as news, not an advert",
   advert: (word: string) => `“${word}” reads like an advert. Say what happened instead.`,
   loud: "News has no exclamation marks. Take them out.",

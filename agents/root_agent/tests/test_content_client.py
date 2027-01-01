@@ -52,6 +52,31 @@ def test_a_blog_hub_can_be_for_a_brand_map_subject_and_answer_its_question():
     assert "blog" not in cc.build_intake("x", "newsletter_signups", "s", subject_id="sub_aaaaaaaa")
 
 
+def test_a_press_release_is_a_plan_of_one_piece_with_the_news_as_its_idea():
+    news = "Wrenfold Cycles sends a repair van to villages with no bike shop from 9 February."
+    intake = cc.build_intake("Repair van", "brand_visibility", news, hub_channel="press_release", primary_question="Why?")
+    assert intake["topology"] == {"hubChannel": "press_release", "spokeChannels": []}
+    assert intake["scope"]["spark"] == news
+    assert "blog" not in intake
+
+
+def test_what_changed_in_a_press_release_is_passed_on_as_the_app_says_it(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    url = "/admin/workspace/ws1/create/p1/release"
+    summary = "Changed the headline. Everything else stays word for word. It was approved, so it needs approving again. Nothing is published."
+    sent = []
+
+    def fake(method, to, token, payload=None):
+        sent.append(payload)
+        return 200, json.dumps({"ok": True, "id": "p1", "status": "ready", "url": url, "card": {"kind": "content_plan", "id": "p1", "url": url}, "summary": summary})
+
+    monkeypatch.setattr(cc, "_request", fake)
+    out = cc.rewrite_nodes({"ctxToken": "t", "workspaceId": "ws1", "planId": "p1"}, "", "", ["hub_release"], "Put the van in the headline")
+    assert out["message"] == summary and out["card"]["url"] == url
+    assert sent[0]["mode"] == "refill" and sent[0]["nodeIds"] == ["hub_release"]
+    assert sent[0]["instructions"] == "Put the van in the headline"
+
+
 def test_draft_uses_the_programme_in_view_and_relays_the_card(monkeypatch):
     monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
     seen = {}

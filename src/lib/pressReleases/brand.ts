@@ -1,4 +1,5 @@
 import { writingLanguageOf } from "@/lib/i18n/writingLanguage";
+import { localDateKey, resolveTimezone } from "@/lib/lifecycle/sendWindow";
 import type { Tenant } from "@/lib/types/tenant";
 import { RELEASE_LIMITS, type Release } from "./types";
 
@@ -17,6 +18,9 @@ export function releaseBrand(tenant: Pick<Tenant, "tenantName" | "defaultLocale"
   const american = /^(?:America|US)\/|^Pacific\/Honolulu$/.test(tenant?.timeZone ?? "");
   return { company: (tenant?.tenantName?.trim() || "Your brand").slice(0, RELEASE_LIMITS.company), language: language === "en" && american ? "en-US" : language };
 }
+
+/** The day it is for the brand, as 2027-02-03. */
+export const brandToday = (tenant: Pick<Tenant, "timeZone"> | null | undefined, now = new Date()): string => localDateKey(now.getTime(), resolveTimezone(tenant?.timeZone));
 
 /** A release nobody has saved yet: nothing in it but the About the brand's last one ended with. */
 export const newRelease = ({ company, language }: ReleaseBrand, about = ""): Release => ({

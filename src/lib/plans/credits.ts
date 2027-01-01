@@ -108,7 +108,7 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "add_competitor", label: "Add a competitor", purposes: ["competitor_site", "competitor_analysis", "competitor_articles"], headline: true },
   { id: "waitlist_voice", label: "Voice chat on a sign-up page", purposes: ["waitlist_voice"], headline: true },
   { id: "hub_piece", label: "Newsletter or hub page", purposes: ["content_hub", "architect"], headline: false },
-  // Written, or written again, with AI: counted once it is saved (src/lib/pressReleases/fill.ts). Editing, approving and copying one cost nothing.
+  // Written or written again with AI, or changed by Vizzy: counted once it is saved (src/lib/pressReleases/fill.ts). Editing, approving and copying one cost nothing.
   { id: "press_release", label: "Press release", purposes: ["press_release_write"], headline: false },
   { id: "edit_selection", label: "Vizzy edits a selection", purposes: ["edit_mode"], headline: false },
   { id: "edit_whole", label: "Vizzy edits a whole piece", purposes: ["edit_mode"], headline: false },

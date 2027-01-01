@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Redo2, Undo2 } from "lucide-react";
 import { Badge, Button } from "@/components/admin/connect/ui";
@@ -63,7 +63,7 @@ export function ReleaseEditor({
   name: string;
   /** What it is about, as somebody put it. */
   news: string;
-  /** As it is stored, or one nobody has saved yet. */
+  /** As it is stored, or one nobody has saved yet. A newer one comes when Vizzy has changed it from the chat beside this page. */
   start: Release;
   contact: PressContact | null;
   admin: boolean;
@@ -92,7 +92,8 @@ export function ReleaseEditor({
   const [unread, setUnread] = useState(ideasUnread);
   const [busy, setBusy] = useState<"write" | "approve" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [tookTheirs, setTookTheirs] = useState(false);
+  /** What to say when the words on screen came from elsewhere, until they're changed here. */
+  const [came, setCame] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
 
   const release = asItStands(kept, words);
@@ -101,7 +102,7 @@ export function ReleaseEditor({
   function show(next: typeof history): void {
     latest.current = next;
     setHistory(next);
-    setTookTheirs(false);
+    setCame(null);
     setProblem(null);
   }
   /** Every change goes through here: on screen, into Undo, and to be saved. */
@@ -130,8 +131,17 @@ export function ReleaseEditor({
     saver.chosen();
     if (mine || !theirs) return saver.edited(latest.current.present);
     adopt(theirs);
-    setTookTheirs(true);
+    setCame(W.tookTheirs);
   }
+  // The shell asks for this page again when Vizzy saves. With something here not saved yet, saving that finds Vizzy's, and the person says which one to keep.
+  useEffect(() => {
+    if (busy || !saver.adopt(start.version)) return;
+    adopt(start);
+    setSkills(used);
+    setUnread(ideasUnread);
+    setCame(W.newest);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer version, or the end of a press, can change the answer.
+  }, [start, busy]);
 
   /** Sends one press, over what is saved, and answers with what came back. Null when there is nothing to go on with. */
   async function press(what: "write" | "approve", body: (version: number) => object, notDone: Record<string, string>): Promise<Answer | null> {
@@ -214,8 +224,8 @@ export function ReleaseEditor({
         </Notice>
       ) : problem ? (
         <Notice tone="err" text={problem} />
-      ) : tookTheirs ? (
-        <Notice tone="info" text={W.tookTheirs} />
+      ) : came ? (
+        <Notice tone="info" text={came} />
       ) : release.approved ? (
         <Notice tone="info" text={W.approvedNote} />
       ) : null}

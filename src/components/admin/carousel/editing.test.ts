@@ -427,6 +427,19 @@ describe("the keyboard", () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it("goes into what was just added, so a space typed there can't add another", async () => {
+    await open([second, { id: "s3", kind: "numbers", title: "Day 1", figures: [] }]);
+    await press(FIELD_WORDS.addPoint);
+    await slow(1);
+    expect(document.activeElement!.getAttribute("aria-label")).toBe(FIELD_WORDS.point(2));
+    await act(async () => document.querySelectorAll<HTMLElement>("ol button[aria-current]")[1]!.click());
+    for (const [add, label] of [[FIELD_WORDS.addFigure, FIELD_WORDS.value], [FIELD_WORDS.addChart, FIELD_WORDS.chartTitle], [FIELD_WORDS.addBar, FIELD_WORDS.barLabel]] as const) {
+      await press(add);
+      await slow(1);
+      expect(document.activeElement!.closest("label")!.textContent).toContain(label);
+    }
+  });
+
   it("stays by the pictures when the button that opened it has gone", async () => {
     await open([{ id: "s1", kind: "cover", headline: "Old" }]);
     button(FIELD_WORDS.choose)!.focus();

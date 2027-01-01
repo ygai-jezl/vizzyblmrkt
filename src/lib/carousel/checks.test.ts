@@ -30,6 +30,9 @@ describe("what is left to do on a slide", () => {
     ["one big word is enough", { kind: "numbers", title: "Day 1" }, []],
     ["every number is filled in", { kind: "numbers", title: "Day 1", figures: [{ value: "4", label: "" }, { value: "", label: "loaves" }] }, ["number"]],
     ["a chart has a bar", { kind: "numbers", title: "", chart: { title: "Loaves", bars: [{ label: "", value: 0 }] } }, ["chart"]],
+    ["every bar says something", { kind: "numbers", title: "", chart: { title: "Loaves", bars: [{ label: "Mon", value: 4 }, { label: "", value: 0 }] } }, ["bar"]],
+    ["a day with none is a bar too", { kind: "numbers", title: "", chart: { title: "Loaves", bars: [{ label: "Mon", value: 4 }, { label: "Tue", value: 0 }] } }, []],
+    ["every point is filled in", { kind: "words", headline: "Before you bake", points: ["Flour", " "] }, ["point"]],
     ["a bar can be nothing, with a name", { kind: "numbers", title: "", chart: { title: "", bars: [{ label: "Oct", value: 0 }] } }, []],
   ] as const)("%s", (_name, words, left) => expect(unfinishedOn(slide(words))).toEqual(left));
 

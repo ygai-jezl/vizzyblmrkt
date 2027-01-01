@@ -12,7 +12,7 @@ import { SlidePictures } from "./SlidePictures";
 
 /** Whatever somebody can touch. The components between them only say where these go. */
 const TOUCHED = new Set<unknown>([Text, Amount, Choice, Toggle, Button, Kind, SlidePictures]);
-type Part = ReactElement<Record<string, never> & { children?: ReactNode; label?: string; name?: string; onChange: (value: unknown) => void; onClick: () => void; onRemove: () => void }>;
+type Part = ReactElement<Record<string, never> & { children?: ReactNode; label?: string; name?: string; onChange: (value: unknown) => void; onClick: (e: object) => void; onRemove: () => void }>;
 function* partsOf(tree: ReactNode): Generator<Part> {
   for (const node of Children.toArray(tree)) {
     if (!isValidElement(node)) continue;
@@ -38,7 +38,7 @@ function at(slide: CarouselSlide, pictures: EditorPicture[] = []) {
     labels: () => it.parts().flatMap(({ props: { label } }) => label ?? []),
     fields: (label: string) => it.parts().filter(({ props }) => props.label === label),
     set: (label: string, value: unknown, nth = 0) => it.fields(label)[nth]!.props.onChange(value),
-    press: (label: string) => it.parts().find((p) => p.type === Button && Children.toArray(p.props.children).includes(label))!.props.onClick(),
+    press: (label: string) => it.parts().find((p) => p.type === Button && Children.toArray(p.props.children).includes(label))!.props.onClick({ currentTarget: {} }),
     takeAway: (name: string) => it.parts().find((p) => p.type === Item && p.props.name === name)!.props.onRemove(),
   };
   return it;

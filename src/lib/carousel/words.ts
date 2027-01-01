@@ -112,6 +112,8 @@ export const CHECK_WORDS = {
     numbers: "Add a number, or a big word at the top.",
     number: "One of the numbers is empty. Fill it in, or take it away.",
     chart: "The bar chart is empty. Fill it in, or take it away.",
+    bar: "One of the bars is empty. Fill it in, or take it away.",
+    point: "One of the points is empty. Fill it in, or take it away.",
   },
   leftOut: (letters: string) => `Your fonts can't write ${letters}, so this slide leaves it out.`,
   pictureGone: "A picture on this slide is gone, or can't be opened. Choose another.",

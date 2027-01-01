@@ -182,8 +182,14 @@ function Extras({ slide, change, alt }: Fields<CarouselSlide> & { alt?: string }
   );
 }
 
+/** Adds one to the list it stands in, and puts the cursor there. Left on the button, the first space somebody types would add another. */
 const Add = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <Button onClick={onClick}>
+  <Button
+    onClick={({ currentTarget: { parentElement: list } }) => {
+      onClick();
+      setTimeout(() => [...(list?.querySelectorAll(":scope > fieldset") ?? [])].at(-1)?.querySelector<HTMLElement>("input, textarea")?.focus());
+    }}
+  >
     <Plus size={14} />
     {label}
   </Button>

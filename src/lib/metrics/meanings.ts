@@ -1836,7 +1836,7 @@ export const MEANINGS = {
   },
   answeredPeople: {
     name: "People who answered",
-    definition: "People on this idea's waitlist who answered its sign-up questions, or this one of them.",
+    definition: "People on this idea's waitlist who answered a question its form asks now, or this one of them.",
     grain: "one sign-up to one idea",
     unit: "count",
     source: "the answers given as people joined",

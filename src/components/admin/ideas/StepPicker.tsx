@@ -73,7 +73,7 @@ export function StepPicker({
                 {actionLine(a)}
               </option>
             ))}
-            {counts?.kind === "event" && !picked ? <option value={value}>{W.gone(counts.event)}</option> : null}
+            {counts?.kind === "event" && !picked ? <option value={value}>{choices.state === "unread" ? counts.event : W.gone(counts.event)}</option> : null}
           </select>
         </div>
         {counts?.kind === "event" ? (

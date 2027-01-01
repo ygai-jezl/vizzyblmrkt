@@ -112,7 +112,7 @@ export function addUpAnswers(campaign: Pick<Campaign, "questions">, signups: Rea
   const people = signups.map((s) => s.answers ?? []);
   return {
     joined: people.length,
-    answered: people.filter((answers) => answers.some((a) => a.answer_value.trim())).length,
+    answered: people.filter((answers) => campaign.questions.some((q) => answersTo(q, campaign.questions, answers).some((a) => a.answer_value.trim()))).length,
     questions: campaign.questions.map((q) => addUp(q, campaign.questions, people, price)),
   };
 }

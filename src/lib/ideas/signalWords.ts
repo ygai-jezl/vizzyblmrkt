@@ -56,7 +56,7 @@ export const STEP_WORDS = {
   openProducts: "Open Products",
   unread: "We couldn't read what your shop or app sends just now. Reload the page to try again.",
   /** An action picked before that isn't on the list now. */
-  gone: (event: string) => `${event} (not sent any more)`,
+  gone: (event: string) => `${event} (not on the list now)`,
 } as const;
 
 /** "Biscuits ordered, from Thimble shop". */
@@ -88,6 +88,8 @@ export const PROGRESS_WORDS = {
   /** After it, on the idea's own Overview. */
   pickAbove: "An admin can, with Change the lines above.",
   unread: "We couldn't count this just now. Reload the page to try again.",
+  stepsUnread: "We couldn't count this idea's steps just now. Reload the page to try again.",
+  noOnboarding: "Your app hasn't told us what finishing onboarding is, so this can't be counted. Add its onboarding steps in Products.",
   shopGone: "The shop or app this counted isn't connected any more.",
   tooManyInvited: "More than 10,000 people you invited have signed up. That's more than we can look through, so there's no count.",
 } as const;
@@ -148,6 +150,9 @@ export function firstToldLine(a: { name: string; source: string }, day: string):
 export function earlierTimesLine(step: string): string {
   return `${step}: some of these people first did it before you made this idea, and that time counts as one of theirs.`;
 }
+
+/** another idea that counts the same people, when we couldn't look for one, */
+export const ELSEWHERE_UNREAD = "We couldn't check whether another of your ideas counts the same people. Reload the page to try again.";
 
 /** or a time when the brand was stopped, and nothing it sent was kept. */
 export const STOPPED_LINE = "Your brand was stopped in YouGrow for part of this time. What your shop or app sent then isn't counted.";

@@ -7,8 +7,12 @@ import { ANSWER_KINDS, QUESTION_COPY as W } from "@/lib/waitlist/questionWords";
 
 const BOX = "w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900";
 
-/** How people answer a sign-up question, and what they pick from (IDEA_SIGNALS_ENABLED, Work task 87). */
-export function QuestionAnswers({ question: q, onChange }: { question: UiQuestion; onChange: (patch: Partial<UiQuestion>) => void }) {
+/**
+ * How people answer a sign-up question, and what they pick from (IDEA_SIGNALS_ENABLED, Work task 87).
+ * `more` is false with the switch off, for a question asked this way while it was on: it can stay as it
+ * is or go back to one of the old ways, which is all that would be saved.
+ */
+export function QuestionAnswers({ question: q, more, onChange }: { question: UiQuestion; more: boolean; onChange: (patch: Partial<UiQuestion>) => void }) {
   const id = useId();
   return (
     <div className="space-y-3">
@@ -17,7 +21,7 @@ export function QuestionAnswers({ question: q, onChange }: { question: UiQuestio
           {W.how}
         </label>
         <select id={`${id}-how`} value={q.how} onChange={(e) => onChange({ how: e.target.value as UiQuestion["how"] })} className={BOX}>
-          {ANSWER_KINDS.map((k) => (
+          {ANSWER_KINDS.filter((k) => more || k.value === q.how || k.value === "words" || k.value === "one").map((k) => (
             <option key={k.value} value={k.value}>
               {k.label}
             </option>

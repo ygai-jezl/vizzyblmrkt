@@ -68,7 +68,9 @@ describe("how far people have got, on the page", () => {
     const campaign = seedIdea(db);
     const broken = { ...THIMBLE, tenantId: "" };
     const tiles = createElement("p", null, "the tiles");
-    expect(await IdeaSteps({ ctx: broken, campaign, joined: { signups: [], truncated: false }, below: "", otherwise: tiles })).toBe(tiles);
+    expect(textOf(await IdeaSteps({ ctx: broken, campaign, joined: { signups: [], truncated: false }, below: "", otherwise: tiles }))).toBe(` the tiles  ${words.PROGRESS_WORDS.stepsUnread} `.replace(/\s+/g, " "));
+    const plain = seedIdea(db, "older", { idea: { status: "testing" } });
+    expect(await IdeaSteps({ ctx: THIMBLE, campaign: plain, joined: { signups: [], truncated: false }, below: "", otherwise: tiles })).toBe(tiles);
     vi.restoreAllMocks();
   });
 });
@@ -106,6 +108,7 @@ it("keeps to the house writing rules, every line", () => {
     words.pickedPriceLine({ price: "£12", picked: 25, gavePrice: 52, changed: true }),
     words.earlierTimesLine("Ordered again"),
     words.OWN_WORDS_WHERE,
+    words.ELSEWHERE_UNREAD,
     ...Object.values(words.COUNT_WORDS).filter((w) => typeof w === "string"),
     words.countLine({ what: "Saturday market", n: 1400, of: "boxes", on: "2027-02-13" }),
   ];

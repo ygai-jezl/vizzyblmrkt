@@ -94,7 +94,7 @@ export function IdeaCounts({ campaignId, counts: initial, canEdit, viewerId, nam
         <form onSubmit={(e) => void add(e)} className="mt-3 space-y-3">
           <div className="grid gap-3 sm:grid-cols-4">
             {box("what", W.what, { placeholder: W.eg.what, maxLength: COUNT_LIMITS.what })}
-            {box("n", W.n, { inputMode: "numeric", maxLength: 7 })}
+            {box("n", W.n, { inputMode: "numeric", maxLength: 9 })}
             {box("of", W.of, { placeholder: W.eg.of, maxLength: COUNT_LIMITS.of })}
             {box("on", W.on, { type: "date", max: today() })}
           </div>

@@ -95,6 +95,12 @@ describe("a question that has changed since", () => {
     expect(shown(r)).toEqual([["An allergy", 1], ["Our choice", 1], [EARLIER_ANSWERS, 1, "earlier"]]);
     expect(JSON.stringify(r)).not.toContain("itchy");
   });
+  it("leaves out somebody who answered only what the form doesn't ask now", () => {
+    const heard: Question = { id: "q_dddddddd", question_value: "How did you hear of us?", optional: true, answer_value: null };
+    const people = [...times(3, () => person([heard], [heard, "A friend"])), person([heard, FLAVOURS], [heard, "A poster"], [FLAVOURS, "Carrot"])];
+    expect(count([heard, FLAVOURS], people)).toMatchObject({ joined: 4, answered: 4 });
+    expect(count([FLAVOURS, PRICE], people)).toMatchObject({ joined: 4, answered: 1, questions: [{ answered: 1 }, { answered: 0 }] });
+  });
   it("takes one price from a person, whatever was sent", () => {
     const r = count([PRICE], [person([PRICE], [PRICE, "£8", "£15"])], "£12");
     expect(r.questions[0]).toMatchObject({ answered: 1, pay: { picked: 0, gavePrice: 1 } });

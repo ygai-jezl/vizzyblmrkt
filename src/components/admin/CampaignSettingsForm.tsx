@@ -689,7 +689,7 @@ export function CampaignSettingsForm({
                 )}
               </div>
               {asksMore || q.how === "several" || q.how === "price" ? (
-                <QuestionAnswers question={q} onChange={(patch) => updateQuestion(i, patch)} />
+                <QuestionAnswers question={q} more={asksMore} onChange={(patch) => updateQuestion(i, patch)} />
               ) : q.how === "one" ? (
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-neutral-500">

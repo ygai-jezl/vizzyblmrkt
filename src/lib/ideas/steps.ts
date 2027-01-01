@@ -1,3 +1,4 @@
+import { RESERVED_EVENTS } from "@/lib/connect/protocol";
 import { liveProductConnections } from "@/lib/insights/overview";
 import { loadFunnel, type Funnel } from "@/lib/invites/funnel";
 import { actionSince, countableEvents } from "@/lib/results/app";
@@ -8,7 +9,7 @@ import type { Campaign, StepCounts } from "@/lib/types/campaign";
 import type { Signup } from "@/lib/types/signup";
 import { normalizeEmail } from "@/lib/waitlist/identifiers";
 import { offerOf } from "./offer";
-import { earlierTimesLine, firstToldLine, STOPPED_LINE } from "./signalWords";
+import { earlierTimesLine, ELSEWHERE_UNREAD, firstToldLine, STOPPED_LINE } from "./signalWords";
 import { countedElsewhere } from "./stepChoices";
 import { actionKey, countsOf, yesStepOf } from "./stepCounts";
 import { ideaDay } from "./words";
@@ -40,6 +41,8 @@ export type StepWhy =
   | "test_copy"
   /** It has never sent this, so a nought would say something nobody knows. */
   | "never_sent"
+  /** An app that never said what finishing onboarding is, so nobody can be told to have done it. */
+  | "no_onboarding"
   | "too_many"
   /** Our own records couldn't be read just now. */
   | "unread";
@@ -194,7 +197,7 @@ export function ideaProgress(ctx: TenantContext, campaign: Campaign, deps: Progr
   if (kept.size > KEEP_MAX) kept.delete(kept.keys().next().value!);
   // What couldn't be read is tried again the next time.
   const forget = () => void (kept.get(key)?.progress === progress && kept.delete(key));
-  progress.then((p) => p?.steps.some((s) => s.why === "unread") && forget(), forget);
+  progress.then((p) => p && (p.steps.some((s) => s.why === "unread") || p.notes.includes(ELSEWHERE_UNREAD)) && forget(), forget);
   return progress;
 }
 
@@ -215,13 +218,15 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     console.warn(`[ideas] an idea's ${what} couldn't be read:`, err instanceof Error ? err.message : err);
     return "unread" as const;
   };
-  const [funnel, invited, brand, products, list, elsewhere] = await Promise.all([
+  const invites = picked.some((c) => c?.kind === "app");
+  const [funnel, invited, waves, brand, products, list, elsewhere] = await Promise.all([
     loadFunnel(ctx, { campaignId: campaign.id }, db),
-    picked.some((c) => c?.kind === "app") ? invitedSignedUp(ctx, campaign.id, db).catch(unread("invites")) : null,
+    invites ? invitedSignedUp(ctx, campaign.id, db).catch(unread("invites")) : null,
+    invites ? repos.inviteWaves.findFields(["connectionId", "status"], { where: [["campaignId", "==", campaign.id]], limit: 500 }).catch(unread("invites")) : [],
     events.length ? getTenantById(ctx.tenantId, db).catch(unread("brand")) : null,
-    events.length ? repos.productConnections.find({ limit: 100 }).catch(unread("shops and apps")) : [],
+    events.length || invites ? repos.productConnections.find({ limit: 100 }).catch(unread("shops and apps")) : [],
     events.length ? emailsOnList(ctx, campaign.id, deps).catch(unread("list")) : null,
-    events.length ? countedElsewhere(ctx, campaign.id, db).catch(() => new Map<string, string[]>()) : new Map<string, string[]>(),
+    events.length ? countedElsewhere(ctx, campaign.id, db).catch(unread("neighbours")) : new Map<string, string[]>(),
   ]);
 
   // Two steps on one shop, as Ordered and Ordered again are, read its customers once.
@@ -235,7 +240,21 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     return fresh;
   };
 
-  const notes = new Set<string>();
+  /** Why the app people were invited into can't say who got this far. Null when it can, and when nobody was invited: of nobody, none is a real nought. */
+  async function appCant(stage: "signedUp" | "activated", people: number): Promise<StepWhy | null> {
+    if (!funnel.invited) return null;
+    if (products === "unread" || waves === "unread") return "unread";
+    const into = new Set(waves.flatMap((w) => (w.status === "draft" ? [] : [w.connectionId])));
+    if (!into.size) return null;
+    const apps = products.filter((p) => into.has(p.id) && p.status !== "revoked");
+    if (!apps.length) return "gone";
+    if (stage === "signedUp" || people) return null;
+    // Nobody can finish onboarding in an app that never said what its steps are, or that somebody had.
+    const says = await Promise.all(apps.map(async (p) => !!p.catalog?.onboardingSteps?.length || !!(await actionSince(ctx, p, RESERVED_EVENTS.onboardingCompleted, db)))).catch(unread("onboarding"));
+    return says === "unread" ? says : says.some(Boolean) ? null : "no_onboarding";
+  }
+
+  const notes = new Set<string>(elsewhere === "unread" ? [ELSEWHERE_UNREAD] : []);
   async function count(label: string, counts: StepCounts | null): Promise<Pick<IdeaStepCount, "action" | "people" | "fromList" | "listWhy" | "listOnly" | "why">> {
     const none = (why: StepWhy, action: IdeaStepCount["action"] = null) => ({ action, people: null, fromList: null, listWhy: null, listOnly: false, why });
     if (!counts) return none("not_picked");
@@ -243,6 +262,8 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
       if (invited === "unread") return none("unread");
       if (!invited) return none("too_many");
       const people = counts.stage === "signedUp" ? invited.length : invited.filter((i) => i.activated).length;
+      const cant = await appCant(counts.stage, people);
+      if (cant) return none(cant);
       return { action: null, people, fromList: people, listWhy: null, listOnly: true, why: null };
     }
     if (products === "unread" || list === "unread" || brand === "unread") return none("unread");
@@ -277,7 +298,7 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
       counts: picked[i]!,
       ...(await count(s.label, picked[i]!)),
       isYes: s.id === yes?.id,
-      alsoIn: elsewhere.get(actionKey(picked[i]!) ?? "") ?? [],
+      alsoIn: elsewhere === "unread" ? [] : (elsewhere.get(actionKey(picked[i]!) ?? "") ?? []),
     })),
   );
   const yesStep = counted.find((s) => s.isYes);

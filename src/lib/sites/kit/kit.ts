@@ -58,7 +58,7 @@ export interface KitInput {
   lastName?: string;
   email?: string;
   phone?: string;
-  /** By the question's words: what they typed or picked, or everything they ticked. */
+  /** By the question's id, or its words where it has none: what they typed or picked, or everything they ticked. */
   answers: Record<string, string | string[]>;
   offers: boolean;
 }
@@ -166,9 +166,12 @@ export function visitBody(href: string, referrer: string, userAgent: string): Re
   return body;
 }
 
+/** What a question's answers are kept under: two can ask in the same words. */
+const keyOf = (q: Pick<KitSettings["questions"][number], "id" | "question">) => q.id ?? q.question;
+
 /** What they answered a question with: nothing blank, and more than one only where they could tick several. */
-function answersOf(input: KitInput, question: string): string[] {
-  const a = input.answers[question] ?? [];
+function answersOf(input: KitInput, q: Pick<KitSettings["questions"][number], "id" | "question">): string[] {
+  const a = input.answers[keyOf(q)] ?? input.answers[q.question] ?? [];
   return (Array.isArray(a) ? a : [a]).map((v) => v.trim()).filter(Boolean);
 }
 
@@ -184,7 +187,7 @@ export function missingFields(settings: Pick<KitSettings, "contact" | "names" | 
     if (!input.firstName?.trim()) missing.push("firstName");
     if (!input.lastName?.trim()) missing.push("lastName");
   }
-  for (const q of settings.questions) if (!q.optional && !answersOf(input, q.question).length) missing.push(q.question);
+  for (const q of settings.questions) if (!q.optional && !answersOf(input, q).length) missing.push(q.question);
   return missing;
 }
 
@@ -200,7 +203,7 @@ export function signupBody(
     if (v) body[k] = v;
   }
   const answers = settings.questions.flatMap((q) =>
-    answersOf(input, q.question).map((answer_value) => ({ question_value: q.question, answer_value, ...(q.id ? { question_id: q.id } : {}) })),
+    answersOf(input, q).map((answer_value) => ({ question_value: q.question, answer_value, ...(q.id ? { question_id: q.id } : {}) })),
   );
   if (answers.length) body.answers = answers;
   if (opts.ref) body.referredBySignupToken = opts.ref;
@@ -548,7 +551,7 @@ function defineParts(win: Win): void {
       const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "").trim();
       const input: KitInput = { firstName: value("firstName"), lastName: value("lastName"), email: value("email"), phone: value("phone"), answers: {}, offers: Boolean(offers?.checked) };
       settings.questions.forEach((q, i) => {
-        input.answers[q.question] = q.several ? Array.from(form.querySelectorAll<HTMLInputElement>(`input[name="q${i}"]:checked`), (tick) => tick.value) : value(`q${i}`);
+        input.answers[keyOf(q)] = q.several ? Array.from(form.querySelectorAll<HTMLInputElement>(`input[name="q${i}"]:checked`), (tick) => tick.value) : value(`q${i}`);
       });
       const missing = missingFields(settings, input);
       if (missing.length) {

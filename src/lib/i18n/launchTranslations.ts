@@ -97,7 +97,13 @@ export async function queueLaunchTranslations(
         createdAt: at,
         updatedAt: at,
       }),
-      (cur) => (isLaunchCopyTranslation(cur) ? { state: "queued", source: words, sourceHash: hash, from: base, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at } : null),
+      (cur) => {
+        if (!isLaunchCopyTranslation(cur)) return null;
+        // Words approved before we kept what they were made from: this is the last time anything can say.
+        const was = cur.approved;
+        const keep = was && !was.asked && was.sourceHash === cur.sourceHash ? { approved: { ...was, asked: cur.source.questions } } : {};
+        return { ...keep, state: "queued", source: words, sourceHash: hash, from: base, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at };
+      },
     );
     queued += 1;
   }
@@ -177,10 +183,16 @@ export async function approvedLaunchWords(ctx: TenantContext, campaign: Campaign
  * The questions a page asks now, in approved words. A question or a choice changed since has no such words
  * yet, so it reads as the founder wrote it: by its place alone, somebody would tick one thing and we would
  * keep another. A price has no words of its own in any language. `asked` is what the words were made from, or
- * null for words approved before we kept it and changed since: those still go by their place.
+ * null for words approved before we kept it and changed since: those go by their place, while there are as
+ * many of them as there are choices.
  */
 function questionsIn(words: LaunchWords["questions"], asked: LaunchWords["questions"] | null, now: Campaign["questions"]): LaunchWords["questions"] {
-  if (!asked) return words.map((q, i) => (now[i]?.ask === "price" ? { ...q, answers: null } : q));
+  if (!asked) {
+    return now.map((q, i) => {
+      const said = words.length === now.length ? words[i] : undefined;
+      return { question: said?.question ?? q.question_value, answers: q.ask !== "price" && said?.answers?.length === q.answer_value?.length ? (said?.answers ?? null) : null };
+    });
+  }
   return now.map((q) => {
     const at = asked.findIndex((a) => a.question === q.question_value);
     const said = (label: string) => words[at]?.answers?.[asked[at]?.answers?.indexOf(label) ?? -1] ?? label;

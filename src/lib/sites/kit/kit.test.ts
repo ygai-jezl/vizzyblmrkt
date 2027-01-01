@@ -140,6 +140,20 @@ describe("signupBody", () => {
     ]);
   });
 
+  it("keeps two questions that say the same apart, by their ids", () => {
+    const questions = [
+      { question: "Which?", options: ["Chews"], optional: false, id: "q_aaaaaaaa" },
+      { question: "Which?", options: ["Small"], optional: false, id: "q_bbbbbbbb" },
+    ];
+    const said = input({ answers: { q_aaaaaaaa: "Chews", q_bbbbbbbb: "Small" } });
+    expect(missingFields(settings({ questions }), said)).toEqual([]);
+    expect(missingFields(settings({ questions }), input({ answers: { q_aaaaaaaa: "Chews" } }))).toEqual(["Which?"]);
+    expect(signupBody(settings({ questions }), said, { ref: null, recaptchaToken: null, pageUrl: "https://x.test/", test: false }).answers).toEqual([
+      { question_value: "Which?", answer_value: "Chews", question_id: "q_aaaaaaaa" },
+      { question_value: "Which?", answer_value: "Small", question_id: "q_bbbbbbbb" },
+    ]);
+  });
+
   it("sends the words' version, the offers box's only when ticked, and test only when asked", () => {
     const consent = { words: "By joining you agree.", version: "cw_1", privacyUrl: null, privacyLabel: "Privacy", offers: { words: "Send me offers", version: "co_1" } };
     expect(signupBody(settings({ consent }), input(), { ref: null, recaptchaToken: null, pageUrl: "https://x.test/", test: false })).toMatchObject({ consentVersion: "cw_1" });

@@ -12,13 +12,21 @@ import type { Signup } from "@/lib/types/signup";
 /**
  * How far people have got with an idea that has steps of its own (IDEA_SIGNALS_ENABLED, Work task 87),
  * in place of the Overview's four tiles. It looks through the brand's customers, so it streams in on
- * its own. When it can't be worked out at all, the tiles (`otherwise`) are there instead.
+ * its own. When it can't be worked out at all, the tiles (`otherwise`) are there instead, and say so.
  */
 export async function IdeaSteps({ ctx, campaign, joined, below, otherwise }: { ctx: TenantContext; campaign: Campaign; joined: { signups: ReadonlyArray<Pick<Signup, "email">>; truncated: boolean }; below: string; otherwise: ReactElement }) {
   const progress = await ideaProgress(ctx, campaign, { joined }).catch((err) => {
     console.warn("[ideas] an idea's steps couldn't be counted:", err instanceof Error ? err.message : err);
-    return null;
+    return "unread" as const;
   });
+  if (progress === "unread") {
+    return (
+      <div className="space-y-2">
+        {otherwise}
+        <p className="text-xs text-neutral-500">{W.stepsUnread}</p>
+      </div>
+    );
+  }
   return progress ? <IdeaStepsCard progress={progress} below={below} /> : otherwise;
 }
 

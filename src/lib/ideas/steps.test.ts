@@ -3,8 +3,8 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Campaign } from "@/lib/types/campaign";
 import { loadIdeaProgress, type IdeaProgress } from "./steps";
-import { earlierTimesLine, firstToldLine, STOPPED_LINE } from "./signalWords";
-import { stepShare } from "./stepShare";
+import { earlierTimesLine, ELSEWHERE_UNREAD, firstToldLine, PROGRESS_WORDS, STOPPED_LINE } from "./signalWords";
+import { stepShare, whyLine } from "./stepShare";
 import { AFTER, BEFORE, BISCUITS, buys, joins, MADE, ORDERED, seedIdea, seedShop, SHOP, THIMBLE } from "./testing/thimble";
 import { ideaDay } from "./words";
 
@@ -209,6 +209,41 @@ describe("an app", () => {
     expect(numbers(p)).toEqual([["Signed up", 1, 1, null], ["Activated", 1, 1, null]]);
     expect(p.steps.map((s) => stepShare(s, p))).toEqual(["33% of invited", "100% of signed up"]);
   });
+  it("says it can't tell who finished onboarding in an app that never said what that is", async () => {
+    const into = (over: Record<string, unknown>) => db.seed("invite_waves", "iwv_1", { tenantId: THIMBLE.tenantId, campaignId: "dog-biscuits", connectionId: SHOP, status: "sent", ...over });
+    const said = async () => (await load(withOffer(app))).steps.map((s) => [s.people, s.why, whyLine(s)]);
+    const cant = [null, "no_onboarding", "Your app hasn't told us what finishing onboarding is, so this can't be counted. Add its onboarding steps in Products."];
+    into({ status: "draft" });
+    // Nobody has been invited yet, so nobody it invited has done either.
+    expect(await said()).toEqual([[0, null, null], [0, null, null]]);
+    into({});
+    buys(db, "ash", 0);
+    invited("ash", { signedUp: true, productUserId: "pu_ash" });
+    expect(await said()).toEqual([[1, null, null], cant]);
+    // It has told us that somebody finished, so none of these is a real nought.
+    db.seed("connection_diagnostics", SHOP, { tenantId: THIMBLE.tenantId, connectionId: SHOP, observedEvents: { "onboarding.completed": { firstAt: BEFORE, lastAt: BEFORE, count: 1 } } });
+    expect(await said()).toEqual([[1, null, null], [0, null, null]]);
+    db.seed("connection_diagnostics", SHOP, { tenantId: "ten_gone" });
+    expect((await said())[1]).toEqual(cant);
+    // So has one with steps to finish.
+    seedShop(db, { catalog: { events: [], traits: [], facts: [], onboardingSteps: [{ id: "first_walk", label: "Plan a walk" }] } });
+    expect(await said()).toEqual([[1, null, null], [0, null, null]]);
+    seedShop(db);
+    invited("ash", { signedUp: true, activated: true, productUserId: "pu_ash" });
+    expect(await said()).toEqual([[1, null, null], [1, null, null]]);
+  });
+  it("says when the app people were invited into isn't connected any more", async () => {
+    buys(db, "ash", 0);
+    invited("ash", { signedUp: true, activated: true, productUserId: "pu_ash" });
+    db.seed("invite_waves", "iwv_1", { tenantId: THIMBLE.tenantId, campaignId: "dog-biscuits", connectionId: SHOP, status: "sent" });
+    seedShop(db, {}, "pcn_another");
+    expect(numbers(await load(withOffer(app))).map((n) => n[1])).toEqual([1, 1]);
+    seedShop(db, { status: "revoked" });
+    const p = await load(withOffer(app));
+    expect(p.steps.map((s) => [s.people, whyLine(s)])).toEqual([[null, PROGRESS_WORDS.shopGone], [null, PROGRESS_WORDS.shopGone]]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const broken of ["invite_waves", "product_connections"]) expect((await load(withOffer(app), failingFirestore(db, { collections: [broken] }))).steps.map((s) => s.why), broken).toEqual(["unread", "unread"]);
+  });
   it("says it for those two words and for an app only", async () => {
     expect((await load(withOffer({ ...app, then: [{ id: "st_aaaaaaaa", label: "Planned a week" }] }))).steps[0]).toMatchObject({ people: null, why: "not_picked" });
     expect((await load(withOffer({ ...app, run: "shop" }))).steps[0]).toMatchObject({ people: null, why: "not_picked" });
@@ -252,6 +287,12 @@ describe("a step that can't be counted says why, and is never nought", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const c = withOffer({ then: [{ id: "st_aaaaaaaa", label: "Ordered", counts: ORDERED }, { id: "st_bbbbbbbb", label: "Invited and joined", counts: { kind: "app", stage: "signedUp" } }] });
     expect(await why(c, failingFirestore(db, { collections: [broken] }))).toEqual([[null, null, "unread"], [0, 0, null]]);
+  });
+  it("still counts when we can't look at the brand's other ideas, and says so", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    buys(db, "ash", 1);
+    const p = await load(idea, failingFirestore(db, { collections: ["campaigns"] }));
+    expect([p.steps[0]!.people, p.steps[0]!.alsoIn, p.notes]).toEqual([1, [], [ELSEWHERE_UNREAD]]);
   });
   it("counts everyone, and says nobody can be told apart, once more have joined than we look through", async () => {
     buys(db, "ash", 1);

@@ -123,5 +123,7 @@ describe("how a sign-up question is answered", () => {
     await open({}, [PRICE]);
     expect(host.textContent).not.toContain("Multiple choice");
     expect(labelled<HTMLTextAreaElement>("Prices (one per line)")!.value).toBe("8\n12");
+    // It can stay a price or go back to an old way, and nothing else would be saved.
+    expect([...labelled<HTMLSelectElement>("How they answer")!.options].map((o) => o.value)).toEqual(["words", "one", "price"]);
   });
 });

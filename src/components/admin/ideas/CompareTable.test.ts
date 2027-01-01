@@ -80,7 +80,7 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
   const GROOM = {
     run: "service",
     price: "£38 a visit",
-    yes: { count: 10, words: "people book" },
+    yes: { count: 10, words: "people book", step: "st_cccccccc" },
     then: [
       { id: "st_cccccccc", label: "Booked", counts: { kind: "event", connectionId: SHOP, event: "groom.booked", times: 1 } },
       { id: "st_dddddddd", label: "Came back" },
@@ -154,7 +154,7 @@ describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
       "2 Invited 1 Signed up 50% of invited 0 Activated 0% of signed up",
       "No steps yet.",
     ]);
-    expect(row("A yes is")).toEqual(["2 of 50 50 people plan a walk", "2 of 30 30 people order a box", "Not said yet.", "Not said yet."]);
+    expect(row("A yes is")).toEqual(["2 of 50 50 people plan a walk Counts the people you invited. Nobody has picked which step is your yes, so this goes by the first.", "2 of 30 30 people order a box", "Not said yet.", "Not said yet."]);
     expect(row("What it costs")).toEqual(["Not said yet.", "£12 a box", "Not said yet.", "Not said yet."]);
   });
 

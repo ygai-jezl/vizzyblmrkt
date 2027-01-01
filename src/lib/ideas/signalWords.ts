@@ -89,6 +89,7 @@ export const PROGRESS_WORDS = {
   pickAbove: "An admin can, with Change the lines above.",
   unread: "We couldn't count this just now. Reload the page to try again.",
   stepsUnread: "We couldn't count this idea's steps just now. Reload the page to try again.",
+  noSignups: "Your app hasn't told us about anybody yet, so this can't be counted.",
   noOnboarding: "Your app hasn't told us what finishing onboarding is, so this can't be counted. Add its onboarding steps in Products.",
   shopGone: "The shop or app this counted isn't connected any more.",
   tooManyInvited: "More than 10,000 people you invited have signed up. That's more than we can look through, so there's no count.",
@@ -118,11 +119,14 @@ export function shareLine(percent: number, of: string): string {
   return `${percent}% of ${of}`;
 }
 
-/** How a yes is going: "25 so far: 19 from your waitlist and 6 who found you another way." */
-export function yesSoFar(y: { wanted: number; people: number; fromList: number | null; listWhy: keyof typeof LIST_UNKNOWN | null; listOnly: boolean }): string {
-  if (!y.people) return "Nobody yet.";
+/** With more than one step and none picked: a yes is the founder's own words, so nothing else can say which step it is. */
+export const YES_NOT_PICKED = "Nobody has picked which step is your yes, so this goes by the first.";
+
+/** How a yes is going: "25 so far: 19 from your waitlist and 6 who found you another way." It is only reached at a step somebody picked. */
+export function yesSoFar(y: { wanted: number; people: number; fromList: number | null; listWhy: keyof typeof LIST_UNKNOWN | null; listOnly: boolean; picked: boolean }): string {
+  const reached = !y.picked ? ` ${YES_NOT_PICKED}` : y.people >= y.wanted ? " You have your yes." : "";
+  if (!y.people) return `${y.listOnly ? "Nobody you invited yet." : "Nobody yet."}${reached}`;
   const got = `${num(y.people)} so far`;
-  const reached = y.people >= y.wanted ? " You have your yes." : "";
   if (y.fromList === null) return `${got}.${reached}${y.listWhy ? ` ${LIST_UNKNOWN[y.listWhy]}` : ""}`;
   const others = y.people - y.fromList;
   if (y.listOnly) return `${got}, all people you invited.${reached}`;
@@ -205,6 +209,7 @@ export const COMPARE_WORDS = {
   then: "Then",
   notSaid: "Not said yet.",
   noSteps: "No steps yet.",
+  ofInvited: "Counts the people you invited.",
 } as const;
 
 /** "25 of 30" */

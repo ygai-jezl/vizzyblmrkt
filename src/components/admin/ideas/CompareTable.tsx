@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { FUNNEL_STAGES } from "@/lib/invites/funnel";
 import type { ComparedIdea, OwnTerms } from "@/lib/ideas/compare";
 import { OFFER_LINES, yesLine } from "@/lib/ideas/offerWords";
-import { COMPARE_WORDS as C, ofWanted, PROGRESS_WORDS as P } from "@/lib/ideas/signalWords";
+import { COMPARE_WORDS as C, ofWanted, PROGRESS_WORDS as P, YES_NOT_PICKED } from "@/lib/ideas/signalWords";
 import { alsoLines, listLine, shareOf, shownPeople, stepShare, whyLine } from "@/lib/ideas/stepShare";
 import { IDEA_STATUS_LABEL, IDEA_STATUS_TONE, ideaDay } from "@/lib/ideas/words";
 import { ideaWord } from "@/lib/nav/terms";
@@ -195,11 +195,14 @@ function OwnSteps({ column: { own, funnel } }: { column: ComparedIdea }) {
 /** How close an idea is to its yes: everyone who did it, from its list or not. */
 function OwnYes({ own }: { own: OwnTerms | null }) {
   if (!own?.yes) return <None>{C.notSaid}</None>;
-  const step = own.progress && own.progress !== "unread" ? own.progress.yes?.step : null;
+  const yes = own.progress && own.progress !== "unread" ? own.progress.yes : null;
+  const step = yes?.step;
+  const also = step && step.people !== null ? [step.listOnly ? C.ofInvited : null, yes.picked ? null : YES_NOT_PICKED].filter(Boolean).join(" ") : "";
   return (
     <>
       {step && step.people !== null ? <span className="text-base font-semibold tabular-nums">{ofWanted(step.people, own.yes.count)}</span> : <None>{P.notCounted}</None>}
       <span className="mt-1 block text-[11px] text-neutral-500">{yesLine(own.yes)}</span>
+      {also ? <span className="mt-1 block text-[11px] text-neutral-500">{also}</span> : null}
     </>
   );
 }

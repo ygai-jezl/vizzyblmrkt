@@ -553,8 +553,9 @@ describe("what each step counts (IDEA_SIGNALS_ENABLED)", () => {
     await choose(select(/^What it counts, step 2/)[0]!, "pcn_shop|crate.ordered");
     await choose(select(/^How often, step 2/)[0]!, "2");
     const yes = [...host.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(yes.map((y) => y.checked)).toEqual([true, false]);
+    expect(yes.map((y) => y.checked), "nobody has picked").toEqual([false, false]);
     await act(async () => yes[1]!.click());
+    expect(yes.map((y) => y.checked)).toEqual([false, true]);
     await press(/Save the lines/);
     expect(saved.at(-1)).toEqual({ offer: { then: [{ id: "st_aaaaaaaa", label: "First crate", counts: ORDERED }, { id: "st_bbbbbbbb", label: "Reordered", counts: { ...ORDERED, times: 2 }, isYes: true }] } });
     expect(router.refresh).toHaveBeenCalled();

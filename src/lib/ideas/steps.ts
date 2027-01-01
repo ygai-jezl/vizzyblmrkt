@@ -41,6 +41,8 @@ export type StepWhy =
   | "test_copy"
   /** It has never sent this, so a nought would say something nobody knows. */
   | "never_sent"
+  /** An app that never told us about anybody. */
+  | "no_signups"
   /** An app that never said what finishing onboarding is, so nobody can be told to have done it. */
   | "no_onboarding"
   | "too_many"
@@ -72,8 +74,8 @@ export interface IdeaStepCount {
 export interface IdeaProgress {
   funnel: Funnel;
   steps: IdeaStepCount[];
-  /** The idea's yes beside the step that is it. Null while nobody has said what a yes is. */
-  yes: { wanted: number; words: string; step: IdeaStepCount } | null;
+  /** The idea's yes beside the step that is it. Null while nobody has said what a yes is. `picked`: somebody said which step, or there is only one. */
+  yes: { wanted: number; words: string; step: IdeaStepCount; picked: boolean } | null;
   /** The day counting starts: when the idea was made. */
   since: string;
   /** The invited people who signed up, as an app's steps count them: what Activated is a share of. Null when nothing counts them. */
@@ -248,7 +250,11 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     if (!into.size) return null;
     const apps = products.filter((p) => into.has(p.id) && p.status !== "revoked");
     if (!apps.length) return "gone";
-    if (stage === "signedUp" || people) return null;
+    if (people) return null;
+    const told = await Promise.all(apps.map((p) => repos.productUsers.findFields(["status"], { where: [["connectionId", "==", p.id]], limit: 1 }))).catch(unread("customers"));
+    if (told === "unread") return told;
+    if (!told.some((t) => t.length)) return "no_signups";
+    if (stage === "signedUp") return null;
     // Nobody can finish onboarding in an app that never said what its steps are, or that somebody had.
     const says = await Promise.all(apps.map(async (p) => !!p.catalog?.onboardingSteps?.length || !!(await actionSince(ctx, p, RESERVED_EVENTS.onboardingCompleted, db)))).catch(unread("onboarding"));
     return says === "unread" ? says : says.some(Boolean) ? null : "no_onboarding";
@@ -302,7 +308,7 @@ export async function loadIdeaProgress(ctx: TenantContext, campaign: Campaign, d
     })),
   );
   const yesStep = counted.find((s) => s.isYes);
-  return { funnel, steps: counted, yes: offer.yes && yesStep ? { wanted: offer.yes.count, words: offer.yes.words, step: yesStep } : null, since, signedUp: Array.isArray(invited) ? invited.length : null, notes: [...notes] };
+  return { funnel, steps: counted, yes: offer.yes && yesStep ? { wanted: offer.yes.count, words: offer.yes.words, step: yesStep, picked: steps.length === 1 || offer.yes.step === yesStep.id } : null, since, signedUp: Array.isArray(invited) ? invited.length : null, notes: [...notes] };
 }
 
 /** The addresses on an idea's list, or why they can't tell who is on it. */

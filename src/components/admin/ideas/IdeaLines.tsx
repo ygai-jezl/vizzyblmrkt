@@ -103,8 +103,8 @@ export function IdeaLines({
   const set = (patch: Partial<OfferForm>) => onChange({ ...form, ...patch });
   const setStep = (at: number, patch: Partial<OfferForm["then"][number]>) => set({ then: form.then.map((s, i) => (i === at ? { ...s, ...patch } : s)) });
   const choices = counting === "later" ? null : counting;
-  // The first is the yes until somebody picks another. With no yes, or one step, there is nothing to pick.
-  const yesAt = Math.max(0, form.then.findIndex((s) => s.isYes));
+  // None is marked until somebody picks, as the card says too. With no yes, or one step, there is nothing to pick.
+  const yesAt = form.then.findIndex((s) => s.isYes);
   const picksYes = form.then.length > 1 && yesCountOf(form) !== null;
   const setYes = (at: number) => set({ then: form.then.map(({ isYes: _was, ...s }, i) => (i === at ? { ...s, isYes: true as const } : s)) });
   const yesGroup = useId();

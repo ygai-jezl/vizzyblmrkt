@@ -217,7 +217,11 @@ describe("an app", () => {
     // Nobody has been invited yet, so nobody it invited has done either.
     expect(await said()).toEqual([[0, null, null], [0, null, null]]);
     into({});
+    invited("ash", {});
+    const silent = [null, "no_signups", "Your app hasn't told us about anybody yet, so this can't be counted."];
+    expect(await said()).toEqual([silent, silent]);
     buys(db, "ash", 0);
+    expect(await said()).toEqual([[0, null, null], cant]);
     invited("ash", { signedUp: true, productUserId: "pu_ash" });
     expect(await said()).toEqual([[1, null, null], cant]);
     // It has told us that somebody finished, so none of these is a real nought.

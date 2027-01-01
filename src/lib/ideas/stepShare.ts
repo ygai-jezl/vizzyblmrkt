@@ -12,6 +12,7 @@ export function whyLine({ why, action }: Pick<IdeaStepCount, "why" | "action">):
   if (!why) return null;
   if (why === "not_picked") return W.notPicked;
   if (why === "unread") return W.unread;
+  if (why === "no_signups") return W.noSignups;
   if (why === "no_onboarding") return W.noOnboarding;
   if (action) return WHY_LINES[why](action);
   return why === "too_many" ? W.tooManyInvited : W.shopGone;

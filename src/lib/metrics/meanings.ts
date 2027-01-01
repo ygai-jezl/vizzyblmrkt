@@ -1813,7 +1813,7 @@ export const MEANINGS = {
   },
   stepPeople: {
     name: "People at this step",
-    definition: "Different people who did what this step counts, as often as it asks, the latest time since the idea was made. It has people from the waitlist and people who found the brand another way.",
+    definition: "Different people who did what this step counts, as often as it asks, the latest time since the idea was made. It has people from the waitlist and people who found the brand another way, but for an app's Signed up and Activated, which count only the people the idea invited.",
     grain: "one email address, however many accounts it has",
     unit: "count",
     source: "what the brand's own shop or app sends, or for an app's first steps the people YouGrow invited",

@@ -56,6 +56,16 @@ describe("how far people have got, on the page", () => {
     expect(text).toContain("Ordered 0 0% of waitlisted 0% of waitlisted Biscuits ordered, from Thimble shop. 3 more found you another way.");
     expect(text).toContain("Biscuits ordered twice or more, from Thimble shop. 1 more found you another way.");
   });
+  it("never says a yes is reached at a step nobody picked", async () => {
+    for (let i = 0; i < 30; i++) buys(db, `p${i}`, 1);
+    expect(await card()).toContain("You have your yes.");
+    const { step: _picked, ...yes } = BISCUITS.yes;
+    const text = await card({ ...BISCUITS, yes });
+    expect(text).toContain(`Ordered: 30 so far, all of them people who found you another way. ${words.YES_NOT_PICKED}`);
+    expect(text).not.toContain("You have your yes.");
+    // With one step there is nothing to pick.
+    expect(await card({ ...BISCUITS, yes, then: BISCUITS.then.slice(0, 1) })).toContain("You have your yes.");
+  });
   it("says a step isn't counted, and never shows a nought for it", async () => {
     joins(db, "ash");
     const text = await card();
@@ -76,8 +86,8 @@ describe("how far people have got, on the page", () => {
 });
 
 it("says how a yes is going, whoever they are", () => {
-  const so = (people: number, fromList: number | null, listOnly = false, listWhy: "too_many" | "no_email" | null = null) => words.yesSoFar({ wanted: 30, people, fromList, listOnly, listWhy });
-  expect([so(25, 19), so(19, 19), so(6, 0), so(31, 20), so(0, 0), so(12, 12, true), so(40, null, false, "too_many"), so(3, null, false, "no_email")]).toEqual([
+  const so = (people: number, fromList: number | null, listOnly = false, listWhy: "too_many" | "no_email" | null = null, picked = true) => words.yesSoFar({ wanted: 30, people, fromList, listOnly, listWhy, picked });
+  expect([so(25, 19), so(19, 19), so(6, 0), so(31, 20), so(0, 0), so(12, 12, true), so(40, null, false, "too_many"), so(3, null, false, "no_email"), so(0, 0, true), so(40, 40, true, null, false), so(0, 0, false, null, false)]).toEqual([
     "25 so far: 19 from your waitlist and 6 who found you another way.",
     "19 so far, all from your waitlist.",
     "6 so far, all of them people who found you another way.",
@@ -86,6 +96,9 @@ it("says how a yes is going, whoever they are", () => {
     "12 so far, all people you invited.",
     "40 so far. You have your yes. More than 10,000 people have joined, so we can't tell who is from your waitlist.",
     "3 so far. Some people gave no email address, so we can't tell who is from your waitlist.",
+    "Nobody you invited yet.",
+    `40 so far, all people you invited. ${words.YES_NOT_PICKED}`,
+    `Nobody yet. ${words.YES_NOT_PICKED}`,
   ]);
 });
 
@@ -108,6 +121,7 @@ it("keeps to the house writing rules, every line", () => {
     words.pickedPriceLine({ price: "£12", picked: 25, gavePrice: 52, changed: true }),
     words.earlierTimesLine("Ordered again"),
     words.OWN_WORDS_WHERE,
+    words.YES_NOT_PICKED,
     words.ELSEWHERE_UNREAD,
     ...Object.values(words.COUNT_WORDS).filter((w) => typeof w === "string"),
     words.countLine({ what: "Saturday market", n: 1400, of: "boxes", on: "2027-02-13" }),

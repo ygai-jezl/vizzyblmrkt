@@ -15,7 +15,7 @@ export const BISCUITS = {
   run: "shop",
   what: "Biscuits for dogs, baked with peas and oats",
   price: "£12 a box",
-  yes: { count: 30, words: "people order a box" },
+  yes: { count: 30, words: "people order a box", step: "st_aaaaaaaa" },
   then: [
     { id: "st_aaaaaaaa", label: "Ordered", counts: ORDERED },
     { id: "st_bbbbbbbb", label: "Ordered again", counts: AGAIN },

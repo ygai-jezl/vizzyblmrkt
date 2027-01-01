@@ -75,7 +75,7 @@ export function IdeaStepsCard({ progress: p, below }: { progress: IdeaProgress; 
             {OFFER_LINES.yes} {yesLine({ count: p.yes.wanted, words: p.yes.words })}
           </p>
           <p className="text-neutral-600 dark:text-neutral-300">
-            {p.yes.step.label}: {p.yes.step.people === null ? W.notCounted.toLowerCase() : yesSoFar({ ...p.yes.step, people: p.yes.step.people, wanted: p.yes.wanted })}
+            {p.yes.step.label}: {p.yes.step.people === null ? W.notCounted.toLowerCase() : yesSoFar({ ...p.yes, ...p.yes.step, people: p.yes.step.people })}
           </p>
         </div>
       ) : null}

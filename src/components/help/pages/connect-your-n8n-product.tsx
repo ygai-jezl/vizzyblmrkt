@@ -125,8 +125,8 @@ export default function ConnectYourN8nProductHelp({ ideaWords = isIdeaWordsEnabl
         field&apos;s name and the words that mean yes.
       </P>
       <P>
-        Without a yes, people get the welcome and nothing after it: the other emails in the journey YouGrow starts you with are
-        marketing. If you don&apos;t ask yet, add a box where people sign up, unticked to start with.
+        Without a yes, people still get the welcome and the getting started emails. Marketing needs one, such as offers, news and the
+        journeys that follow getting started. If you don&apos;t ask yet, add a box where people sign up, unticked to start with.
       </P>
       <P>
         Dates look like <C>2026-01-05</C>, and a time with no zone is read as UTC. YouGrow refuses one like <C>05/01/2026</C>, and

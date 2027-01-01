@@ -73,6 +73,12 @@ export default function OnboardingJourneysHelp({
         and 7. People who have finished onboarding get an education email. The rest get a reminder.
       </P>
       <P>
+        These are all service emails, so they go to everyone who signs up, whether or not they agreed to marketing, until they
+        unsubscribe. Keep them to help with your product. An email that sells or promotes is marketing: set its{" "}
+        <strong>Type</strong> to <strong>Marketing</strong> on the <strong>Content</strong> tab, and it goes only to people who said
+        yes.
+      </P>
+      <P>
         Change the words on the <strong>Content</strong> tab and the timing on the <strong>Canvas</strong> tab. Press{" "}
         <strong>Save draft</strong> as you go. <strong>Timeline preview</strong> shows when each email would arrive.
       </P>
@@ -139,7 +145,10 @@ export default function OnboardingJourneysHelp({
           Your From address is on a verified sending domain, in <Open href="/admin/account">Settings › Sending</Open>.
         </li>
         <li>Your postal address is saved there too. Marketing emails are held without one.</li>
-        <li>Your app sends consent with each sign-up. Without it, only the welcome email goes out.</li>
+        <li>
+          Your app sends consent with each sign-up, if any email in the journey is marked <strong>Marketing</strong>. Those go only to
+          people who said yes. Getting started emails go without it.
+        </li>
       </UL>
       <Steps>
         <li>

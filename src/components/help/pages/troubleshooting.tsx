@@ -279,8 +279,25 @@ export default function TroubleshootingHelp({
 
       <H2 id="only-welcome">Only the welcome email arrives</H2>
       <P>
-        The welcome is a service email. The rest are marketing, and they need the consent your app sends at sign-up. Without
-        it, they don&apos;t go out, and the person&apos;s page says &quot;Service emails only&quot;. Ask your developer to send consent:{" "}
+        The other emails in the journey are marked <strong>Marketing</strong>, which goes only to people who said yes. The
+        person&apos;s page says &quot;Service emails only&quot;. Getting started emails don&apos;t need a yes, but an older journey
+        may still have them as marketing:
+      </P>
+      <Steps>
+        <li>
+          Open the journey in <Open href="/admin/lifecycle">Journeys</Open>, and go to its <strong>Content</strong> tab.
+        </li>
+        <li>
+          Open each email that helps people get started, and set its <strong>Type</strong> to <strong>Service</strong>. Leave it on
+          Marketing if the email sells or promotes.
+        </li>
+        <li>
+          Press <strong>Save draft</strong>, then <strong>Publish</strong>. People who join from then on get them. People already in the
+          journey stay on their version.
+        </li>
+      </Steps>
+      <P>
+        For emails that are marketing, ask your developer to send the consent people gave at sign-up:{" "}
         <Open href="/developers/users">sending users</Open>.
       </P>
 

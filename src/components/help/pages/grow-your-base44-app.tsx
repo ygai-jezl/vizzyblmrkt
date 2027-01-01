@@ -183,9 +183,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
 
       <H2 id="update">Update an app you&apos;ve already connected</H2>
       <P>
-        Your app keeps the code Base44&apos;s AI wrote when you connected it, and the first prompts got two things wrong. If your app
-        doesn&apos;t ask people about marketing email, they may be getting the welcome and nothing after it. If people can delete their
-        account in it, a call that failed could leave them in YouGrow. Update it if either is true of your app:
+        Your app keeps the code Base44&apos;s AI wrote when you connected it, and the first prompts left a gap: if people can delete their
+        account in your app, a call that failed could leave them in YouGrow. Update it if they can:
       </P>
       <Steps>
         <li>
@@ -193,7 +192,10 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
           app&apos;s AI chat in Base44. It tells the AI to change the code that&apos;s there, and not to build it twice. Your key and
           secret stay the same.
         </li>
-        <li>When the AI asks whether to add a box for marketing email, say yes to send people more than the welcome.</li>
+        <li>
+          When the AI asks whether to add a box for marketing email, say yes if you plan to send people marketing, such as offers or
+          news.
+        </li>
         <li>
           When it asks about the people you already have, say yes if your app sends getting started steps, then run it once more. It adds
           no one twice, and tells YouGrow what they&apos;ve done. If a live journey starts when something like a workspace is created, pause
@@ -201,6 +203,10 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </li>
         <li>Publish the app in Base44, then sign in to it with a test account.</li>
       </Steps>
+      <P>
+        Do people get the welcome and nothing after it? That&apos;s in your journey, not your app:{" "}
+        <Open href="/help/troubleshooting#only-welcome">Only the welcome email arrives</Open>.
+      </P>
 
       <H2 id="when">When your app sends</H2>
       <P>
@@ -208,8 +214,9 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         sends the person who is signed in, so no one can send someone else. Each sign in also catches up a send that failed.
       </P>
       <P>
-        Someone who hasn&apos;t said yes to marketing email gets the welcome and nothing after it: the other emails in the journey YouGrow
-        starts you with need that yes. If your app never asks for it, Base44&apos;s AI offers to add an unticked box where people sign up,
+        Everyone gets the welcome and the getting started emails, whether or not they said yes to marketing email, until they
+        unsubscribe. Marketing goes only to people who said yes, such as offers, news and the journeys that follow getting started. If
+        your app never asks, Base44&apos;s AI offers to add an unticked box where people sign up,
         or on the first screen after they sign in if your app uses Base44&apos;s own login page.
       </P>
       <P>

@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AiUsage } from "@/lib/agents/gemini";
+import { DrawingBusyError } from "../draw/queue";
+import type { Advice } from "../checks";
+import type { CarouselSlide, CarouselWords } from "../types";
+import { px, testScreen } from "./testing";
+
+// The look itself. What its fixes may do is tested with them (crops.test.ts, story.test.ts).
+const files = vi.hoisted(() => ({ drawSlide: vi.fn() }));
+vi.mock("../files", () => files);
+vi.mock("../draw/images", async (importOriginal) => ({ ...(await importOriginal<object>()), forModel: async (png: Uint8Array) => ({ image: png, mimeType: "image/jpeg" }) }));
+vi.mock("./fit", () => ({ fitted: (slide: CarouselSlide) => slide }));
+
+const { lookOver } = await import("./look");
+
+const usage = { words: {} as AiUsage, crops: {} as AiUsage };
+const facts = { brandName: "Crumbwick", language: "en", post: "We bake 310 loaves a day.", ask: "", voice: "", audience: "", knowledge: "", screens: [] };
+const screen = testScreen([
+  { name: "the orders", kind: "table", words: "Orders", area: px(100, 100, 600, 400) },
+  { name: "the first order", kind: "row", words: "Cafe Sol", area: px(110, 120, 560, 40) },
+  { name: "the ovens", kind: "card", words: "Ovens", area: px(800, 100, 500, 300) },
+]);
+const all = px(0, 0, 1440, 900);
+const words: CarouselWords = {
+  title: "A day",
+  slides: [
+    { id: "s1", kind: "cover", headline: "Up before you.", cut: { picture: screen.id, area: all } },
+    { id: "s2", kind: "screens", headline: "The ovens are on at four.", cuts: [{ picture: screen.id, area: all }] },
+    { id: "s3", kind: "words", headline: "We knead by hand.", points: [] },
+  ],
+};
+type Said = { slide: number; fix: "picture" | "words"; wish: string };
+const say = (...slides: Said[]) => JSON.stringify({ slides: slides.map((each) => ({ wrong: "it stops the reader", ...each })) });
+const answers = { look: [] as string[], crops: JSON.stringify({ crops: [{ parts: ["a3"], why: "" }], ring: "" }) as string | null, rewrite: JSON.stringify({ headline: "We knead every loaf by hand.", line: "", points: [], figures: [], ask: "" }) as string | null };
+const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("You look over") ? (answers.look.shift() ?? say()) : prompt.startsWith("This is one slide") ? answers.rewrite : answers.crops));
+const looks = () => ask.mock.calls.filter(([prompt]) => prompt.startsWith("You look over")).map(([prompt]) => prompt);
+const draws = (advice: Record<number, Advice[]> = {}, missing: Record<number, string[]> = {}) => files.drawSlide.mockImplementation(async (_: unknown, index: number) => ({ png: Buffer.from([index]), missing: missing[index] ?? [], gone: [], advice: advice[index] ?? [] }));
+const look = (more: object = {}) => lookOver({ words, brand: {} as never, open: async () => null, screens: new Map([[screen.id, screen]]), facts }, { ask: ask as never, usage, until: Date.now() + 90_000, ...more });
+
+beforeEach(() => {
+  ask.mockClear();
+  files.drawSlide.mockClear();
+  draws();
+  Object.assign(answers, { look: [], crops: JSON.stringify({ crops: [{ parts: ["a3"], why: "" }], ring: "" }), rewrite: JSON.stringify({ headline: "We knead every loaf by hand.", line: "", points: [], figures: [], ask: "" }) });
+});
+
+describe("looking over the slides Vizzy made", () => {
+  it("leaves slides alone that work, after one look at all of them", async () => {
+    expect(await look()).toEqual({ words, fixed: [] });
+    expect(files.drawSlide.mock.calls.map(([, index]) => index)).toEqual([0, 1, 2]);
+    expect(looks()).toHaveLength(1);
+    expect(looks()[0]).toContain("Slide 2 | words and a picture | The ovens are on at four.\nSlide 3 | words | We knead by hand.");
+  });
+
+  it("shows another part of a picture, or says it another way, and looks again at only those", async () => {
+    answers.look = [say({ slide: 2, fix: "picture", wish: "Show the ovens." }, { slide: 3, fix: "words", wish: "Say what is kneaded." })];
+    const { words: now, fixed } = await look();
+    expect(fixed).toEqual([2, 3]);
+    const [cover, ovens, knead] = now.slides;
+    expect(cover).toBe(words.slides[0]);
+    expect((ovens as Extract<CarouselSlide, { kind: "screens" }>).cuts[0]!.area.x).toBeGreaterThan(1500);
+    expect(knead).toMatchObject({ id: "s3", headline: "We knead every loaf by hand." });
+    expect(files.drawSlide.mock.calls.map(([, index]) => index)).toEqual([0, 1, 2, 1, 2]);
+    expect(ask.mock.calls.find(([prompt]) => prompt.startsWith("You choose"))![0]).toContain("Show the ovens.");
+  });
+
+  it("stops after two rounds, whatever is still said", async () => {
+    answers.look = [say({ slide: 3, fix: "words", wish: "a" }), say({ slide: 3, fix: "words", wish: "b" }), say({ slide: 3, fix: "words", wish: "c" })];
+    expect((await look()).fixed).toEqual([3]);
+    expect(looks()).toHaveLength(2);
+  });
+
+  it("starts no round there is no time for", async () => {
+    expect(await look({ until: Date.now() + 25_000 })).toEqual({ words, fixed: [] });
+    expect(files.drawSlide).not.toHaveBeenCalled();
+    // Enough for the first, and then the clock has moved on.
+    answers.look = [say({ slide: 3, fix: "words", wish: "a" })];
+    let at = 0;
+    files.drawSlide.mockImplementation(async (_: unknown, index: number) => ((at += 10_000), { png: Buffer.from([index]), missing: [], gone: [], advice: [] }));
+    expect((await look({ now: () => at, until: 50_000 })).fixed).toEqual([3]);
+    expect(looks()).toHaveLength(1);
+  });
+
+  it("says what code measured, and puts it right even when the model says nothing", async () => {
+    draws({ 1: ["tiny_picture", "say_what_it_shows"] }, { 2: ["🥐"] });
+    answers.look = ["not an answer"];
+    const { fixed } = await look();
+    expect(looks()[0]).toContain("- Slide 2: the words in its picture come out too small to read on a phone.\n- Slide 3: the brand's letters have no 🥐.");
+    expect(fixed).toEqual([2, 3]);
+  });
+
+  it("keeps a slide as it was when its fix doesn't hold", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    Object.assign(answers, { crops: null, rewrite: null, look: [say({ slide: 1, fix: "picture", wish: "a" }, { slide: 3, fix: "words", wish: "b" }, { slide: 9, fix: "words", wish: "c" })] });
+    expect(await look()).toEqual({ words, fixed: [] });
+    // A slide with no picture has nothing else to show.
+    answers.look = [say({ slide: 3, fix: "picture", wish: "a" })];
+    expect(await look()).toEqual({ words, fixed: [] });
+  });
+
+  it("says so when the slides can't be drawn now", async () => {
+    files.drawSlide.mockRejectedValue(new DrawingBusyError());
+    await expect(look()).rejects.toThrow(DrawingBusyError);
+  });
+});

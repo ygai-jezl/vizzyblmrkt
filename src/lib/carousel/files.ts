@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import type { TenantContext } from "@/lib/tenant/types";
 import { MAX_SCREENSHOT_BYTES, storeWorkspaceImage, storeWorkspacePdf } from "@/lib/workspace/assetStore";
+import { adviceOn, type Advice } from "./checks";
 import { altOf, openCovered, type OpenPicture, type Picture } from "./crop";
 import { paintSlide } from "./draw/paint";
 import { inTurn } from "./draw/queue";
@@ -16,6 +17,8 @@ export interface DrawnSlide {
   /** Characters no font could draw, and pictures that are gone. */
   missing: string[];
   gone: string[];
+  /** What would make it better. */
+  advice: Advice[];
 }
 
 /** One slide of a carousel, drawn when its turn comes. Its pictures are opened only then, so the slides that wait take no memory. Throws DrawingBusyError when too many are waiting. */
@@ -30,7 +33,7 @@ export async function drawSlide(carousel: Pick<CarouselWords, "slides" | "covers
     }
     const { slide: marks, missing, gone } = layOut(slide, { number: index + 1, of: carousel.slides.length }, brand, pictures);
     const png = await paintSlide(marks, brand.fonts);
-    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, altOf(slide, pictures)) }, missing, gone };
+    return { png, page: { ...SLIDE_SIZE, jpeg: await pageJpeg(png), lines: linesOn(marks, brand.fonts, altOf(slide, pictures)) }, missing, gone, advice: adviceOn(slide, marks.marks, pictures) };
   });
 }
 

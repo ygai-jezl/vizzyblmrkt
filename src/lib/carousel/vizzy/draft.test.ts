@@ -15,6 +15,11 @@ const index = vi.hoisted(() => ({ indexPlanAfterSave: vi.fn() }));
 vi.mock("@/lib/search/writeThrough", () => index);
 vi.mock("firebase-admin/app", async () => (await import("@/lib/carousel/testing/pretendBucket")).app);
 vi.mock("firebase-admin/storage", async () => (await import("@/lib/carousel/testing/pretendBucket")).storage);
+// How a slide is painted has its own tests (files.test.ts), and takes most of a second.
+vi.mock("@/lib/carousel/draw/paint", async () => {
+  const painted = await sharp({ create: { width: 216, height: 270, channels: 3, background: "#ffffff" } }).png().toBuffer();
+  return { paintSlide: async () => painted };
+});
 
 const { draftCarousel } = await import("./draft");
 const { saveCarousel } = await import("@/lib/tenant/workspaceContent");
@@ -47,8 +52,8 @@ const STORY = JSON.stringify({
 });
 /** [top, left, bottom, right], each from 0 to 1,000. */
 const MAP = JSON.stringify({ about: "The orders page.", parts: [{ name: "the orders", kind: "table", words: "Orders", people: false, box_2d: [200, 200, 700, 600] }, { name: "the first order", kind: "row", words: "Cafe Sol", people: false, box_2d: [220, 210, 260, 590] }, { name: "who ordered", kind: "column", words: "", people: true, box_2d: [200, 620, 700, 760] }] });
-const says = { map: MAP as string | null, story: STORY as string | null, crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "a2" }) as string | null };
-const ask = vi.fn(async (prompt: string) => (prompt.startsWith("This picture is") ? says.map : prompt.startsWith("Write a LinkedIn carousel") ? says.story : says.crops));
+const says = { map: MAP as string | null, story: STORY as string | null, look: `{"slides":[]}`, rewrite: null as string | null, crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "a2" }) as string | null };
+const ask = vi.fn(async (prompt: string, _options?: unknown) => (prompt.startsWith("This picture is") ? says.map : prompt.startsWith("Write a LinkedIn carousel") ? says.story : prompt.startsWith("You look over") ? says.look : prompt.startsWith("This is one slide") ? says.rewrite : says.crops));
 const draft = (more: object = {}) => draftCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", ask: "Show a day at the bakery", ...more }, { ask: ask as never, knowledge: async () => null });
 const drafted = async (more: object = {}) => {
   const made = await draft(more);
@@ -61,7 +66,7 @@ beforeEach(async () => {
   vi.stubEnv("CAROUSELS_ENABLED", "true");
   vi.stubEnv("EMAIL_ASSET_BUCKET", "example-assets");
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  Object.assign(says, { map: MAP, story: STORY, crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "a2" }) });
+  Object.assign(says, { map: MAP, story: STORY, look: `{"slides":[]}`, rewrite: null, crops: JSON.stringify({ crops: [{ parts: ["a1"], why: "" }], ring: "a2" }) });
   bucket.empty();
   store.db = new FakeFirestore();
   seedBrand(db(), "ten_A", { tenantName: "Crumbwick" });
@@ -125,6 +130,22 @@ describe("Vizzy making a post's carousel", () => {
     const { guessed, carousel } = await drafted();
     expect(guessed).toEqual([1, 2]);
     expect(carousel.version).toBe(2);
+  });
+
+  it("looks at its slides drawn, puts right what would stop a reader, and keeps that too", async () => {
+    says.look = JSON.stringify({ slides: [{ slide: 4, wrong: "nobody knows what this is about", fix: "words", wish: "Say what is kneaded." }] });
+    says.rewrite = JSON.stringify(slide({ headline: "We knead every loaf by hand." }));
+    const { fixed, carousel } = await drafted();
+    expect([fixed, carousel.version]).toEqual([[4], 3]);
+    expect(node().carousel!.slides[3]).toMatchObject({ kind: "words", headline: "We knead every loaf by hand." });
+    // All five at first, then only the one that changed.
+    expect(ask.mock.calls.filter(([prompt]) => prompt.startsWith("You look over")).map(([, options]) => (options as unknown as { pictures: unknown[] }).pictures.length)).toEqual([5, 1]);
+  });
+
+  it("keeps what it has when its slides can't be drawn", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const made = await draftCarousel(ctx, { workspace: { id: "ws_1" }, planId: "plan_1", nodeId: "hub", ask: "" }, { ask: ask as never, knowledge: async () => null, pictures: () => async () => { throw new Error("busy"); } });
+    expect(made.ok && [made.value.carousel.version, made.value.fixed, made.value.stopped]).toEqual([2, [], undefined]);
   });
 
   it("never writes over a change somebody makes while it works", async () => {

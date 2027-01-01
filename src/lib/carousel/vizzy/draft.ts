@@ -9,21 +9,25 @@ import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
 import { unfinished, type LeftToDo } from "../checks";
-import { coverPicture, coversOf } from "../edit";
+import { wordsOf } from "../edit";
 import { deleteCarouselFiles } from "../keptFiles";
 import type { SlideBrand } from "../layout";
+import { brandPictures } from "../pictures";
 import { carouselOf, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover } from "../types";
-import { chooseCuts, held, peopleIn, phoneShows, unionOf, type Chosen, type CropDeps, type Screen } from "./crops";
+import { chooseCuts, peopleIn, phoneShows, type CropDeps, type Screen } from "./crops";
 import { fitted } from "./fit";
+import { lookOver } from "./look";
+import { withCovers, withCuts } from "./put";
 import { mapOf } from "./screenMap";
 import { gatherSources, openScreen, type SourceDeps } from "./sources";
 import { writeStory, type StorySlide } from "./story";
 
 /**
  * Vizzy makes a post's carousel: the words from the post (story.ts), saved; then what each slide
- * shows (crops.ts), saved. A draft that stops halfway is kept as far as it got, for a person to
- * finish. It only ever writes slides: it never approves, schedules or posts, and it never writes
- * over a change somebody made while it worked.
+ * shows (crops.ts), saved; then a look at each slide as it's drawn (look.ts), saved when it put
+ * something right. A draft that stops halfway is kept as far as it got, for a person to finish. It
+ * only ever writes slides: it never approves, schedules or posts, and it never writes over a change
+ * somebody made while it worked.
  */
 
 export type PostRef = { workspaceId: string; planId: string; nodeId: string };
@@ -31,6 +35,7 @@ export type PostRef = { workspaceId: string; planId: string; nodeId: string };
 export interface DraftDeps extends SourceDeps {
   db?: FirestoreLike;
   brand?: typeof loadSlideBrand;
+  pictures?: typeof brandPictures;
   now?: () => number;
 }
 
@@ -60,13 +65,18 @@ export interface Drafted {
   leftOut: string[];
   /** Slides whose crop is only the largest part that fits, by their numbers. */
   guessed: number[];
+  /** Slides Vizzy changed after it looked at them, by their numbers. */
+  fixed: number[];
   /** `none`: the brand has no screenshots. `unread`: they couldn't be read just now. */
   screens: "used" | "none" | "unread";
-  /** Somebody changed it while the pictures were being chosen, so it stays as they have it. */
+  /** Somebody changed it while Vizzy worked on, so it stays as they have it. */
   stopped?: true;
 }
 
 export type DraftResult = { ok: true; value: Drafted } | { ok: false; error: Refusal };
+
+/** A chat waits about two minutes for a tool. Looking at the slides stops in time for that. */
+const FINISH_WITHIN_MS = 95_000;
 
 /** A post that may have its slides changed from the chat. What a person approved, or has sent on its way, is theirs. */
 export function lockedFor(node: Pick<ContentNode, "channel" | "status" | "distributionStatus" | "scheduledAt">): Refusal | null {
@@ -84,6 +94,8 @@ export async function keepSlides(ctx: TenantContext, post: PostRef, words: Carou
 }
 
 export async function draftCarousel(ctx: TenantContext, { workspace, planId, nodeId, ask, replace }: { workspace: Pick<Workspace, "id" | "brandVoice" | "audience">; planId: string; nodeId: string; ask: string; replace?: boolean }, deps: DraftDeps = {}): Promise<DraftResult> {
+  const clock = deps.now ?? Date.now;
+  const started = clock();
   const post: PostRef = { workspaceId: workspace.id, planId, nodeId };
   const plan = await getContentPlan(ctx, workspace.id, planId, deps.db);
   const node = plan && plan.status !== "archived" ? plan.graph.nodes.find((n) => n.id === nodeId) : undefined;
@@ -103,28 +115,44 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   const first = withCovers(plain, detailsOn(story.slides, assets));
   const words = await keepSlides(ctx, post, first, node.carousel?.version ?? 0, deps.db);
   if (!words.ok) return { ok: false, error: words.error };
-  const now = new Date(deps.now?.() ?? Date.now());
+  const now = new Date(clock());
   const made = (await learnedFor(ctx, "carousel_write", { promptId: "carousel.write_story", by: "vizzy" }, { now }).catch(() => null))?.stamp;
   if (made) await countMade(ctx, "carousel_write", made, { type: "content_piece", db: deps.db, now }).catch(() => undefined);
 
-  const done = (now: { plan: ContentPlan; carousel: Carousel }, guessed: number[], stopped?: true): DraftResult => ({
-    ok: true,
-    value: { ...now, created: !node.carousel?.slides.length, left: unfinished(now.carousel), leftOut: story.leftOut, guessed, screens: unread ? "unread" : assets.length ? "used" : "none", ...(stopped ? { stopped } : {}) },
-  });
-  if (!story.slides.some(({ screens }) => screens.length)) return done(words, []);
-
-  const choose = async () => {
-    const [screens, brand] = await Promise.all([openAll(ctx, story.slides, deps, assets), (deps.brand ?? loadSlideBrand)(ctx, tenant, first.slides.flatMap(wordsOn))]);
-    return showScreens({ words: plain, story: story.slides, screens, brand }, { ask: deps.ask, usage: aiUsage(ctx, "carousel_crops", { db: deps.db, tenant }), region: ctx.region });
+  let kept: { plan: ContentPlan; carousel: Carousel } = words;
+  let guessed: number[] = [];
+  let fixed: number[] = [];
+  /** Keeps what Vizzy made of them since. False when somebody has changed them or taken the post away: theirs stays. */
+  const keep = async (next: CarouselWords): Promise<boolean> => {
+    const saved = await keepSlides(ctx, post, next, kept.carousel.version, deps.db);
+    if (saved.ok) kept = saved;
+    return saved.ok;
   };
-  const shown = await choose().catch((err) => {
-    console.error("[carousel] what its slides show couldn't be chosen:", err);
-    return null;
+  const model = { ask: deps.ask, region: ctx.region };
+  const crops = aiUsage(ctx, "carousel_crops", { db: deps.db, tenant });
+  const finish = async (): Promise<boolean> => {
+    const [screens, brand] = await Promise.all([openAll(ctx, story.slides, deps, assets), (deps.brand ?? loadSlideBrand)(ctx, tenant, first.slides.flatMap(wordsOn))]);
+    if (screens.size) {
+      const shown = await showScreens({ words: plain, story: story.slides, screens, brand }, { ...model, usage: crops });
+      guessed = shown.guessed;
+      if (!(await keep(shown.words))) return false;
+    }
+    const looked = await lookOver({ words: wordsOf(kept.carousel), brand, open: (deps.pictures ?? brandPictures)(ctx), screens, facts }, { ...model, usage: { words: writing.usage, crops }, until: started + FINISH_WITHIN_MS, now: clock });
+    if (!looked.fixed.length) return true;
+    if (!(await keep(looked.words))) return false;
+    fixed = looked.fixed;
+    guessed = guessed.filter((number) => !fixed.includes(number));
+    return true;
+  };
+  const mine = await finish().catch((err) => {
+    // What is kept so far is a carousel already. A person can finish it.
+    console.error("[carousel] Vizzy couldn't finish its slides:", err);
+    return true;
   });
-  if (!shown) return done(words, []);
-  const saved = await keepSlides(ctx, post, shown.words, words.carousel.version, deps.db);
-  // The words are kept, and somebody has changed them since or taken the post away: theirs stays.
-  return saved.ok ? done(saved, shown.guessed) : done(words, shown.guessed, true);
+  return {
+    ok: true,
+    value: { ...kept, created: !node.carousel?.slides.length, left: unfinished(kept.carousel), leftOut: story.leftOut, guessed, fixed, screens: unread ? "unread" : assets.length ? "used" : "none", ...(mine ? {} : { stopped: true }) },
+  };
 }
 
 /** A slide with all of each picture on it, until its crop is chosen. */
@@ -168,21 +196,6 @@ async function showScreens({ words, story, screens, brand }: { words: CarouselWo
     return fitted(withCuts(slide, shown.cuts), { number: i + 1, of: words.slides.length }, brand, screens);
   });
   return { words: withCovers({ ...words, slides }, chosen.flatMap((each) => each?.covers ?? [])), guessed };
-}
-
-export function withCuts(slide: CarouselSlide, cuts: Chosen["cuts"]): CarouselSlide {
-  if (slide.kind === "screens") return { ...slide, cuts };
-  return slide.kind === "cover" || slide.kind === "phone" ? { ...slide, cut: cuts[0] } : slide;
-}
-
-/** Somebody's details, covered on every slide that shows their picture. With no room for one more, one cover goes over all of that picture's. */
-export function withCovers(words: CarouselWords, covers: readonly Cover[]): CarouselWords {
-  return covers.reduce((now, { picture, ...area }) => {
-    const covered = coversOf(now, picture);
-    if (covered.some((each) => held(area, each) === 1)) return now;
-    const more = coverPicture(now, picture, [...covered, area]);
-    return more === now ? coverPicture(now, picture, [unionOf([...covered, area])]) : more;
-  }, words);
 }
 
 /** Every screenshot a slide shows all of, with somebody's details on it covered. */

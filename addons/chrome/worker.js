@@ -1,4 +1,4 @@
-import { hand, listen, newestPanel } from "./panels.js";
+import { hand, lineTo, listen, newestPanel } from "./panels.js";
 import { take } from "./take.js";
 import { WORDS as W } from "./words.js";
 
@@ -7,18 +7,18 @@ import { WORDS as W } from "./words.js";
 listen();
 
 const DOES = {
-  /** What the panel shows when it opens. */
+  /** What the panel shows when it opens: the tab a picture would go to, and whose it is. */
   async look() {
-    const panel = await newestPanel();
-    return panel ? { brand: panel.brand, tabId: panel.port.sender.tab.id } : {};
+    return { to: await newestPanel() };
   },
-  async take({ tabId }) {
-    const panel = await newestPanel();
-    if (!panel) return { say: W.noPanel, open: true };
+  /** One picture of a tab, for the one the panel showed and no other. */
+  async take({ tabId, to }) {
+    if (!(await lineTo(to))) return { say: W.noPanel, open: true };
     const out = await take(tabId);
     if (!out.picture) return out;
     // Its line may have been opened again meanwhile.
-    const got = await hand(((await newestPanel()) ?? panel).port, out.picture);
+    const line = await lineTo(to);
+    const got = line && (await hand(line, out.picture));
     return got ? { taken: true, notes: out.picture.notes } : { say: W.lost, open: true };
   },
 };

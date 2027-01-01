@@ -15,11 +15,12 @@ export const WORDS = {
   notAllowed: "Chrome doesn't let add-ons take a picture of this page. Open a page of your product and try there.",
   moved: "You went to another page or tab, so no picture was taken. Go back and try again.",
   keepsMoving: "This page keeps moving, so it's not sure that every email and phone number was covered. No picture was taken. Wait until it stops, then try again.",
-  lost: "YouGrow was closed before the picture got there. Open it, then take it again.",
+  lost: "YouGrow was closed before the picture got there. Open it, then take the picture again.",
   failed: "That didn't work, and no picture was taken. Load the page again and try once more.",
   /** What goes with a picture, to read before it's kept. */
   notes: {
     frame: "Part of this page comes from another site, so it's covered.",
+    turned: "Part of this page is turned at an angle, so it's covered.",
     drawing: "Words inside a drawing or a chart can't be covered. Check them before you keep it.",
   },
 };

@@ -13,11 +13,14 @@ It's plain JavaScript, with no build step of its own and nothing to install. It 
   (`activeTab`), so it asks for no site when you add it, and never knows which pages you visit.
 - It can't change or press anything on that page. The covers are drawn on a layer on top, for about as
   long as the picture takes, and the page is left as it was.
-- A picture goes to one place, the YouGrow tab you opened. The add-on sends nothing anywhere else and
-  keeps nothing. YouGrow stores a picture only once you keep it.
+- A picture goes to one place, the YouGrow tab you opened, for the brand the add-on named when you pressed
+  the button. The add-on sends nothing anywhere else and keeps nothing. YouGrow stores a picture only once
+  you keep it, and only in that brand.
 - It covers emails and phone numbers, and all of any part of the page that comes from another site. When
-  it can't tell, it covers. It doesn't know a person's name from any other word, and it can't read words
-  inside a drawing or a photo, so look at each picture before you keep it.
+  it can't tell, it covers, so a long order number can be covered too. It doesn't know a person's name from
+  any other word. It can miss a short phone number, of eight digits or fewer with no spaces, when nothing
+  on the page says phone. And it can't read words inside a drawing or a photo. So look at each picture
+  before you keep it.
 - If the page won't hold still, or a cover isn't plain to see in the picture, there is no picture, and
   it says so.
 
@@ -37,17 +40,20 @@ The id stays the same each time you build. Its key is a public one and no secret
 
 Each copy of YouGrow needs its own, as an add-on names the one address that may speak to it.
 
-1. Upload `.local/chrome-addon.zip` at the Chrome Web Store's developer dashboard. It needs a developer
+1. Build it for that copy's own address: `npm run addon:build -- --app https://app.example.com`. Without
+   `--app` it only works with `npm run local`.
+2. Upload `.local/chrome-addon.zip` at the Chrome Web Store's developer dashboard. It needs a developer
    account, with a fee you pay once.
-2. On its **Privacy practices** page, give the address of your privacy policy. Chrome needs one from an
+3. On its **Privacy practices** page, give the address of your privacy policy. Chrome needs one from an
    add-on that takes a picture of a page, and a line in it saying you keep to the Chrome Web Store User
    Data Policy, including the Limited Use requirements. Say why it asks for its two rights: `activeTab`
    to see the page somebody pressed the button on, and `scripting` to find and cover emails and phone
    numbers there.
-3. Copy the public key from the add-on's **Package** page, and run
+4. Copy the public key from the add-on's **Package** page, and run
    `npm run addon:build -- --app https://app.example.com --key "<the key>"` to see the store's id for it.
-4. Set that id as `CHROME_ADDON_ID`. YouGrow's **Add to Chrome** button then opens its page in the store.
-5. For a later version, raise `version` in `manifest.json`, build again and upload the new zip.
+5. Set that id as `CHROME_ADDON_ID`. YouGrow's **Add to Chrome** button then opens its page in the store.
+6. For a later version, raise `version` in `manifest.json`, build again with the same `--app` and upload
+   the new zip.
 
 ## The files
 
@@ -69,4 +75,5 @@ Each copy of YouGrow needs its own, as an add-on names the one address that may 
 - Where it can't be sure, it covers, and where it can't cover, it takes no picture.
 - `npm test` runs the tests beside the code. Then run `node addons/chrome/check/run.mjs`, which uses the
   add-on in a real Chrome on a made-up app and looks at the pictures. It takes about half a minute, and
-  says at its top what it needs. CI doesn't run it.
+  says at its top what it needs. CI doesn't run it. A new way for a page to show something private goes in
+  `check/stillpoint.mjs`, in magenta, and that check fails until it's covered.

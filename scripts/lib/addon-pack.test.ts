@@ -16,7 +16,7 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 type Made = { ok: boolean; id: string; out: string; zip: string; why?: string };
-const make = (given: { app: string; key?: string }) => makeAddon({ root, key: undefined, ...given }) as unknown as Promise<Made>;
+const make = (given: { app: string; key?: string; into?: string }) => makeAddon({ root, key: undefined, into: undefined, ...given }) as unknown as Promise<Made>;
 
 describe("the Chrome add-on for one copy of YouGrow", () => {
   it("names that copy's address and no other, and asks for no more than the page somebody is on", async () => {
@@ -47,6 +47,14 @@ describe("the Chrome add-on for one copy of YouGrow", () => {
     expect(store.id).toBe(addonIdOf(key));
     expect(store.id).not.toBe(first.id);
     expect((await make({ app: "https://app.example.com" })).id).toBe(first.id);
+  });
+
+  it("is built somewhere else for a check, and leaves the one somebody uses as it was", async () => {
+    const mine = await make({ app: "https://app.example.com" });
+    const other = await make({ app: "http://localhost:4600", into: join(root, "check") });
+    expect([other.out, other.zip]).toEqual([join(root, "check/chrome-addon"), join(root, "check/chrome-addon.zip")]);
+    expect(other.id).not.toBe(mine.id);
+    expect(readFileSync(join(mine.out, "app.js"), "utf8")).toContain("https://app.example.com");
   });
 
   it("is built for nothing else", async () => {

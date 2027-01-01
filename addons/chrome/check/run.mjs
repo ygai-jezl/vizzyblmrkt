@@ -20,16 +20,18 @@ const PORT = 4600;
 const began = Date.now();
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const { chromium } = createRequire(join(root, "workers/knowledge-scraper/package.json"))("playwright");
-const made = await makeAddon({ root, app: `http://localhost:${PORT}` });
 const pictures = join(root, ".local", "chrome-addon-check");
 rmSync(pictures, { recursive: true, force: true });
 mkdirSync(pictures, { recursive: true });
+// In a folder of its own, so the one somebody has loaded, or is about to send to the store, stays as it is.
+const made = await makeAddon({ root, app: `http://localhost:${PORT}`, into: join(pictures, "add-on") });
 
 // YouGrow's side of the line is the app's own code (src/lib/productScreens/addon.ts).
 const line = await build({ entryPoints: [join(root, "src/lib/productScreens/addon.ts")], bundle: true, write: false, format: "iife", globalName: "addon" });
 const youGrow = `<!doctype html><title>YouGrow</title><h1>Show Vizzy your product</h1><script>${line.outputFiles[0].text}
   window.got = []; window.ready = [];
-  window.close_ = addon.openLine({ id: "${made.id}", brand: document.location.search.slice(1) || "Stillpoint", onReady: (r) => ready.push(r), onPicture: async ({ file, ...rest }) => got.push({ ...rest, type: file.type, src: await new Promise((d) => { const r = new FileReader(); r.onload = () => d(r.result); r.readAsDataURL(file); }) }) });
+  window.open_ = () => (window.close_ = addon.openLine({ id: "${made.id}", brand: document.location.search.slice(1) || "Stillpoint", onReady: (r) => ready.push(r), onPicture: async ({ file, ...rest }) => got.push({ ...rest, type: file.type, src: await new Promise((d) => { const r = new FileReader(); r.onload = () => d(r.result); r.readAsDataURL(file); }) }) }));
+  open_();
 </script>`;
 const server = http.createServer((req, res) => {
   const path = req.url.split("?")[0];
@@ -142,7 +144,7 @@ try {
   await panel.close();
 
   const got = () => home.evaluate(() => window.got);
-  for (const path of ["/members", "/zoomed", "/small", "/dark", "/beneath", "/late"]) {
+  for (const path of ["/members", "/zoomed", "/small", "/dark", "/odd", "/odd-layers", "/beneath", "/late"]) {
     await open(path);
     const [before, had] = [await app.evaluate(() => document.documentElement.outerHTML), (await got()).length];
     panel = await press(app);
@@ -202,11 +204,21 @@ try {
   await until(() => other.evaluate(() => window.ready.at(-1)));
   panel = await press(app);
   check("after a sleep it still works, for the brand opened last", /For Rosewood/.test(panel.opened), panel.opened);
+  // Another brand's tab is opened meanwhile. The picture goes where the panel says it does.
+  const before = (await got()).length;
+  await home.evaluate(() => (window.close_(), window.open_()));
+  await wait(300);
   const said = await panel.click();
+  check("nothing goes to a tab the panel didn't name", (await got()).length === before);
   const last = (await other.evaluate(() => window.got)).at(-1);
   check("and the picture goes there", last?.title === "This week's classes" && !last.note && /Got it/.test(said), { said, title: last?.title });
   await panel.close();
+  await other.evaluate(() => (window.close_(), window.open_()));
+  await wait(300);
+  panel = await press(app);
   await other.close();
+  check("once that tab is closed it asks for one, and takes nothing for another brand", /Open Show Vizzy your product/.test(await panel.click()) && (await got()).length === before);
+  await panel.close();
   await home.evaluate(() => window.close_());
   panel = await press(app);
   check("with both closed it asks to open YouGrow again", /Open Show Vizzy your product/.test(panel.opened), panel.opened);

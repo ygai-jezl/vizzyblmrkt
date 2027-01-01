@@ -32,19 +32,20 @@ const goTo = async (tabId) => {
 
 // Opening this is the press Chrome asks for: it lets the add-on into this one tab, until it goes elsewhere.
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-const { brand, tabId } = await chrome.runtime.sendMessage({ do: "look" });
+const { to } = await chrome.runtime.sendMessage({ do: "look" });
+const brand = to?.brand;
 
 function ready(before = {}) {
   show({ brand, ...before, under: W.takes, button: before.words ? W.again : W.take, onButton: run });
 }
 async function run() {
   show({ brand, under: W.takes, button: W.taking });
-  const out = await chrome.runtime.sendMessage({ do: "take", tabId: tab.id });
-  if (out?.taken) show({ brand, words: W.taken, tone: "ok", under: (out.notes ?? []).join(" "), button: W.see, onButton: () => goTo(tabId), second: W.again, onSecond: run });
+  const out = await chrome.runtime.sendMessage({ do: "take", tabId: tab.id, to });
+  if (out?.taken) show({ brand, words: W.taken, tone: "ok", under: (out.notes ?? []).join(" "), button: W.see, onButton: () => goTo(to.tabId), second: W.again, onSecond: run });
   else if (out?.open) show({ words: out.say, button: W.openYouGrow, onButton: openYouGrow });
   else ready({ words: out?.say ?? W.failed });
 }
 
-if (tabId === undefined) show({ words: W.noPanel, button: W.openYouGrow, onButton: openYouGrow });
-else if (tab.id === tabId) show({ brand, words: W.thisTab });
+if (!to) show({ words: W.noPanel, button: W.openYouGrow, onButton: openYouGrow });
+else if (tab.id === to.tabId) show({ brand, words: W.thisTab });
 else ready();

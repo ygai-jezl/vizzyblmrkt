@@ -40,14 +40,14 @@ export function addonIcon(svg, size) {
 /**
  * Makes two things in `.local/`, which git never sees: chrome-addon, a folder to load into Chrome by
  * hand, and chrome-addon.zip, for the Chrome Web Store, which refuses one with a key in it. `key` is the
- * store's public key for the add-on, once it has one. Until then one is made here and kept.
+ * store's public key for the add-on, once it has one. Until then one is made here and kept. `into` is
+ * another folder, for a check that mustn't take the place of the one somebody uses.
  */
-export async function makeAddon({ root, app, key: given }) {
+export async function makeAddon({ root, app, key: given, into: local = join(root, ".local") }) {
   const origin = packOrigin(app);
   if (!origin.ok) return origin;
   // Chrome would read a star as every address there is under that one.
   if (origin.origin.includes("*")) return { ok: false, why: "Give one address, such as https://app.example.com." };
-  const local = join(root, ".local");
   const [out, zip, kept] = ["chrome-addon", "chrome-addon.zip", "chrome-addon-key.txt"].map((name) => join(local, name));
   mkdirSync(local, { recursive: true });
   const key = (given ?? (existsSync(kept) ? readFileSync(kept, "utf8") : makeKey())).replace(/-----[^-]+-----|\s/g, "");

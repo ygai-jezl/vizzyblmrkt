@@ -55,6 +55,69 @@ const members = page(
   { head: '<style>.added::after { content: "style@example.com"; color: #ff00ff; }</style>' },
 );
 
+/** Ways an email or a phone number can be on a page that are easy to miss. */
+const odd = page(
+  "Stillpoint",
+  `<h1>Members</h1><a id="yougrowCover"></a><a id="yougrowFind"></a>
+  <div class="row">
+    <div>
+      <name-chip><i>slotted@example.com</i></name-chip> <name-chip style="color:#f0f">07700 900123</name-chip>
+      <p><i style="display:contents">contents@example.com</i> <a href="tel:4512" style="display:contents"><i>x4512</i></a></p>
+      <p><span>Maya Lopez</span><i style="margin-left:12px">07700900123</i></p>
+      <p><span>£45</span><i style="margin-left:12px">07700900123</i><span style="margin-left:12px">12</span></p>
+      <p><svg width="260" height="30"><text x="4" y="20" fill="#00a000"><tspan>Mobile no</tspan><tspan dx="10" fill="#ff00ff">07700900123</tspan></text></svg></p>
+      <p>手机<i>13812345678</i> 電話番号：<i>０９０－１２３４－５６７８</i></p>
+      <p>Tel. <i>079.123.45.67</i>, <i>20.31.42.58</i>, <i>91234567</i>, <i>maya＠example.com</i></p>
+      <p><i>maya.lopez@<br>example.com</i></p>
+      <div style="display:flex"><i>maya.lopez</i><i>@example.com</i></div>
+      <p>${[..."sam@example.com"].map((c) => `<i style="display:inline-block">${c}</i>`).join("")}</p>
+      <p style="color:transparent;text-shadow:0 30px #f0f;margin-bottom:50px">shadow@example.com</p>
+    </div>
+    <div>
+      <p><input placeholder="Such as maya@example.com" size="30"></p>
+      <p><textarea placeholder="Reply to sam@example.com"></textarea></p>
+      <p><input name="workPhone" value="4512 88"> <input inputmode="tel" value="91234567"></p>
+      <p><select><option label="ana@example.com">1</option></select></p>
+      <p><select size="3"><optgroup label="jo@example.com"><option>x</option></optgroup></select></p>
+      <p><img width="300" height="40" alt="photo@example.com" src="/none.png" style="color:#f0f"></p>
+      <p class="site" data-site="example.com"><i>maya</i></p>
+      <ul><li class="mark">Maya</li></ul>
+      <p style="height:40px"><span class="tip" data-tip="tip@example.com">Hover</span></p>
+      <p style="height:40px"><span class="tip moved" data-tip="moved@example.com">Hover</span></p>
+      <p style="height:30px"><span class="tip hidden" data-tip="nobody@example.com">Nothing to hide here</span></p>
+    </div>
+    <iframe src="/frame" width="260" height="90" style="transform:rotate(8deg);margin-top:40px"></iframe>
+  </div>
+  <p>Visits: 12,345,678. Sessions 10.0.0.1, v2.14.0, 2026-12-15 to 15/12/2026, 98.6%, 1 2 3 4 5 6 7.</p>
+  <script>customElements.define("name-chip", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<b><slot></slot></b>"; } })</script>`,
+  {
+    head: `<style>
+  ::placeholder { color: #f0f; } .site::after { content: "@" attr(data-site); color: #f0f; }
+  .mark { margin-left: 180px; } .mark::marker { content: "mark@example.com "; color: #f0f; }
+  .tip { position: relative; } .tip::after { content: attr(data-tip); position: absolute; top: 22px; left: 0; white-space: nowrap; color: #f0f; pointer-events: none; }
+  .moved::after { left: 50%; transform: translate(40%, 4px); } .hidden::after { opacity: 0; }
+</style>`,
+  },
+);
+
+/** The same, where it's a question of what is on top of what, and what is cut off. */
+const oddLayers = page(
+  "Stillpoint",
+  `<h1>Members</h1><p>Morning flow, Yin and Breathwork. Twelve classes this week, and three teachers.</p>
+  <div style="overflow-x:clip;height:30px"><p style="height:30px;margin:0">Cut off at the sides only</p><p><i>below@example.com</i></p></div>
+  <div style="position:relative;overflow:hidden;height:30px;margin-top:60px">Account<div id="menu" popover="manual" style="position:absolute;inset:auto;top:120px;left:500px;border:0"><i>menu@example.com</i></div></div>
+  <p><span style="position:relative;overflow:hidden">Maya<i style="position:absolute;top:30px;left:0">inline@example.com</i></span></p>
+  <div style="container-type:inline-size;overflow:hidden;height:24px;margin-top:40px">Sam<i style="position:absolute;top:360px;left:500px">contained@example.com</i></div>
+  <div style="will-change:scroll-position;overflow:auto;height:24px">Jo<i style="position:absolute;top:400px;left:500px">changing@example.com</i></div>
+  <main style="z-index:50;background:#fff;height:160px">This week<div style="z-index:20;background:#fff;height:40px;border:1px solid #ccc"></div></main>
+  <div style="position:fixed;bottom:80px;left:60px;z-index:10;pointer-events:none"><i>toast@example.com</i></div>
+  <svg style="position:fixed;bottom:40px;left:0;pointer-events:auto;z-index:20" width="400" height="36"><rect width="400" height="36" style="background:#fff;fill:none"></rect></svg>
+  <div style="position:fixed;bottom:44px;left:60px;z-index:10;pointer-events:none"><i>drawn.over@example.com</i></div>
+  <div style="position:fixed;bottom:10px;left:500px;width:300px;height:80px;border-radius:40px;background:#eee;z-index:30"></div>
+  <div style="position:fixed;bottom:12px;left:500px;z-index:10;pointer-events:none;font-size:11px"><i>corner@example.com</i></div>
+  <script>document.getElementById("menu").showPopover()</script>`,
+);
+
 /**
  * Dialogs over the members. Their own words are blue, and lose none of it. Behind them the page shows
  * through a shade, so what isn't right under a dialog is covered as ever. One is the browser's own kind
@@ -81,6 +144,8 @@ export const PAGES = {
   "/zoomed": members.replace("<html ", '<html style="zoom:1.3" '),
   "/small": members.replace("<html ", '<html style="zoom:0.75" '),
   "/dark": members.replace("background: #fff", "background: #101014").replaceAll("#ff00ff", "#ff80ff"),
+  "/odd": odd,
+  "/odd-layers": oddLayers,
   "/dialog": dialog,
   "/portal": portal,
   "/beneath": beneath,

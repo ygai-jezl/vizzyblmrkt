@@ -10,8 +10,9 @@ import { APP } from "./app.js";
  */
 const panels = new Map();
 const WAKES_WITHIN_MS = 1_500;
+/** The tabs open their lines again one after the other, so it waits for the rest of them too. */
+const SETTLES_MS = 250;
 const ANSWERS_WITHIN_MS = 20_000;
-const arrivals = new Set();
 const answers = new Map();
 let sent = 0;
 
@@ -23,7 +24,6 @@ export function listen() {
         const { brand, since } = message.open;
         panels.set(port, { brand: String(brand ?? "").slice(0, 100), since: Number(since) || 0 });
         port.postMessage({ ready: true });
-        for (const arrived of arrivals) arrived();
       }
       answers.get(message?.got)?.(true);
     });
@@ -31,18 +31,21 @@ export function listen() {
   });
 }
 
-/** The one somebody opened last, as `{ port, brand }`, or null. */
-export async function newestPanel() {
-  if (!panels.size) {
-    await new Promise((done) => {
-      const finish = () => (arrivals.delete(finish), done());
-      arrivals.add(finish);
-      setTimeout(finish, WAKES_WITHIN_MS);
-    });
-  }
-  const [newest] = [...panels].sort(([, a], [, b]) => b.since - a.since);
-  return newest ? { port: newest[0], brand: newest[1].brand } : null;
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+async function arrival(there) {
+  for (const end = Date.now() + WAKES_WITHIN_MS; !there() && Date.now() < end; ) await wait(50);
+  return there();
 }
+
+/** The one somebody opened last, as `{ tabId, brand }`, or null. */
+export async function newestPanel() {
+  if (!panels.size && (await arrival(() => panels.size))) await wait(SETTLES_MS);
+  const [newest] = [...panels].sort(([, a], [, b]) => b.since - a.since);
+  return newest ? { tabId: newest[0].sender.tab.id, brand: newest[1].brand } : null;
+}
+
+/** The line to one tab, as long as it's still open for the brand somebody was told. */
+export const lineTo = ({ tabId, brand }) => arrival(() => [...panels].find(([port, panel]) => port.sender.tab.id === tabId && panel.brand === brand)?.[0]);
 
 /** Hands a picture to a tab, and answers whether it has it. */
 export function hand(port, picture) {

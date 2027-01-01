@@ -3,7 +3,7 @@ import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled, isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
-import { PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
+import { FIRM_NAME_HEADERS, PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
 import { isPasteColumnCheckEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { LINKEDIN_WORDS } from "@/lib/audience/linkedin";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
@@ -16,7 +16,9 @@ import {
   existingFieldWords,
   fillsWords,
   firmFieldWords,
+  INVESTOR_LIST_HEADERS,
   KEEP_NO_CONTACT,
+  KEEP_REPEATED,
   keepRowNoteLine,
   manyNewWords,
   optionBudgetWords,
@@ -176,14 +178,58 @@ export default function PasteAListHelp({
 
       <H2 id="columns">Which columns are read</H2>
       <P>
-        Each column is read by its header, ignoring capitals, spaces and punctuation, and a plural s. A column that isn&apos;t
-        read shows under <strong>{PASTE_WORDS.columnsLeft}</strong> and nothing in it is kept.
+        Each column is read by its header, ignoring capitals, spaces and punctuation, and a plural s.{" "}
+        {pasteKeepAll ? (
+          "Every other column goes to a field: see Every column kept."
+        ) : (
+          <>
+            A column that isn&apos;t read shows under <strong>{PASTE_WORDS.columnsLeft}</strong> and nothing in it is kept.
+          </>
+        )}
       </P>
-      <Pairs head={["Read as", "Headers"]} rows={STANDARD_COLUMNS.map((c) => [STANDARD_WORDS[c], STANDARD_HEADERS[c].join(", ")])} />
+      <Pairs
+        head={["Read as", "Headers"]}
+        rows={[
+          ...STANDARD_COLUMNS.map((c): [string, string] => [STANDARD_WORDS[c], STANDARD_HEADERS[c].join(", ")]),
+          // Name has a rule of its own, below.
+          ...(pasteKeepAll ? ([[`${STANDARD_WORDS.company_name}, when it fits the web addresses`, FIRM_NAME_HEADERS.slice(1).join(", ")]] as Array<[string, string]>) : []),
+        ]}
+      />
       <UL>
         <li>
           <strong>Name</strong> is split at its first space, and used only when there is no First Name or Last Name.
         </li>
+        {pasteKeepAll ? (
+          <li>
+            A dash, N/A, None, Unknown or TBC is nobody&apos;s name and no firm&apos;s, and no email, phone or web address either: the
+            row is read as if that cell were empty. Only a word such as None under Last Name, beside a real First Name, stays, as
+            it can be someone&apos;s last name.
+          </li>
+        ) : null}
+        {pasteKeepAll ? (
+          <>
+            <li>
+              A header in the last row of the table, with name after it or not, names the firm on a row where no other column does
+              and the name fits the web address, as Fernhill Plants fits fernhillplants.example and fernhill.example. When more than
+              half of the names under it fit, or nearly do, the rest name their firms too, except any that could be a person&apos;s. If
+              you have a field with the column&apos;s name, it is filled as well. <strong>Name</strong> is read the same way, but never
+              fills a field.
+            </li>
+            <li>
+              When two columns could name the firm, each row takes a name that is its whole web address. Otherwise it takes the one
+              whose header says whose it is, before Name, so a list of campaigns with a Name and a Client takes the
+              Client. Once any Name has another name beside it under Client or Company, a Name names a firm only when it is at least
+              a little like its web address. A Name that is no firm&apos;s and nobody&apos;s, such as the campaign&apos;s, isn&apos;t kept. When that goes for every row,
+              the column shows under <strong>{PASTE_WORDS.columnsLeft}</strong>.
+            </li>
+            <li>
+              A name could be a person&apos;s when another column, their email or their LinkedIn has a word of it, when it is beside
+              a job title, or under Name on a row with someone to reach whom no other column names. When one of those has their
+              whole name, it is their firm&apos;s only when the web address is that name, such as joexample.example for Jo Example.
+              When a Name isn&apos;t kept and its firm has no other, the sheet says so.
+            </li>
+          </>
+        ) : null}
         {pasteKeepAll ? (
           <li>A person&apos;s LinkedIn profile is kept as a way to reach them, and other profile links as link fields: see Every column kept.</li>
         ) : (
@@ -193,7 +239,14 @@ export default function PasteAListHelp({
           A firm&apos;s web address must be its own site. A short link, or a page on a site many firms share, such as Google
           Sites, a site builder or a newsletter host, is left out, so firms there never become one company.
         </li>
-        {fields ? (
+        {fields && pasteKeepAll ? (
+          <li>
+            Any other column whose header is the name of one of your own fields fills that field. First Name, Last Name, Contact
+            Name, Title, Job Title, Role and Position are about a person, so nothing under them is kept on a firm. Business, Shop
+            and Store name the firm. If you have a field named Shop or Store, that column fills your field instead, and
+            doesn&apos;t name the firm.
+          </li>
+        ) : fields ? (
           <li>
             Any other column whose header is the name of one of your own fields fills that field: a People field on a person, a
             company field on a company. A firm row never fills a field from a column headed{" "}
@@ -229,36 +282,82 @@ export default function PasteAListHelp({
           </P>
           <Steps>
             <li>
-              A column with the same name as one of your fields, or the same meaning (Fund HQ and Headquarters, Industries and
-              Sectors, or most of its values already options of a field), goes into that field, marked {PASTE_KEEP_WORDS.yourField}, with
-              the reason.
+              A column with the name of one of your fields goes into that field, marked {PASTE_KEEP_WORDS.yourField}. So does one that
+              means the same (Fund HQ and Headquarters, Industries and Sectors, or most of its values already options of a field),
+              unless another column on the list has that field&apos;s name. Rounds, such as a Stage of investment column, go to your
+              Round or Invests at. A field called Stage is asked about, as it can be where a firm is with you. The sheet says why, and the table below has more names.
             </li>
             <li>
-              A column that only looks close to one of your fields is asked: <strong>{existingFieldWords("HQ city")}</strong> or{" "}
-              <strong>{createNewWords("Headquarters")}</strong>. The field you have is picked unless it can&apos;t hold most of the values,
-              such as a number field for names, when a new field is. A new field always has a name of its own: &quot;
-              {PASTE_MESSAGES.name_taken}&quot; Each of your fields is asked about once.
+              A column that only looks close to one of your fields, means the same but for its unit (AUM and Fund Size ($M)), or has a
+              value its field can&apos;t hold, is asked:{" "}
+              <strong>{existingFieldWords("Warm intro")}</strong> or <strong>{createNewWords("Intro")}</strong>. When several only
+              share a word with it, not counting general ones such as size, date or last, it is asked about the first on your list.
+              Your field is picked, unless:
+              <UL>
+                <li>it, or an earlier field that shares a word too, can&apos;t hold most of the values, such as a number field for names</li>
+                <li>the names say two things about a firm, such as Country (where it is), Countries (where it works) and Billing Country</li>
+                <li>one is where a firm is with you, such as Deal stage, and the other the rounds it backs, such as Investment stage, or yours is for rounds and most of the column isn&apos;t, such as Investment thesis or Minimum investment</li>
+                <li>one is the first of something and the other the last, or one is how many investments and the other how much, such as Deals and Deal value</li>
+                <li>the column says how many and yours is one of them, such as Number of partners and Partner, or a place, such as Locations in numbers and Office location</li>
+                <li>another column on the list has a nearer field. One with that column&apos;s very name counts only when it means the same as this column, and yours only looks close</li>
+                <li>the people or firms on the list have something else in it.</li>
+              </UL>
+              Paste the list again and the column starts at the field that has its values, unless it is a new one that you renamed.
+              Each of your fields is asked about once.
             </li>
             <li>
-              Any other column becomes a new field, ticked, with its type worked out from the values: a number, a date, a link, a
-              select or a multi select with the options found, or text. Click its name to rename it, or untick it. A column filled in
-              fewer than 1 row in 10 starts unticked.
+              Any other column becomes a new field with the column&apos;s name, ticked, with its type worked out from the values: a
+              number, a date, a link, a select or a multi select with the options found, or text. When that name is in use, the type
+              goes after it, such as Stage (text), or (new) when the question is about a field of the same type. An investor board
+              has a Stage and a Cheque of its own, so a person&apos;s takes those names only when the board can use it. Stage is
+              then a select, however few rows there are, with up to 12 choices of up to 40 letters. With more or longer ones, or
+              with rounds in it, such as Seed or Growth, its type goes after its name. So does a Cheque&apos;s, unless it holds only plain
+              numbers. Click the name to change it, or untick the column. It starts unticked when fewer than 1 row in 10 has a value for it,
+              counting only the people for a column about a person, such as Title or Role. When nobody can keep one of those,
+              the sheet says so: &quot;{PASTE_KEEP_WORDS.nobodyToKeep}&quot;
             </li>
-            <li>City, State and Country, with Investor before them or not, become one People field, Location.</li>
+            <li>
+              Two columns with one name share a field, unless a row says two things in them and you have a field for each, or they
+              have few values in common and one has at least 3, such as a firm&apos;s Status and its contact&apos;s: then each has a
+              field of its own, the second with its type after its name. A person&apos;s Stage and Stages, or Cheque and Cheques, do as soon
+              as they have no value in common. When they share one and differ on a row, the first is kept and the sheet counts the rest. So does a
+              second Title or Role, or a person&apos;s column beside a second Email, as it is about someone else. Two with different names that mean the
+              same, such as Stage and Round, share one when one only repeats the other. When they differ on any row, or your field
+              can&apos;t hold something one of them says, each has its own, so nothing in either is lost.
+            </li>
+            <li>
+              City, State, Country and Location say where the person is, and two or more of them become one field, Location. On a row
+              with a firm and nobody to reach, they say where the firm is, and each has a field of its own on Companies. When a list
+              has both kinds of row, the sheet shows both, marked{" "}
+              <strong>{PASTE_KEEP_WORDS.rowsPeople}</strong> and <strong>{PASTE_KEEP_WORDS.rowsFirms}</strong>. When people are on the
+              list and the firm has its own column for what one of them says, such as Company City beside City, or HQ beside
+              Location, all of them only say where the person is. So does any with Contact before it, on a list with two or more of
+              these.
+            </li>
             <li>A person&apos;s LinkedIn column is how to reach them. A firm&apos;s LinkedIn page, and other profile links, become link fields.</li>
           </Steps>
+          <P>Lists of investors say the same thing in many ways. These headers, and others like them, are read by what they mean:</P>
+          <Pairs head={["What it says", "Headers, for example"]} rows={INVESTOR_LIST_HEADERS.map((h): [string, string] => [h.says, h.headers.join(", ")])} />
           <P>
             When the rules find nothing, Vizzy makes one small check of a list&apos;s new columns against your fields. It sees the
             column names, their types and a few values with no addresses, phone numbers or links, and never anyone&apos;s details. A
-            match it finds is only ever asked, never applied. Your board&apos;s own fields, such as Stage, are only ever filled by a
-            column of exactly their name.
+            match it finds is only ever asked, never applied. Your board&apos;s own fields are only ever filled by a column of
+            exactly their name: Stage by Stage, and Tier by Tier or Investor Tier. When Set up for
+            raising took a number field of yours as its Cheque, that one still takes other names for a cheque, such as Cheque size or
+            Ticket size. Investor Stage is read as the rounds an investor backs.
           </P>
           <P>
             The sheet counts the fields against their limit, such as &quot;{budgetWords("company", 12, 100, 4)}&quot;, and each field&apos;s
             options against 50, such as &quot;{optionBudgetWords("Sectors", 48, 50, 2)}&quot;. It says &quot;{manyNewWords(7)}&quot; when one paste
             would add more than 5 new fields across People and Companies. Every new field and option on a list is made as one change,
-            which you can see in Settings › History. Pasting a list again fills what is empty and never changes what is there:
-            &quot;{fillsWords({ people: 0, companies: 47, values: 312 })}&quot;
+            which you can see in Settings › History. A list that waited while another was added uses a field that one made, when it
+            would fill it without asking. Someone on several rows is one person, and a firm one company. Each row fills what the ones above it left
+            empty. One that says something else fills nothing: a colleague at the same email address, say, or another fund, branch or
+            campaign at the same web address. Ltd or LLP after a name makes no difference. When a firm&apos;s rows call it different names, the first counts.
+            Under a heading such as Investor, Supplier or Name, that is the first one like its web address. Where the first row leaves
+            the name open, a later one counts only when it is more like the address. What a firm&apos;s first row
+            says stays the firm&apos;s. Pasting a list again fills the names and fields that are still empty,
+            and never changes what is there: &quot;{fillsWords({ people: 0, companies: 47, values: 312 })}&quot;
           </P>
           {pasteColumnCheck ? (
             <>
@@ -279,12 +378,13 @@ export default function PasteAListHelp({
                   <strong>{firmFieldWords("Investments made")}</strong> or{" "}
                   <strong>{peopleFieldWords("Total Number of Investments")}</strong>. The firm is picked unless you choose the People
                   field, so no second field of the same meaning is made without you seeing the first. It is asked only when the list has
-                  people on it. With the People field, each person gets the value on their own row, and a firm with no one on the list
+                  people on it, and each time you paste the list until the firm has a field of its own for it. With the People field, each person gets the value on their own row, and a firm with no one on the list
                   keeps nothing from that column: after Add, &quot;{noOneAtFirmWords(1)}&quot;
                 </li>
                 <li>
-                  City, State and Country never fill a People field named for a firm, such as Fund HQ, without asking: a new
-                  Location is picked unless you choose your field.
+                  City, State, Country and Location never fill a People field named for a firm, such as Fund HQ, without asking. Nor
+                  does a column named for a firm fill one for where a person is, such as Location or City: HQ, Company City, or Supplier
+                  City on a list with a Supplier and a Contact Name. A new field is picked unless you choose yours.
                 </li>
                 <li>A field you took out of use never blocks a new one with the same name.</li>
               </Steps>
@@ -423,7 +523,12 @@ export default function PasteAListHelp({
           [ROW_REASONS.bad_email, "Fix the address in your sheet and paste the row again."],
           [ROW_REASONS.bad_phone, "Use digits, with + and spaces if you like, then paste the row again."],
           [ROW_REASONS.not_a_firm_site, "Put the firm's own website in the row, not its LinkedIn, Notion or directory page, a short link or a page on a shared site."],
-          [ROW_REASONS.repeated, "Nothing to do: the earlier row is the one added."],
+          [
+            pasteKeepAll ? KEEP_REPEATED : ROW_REASONS.repeated,
+            pasteKeepAll
+              ? "The other row is the one added, and nothing was taken from this one, or not all it says. If they are one, put it all on one row and paste the list again. Two funds or branches at one web address are one company here."
+              : "Nothing to do: the earlier row is the one added.",
+          ],
           [ROW_REASONS.in_people, "Nothing to do: they are left as they are. Open their page to change anything."],
           [ROW_REASONS.in_companies, "Nothing to do: the company is left as it is."],
           [PASTE_MESSAGES.source_needed, `Fill in ${PASTE_WORDS.sourceLabel} and press ${PASTE_WORDS.read} again.`],

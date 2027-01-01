@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import { closeBrowser, IDLE_TIMEOUT_MS, NAV_TIMEOUT_MS, openWindow } from "./render";
 import { assertPublicUrl } from "./ssrf";
 
@@ -27,6 +28,13 @@ const LEFT_OUT = new Set(["media"]);
 /** Fonts and the last of its pictures, once the page has gone quiet. */
 const SETTLE_MS = 1_500;
 const PICTURE_TIMEOUT_MS = 20_000;
+/**
+ * However long each step may take, a page gets this long in all. One whose scripts never stop answers
+ * nothing, not even to be closed, and somebody is waiting to be told. Well within ANSWERS_WITHIN_MS in the app.
+ */
+const PAGE_TIMEOUT_MS = 75_000;
+const CLOSE_TIMEOUT_MS = 5_000;
+const within = <T>(ms: number, what: Promise<T>, otherwise: T): Promise<T> => Promise.race([what, sleep(ms, otherwise, { ref: false })]);
 const PUT_TIMEOUT_MS = 30_000;
 
 const Address = z.string().url();
@@ -43,12 +51,12 @@ export function readScreensEnv(env: NodeJS.ProcessEnv = process.env): { url: str
 export async function runScreens({ url, putAt }: { url: string; putAt: PutAt } = readScreensEnv(), put: typeof putFile = putFile): Promise<void> {
   const sizes = Object.keys(SIZES) as Size[];
   const taken = await assertPublicUrl(url)
-    .then(({ href }) => Promise.all(sizes.map((size) => take(href, size))))
+    .then(({ href }) => Promise.all(sizes.map((size) => within<Taken>(PAGE_TIMEOUT_MS, take(href, size), { problem: "cant_open" }))))
     .catch((err: unknown) => {
       console.warn("[knowledge-scraper] no picture:", err instanceof Error ? err.message.slice(0, 300) : err);
       return [] as Taken[];
     })
-    .finally(closeBrowser);
+    .finally(() => within(CLOSE_TIMEOUT_MS, closeBrowser(), undefined));
   let title = "";
   let problem: Problem | null = "cant_open";
   for (const [i, one] of taken.entries()) {
@@ -71,7 +79,7 @@ export async function runScreens({ url, putAt }: { url: string; putAt: PutAt } =
 type Taken = { picture: Buffer; title: string } | { problem: Problem };
 
 async function take(url: string, size: Size): Promise<Taken> {
-  let context;
+  let context: BrowserContext | undefined;
   try {
     context = await openWindow({ ...SIZES[size], colorScheme: "light", reducedMotion: "reduce", serviceWorkers: "block", acceptDownloads: false }, LEFT_OUT);
     const page = await context.newPage();
@@ -93,19 +101,32 @@ async function take(url: string, size: Size): Promise<Taken> {
 }
 
 /**
- * Leaves a notice about cookies out of the picture. It is found by what it says and by lying over the
- * page, so a bakery's own menu of cookies stays. Nothing is pressed: nobody here can agree to anything.
+ * Leaves a notice about cookies out of the picture. It is found by what it says, by the button it has to
+ * answer it, and by lying over the page, so a bakery's own menu of cookies stays. An app can lie over its
+ * own page too, all of it: what leaves nothing to read when it goes isn't a notice, and is put back.
+ * Nothing is pressed: nobody here can agree to anything.
  */
 function hideCookieNotice(page: Page): Promise<void> {
   return page.evaluate(() => {
     const asks = /\b(accept|agree|allow|consent|reject|decline|manage|got it|ok|okay|akzeptieren|ablehnen|accepter|refuser|aceptar|rechazar|accetta|rifiuta|aceitar|accepteren)\b/i;
     const makers = "#onetrust-consent-sdk, #CybotCookiebotDialog, #usercentrics-root, #usercentrics-cmp-ui, #didomi-host, #axeptio_overlay, #iubenda-cs-banner, [id^='sp_message_container']";
-    const over = [...document.querySelectorAll<HTMLElement>("body *")].filter((box) => {
-      if (!/fixed|sticky/.test(getComputedStyle(box).position) || box.matches("header, nav") || box.querySelector("nav")) return false;
+    const isNotice = (box: HTMLElement) => {
       const words = box.innerText ?? "";
-      return words.length < 3_000 && /\b(cookies?|RGPD|GDPR|DSGVO)\b/i.test(words) && asks.test(words);
-    });
-    for (const box of [...document.querySelectorAll<HTMLElement>(makers), ...over]) box.style.setProperty("display", "none", "important");
+      if (words.length >= 3_000 || !/\b(cookies?|RGPD|GDPR|DSGVO)\b/i.test(words)) return false;
+      return [...box.querySelectorAll<HTMLElement>("button, [role=button], a, input[type=button], input[type=submit]")].some((one) => {
+        const label = one.innerText?.trim() || (one as HTMLInputElement).value || one.getAttribute("aria-label") || "";
+        return label.length < 60 && asks.test(label);
+      });
+    };
+    const hide = (box: HTMLElement) => {
+      const before = [box.style.getPropertyValue("display"), box.style.getPropertyPriority("display")] as const;
+      box.style.setProperty("display", "none", "important");
+      if (!document.body.innerText.trim()) box.style.setProperty("display", ...before);
+    };
+    for (const box of document.querySelectorAll<HTMLElement>(makers)) hide(box);
+    const over = [...document.querySelectorAll<HTMLElement>("body *")].filter((box) => /fixed|sticky/.test(getComputedStyle(box).position) && !box.matches("header, nav") && !box.querySelector("nav") && isNotice(box));
+    // From the inside out, as a notice can lie on a shade of its own, or in an app that stays.
+    for (const box of over.reverse()) if (!box.innerText.trim() || isNotice(box)) hide(box);
   });
 }
 

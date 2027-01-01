@@ -8,11 +8,20 @@ vi.mock("./render", () => ({ openWindow, closeBrowser, NAV_TIMEOUT_MS: 20_000, I
 const assertPublicUrl = vi.hoisted(() => vi.fn());
 vi.mock("./ssrf", () => ({ assertPublicUrl }));
 
+/** A wait never ends here, unless the page is stuck, and then it's what ends it. */
+const clock = vi.hoisted(() => ({ runsOut: false, waits: [] as number[] }));
+vi.mock("node:timers/promises", () => ({
+  setTimeout: (ms: number, value: unknown) => {
+    clock.waits.push(ms);
+    return new Promise((done) => clock.runsOut && done(value));
+  },
+}));
+
 const { putFile, readScreensEnv, runScreens } = await import("./screens");
 
 const putAt = { computer: "https://storage.googleapis.com/u?c", phone: "https://storage.googleapis.com/u?p", result: "https://storage.googleapis.com/u?r" };
 /** How the site behaves, for each window opened in turn. */
-let site: { status?: number; url?: string; fails?: string }[];
+let site: { status?: number; url?: string; fails?: string; stuck?: boolean }[];
 const closed = vi.fn();
 const put = vi.fn(async (_address: string, _file: Buffer | string, _type: string) => {});
 const answer = () => JSON.parse(String(put.mock.calls.at(-1)![1]));
@@ -22,6 +31,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   site = [{}, {}];
+  Object.assign(clock, { runsOut: false, waits: [] });
   put.mockImplementation(async () => {});
   assertPublicUrl.mockImplementation(async (url: string) => new URL(url));
   openWindow.mockImplementation(async ({ viewport }: { viewport: { width: number } }) => {
@@ -34,7 +44,7 @@ beforeEach(() => {
         },
         waitForLoadState: async () => Promise.reject(new Error("never quiet")),
         waitForTimeout: async () => {},
-        evaluate: async () => Promise.reject(new Error("no")),
+        evaluate: async () => (here.stuck ? new Promise(() => {}) : Promise.reject(new Error("no"))),
         url: () => here.url ?? "https://stillpoint.example/",
         title: async () => "Stillpoint Yoga",
         screenshot: async () => Buffer.from(`${viewport.width}`),
@@ -76,6 +86,16 @@ describe("a picture of a public page", () => {
     site = [{ url: "chrome-error://chromewebdata/" }, { url: "http://stillpoint.example/" }];
     await runScreens({ url: "https://stillpoint.example/", putAt }, put);
     expect(answer()).toEqual({ title: "", problem: "cant_open" });
+  });
+
+  it("gives up on a page whose scripts never stop, and on a browser that won't close, and still answers", async () => {
+    site = [{ stuck: true }, { stuck: true }];
+    clock.runsOut = true;
+    closeBrowser.mockReturnValueOnce(new Promise(() => {}));
+    await runScreens({ url: "https://stillpoint.example/", putAt }, put);
+    expect([where(), answer()]).toEqual([["r"], { title: "", problem: "cant_open" }]);
+    // The app stops waiting after 6 minutes: ANSWERS_WITHIN_MS in src/lib/tenant/waitingScreens.ts.
+    expect(clock.waits).toEqual([75_000, 75_000, 5_000]);
   });
 
   it("says there is none when it couldn't be put away", async () => {

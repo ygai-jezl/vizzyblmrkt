@@ -139,8 +139,8 @@ export function MakeKeyFields({
   const records = recordsFor(form, facts.writeBack);
   const keeps = transcriptsFor(form, facts);
   const opens = permissionsFor(form, facts.sites);
-  const lines: ReactNode[] = [facts.sees];
-  if (access === "read_write") lines.push(facts.waits);
+  // What it sees and where its asks wait are both about Work, so a key that doesn't open Work says neither.
+  const lines: ReactNode[] = opens === null || opens.includes("work") ? [facts.sees, ...(access === "read_write" ? [facts.waits] : [])] : [];
   return (
     <div className="space-y-4">
       <label className="block space-y-1">
@@ -210,11 +210,13 @@ export function MakeKeyFields({
           </span>
         </label>
       ) : null}
-      <ul className="space-y-1 text-sm text-neutral-600 dark:text-neutral-400">
-        {lines.map((l, i) => (
-          <li key={i}>{l}</li>
-        ))}
-      </ul>
+      {lines.length > 0 ? (
+        <ul className="space-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+          {lines.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

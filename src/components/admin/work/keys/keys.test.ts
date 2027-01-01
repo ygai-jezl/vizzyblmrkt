@@ -153,6 +153,14 @@ describe("making a key", () => {
     expect(out).toContain("Its suggestions and drafted decisions wait in Review when you&#x27;re in Lumen Notes.");
   });
 
+  it("says which tasks it sees and where its asks wait only for a key that opens Work", () => {
+    const draw = (app: "claude_code" | "antigravity" | "base44" | "lovable", permissions?: Array<"work" | "sites" | "products">, sites = true) =>
+      html(createElement(MakeKeyFields, { facts: { ...facts, sites, base44: true, lovable: true }, form: { name: "", app, access: "read_write", expiresInDays: 90, ...(permissions ? { permissions } : {}) }, onChange: () => {} }));
+    const said = (out: string) => [facts.sees, facts.waits.replace(/'/g, "&#x27;")].map((line) => out.includes(line));
+    for (const out of [draw("claude_code"), draw("claude_code", undefined, false), draw("antigravity", ["work", "sites"])]) expect(said(out)).toEqual([true, true]);
+    for (const out of [draw("lovable"), draw("base44"), draw("antigravity"), draw("claude_code", ["sites"])]) expect(said(out)).toEqual([false, false]);
+  });
+
   it("says beside Record coding sessions that summaries are read for rules, only while they are", () => {
     const draw = (learnsRules: boolean, app: "claude_code" | "antigravity" = "claude_code") =>
       html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, learnsRules }, form: { name: "", app, access: "read_write", expiresInDays: 90, permissions: ["work"] }, onChange: () => {} }));

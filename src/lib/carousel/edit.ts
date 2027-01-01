@@ -140,11 +140,16 @@ export function withAsked(now: CarouselSlide, made: CarouselSlide, what: "words"
   const like = asKind(now, what === "picture" ? made.kind : now.kind);
   if (what === "picture") return withPictures(like, cutsOn(made));
   const said = asKind(made, now.kind);
-  const words = Object.fromEntries(SAID.flatMap((key) => (key in said ? [[key, said[key as keyof CarouselSlide]]] : [])));
+  // A line that was taken out isn't sent, so a slide of the same kind without one means just that.
+  const words = Object.fromEntries(SAID.filter((key) => key in said || (made.kind === now.kind && key in now)).map((key) => [key, said[key as keyof CarouselSlide]]));
   return { ...like, ...words } as CarouselSlide;
 }
 /** The fields of a slide that are its words. */
 const SAID = ["headline", "title", "line", "points", "figures", "ask"] as const;
+
+/** All that Vizzy may change of a slide when it's asked about that, to tell whether somebody went on with it: also a star, a source or a kind. */
+export const partAsked = (slide: CarouselSlide, what: "words" | "picture"): string =>
+  JSON.stringify(what === "picture" ? [slide.kind, cutsOn(slide)] : SAID.map((key) => slide[key as keyof CarouselSlide]).map((said) => (said?.length ? said : null)));
 
 /** A slide somebody is trying as other kinds: as they wrote it, and as it is now. */
 export interface Tried {

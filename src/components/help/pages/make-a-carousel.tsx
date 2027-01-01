@@ -76,7 +76,7 @@ export default function MakeACarouselHelp({ ideaWords }: HelpBodyProps = {}) {
         </li>
         <li>
           On the slide itself, type what should change under <strong>{ASK_WORDS.title}</strong> and press <strong>{ASK_WORDS.ask}</strong>. Only
-          that slide changes, and <strong>{W.undo}</strong> takes it back.
+          that slide changes, and <strong>{W.undo}</strong> takes it back. When something came off it, such as another picture, Vizzy says so.
         </li>
         <li>
           Press <strong>{ASK_WORDS.suggest}</strong> beside a screenshot to have Vizzy pick the part that shows what the slide says.

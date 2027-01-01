@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSlide, asKind, changeCuts, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind, withAsked, withCovers } from "./edit";
+import { addSlide, asKind, changeCuts, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, partAsked, removeSlide, tryKind, withAsked, withCovers } from "./edit";
 import { CAROUSEL_LIMITS, CarouselWordsSchema, SlideSchema, type CarouselSlide, type CarouselWords, type Cut } from "./types";
 
 const ids = (words: CarouselWords) => words.slides.map((slide) => slide.id).join("");
@@ -161,6 +161,21 @@ describe("what Vizzy changed of a slide", () => {
     expect(withAsked(now, made, "words")).toEqual({ ...now, headline: "Old", line: "New line" });
     const points: CarouselSlide = { id: "a", kind: "words", headline: "How", line: undefined, points: ["Flour"] };
     expect(withAsked({ ...points, points: [], note: "Mine" }, points, "words")).toEqual({ ...points, note: "Mine" });
+  });
+
+  it("takes out a line that isn't there any more", () => {
+    const made = JSON.parse(JSON.stringify({ id: "a", kind: "screens", headline: "Old", line: undefined, cuts: [cut(1)] })) as CarouselSlide;
+    expect(withAsked(now, made, "words").line).toBeUndefined();
+  });
+
+  it("is left alone when somebody went on with that part, also with only a star, a source or a kind", () => {
+    const figure = { value: "4", label: "ovens" };
+    const numbers: CarouselSlide = { id: "a", kind: "numbers", title: "Day 1", figures: [figure] };
+    const went: [CarouselSlide, CarouselSlide, "words" | "picture"][] = [[now, { ...now, headline: "*Mine*, typed meanwhile" }, "words"], [numbers, { ...numbers, figures: [{ ...figure, source: "The till" }] }, "words"], [now, asKind(now, "cover"), "picture"]];
+    for (const [one, other, what] of went) {
+      expect(partAsked(one, what)).not.toBe(partAsked(other, what));
+      expect(partAsked(one, what === "words" ? "picture" : "words")).toBe(partAsked(other, what === "words" ? "picture" : "words"));
+    }
   });
 
   it("fits a slide that became another kind", () => {

@@ -13,7 +13,7 @@ import { chooseCuts, phoneShows, type Chosen, type Screen } from "./crops";
 import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
 import { fitted } from "./fit";
 import { detailsIn } from "./parts";
-import { besides, withCuts } from "./put";
+import { besides, offOf, withCuts } from "./put";
 import { mapOf, tooLong, withMaps } from "./screenMap";
 import { gatherSources, openScreen, SCREENS_TOLD } from "./sources";
 import { rewriteSlide, type StoryScreen } from "./story";
@@ -57,7 +57,7 @@ export interface Asked {
   screenshot?: string;
 }
 
-export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** The crop is only the largest part that fits. */ guessed?: true; /** It still shows a picture nobody could look at, so there may be somebody on it. */ unseen?: true; /** What made way for the picture: the titles of others, and words the slide had. */ off?: string[] } | { ok: false; error: AskRefusal; titles?: string[] };
+export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** The crop is only the largest part that fits. */ guessed?: true; /** It still shows a picture nobody could look at, so there may be somebody on it. */ unseen?: true; /** What the slide had and hasn't any more, in words: another picture, a ring, a line. */ off?: string[] } | { ok: false; error: AskRefusal; titles?: string[] };
 
 /** One slide, changed as somebody asked. Nothing is saved. */
 export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, deps: DraftDeps = {}): Promise<AskAnswer> {
@@ -66,7 +66,9 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
   const { tenant, facts, all, unread } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
   if (asked.what === "words") {
     const written = await rewriteSlide(slide, { by: "person", says: asked.ask }, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
-    return written ? { ok: true, slide: written, covers: [] } : { ok: false, error: "write_failed" };
+    if (!written) return { ok: false, error: "write_failed" };
+    const off = offOf(slide, written, "words", () => undefined);
+    return { ok: true, slide: written, covers: [], ...(off.length ? { off } : {}) };
   }
 
   if (unread) return { ok: false, error: "screenshots_unread" };
@@ -111,8 +113,8 @@ export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, 
   const covers = [...chosen.covers, ...staying.flatMap((cut) => coversOn(cut, known.get(cut.picture)))];
   const unseen = staying.some(({ picture }) => known.has(picture) && !mapOf(known.get(picture)!));
   const made = fitted(withCuts(showing, cuts), place, brand, opened, staying);
-  const off = [...cutsOn(slide).flatMap(({ picture }) => (cutsOn(made).some((cut) => cut.picture === picture) ? [] : (known.get(picture)?.title ?? []))), ...wordsOn(slide).filter((words) => !wordsOn(made).includes(words)).map((words) => `“${words}”`)];
-  return { ok: true, slide: made, covers, ...(chosen.guessed ? { guessed: true } : {}), ...(unseen ? { unseen } : {}), ...(off.length ? { off: [...new Set(off)] } : {}) };
+  const off = offOf(slide, made, "picture", (picture) => known.get(picture)?.title);
+  return { ok: true, slide: made, covers, ...(chosen.guessed ? { guessed: true } : {}), ...(unseen ? { unseen } : {}), ...(off.length ? { off } : {}) };
 }
 
 /** Somebody's details on what a slide already shows of a screenshot, by what was found on it. */
@@ -206,7 +208,7 @@ export async function changeCarousel(ctx: TenantContext, { workspace, planId, no
       next = withCovers(changeSlide(next, id, () => answer.slide), answer.covers);
       const { guessed, unseen, off } = answer;
       // A new slide had nothing on it to make way.
-      told = { ...(guessed ? { guessed } : {}), ...(unseen ? { unseen } : {}), ...(off && change.what === "picture" ? { off } : {}) };
+      told = { ...(guessed ? { guessed } : {}), ...(unseen ? { unseen } : {}), ...(off && change.what !== "add" ? { off } : {}) };
     }
   }
   if (sameWords(next, words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };

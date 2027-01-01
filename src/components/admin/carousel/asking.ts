@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { changeSlide, withAsked, withCovers } from "@/lib/carousel/edit";
-import { cutsOn, wordsOn, type CarouselSlide, type CarouselWords, type Cover } from "@/lib/carousel/types";
+import { changeSlide, partAsked, withAsked, withCovers } from "@/lib/carousel/edit";
+import type { CarouselSlide, CarouselWords, Cover } from "@/lib/carousel/types";
 import { ASK_WORDS as W, FILE_WORDS } from "@/lib/carousel/words";
 
 export type AskFor = "words" | "picture";
@@ -43,7 +43,7 @@ export function useAsking(url: string, words: () => CarouselWords, change: (make
     busy.current = false;
     if (!here.current) return false;
     const fresh = res?.ok ? out?.slide : undefined;
-    const asAsked = ({ slides }: CarouselWords) => JSON.stringify(slides.filter(({ id }) => id === slide).map((each) => (what === "picture" ? cutsOn(each) : wordsOn(each))));
+    const asAsked = ({ slides }: CarouselWords) => slides.filter(({ id }) => id === slide).map((each) => partAsked(each, what)).join();
     const there = words().slides.some(({ id }) => id === slide);
     if (fresh && there && asAsked(words()) !== asAsked(sent)) {
       setAsked({ slide, say: W.meanwhile, failed: true });
@@ -51,7 +51,7 @@ export function useAsking(url: string, words: () => CarouselWords, change: (make
     }
     if (fresh && there) {
       change((now) => withCovers(changeSlide(now, slide, (each) => withAsked(each, fresh, what)), out?.covers ?? []));
-      setAsked({ slide, say: out?.guessed ? W.guessed : out?.unseen ? W.unseen : out?.off ? W.off(out.off) : W.done });
+      setAsked({ slide, say: W.made(out!) });
       return true;
     }
     setAsked(res?.ok && (fresh || out?.same) ? { slide, say: fresh ? W.gone : W.same } : { slide, say: WHY[out?.error ?? ""] ?? W.failed, failed: true });

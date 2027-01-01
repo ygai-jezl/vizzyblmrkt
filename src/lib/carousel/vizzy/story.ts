@@ -124,12 +124,13 @@ const saidOn = ({ headline, line, points, figures, ask }: SaidSlide) => [headlin
 
 const plainWords = (words: string) => plainHeadline(words).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+const NO_HEADLINE = "It has no headline.";
 /** What is wrong with one slide, in words the model can act on. */
 function problemsOn(slide: SaidSlide, facts: StoryFacts): string[] {
   const { kind, headline, line, points, figures, ask, screens } = slide;
   const problems: string[] = [];
   const long = (what: string, words: string, most: number) => words.length > most && problems.push(`${what} is ${words.length} characters. The most is ${most}.`);
-  if (!headline && !(kind === "numbers" && figures.length)) problems.push("It has no headline.");
+  if (!headline && !(kind === "numbers" && figures.length)) problems.push(NO_HEADLINE);
   if (kind === "numbers") long("Its headline", plainHeadline(headline), SHORT.big);
   else long("Its headline", plainHeadline(headline), SHORT.headline);
   long("Its line", line, SHORT.line);
@@ -213,8 +214,8 @@ function storyOf(said: Said, facts: StoryFacts): Story | null {
   return { title: undash(title).slice(0, L.title), slides, leftOut: [...leftOut] };
 }
 
-/** One slide of the answer. Null when its headline says a figure nobody gave, or is missing where it can't be. */
-function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBeBlank = false): StorySlide | null {
+/** One slide of the answer. Null when its headline says a figure nobody gave, or is missing where it can't be. `own` has words somebody wrote, by how they read here: those stay as they stand. */
+function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBeBlank = false, own: ReadonlyMap<string, string> = new Map()): StorySlide | null {
   const known = factsOf(facts);
   const holds = (words: string) => {
     const made = unfounded(words, known);
@@ -222,10 +223,10 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBe
     return !made.length;
   };
   // Only a headline has words in colour. Anywhere else a star would be drawn.
-  const line = (words: string, most: number) => (words && holds(words) ? cut(undash(words.replace(/\*/g, "")), most) : undefined);
+  const line = (words: string, most: number) => (words && holds(words) ? (own.get(words) ?? cut(undash(words.replace(/\*/g, "")), most)) : undefined);
   if (!holds(said.headline)) return null;
   // One star left without its pair would be drawn.
-  const headline = cut(sentences(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline)), L.headline);
+  const headline = (said.headline && own.get(said.headline)) || cut(sentences(undash((said.headline.match(/\*/g)?.length ?? 0) % 2 ? said.headline.replace(/\*/g, "") : said.headline)), L.headline);
   const screens = said.screens.flatMap((id) => facts.screens.find((_, i) => label(i) === id)?.id ?? []);
   const base = { id: newId(), headline, line: line(said.line, L.line) };
   const points = said.points.flatMap((point) => line(point, L.point) ?? []).slice(0, L.points);
@@ -241,7 +242,7 @@ function slideOf(said: SaidSlide, facts: StoryFacts, leftOut: Set<string>, mayBe
       const given = said.figures.filter(({ value, label: what }) => value && holds(`${value} ${what}`)).slice(0, L.figures);
       // Cut short, a figure is another one. With words round it there is room for all of it.
       if (given.some(({ value }) => value.length > L.figure)) return headline ? { slide: { ...base, kind: "words", points: given.map(({ value, label: what }) => cut(undash(`${value} ${what}`.trim()), L.point)) }, screens: [] } : null;
-      const figures = given.map(({ value, label: what, source }) => ({ value, label: cut(undash(what), L.label), ...(source ? { source: cut(source, L.source) } : {}) }));
+      const figures = given.map(({ value, label: what, source }) => ({ value, label: own.get(what) ?? cut(undash(what), L.label), ...(source ? { source: cut(source, L.source) } : {}) }));
       if (!figures.length) return wordsOnly();
       const title = shortTitle(headline);
       return { slide: { id: base.id, kind: "numbers", title: title ?? "", line: title === null ? base.line || cut(plainHeadline(headline).replace(/\s+/g, " "), L.line) : base.line, figures }, screens: [] };
@@ -321,7 +322,9 @@ export async function rewriteSlide(slide: CarouselSlide, wish: { by: "person" | 
   // One that is only a chart has no figures, and what it shows may stand there without a headline.
   const chart = slide.kind === "numbers" && !figures.length;
   const mayBeBlank = !headline && (chart || cutsOn(slide).length > 0);
-  const fine = ["It shows no screen", ...(mayBeBlank ? ["It has no headline"] : []), ...(chart ? ["It's a numbers slide with no figures"] : [])];
+  // What was so before anybody asked is the person's own to write, such as a long line.
+  const mine = SaidSlide.parse({ ...now, screens: [] });
+  const fine = [...problemsOn(mine, known).filter((problem) => problem !== NO_HEADLINE), "It shows no screen", ...(mayBeBlank ? [NO_HEADLINE] : []), ...(chart ? ["It's a numbers slide with no figures"] : [])];
   const wrong = (said: SaidSlide) => problemsOn(said, known).filter((problem) => !fine.some((start) => problem.startsWith(start)));
   let said = await write("");
   if (!said) return null;
@@ -333,13 +336,15 @@ export async function rewriteSlide(slide: CarouselSlide, wish: { by: "person" | 
   // What it shows stays as it is, so only its words are read.
   const shown = cutsOn(slide).length > 0 || slide.kind === "screens" || slide.kind === "phone" || chart;
   const leftOut = new Set<string>();
-  const written = slideOf(shown && said.kind !== "cover" ? { ...said, kind: "words" } : said, known, leftOut, mayBeBlank)?.slide;
+  const own = new Map([[mine.headline, headline], [mine.line, now.line], [mine.ask, now.ask], ...mine.points.map((point, i) => [point, now.points[i]!] as const), ...mine.figures.map(({ label: what }, i) => [what, figures[i]!.label] as const)]);
+  const written = slideOf(shown && said.kind !== "cover" ? { ...said, kind: "words" } : said, known, leftOut, mayBeBlank, own)?.slide;
   // What doesn't hold is taken out of a new slide. Out of somebody's, it would take their own line with it.
   if (!written || (leftOut.size && wordsOn(slide).length)) return null;
   const line = written.line;
   switch (slide.kind) {
     case "numbers":
-      if (written.kind === "numbers") return { ...slide, title: written.title, line, figures: written.figures };
+      // Where a number comes from isn't on the slide, so nobody would see it go.
+      if (written.kind === "numbers") return { ...slide, title: written.title, line, figures: written.figures.map((each) => ({ ...slide.figures.find(({ value, source }) => source && value === each.value), ...each })) };
       return written.kind === "words" && chart ? { ...slide, title: shortTitle(written.headline) ?? slide.title, line } : null;
     case "words":
       return written.kind === "words" ? { ...slide, headline: written.headline, line, points: written.points } : null;

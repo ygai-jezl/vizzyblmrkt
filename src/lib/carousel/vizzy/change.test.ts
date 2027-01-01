@@ -5,6 +5,7 @@ import { seedBrand } from "@/lib/newsletter/testing/seed";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema, type ContentNode } from "@/lib/types/contentPlan";
+import { OFF_WORDS } from "../words";
 import type { SlideChange } from "./change";
 
 // Vizzy changing one slide of a saved carousel, over the real stores, with a pretend bucket, database and model.
@@ -68,6 +69,12 @@ describe("Vizzy changing one slide", () => {
     expect(node().carousel!.slides).toEqual([SLIDES[0], { ...SLIDES[1], headline: "We knead every loaf by hand." }, SLIDES[2]]);
     expect(node().status).toBe("generated");
     expect(counted).toHaveBeenCalledWith(ctx, "carousel_change", 1, expect.anything());
+  });
+
+  it("says which words it took off, and nothing of the kind for a slide it added", async () => {
+    seedPost({ carousel: { title: "A day", version: 3, slides: [SLIDES[0], { ...SLIDES[1], line: "Slowly.", points: ["Flour", "Water"] }, SLIDES[2]] } });
+    expect(await change({ what: "words", slide: 2, ask: "Only the headline, and say every loaf" })).toMatchObject({ value: { off: [OFF_WORDS.line, OFF_WORDS.points(2)] } });
+    expect(await change({ what: "add", after: 2, kind: "words", ask: "Every loaf" })).not.toHaveProperty("value.off");
   });
 
   it("shows a screenshot by its name, on a slide that had none, with nobody's details", async () => {

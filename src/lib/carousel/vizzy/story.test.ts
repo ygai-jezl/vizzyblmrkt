@@ -213,6 +213,24 @@ describe("one slide written again", () => {
     expect(await rewriteSlide({ id: "w", kind: "words", headline: "", points: [] }, by("a"), facts(), deps)).toMatchObject({ headline: "Any hour.", line: undefined });
   });
 
+  it("keeps the words it left alone as somebody wrote them, also where Vizzy would write them otherwise", async () => {
+    const line = `${"We bake in the night, ".repeat(9)}so come early.`;
+    const mine: CarouselSlide = { id: "w", kind: "words", headline: "How  *we* bake", line, points: ["Open 7 — every day", "5 * 3 trays"] };
+    ask.mockResolvedValue(again({ headline: "How we bake *bread*", line, points: ["Open 7 — every day", "5 * 3 trays", "All by hand — slowly"] }));
+    expect(await rewriteSlide(mine, by("Say it's bread, and that it's by hand"), facts(), deps)).toEqual({ ...mine, headline: "How we bake *bread*", points: [...mine.points, "All by hand, slowly"] });
+    // Its line was too long for Vizzy before it was asked anything, so that is no reason to have it written again.
+    expect(ask).toHaveBeenCalledTimes(1);
+    ask.mockClear();
+    ask.mockResolvedValue(again({ headline: "How *we* bake", line, points: mine.points }));
+    expect(await rewriteSlide({ ...mine, headline: "We bake" }, by("Say how"), facts(), deps)).toMatchObject({ line, points: mine.points });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps where a number comes from, which nobody would see go", async () => {
+    ask.mockResolvedValue(again({ headline: "Loaves", figures: [{ value: "310", label: "a day", source: "" }] }));
+    expect(await rewriteSlide({ id: "n", kind: "numbers", title: "Loaves", figures: [{ value: "310", label: "loaves", source: "The till" }] }, by("Say a day"), facts(), deps)).toMatchObject({ figures: [{ value: "310", label: "a day", source: "The till" }] });
+  });
+
   it("is null when the model doesn't answer", async () => {
     ask.mockResolvedValue(null);
     expect(await rewriteSlide(shown, by("Shorter"), facts(), deps)).toBeNull();

@@ -89,6 +89,11 @@ describe("a screenshot's map", () => {
     }
     const many = await mapped([...Array.from({ length: 40 }, () => part()), part({ people: true })]);
     expect([many.parts.length, many.parts.at(-1)!.people]).toEqual([36, true]);
+    // More of them than can be kept: the last one is as large as all that are left.
+    const rows = await mapped(Array.from({ length: 40 }, (_, i) => part({ kind: "item", people: true, box_2d: [i * 20, 100, i * 20 + 15, 300] })));
+    expect([rows.parts.length, rows.parts.at(-1)]).toMatchObject([36, { id: "p36", people: true, area: { x: 288, y: 1253, width: 576, height: 185 } }]);
+    // One nobody named is covered as any other.
+    expect((await mapped([part({ name: " ", people: true }), part({ name: " " })])).parts).toMatchObject([{ name: "a card with somebody's details", people: true }]);
   });
 
   it("isn't asked for when the page is so long that nobody could read it", async () => {

@@ -282,6 +282,7 @@ export const FILE_WORDS = {
 } as const;
 
 /** Asking Vizzy to change the slide on screen, and for the part of its picture that says the most. */
+const GUESSED = "Vizzy couldn't tell what to show, so this is the largest part that reads on a phone.";
 export const ASK_WORDS = {
   title: "Ask Vizzy to change this slide",
   /** What is asked of a slide that shows a picture. */
@@ -290,12 +291,16 @@ export const ASK_WORDS = {
   ask: "Ask",
   note: (credits: number) => `Only this slide changes, and Undo takes it back. A change costs ${credits === 1 ? "1 credit" : `${credits} credits`}.`,
   working: (number: number) => `Vizzy is changing slide ${number}. You can go on with the others.`,
-  done: "Vizzy changed this slide. Undo takes it back.",
-  guessed: "Vizzy couldn't tell what to show, so this is the largest part that reads on a phone. Undo takes it back.",
+  guessed: GUESSED,
+  /** What came of it. Everything somebody should know is said, and not only the first of it. */
+  made: ({ guessed, unseen, off = [] }: { guessed?: boolean; unseen?: boolean; off?: readonly string[] }) =>
+    [
+      guessed ? GUESSED : "Vizzy changed this slide.",
+      ...(off.length ? [`It took off ${listed(off)}.`] : []),
+      ...(unseen ? ["It couldn't look at all of the pictures here, so check them for anyone's name or details."] : []),
+      "Undo takes it back.",
+    ].join(" "),
   same: "Vizzy left this slide as it was.",
-  /** A picture that was there isn't any more. */
-  off: (titles: readonly string[]) => `Vizzy changed this slide and took off ${listed(titles)}. Undo brings ${titles.length > 1 ? "them" : "it"} back.`,
-  unseen: "Vizzy changed this slide, but couldn't look at all of its pictures. Check them for anyone's name or details.",
   /** Somebody went on with the same part of the slide. */
   meanwhile: "You changed this slide while Vizzy was working, so it stays as you have it. Ask again if you still want to.",
   gone: "That slide isn't here any more, so nothing changed.",
@@ -311,6 +316,18 @@ export const ASK_WORDS = {
   ofSlide: (number: number, says: string) => `Slide ${number}: ${says}`,
   /** An open editor, when Vizzy changed this carousel from the chat. */
   fromChat: "Vizzy changed this carousel. Undo takes it back.",
+} as const;
+
+/** What a slide hasn't any more after Vizzy changed it, as the middle of a sentence. */
+export const OFF_WORDS = {
+  picture: "a picture",
+  part: (title: string) => `another part of ${title}`,
+  ring: (title: string) => `the ring on ${title}`,
+  phone: "the phone around it",
+  line: "the line under the headline",
+  ask: "what to do next",
+  points: (many: number) => (many === 1 ? "1 point" : `${many} points`),
+  figures: (many: number) => (many === 1 ? "1 number" : `${many} numbers`),
 } as const;
 
 /** What Vizzy says when it made or changed a carousel from the chat, and on the card under it. */
@@ -331,7 +348,7 @@ export const VIZZY_WORDS = {
     too_big: "There was no room in its plan for my last changes, so the slides are as they were before those.",
   },
   changed: (number: number) => `Changed slide ${number}. The others are as they were.`,
-  off: (things: readonly string[]) => `To make room, I took this off it: ${listed(things)}.`,
+  off: (things: readonly string[]) => `I took this off it: ${listed(things)}.`,
   stillUnseen: (number: number) => `I couldn't look at every picture on slide ${number}, so check it for anyone's name or details and cover them.`,
   added: (number: number) => `Added a slide. It's slide ${number} now.`,
   moved: (number: number) => `Moved it. It's slide ${number} now.`,

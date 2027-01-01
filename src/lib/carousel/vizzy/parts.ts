@@ -55,19 +55,22 @@ const IN_COLUMNS: readonly ScreenPart["kind"][] = ["table", "list", "row"];
 
 /**
  * Where somebody's details are on a picture: all of a part that shows some. A table or a row is
- * narrowed to the columns that do, when any are named: a column runs from its top to its foot, so it
- * has everybody's, also when its own box stops a little short of that. Nothing else narrows it. The map may name only the first few rows of a table, and
- * the profile picture on a row with a name beside it.
+ * narrowed to the columns that do, once one of them runs from its top to its foot, as a column of it
+ * does. Then each of them counts from top to foot, however short its own box is. Nothing else narrows
+ * it: the map may name only the first few rows of a table, and the profile picture on a row with a
+ * name beside it.
  */
 function detailsOn({ map, madeUp }: Seen): Area[] {
   if (madeUp) return [];
   const people = map.parts.filter((part) => part.people);
+  const columns = people.filter(({ kind }) => kind === "column");
   const places = people.flatMap(({ kind, area }) => {
-    const columns = people.flatMap((other) => {
-      const both = IN_COLUMNS.includes(kind) && other.kind === "column" && other.area.width < area.width * 0.8 ? shared(area, other.area) : null;
-      return both && both.height >= area.height * 0.8 && both.width >= other.area.width * 0.6 ? [{ ...both, y: area.y, height: area.height }] : [];
-    });
-    return columns.length ? columns : [area];
+    const itsOwn = ({ area: column }: ScreenPart) => {
+      const both = shared(area, column);
+      return !!both && column.width < area.width * 0.8 && both.height >= area.height * 0.8 && both.width >= column.width * 0.6;
+    };
+    if (!IN_COLUMNS.includes(kind) || !columns.some(itsOwn)) return [area];
+    return columns.flatMap(({ area: column }) => shared(area, { ...column, y: area.y, height: area.height }) ?? []);
   });
   return places.filter((area, i) => !places.some((other, j) => i !== j && held(area, other) === 1 && (held(other, area) < 1 || j < i)));
 }

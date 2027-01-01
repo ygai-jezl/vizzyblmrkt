@@ -214,6 +214,19 @@ describe("somebody's details", () => {
     expect((await chooseCuts(slide, [table], deps))!.covers).toEqual([{ picture: "pic", ...px(100, 100, 180, 300) }]);
   });
 
+  it("are in every column that has them from top to foot, however short the map drew one", () => {
+    const all = { x: 0, y: 0, width: 2880, height: 1800 };
+    const names = { name: "who", kind: "column" as const, area: px(100, 100, 180, 300), people: true };
+    const emails = (height: number) => ({ name: "their emails", kind: "column" as const, area: px(300, 100, 200, height), people: true });
+    const held = [px(100, 100, 180, 300), px(300, 100, 200, 300)];
+    for (const height of [300, 200, 40]) expect(detailsIn(all, testScreen([{ name: "the orders", kind: "table", area: px(100, 100, 640, 300), people: true }, names, emails(height)]))).toEqual(held);
+    // With only the last row marked, its email counts too, though the column's box never gets there.
+    const last = px(100, 360, 640, 40);
+    expect(detailsIn(last, testScreen([{ name: "the last one", kind: "row", area: last, people: true }, names, emails(200)]))).toContainEqual(px(300, 360, 200, 40));
+    // With no column that runs all the way, it's all covered.
+    expect(detailsIn(all, testScreen([{ name: "the orders", kind: "table", area: px(100, 100, 640, 300), people: true }, emails(200)]))).toEqual([px(100, 100, 640, 300)]);
+  });
+
   it("may show when they're made up", async () => {
     ask.mockResolvedValue(says([["a1"]], "a3"));
     const { cuts, covers } = (await chooseCuts(slide, [withPeople({ madeUp: true })], deps))!;

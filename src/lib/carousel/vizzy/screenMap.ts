@@ -6,6 +6,7 @@ import { aiUsage } from "@/lib/plans/meter";
 import { folderOf, readBrandAsset } from "@/lib/tenant/brandAssetStore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
+import { unionOf } from "../boxes";
 import { densityOf } from "../crop";
 import { forModel, uprightSize } from "../draw/images";
 import type { Area } from "../types";
@@ -112,17 +113,21 @@ function partsFrom(said: readonly z.infer<typeof Part>[], picture: { width: numb
   const parts = said.flatMap(({ name, kind, words, people, box_2d }) => {
     const known = PART_KINDS.find((each) => each === kind) ?? "thing";
     const [named, says] = [name, words].map((text) => tidy(known === "field" && !people ? text.replace(EMAIL, (address) => (EXAMPLE.test(address) ? "" : address)) : text)) as [string, string];
-    if (!named) return [];
     const somebody = people || withoutContacts(named) !== named || withoutContacts(says) !== says;
+    if (!named && !somebody) return [];
     const area = areaOf(box_2d, picture, somebody);
     if (!area) return [];
     const shown = somebody && !madeUp && !MANY.includes(known) ? `a ${known} with somebody's details` : withoutContacts(named) || `a ${known}`;
     return [{ name: shown.slice(0, L.name), kind: known, words: somebody ? "" : says.slice(0, L.words), area, ...(somebody ? { people: true } : {}) }];
   });
-  // With more than can be kept, the ones with somebody's details on them are the last to go.
-  const most = L.parts - Math.min(L.parts, parts.filter(({ people }) => people).length);
+  // With more than can be kept, none with somebody's details on it goes: the last one stands for all that are left.
+  const people = parts.filter((part) => part.people);
+  if (people.length > L.parts) {
+    const rest = people.splice(L.parts - 1);
+    people.push({ ...rest[0]!, name: "the others with somebody's details", kind: "thing", area: unionOf(rest.map(({ area }) => area)) });
+  }
   let others = 0;
-  return parts.filter(({ people }) => people || ++others <= most).slice(0, L.parts).map((part, i) => ({ id: `p${i + 1}`, ...part }));
+  return (people.length < L.parts ? parts.filter((part) => part.people || ++others <= L.parts - people.length) : people).map((part, i) => ({ id: `p${i + 1}`, ...part }));
 }
 
 /** The model gives [top, left, bottom, right], each from 0 to 1,000. Too thin to show by itself is null, but for somebody's details: a name is that thin on a tall page, and gets a box it fits in. */

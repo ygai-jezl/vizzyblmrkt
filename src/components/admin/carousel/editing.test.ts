@@ -252,7 +252,7 @@ describe("asking Vizzy to change a slide", () => {
     expect(document.querySelector('form [role="alert"]')!.textContent).toBe(ASK_WORDS.rateLimited);
     await press(ASK_WORDS.ask);
     await asks[2]!.answer({ slide: shorter, covers: [] });
-    expect([box().value, document.querySelector('form [role="status"]')!.textContent, kept]).toEqual(["", ASK_WORDS.done, null]);
+    expect([box().value, document.querySelector('form [role="status"]')!.textContent, kept]).toEqual(["", ASK_WORDS.made({}), null]);
   });
 
   it("changes only what was asked for on a slide they went on writing", async () => {
@@ -273,11 +273,20 @@ describe("asking Vizzy to change a slide", () => {
     expect([(await saved()).headline, box().value, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["Mine", "Say it shorter", ASK_WORDS.meanwhile]);
   });
 
-  it("says which picture it took off", async () => {
+  it("says all there is to know of what came of it", async () => {
     await open([screens({ cuts: [{ picture: "people", area }, { picture: "till", area }] })]);
     await press(ASK_WORDS.suggest);
-    await asks[0]!.answer({ slide: screens(), covers: [], off: ["The till"] });
-    expect(document.querySelector('form [role="status"]')!.textContent).toBe(ASK_WORDS.off(["The till"]));
+    await asks[0]!.answer({ slide: screens(), covers: [], off: ["The till"], guessed: true, unseen: true });
+    const said = document.querySelector('form [role="status"]')!.textContent!;
+    for (const part of [ASK_WORDS.guessed, "It took off The till.", "check them for anyone's name", "Undo takes it back."]) expect(said).toContain(part);
+  });
+
+  it("leaves a slide they made another kind of meanwhile", async () => {
+    await open([{ id: "s1", kind: "cover", headline: "Old", cut: { picture: "people", area } }]);
+    await press(ASK_WORDS.suggest);
+    await press(KIND_WORDS.screens.name);
+    await asks[0]!.answer({ slide: { id: "s1", kind: "cover", headline: "Old", cut: { picture: "people", area: { ...area, width: 700 } } }, covers: [] });
+    expect([(await saved()).kind, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["screens", ASK_WORDS.meanwhile]);
   });
 
   it("keeps what is typed on each slide, and says on any of them that nothing came of it", async () => {

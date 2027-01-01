@@ -1,3 +1,5 @@
+import { RELEASE_LIMITS } from "./types";
+
 /**
  * The words people read about press releases (PRESS_RELEASES_ENABLED, Work task 116). Kept in one
  * place so words.test.ts checks the house style of them all. Client-safe.
@@ -39,3 +41,20 @@ export const RELEASE_MISSING_WORDS = {
 
 /** Over a quote nobody has agreed to yet, wherever its words are read outside its page. */
 export const SUGGESTED_QUOTE = "Suggested quote, not agreed yet:";
+
+/** What to look at before a release goes out (checks.ts). None of it stops anybody. */
+export const RELEASE_CHECK_WORDS = {
+  numbers: "Every number came from you",
+  number: (said: string) => `Check “${said}”. It isn't in what you told YouGrow.`,
+  news: "Reads as news, not an advert",
+  advert: (word: string) => `“${word}” reads like an advert. Say what happened instead.`,
+  loud: "News has no exclamation marks. Take them out.",
+  links: "Links are plain",
+  link: (on: string) => `The link on “${on}” can count as spam. Put it on your name, or show its plain address.`,
+  passed: (day: string) => `The first line says ${day}, which has passed.`,
+  long: (characters: number) => `The headline is ${characters} characters. Some services refuse one over ${RELEASE_LIMITS.headline}.`,
+  about: (company: string) => `Add a few lines about ${company}, so a journalist knows who you are.`,
+  contact: "Add somebody the press can reach.",
+  raise: "If this is about raising money from investors, check with a lawyer first. In the UK and the US, announcing it can count as advertising an investment.",
+  unread: (language: string) => `YouGrow can't check for advert words, or for news about raising money, in ${language} yet. Read it through for both.`,
+} as const;

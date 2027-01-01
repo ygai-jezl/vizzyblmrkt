@@ -24,11 +24,14 @@ export const RELEASE_LIMITS = {
   about: 3000,
   blocks: 40,
   company: 200,
+  /** Numbers nobody gave, kept until somebody has looked at each. */
+  unsure: 50,
 } as const;
 const L = RELEASE_LIMITS;
 
 const words = (max: number) => z.string().trim().max(max).default("");
 const id = z.string().min(1).max(40);
+const numbers = z.array(z.string().min(1).max(40)).max(L.unsure).default([]);
 
 /** Who said that the person quoted agreed to the words, and when. */
 const AgreedSchema = z.object({ by: z.string().max(128).nullable(), at: z.string().max(40) });
@@ -65,6 +68,8 @@ export const ReleaseSchema = z.object({
     .max(L.blocks)
     .default([])
     .refine(apart, OWN_ID),
+  /** Numbers an AI wrote that nobody gave it (checks.ts), until somebody says they are right or takes them out. */
+  unsure: numbers,
   /** The admin who approved exactly these words, and when. Any change takes it off. */
   approved: AgreedSchema.nullable().default(null),
 });
@@ -73,7 +78,7 @@ export type Release = z.infer<typeof ReleaseSchema>;
 export type ReleaseBlock = Release["blocks"][number];
 export type ReleaseQuote = Extract<ReleaseBlock, { kind: "quote" }>;
 
-/** What somebody changes of a release. Who approved it, who ticked a quote and its version are the server's to say. */
+/** What somebody changes of a release. Who approved it, who ticked a quote, which numbers to look at and its version are the server's to say. */
 export const ReleaseWordsSchema = z.object({
   ...parts,
   blocks: z
@@ -81,6 +86,8 @@ export const ReleaseWordsSchema = z.object({
     .max(L.blocks)
     .default([])
     .refine(apart, OWN_ID),
+  /** Numbers on its `unsure` list that they have looked at, and that are right. */
+  sure: numbers,
 });
 export type ReleaseWords = z.infer<typeof ReleaseWordsSchema>;
 
@@ -92,6 +99,7 @@ export const releaseWordsOf = ({ headline, place, date, opening, blocks, about }
   opening,
   blocks: blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: Boolean(b.agreed) } : b)),
   about,
+  sure: [],
 });
 
 /** Whether anything has been written in it. Its About is there from the start, so it doesn't count. */

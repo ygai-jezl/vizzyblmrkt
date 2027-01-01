@@ -74,8 +74,8 @@ describe("saving a press release", () => {
   });
 
   it("stays in the language it was started in, and goes by the brand's name as it is now", async () => {
-    await saveRelease(member, at, words, 0, { company: "Wrenfold Cycles", language: "de" }, {}, db);
-    const renamed = await saveRelease(member, at, { ...words, place: "Ashby" }, 1, { company: "Wrenfold", language: "en" }, {}, db);
+    await saveRelease(member, at, words, 0, { company: "Wrenfold Cycles", language: "de" }, { unsure: [] }, db);
+    const renamed = await saveRelease(member, at, { ...words, place: "Ashby" }, 1, { company: "Wrenfold", language: "en" }, { unsure: [] }, db);
     expect(renamed).toMatchObject({ ok: true, release: { language: "de", company: "Wrenfold" } });
     expect(piece().body).toContain("## Über Wrenfold");
   });
@@ -144,7 +144,7 @@ describe("a quote's tick", () => {
 
   it("is never Vizzy's or the AI's to give, and they can't keep one on other words", async () => {
     const asVizzy = (said: ReleaseWords, base: number) => saveRelease(vizzy, at, said, base, brand, { byPerson: true }, db);
-    const asWriter = (said: ReleaseWords, base: number) => saveRelease(member, at, said, base, brand, {}, db);
+    const asWriter = (said: ReleaseWords, base: number) => saveRelease(member, at, said, base, brand, { unsure: [] }, db);
     for (const writes of [asVizzy, asWriter]) {
       db.seed(PATH, "plan_1", planOf());
       await writes(words, 0);
@@ -155,6 +155,42 @@ describe("a quote's tick", () => {
       await writes({ ...withQuote({ words: "Mine." }), headline: "Shorter" }, 3);
       expect(quoteOf(piece().release)).toMatchObject({ words: "Mine.", agreed: null });
     }
+  });
+});
+
+describe("a number nobody gave", () => {
+  const unsure = () => piece().release!.unsure;
+  const byAi = (said: ReleaseWords, base: number, numbers: string[]) => saveRelease(member, at, said, base, brand, { unsure: numbers }, db);
+
+  it("is on the list while the release says it, until somebody says it's right", async () => {
+    await byAi(words, 0, ["12", "35", "900"]);
+    expect(unsure()).toEqual(["12", "35"]);
+    // A person's own save keeps the list, and takes off only what they looked at or took out.
+    await save({ ...words, headline: "Shorter" }, 1);
+    expect(unsure()).toEqual(["12", "35"]);
+    await save({ ...words, sure: ["35"] }, 2);
+    expect(unsure()).toEqual(["12"]);
+    await save({ ...words, opening: "From Monday, a repair van stops in villages that have no bike shop." }, 3);
+    expect(unsure()).toEqual([]);
+    // Typed back by a person, it is theirs.
+    await save(words, 4);
+    expect(unsure()).toEqual([]);
+  });
+
+  it("is never the AI's or Vizzy's to settle, or a person's to add", async () => {
+    await byAi(words, 0, ["35"]);
+    await saveRelease(vizzy, at, { ...words, headline: "Shorter", sure: ["35"] }, 1, brand, { byPerson: true }, db);
+    expect(unsure()).toEqual(["35"]);
+    await byAi({ ...words, sure: ["35"] }, 2, ["35"]);
+    expect(unsure()).toEqual(["35"]);
+    await save({ ...words, unsure: ["12"] } as ReleaseWords, 3);
+    expect(unsure()).toEqual(["35"]);
+  });
+
+  it("doesn't keep Approve off: a person may know better", async () => {
+    await save(words, 0);
+    await byAi({ ...words, headline: "Shorter" }, 1, ["35"]);
+    expect(await approveRelease(admin, at, { version: 2, approved: true }, {}, db)).toMatchObject({ ok: true });
   });
 });
 

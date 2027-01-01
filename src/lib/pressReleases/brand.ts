@@ -29,5 +29,6 @@ export const newRelease = ({ company, language }: ReleaseBrand, about = ""): Rel
   opening: "",
   blocks: [],
   about,
+  unsure: [],
   approved: null,
 });

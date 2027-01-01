@@ -33,6 +33,7 @@ import type { Made } from "@/lib/types/loopStamp";
 import { CarouselSkillsSchema, withNotForPiece, type CarouselSkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 import { isRelease, isReleasePlan } from "@/lib/pressReleases/kind";
+import { stillUnsure } from "@/lib/pressReleases/checks";
 import { whatIsMissing } from "@/lib/pressReleases/missing";
 import { releaseBody } from "@/lib/pressReleases/text";
 import { hasWords, ReleaseSchema, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
@@ -1060,6 +1061,8 @@ type ReleaseChanged = { ok: false; error: "changed"; release: Release };
 type ReleaseKept = { ok: true; before: ContentPlan; plan: ContentPlan; release: Release };
 export type ReleaseSaved = ReleaseKept | ReleaseRefused | ReleaseChanged;
 export type ReleaseApproved = ReleaseKept | ReleaseRefused | ReleaseChanged | { ok: false; error: "not_ready"; missing: string[] };
+/** Who is saving one: somebody on its page, or an AI that wrote in it, with the numbers nobody gave it (numbersNotGiven). */
+export type ReleaseBy = { byPerson: true } | { byPerson?: false; unsure: readonly string[] };
 
 /**
  * One change to a press release, in a transaction as every write to a piece is. `change` gets the
@@ -1105,7 +1108,8 @@ async function changeRelease<No extends { ok: false }>(
  *
  * A quote's tick says that the person agreed to these very words. Only somebody signed in can give
  * one (`byPerson`), and the server notes who and when. It stays while the words and the person do:
- * the AI and Vizzy can keep one, and never make one.
+ * the AI and Vizzy can keep one, and never make one. A number nobody gave is the other way round: only
+ * an AI's save lists one (`unsure`), and only a person can say it is right.
  */
 export async function saveRelease(
   ctx: TenantContext,
@@ -1113,10 +1117,11 @@ export async function saveRelease(
   words: ReleaseWords,
   base: number,
   brand: ReleaseBrand,
-  opts: { byPerson?: boolean; now?: () => Date } = {},
+  opts: ReleaseBy & { now?: () => Date },
   db?: FirestoreLike,
 ): Promise<ReleaseSaved> {
   const now = (opts.now ?? (() => new Date()))().toISOString();
+  const somebody = Boolean(opts.byPerson) && ctx.source === "idtoken";
   return changeRelease<ReleaseChanged>(
     ctx,
     at,
@@ -1125,11 +1130,12 @@ export async function saveRelease(
         if (!quote.agreed || !quote.words || !quote.person) return null;
         const was = stored?.blocks.find((b) => b.id === quote.id);
         if (was?.kind === "quote" && was.agreed && was.words === quote.words && was.person === quote.person) return was.agreed;
-        return opts.byPerson && ctx.source === "idtoken" ? { by: ctx.userId ?? null, at: now } : null;
+        return somebody ? { by: ctx.userId ?? null, at: now } : null;
       };
       const release = ReleaseSchema.parse({
         ...words,
         blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: agreed(b) } : b)),
+        unsure: stillUnsure(words, opts.byPerson ? (stored?.unsure ?? []).filter((n) => !(somebody && words.sure.includes(n))) : opts.unsure),
         version: base + 1,
         // It stays in the language it was started in, whatever the brand's is by now.
         language: stored?.language ?? brand.language,

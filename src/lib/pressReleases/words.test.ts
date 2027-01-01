@@ -7,6 +7,13 @@ const MADE = new Map<unknown, readonly string[]>([
   [words.RELEASE_KIND_WORDS.hubHint, [true, false].map(words.RELEASE_KIND_WORDS.hubHint)],
   [words.RELEASE_MISSING_WORDS.agreed, [words.RELEASE_MISSING_WORDS.agreed("Ida Marsh")]],
   [words.RELEASE_MISSING_WORDS.fill, [words.RELEASE_MISSING_WORDS.fill("Add the price")]],
+  [words.RELEASE_CHECK_WORDS.number, [words.RELEASE_CHECK_WORDS.number("£35")]],
+  [words.RELEASE_CHECK_WORDS.advert, [words.RELEASE_CHECK_WORDS.advert("the best")]],
+  [words.RELEASE_CHECK_WORDS.link, [words.RELEASE_CHECK_WORDS.link("bike repair near you")]],
+  [words.RELEASE_CHECK_WORDS.passed, [words.RELEASE_CHECK_WORDS.passed("1 February")]],
+  [words.RELEASE_CHECK_WORDS.long, [words.RELEASE_CHECK_WORDS.long(82)]],
+  [words.RELEASE_CHECK_WORDS.about, [words.RELEASE_CHECK_WORDS.about("Wrenfold Cycles")]],
+  [words.RELEASE_CHECK_WORDS.unread, [words.RELEASE_CHECK_WORDS.unread("German")]],
 ]);
 
 /** Every word in the file, however deep it sits. One made from something has to be in MADE. */

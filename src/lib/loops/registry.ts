@@ -104,6 +104,7 @@ export const RULE_DECISIONS = {
   figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
   slide_look: { label: "How a carousel's slides look", file: "src/lib/carousel/layout.ts" },
   slide_checks: { label: "What to look at on a carousel's slides", file: "src/lib/carousel/checks.ts" },
+  release_checks: { label: "What to look at before a press release goes out", file: "src/lib/pressReleases/checks.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -660,6 +661,9 @@ export const LOOPS = {
   ),
   slide_checks: none(
     "The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.",
+  ),
+  release_checks: none(
+    "The checks hold a press release to the numbers the brand gave, to what reads as news, to what search engines take for spam and to the law on announcing a raise, so they must never bend to what gets sent anyway, and a person decides what to do about each one.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

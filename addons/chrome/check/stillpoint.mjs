@@ -118,6 +118,43 @@ const oddLayers = page(
   <script>document.getElementById("menu").showPopover()</script>`,
 );
 
+/** The same again, in what a form shows, a menu that outlives the button it came from, and words a style puts somewhere. */
+const oddPlaces = page(
+  "Stillpoint",
+  `<h1>Members</h1><p>Morning flow, Yin and Breathwork. Twelve classes this week, and three teachers.</p>
+  <div class="row">
+    <div>
+      <p><input value="maya.lopez" size="10"> @ <select><option>example.com</option></select></p>
+      <div style="display:flex;gap:4px"><input value="sam" size="6"><span>@</span><input value="example.com" size="12"></div>
+      <p><input id="typed" type="number"></p>
+      <p><input type="password" placeholder="Not maya@example.com"></p>
+      <p><label>Telefonnummer <input value="20314258"></label></p>
+      <p><b style="color:#a0a">maya.lopez</b><i style="color:#f9f">@example.com</i></p>
+      <p><a href="tel:+447700900123" style="color:#a0a">Call <i style="color:#f9f">+44 7700 900123</i></a></p>
+      <p><i>+7 (4812) 12-34-56</i> <i>+44.7700900123</i> <i>(024) 3825.1234</i></p>
+      <p>12/15 – 12/21, 1500 / 10000, 1.234.567, 09.00-17.00</p>
+      <p style="overflow:hidden;width:90px;height:30px"><input value="free@example.com" style="position:absolute;width:160px"></p>
+    </div>
+    <div>
+      <div style="opacity:0">Row<div id="menu" popover="manual" style="inset:auto;left:620px;top:20px;border:0"><i>menu@example.com</i></div></div>
+      <p class="added" style="translate:30px 0" data-e="moved@example.com">Maya</p>
+      <div id="scrolls" style="position:relative;height:70px;overflow:auto"><div style="height:600px;padding-top:150px"><p class="added" data-e="scrolled@example.com">Sam</p></div></div>
+      <div style="transform:translate(20px,0);height:50px"><p class="added fixed" data-e="fixed@example.com">Jo</p></div>
+      <p class="instead" data-e="instead@example.com" style="visibility:hidden">Ana</p>
+      <svg width="300" height="60"><defs><text id="again" x="4" y="20" fill="#f0f">again@example.com</text></defs><use href="#again" x="20" y="20"></use></svg>
+      <shut-panel style="display:block;position:relative;height:30px;overflow:hidden"><i>slotted@example.com</i></shut-panel>
+    </div>
+  </div>
+  <section style="animation:come .1s both"><div style="position:fixed;left:700px;top:560px;width:400px;height:60px;z-index:50;background:#fff;border:1px solid #ccc">This week</div></section>
+  <div style="position:fixed;left:720px;top:580px;z-index:20;pointer-events:none"><i>toast@example.com</i></div>
+  <script>
+    customElements.define("shut-panel", class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "closed" }).innerHTML = '<div style="position:fixed;left:760px;top:500px"><slot></slot></div>'; } });
+    document.getElementById("menu").showPopover();
+    document.getElementById("scrolls").scrollTop = 120;
+  </script>`,
+  { head: `<style>.added::after { content: attr(data-e); color: #f0f; position: absolute; left: 90px; white-space: nowrap; } .fixed::after { position: fixed; top: 20px; } .instead::after { content: attr(data-e); color: #f0f; visibility: visible; } ::placeholder { color: #f0f; } @keyframes come { from { opacity: 0; } to { opacity: 1; } }</style>` },
+);
+
 /**
  * Dialogs over the members. Their own words are blue, and lose none of it. Behind them the page shows
  * through a shade, so what isn't right under a dialog is covered as ever. One is the browser's own kind
@@ -127,6 +164,8 @@ const says = `<h2>Your week is planned</h2><p>Twelve classes, and three teachers
 const BOX = "position:fixed;left:60px;top:60px;width:420px;height:330px;margin:0;padding:20px;border:0;background:#fff;color:#0000ff";
 const dialog = page("Stillpoint", `<div class="row">${table}${table}</div>${table}<dialog style="${BOX}">${says}</dialog><script>document.querySelector("dialog").showModal()</script>`, { head: "<style>::backdrop{background:rgba(0,0,0,.2)}</style>" });
 const portal = page("Stillpoint", `<main style="position:relative;z-index:10"><div class="row">${table}${table}</div>${table}</main><div style="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.2)"></div><div role="dialog" style="${BOX};z-index:50;pointer-events:auto">${says}</div>`, { head: "<style>body{pointer-events:none}</style>" });
+/** The same in the colours many apps are written in now, over another site's part of the page. */
+const modern = portal.replaceAll("background:#fff", "background:oklch(1 0 0)").replace("</main>", `<iframe src="http://127.0.0.1:PORT/frame" style="position:absolute;left:300px;top:200px;width:500px;height:300px;border:0"></iframe></main>`);
 /** A note that looks like it's over the members and isn't: they're drawn on top of it. */
 const beneath = page("Stillpoint", `<div style="${BOX};z-index:5;pointer-events:auto;color:#00a000">${says}</div><main style="position:relative;z-index:10;pointer-events:none"><div class="row">${table}${table}</div>${table}</main>`);
 
@@ -146,8 +185,10 @@ export const PAGES = {
   "/dark": members.replace("background: #fff", "background: #101014").replaceAll("#ff00ff", "#ff80ff"),
   "/odd": odd,
   "/odd-layers": oddLayers,
+  "/odd-places": oddPlaces,
   "/dialog": dialog,
   "/portal": portal,
+  "/modern": modern,
   "/beneath": beneath,
   "/moving": moving,
   "/late": late,

@@ -19,7 +19,8 @@ It's plain JavaScript, with no build step of its own and nothing to install. It 
 - It covers emails and phone numbers, and all of any part of the page that comes from another site. When
   it can't tell, it covers, so a long order number can be covered too. It doesn't know a person's name from
   any other word. It can miss a short phone number, of eight digits or fewer with no spaces, when nothing
-  on the page says phone. And it can't read words inside a drawing or a photo. So look at each picture
+  on the page says phone, and a phone number split over separate boxes. It can't read words inside a
+  drawing or a photo, or words the page mirrors or throws a shadow of far away. So look at each picture
   before you keep it.
 - If the page won't hold still, or a cover isn't plain to see in the picture, there is no picture, and
   it says so.

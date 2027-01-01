@@ -29,6 +29,11 @@ describe("what is covered", () => {
     "maya.lopez\n@example.com",
     `maya${GLUE}.lopez${GLUE}@exam${GLUE}ple.com`,
     `maya${GLUE} @ ${GLUE}example.com`,
+    "maya@ example.com",
+    "maya.lopez\n@ \nexample.com",
+    "maya[@]example.com",
+    "maya{at}example.com",
+    "maya(a)example.com",
   ])("an email: %s", (email) => {
     for (const text of [email, `Ask ${email} about it`, `Maya <${email}>, teacher`]) expect(found(text), text).toEqual([email]);
   });
@@ -62,6 +67,28 @@ describe("what is covered", () => {
     "20.31.42.58",
     "044.668.18.00",
     "０９０－１２３４－５６７８",
+    "𝟬𝟳𝟳𝟬𝟬 𝟵𝟬𝟬𝟭𝟮𝟯",
+    "07700・900・123",
+    "+7 (4812) 12-34-56",
+    "+7 (4812) 12-10-56",
+    "8 (3412) 50-01-99",
+    "+373 (22) 10-01-99",
+    "0470 12.34.56",
+    "0470 12.10.56",
+    "+352 12.10.56",
+    "01 23 45 67 89",
+    "01.23.45.67.89",
+    "01-23-45-67-89",
+    "+44.7700900123",
+    "+1.5550100199",
+    "+33.612345678",
+    "(024) 3825.1234",
+    "+84 (28) 3812.3456",
+    "(11) 91234.5678",
+    "(11) 2012-2034",
+    "1234-5678",
+    "030/123400",
+    "+852 2000-5000",
     "555−010−0199",
     `0161${GLUE}496${GLUE}0000`,
     `0${GLUE}7${GLUE}7${GLUE}0${GLUE}0${GLUE}9${GLUE}0${GLUE}0${GLUE}1${GLUE}2${GLUE}3`,
@@ -87,8 +114,18 @@ describe("what is covered", () => {
 it("eight digits on their own, where a phone number is expected", () => {
   for (const text of ["Tel: 91234567", "Mobile 91234567", "WhatsApp: 91234567", "電話 91234567", "Tlf. 91234567"]) expect(found(text), text).toEqual(["91234567"]);
   expect([found("91234567"), found("91234567", { phones: true }), found("1234567 visits")]).toEqual([[], ["91234567"], []]);
-  expect(["Phone", "Phone number", "Tel.", "Teléfono", "手机号"].map(saysPhone)).toEqual([true, true, true, true, true]);
-  expect(["Phones sold", "Hotel", "Telling", "Cells"].map(saysPhone)).toEqual([false, false, false, false]);
+  const phone = ["Phone", "Phone number", "Tel.", "Teléfono", "手机号", "Telefonnummer", "Mobilnummer", "Mobilnr.", "Tlfnr", "Mobiltelefon", "Mobiltelefonnummer", "Telefoninumber", "Puhelinnumero", "Telefoonnummer", "Handynummer", "WhatsApp-Nummer", "Cellphone", "Handphone", "phonenumber", "mobileno", "Teléfonos", "Numer telefonu", "Τηλέφωνο"];
+  expect(phone.filter((word) => !saysPhone(word))).toEqual([]);
+  expect(["Phones sold", "Hotel", "Telling", "Cells", "Mobilität", "Mobilise", "Nobody", "Cellar", "Smsto"].filter(saysPhone)).toEqual([]);
+});
+
+it("figures that could be one, right after the word", () => {
+  for (const text of ["Tel: 1500/10000", "Phone 1 234 567", "Mobile: 12.345.678"]) expect(found(text).join().replace(/\D/g, ""), text).toBe(text.replace(/\D/g, ""));
+});
+
+it("one in a file's name or right after a word", () => {
+  expect(found("call_07700900123.mp3, Telefon07700900123, no07700900123")).toEqual(["07700900123", "07700900123", "07700900123"]);
+  expect(found("IMG_20261215_183012.jpg, image_1735689600123.png")).toEqual([]);
 });
 
 it("is quick with a very long word", () => {
@@ -119,6 +156,7 @@ describe("what is left alone", () => {
     "Order #1234567890",
     "INV20261215001",
     "1 2 3 4 5 6 7 8 9 10",
+    "01 02 03 04 05 06",
     "10 11 12 13 14 15 16",
     "0 25 50 75 100 125",
     "98.6% of 1,200",
@@ -137,6 +175,25 @@ describe("what is left alone", () => {
     `#${GLUE}1234567890`,
     "Maya Lopez\n@stillpoint",
     "214\n1830\n2026",
+    "12/15 – 12/21",
+    "15.12. – 19.12.2026",
+    "12/15/2026-12/19/2026",
+    "2026-12-15 – 2026-12-19",
+    "15.12.26 19.12.26 24.12.26",
+    "18:30 15/12/26",
+    "Order #204 15/12/26",
+    "09.00-17.00",
+    "9.00 – 17.30",
+    "1500 / 10000",
+    "1234/5000 emails",
+    "1000–5000 people",
+    "1.234.567",
+    "12.345.678 Besuche",
+    "1 234 567",
+    "+0.0012345",
+    "26 27 28 29 30 31 1 2 3 4",
+    `30${GLUE}31${GLUE}1${GLUE}2${GLUE}3${GLUE}4`,
+    "See option (a) Yoga. Then book",
   ])("%s", (text) => expect(found(text)).toEqual([]));
 });
 

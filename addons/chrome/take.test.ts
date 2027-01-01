@@ -61,6 +61,15 @@ it("tries again when the page moved, and no more than three times", async () => 
   expect([tabs.pictures, page.uncovered]).toEqual([6, 3]);
 });
 
+it("takes the page somebody asked for, and not one they went to between two tries", async () => {
+  page.held = [false, true];
+  const out = take(7);
+  await vi.advanceTimersByTimeAsync(100);
+  tabs.now = { ...tabs.now, url: "https://stillpoint.example/maya" };
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect([await out, tabs.pictures, page.uncovered]).toEqual([{ say: WORDS.moved }, 1, 1]);
+});
+
 it("never answers with a picture where a cover isn't plain to see", async () => {
   // A letter that shows through at one spot, a cover that isn't there, and one that's only half there.
   for (const shows of [(x: number) => (x > 100 && x < 110 ? [255, 0, 255] : [200, 200, 200]), () => [255, 255, 255], (x: number) => (x > 100 ? [255, 255, 255] : [200, 200, 200])]) {

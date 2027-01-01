@@ -12,18 +12,19 @@ const ask = async (tabId, func) => (await chrome.scripting.executeScript({ targe
  * why there is none. It never answers with a picture it isn't sure of.
  */
 export async function take(tabId) {
+  const asked = await chrome.tabs.get(tabId).catch(() => null);
   for (let i = 0; i < TRIES; i++) {
     if (i) await wait(BETWEEN_TRIES_MS);
-    const out = await takeOnce(tabId);
+    const out = await takeOnce(tabId, asked?.url);
     if (out) return out;
   }
   return { say: W.keepsMoving };
 }
 
-/** Null when something moved meanwhile, which is worth another try. */
-async function takeOnce(tabId) {
+/** Null when something moved meanwhile, which is worth another try. `url` is the page somebody asked for. */
+async function takeOnce(tabId, url) {
   const before = await chrome.tabs.get(tabId).catch(() => null);
-  if (!before?.active) return { say: W.moved };
+  if (!before?.active || before.url !== url) return { say: W.moved };
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["find.js", "cover.js"] });
   } catch {
@@ -47,15 +48,18 @@ async function takeOnce(tabId) {
   }
 }
 
+const within = (from, to) => [Math.ceil(from) + 1, Math.floor(to) - 1];
+
 /** Looks at the picture itself: each cover has to be there, one plain grey from side to side. */
 export function allCovered(picture, covers, density) {
   const canvas = new OffscreenCanvas(picture.width, picture.height);
   const on = canvas.getContext("2d", { willReadFrequently: true });
   on.drawImage(picture, 0, 0);
   return covers.every(({ left, top, right, bottom, shade }) => {
-    const [x1, x2] = [Math.max(0, left), Math.min(picture.width / density, right)].map((x) => x * density);
-    const [y1, y2] = [Math.max(0, top), Math.min(picture.height / density, bottom)].map((y) => y * density);
-    if (x2 - x1 < 1 || y2 - y1 < 1) return true;
+    // Without the dots along its edges, which are part cover and part what's beside it.
+    const [x1, x2] = within(Math.max(0, left * density), Math.min(picture.width, right * density));
+    const [y1, y2] = within(Math.max(0, top * density), Math.min(picture.height, bottom * density));
+    if (x2 <= x1 || y2 <= y1) return true;
     let [least, most] = [255, 0];
     for (let i = 1; i < 24; i++) {
       for (const part of [0.3, 0.5, 0.7]) {

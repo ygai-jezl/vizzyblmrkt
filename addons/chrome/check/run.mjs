@@ -144,8 +144,10 @@ try {
   await panel.close();
 
   const got = () => home.evaluate(() => window.got);
-  for (const path of ["/members", "/zoomed", "/small", "/dark", "/odd", "/odd-layers", "/beneath", "/late"]) {
+  for (const path of ["/members", "/zoomed", "/small", "/dark", "/odd", "/odd-layers", "/odd-places", "/beneath", "/late"]) {
     await open(path);
+    // A field for a number shows this, and says it holds nothing.
+    if (path === "/odd-places") await app.locator("#typed").pressSequentially("555-010-0199");
     const [before, had] = [await app.evaluate(() => document.documentElement.outerHTML), (await got()).length];
     panel = await press(app);
     if (path === "/members") check("the panel names the brand", /For Stillpoint/.test(panel.opened) && /Take this page/.test(panel.opened), panel.opened);
@@ -168,7 +170,7 @@ try {
     }
   }
 
-  for (const path of ["/dialog", "/portal"]) {
+  for (const path of ["/dialog", "/portal", "/modern"]) {
     await open(path);
     const plain = await colours(`data:image/png;base64,${(await app.screenshot()).toString("base64")}`, `${path.slice(1)}-before`);
     panel = await press(app);
@@ -177,6 +179,16 @@ try {
     const seen = await colours((await got()).at(-1).src, path.slice(1));
     check(`${path}: nothing is drawn over the dialog, and what shows beside it is covered`, seen.magenta === 0 && plain.magenta > 500 && plain.blue > 1_000 && Math.abs(seen.blue - plain.blue) < plain.blue / 50 && Math.abs(seen.white - plain.white) < plain.white / 50 && seen.grey > 2_000, { seen, plain });
   }
+
+  // Pinched larger on a trackpad, and moved away from its corner.
+  await open("/members");
+  panel = await press(app);
+  const pinch = await context.newCDPSession(app);
+  await pinch.send("Input.synthesizePinchGesture", { x: 500, y: 300, scaleFactor: 1.4, gestureSourceType: "mouse" });
+  await panel.click();
+  await panel.close();
+  const closer = await colours((await got()).at(-1).src, "pinched");
+  check("a page pinched larger: nothing private is in the picture", closer.magenta === 0 && closer.grey > 2_000 && (await app.evaluate(() => visualViewport.scale > 1.2 && visualViewport.offsetLeft > 20)), closer);
 
   await open("/drawing");
   panel = await press(app);

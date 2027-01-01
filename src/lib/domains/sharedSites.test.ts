@@ -5,7 +5,7 @@ import { SUBDOMAIN_SITES } from "./subdomainSites";
 /** Harbour Kiln is a pottery studio with pages in a few places. Only its own part of each is its own. */
 describe("sites many businesses share", () => {
   it("knows a site where each business is a path along, on every address it has", () => {
-    for (const host of ["patreon.com", "etsy.com", "eventbrite.com", "eventbrite.co.uk", "treatwell.de", "sites.google.com", "m.meetup.com"]) expect(isSharedSite(host), host).toBe(true);
+    for (const host of ["patreon.com", "etsy.com", "eventbrite.com", "eventbrite.co.uk", "treatwell.de", "sites.google.com", "m.meetup.com", "lnk.bio", "wa.me", "threads.com"]) expect(isSharedSite(host), host).toBe(true);
   });
 
   it("knows a builder's own address, and that each sub-domain there is one business's", () => {

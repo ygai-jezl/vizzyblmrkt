@@ -240,6 +240,12 @@ export const DataConnectionSchema = z.object({
    */
   account: z.string(),
   /**
+   * What the tool called that account when it was picked, such as a property's own name, where the
+   * label doesn't say it: it tells one of a brand's connections with a tool from another. Null once
+   * it is disconnected.
+   */
+  accountName: z.string().nullable().optional(),
+  /**
    * The admin who connected. Kept for the record; gives no extra rights, except on a files
    * connection: there it is whoever signed in last, the only admin who opens its Picker.
    */

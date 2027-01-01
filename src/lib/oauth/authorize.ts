@@ -7,7 +7,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandMayWriteBack } from "@/lib/work/keys/service";
 import { keyOpens, keyPermissions, WORK_KEY_LIMITS } from "@/lib/work/keys/types";
 import { findClient, isClientDocumentId, type AppPageFetcher } from "./clientMetadata";
-import { builderOfReturn, isLoopbackHost, redirectHost, redirectMatches } from "./redirects";
+import { builderOfReturn, builderSiteOfReturn, isLoopbackHost, redirectHost, redirectMatches } from "./redirects";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
 import { REQUEST_PREFIX, SIGN_IN_LIMITS, SIGN_IN_SERVERS, fingerprint, newSecret, type OAuthClient, type SignInServer } from "./types";
 import { APP_ERRORS, type PageRefusal } from "./words";
@@ -98,6 +98,7 @@ export async function checkAuthorizeRequest(q: AuthorizeQuery, o: { origins: rea
   if (asked.repeated) return { ok: false, page: "bad_return" };
   const redirectUri = asked.value ?? (client.redirectUris.length === 1 ? client.redirectUris[0]! : null);
   if (!redirectUri || !redirectMatches(client.redirectUris, redirectUri)) return { ok: false, page: "bad_return" };
+  if (isForBuilderOff(redirectUri)) return { ok: false, page: "builder_off" };
 
   const stateParam = once(q, "state");
   if (stateParam.repeated) return { ok: false, page: "bad_state" };
@@ -132,6 +133,15 @@ export async function checkAuthorizeRequest(q: AuthorizeQuery, o: { origins: rea
   if (!isSignInServerOn(server)) return back("invalid_target", APP_ERRORS.server_off);
 
   return { ok: true, request: { client, redirectUri, challenge: challenge.value, server, byAddress: resource.value !== null, state } };
+}
+
+/**
+ * Whether a sign in goes back to an app builder whose AI YouGrow doesn't work inside now (Work task 85). It
+ * is refused, for either server, and never taken as an ordinary app's.
+ */
+export function isForBuilderOff(redirectUri: string): boolean {
+  const builder = builderSiteOfReturn(redirectUri);
+  return builder !== null && !isBuilderAiOn(builder.id);
 }
 
 /** What says whose sign in a request is, checked or kept. */

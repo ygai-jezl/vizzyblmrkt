@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -14,10 +15,16 @@ import { loadGrowthSignals, type SetupOptions } from "@/lib/nav/growthSignals";
 import { suggestBusinessFact, type SuggestFactError } from "@/lib/onboarding/factSuggestions";
 import { tidyFactText } from "@/lib/onboarding/learn";
 import { listBusinessFacts } from "@/lib/onboarding/store";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage } from "@/lib/plans/meter";
+import { hasNoWebsite } from "@/lib/signupLinks/noWebsite";
+import { getSitePage } from "@/lib/sites/pages/service";
+import { pageStanding } from "@/lib/sites/pages/standing";
+import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import {
   claimNextActionWrite,
   commitNextActionWrite,
+  forTenant,
   getTenantById,
   proposeAgentAction,
   readNextActionCard,
@@ -41,7 +48,8 @@ import {
   type Step,
   type StepKey,
 } from "@/lib/types/nextAction";
-import { allowedActions, type ActionEnv } from "./actions";
+import { allowedActions, doneBeyondPress, type ActionEnv } from "./actions";
+import { OPEN_PAGE_STEP } from "./card";
 import { writeCard, type ComposeDeps } from "./compose";
 import { PROMPT_VERSION, doneSince, inputHash, quietKeys, type NextActionInputs } from "./inputs";
 import { cardView, goalReached, type CardView } from "./view";
@@ -102,19 +110,35 @@ export function actionEnv(ctx: Pick<TenantContext, "role">, signals: ActionEnv["
 }
 
 /**
- * The card's steps as the inputs count them: a goal the brand reached counts as decided, so a card
- * whose other steps are all decided is written again once the count gets there.
+ * What works for this brand as it is now: its newest idea's page, its plan and whether it has a
+ * website. `written` is whether a page that waits says something of its own, and not only its name.
  */
-export function stepsAsDecided(record: NextActionRecord | null, signals: Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">): CardStepRecord[] {
+async function startNow(ctx: TenantContext, tenant: Tenant | null, launchId: string | null, db?: FirestoreLike): Promise<{ start: NonNullable<ActionEnv["start"]>; written: boolean }> {
+  const [idea, page, vizzyWrites] = await Promise.all([
+    launchId ? forTenant(ctx, db).campaigns.getById(launchId) : null,
+    launchId ? getSitePage(ctx, launchId, { db }) : null,
+    canAskVizzyForPages(ctx, { granted: (c) => brandCanUse(c, "site_build", async () => tenant) }),
+  ]);
+  const now = pageStanding(page, idea, tenant?.tenantName ?? "");
+  return { start: { page: now.page, vizzyWrites, website: !hasNoWebsite(tenant) }, written: now.written };
+}
+
+type Counts = Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">;
+
+/**
+ * The card's steps as the inputs count them: one the brand got to counts as decided, so a card whose
+ * other steps are all decided is written again once it does.
+ */
+export function stepsAsDecided(record: NextActionRecord | null, signals: Counts, env: ActionEnv): CardStepRecord[] {
   if (!record) return [];
-  const reached = reachedGoals(record, signals);
+  const reached = reachedSteps(record, signals, env);
   return record.steps.map((s) => (reached.has(s.key) ? { ...s, state: "done" as const } : s));
 }
 
-/** The open goal steps on the card whose count got to its target. */
-export function reachedGoals(record: NextActionRecord | null, signals: Pick<GrowthSignals, "signups" | "postsScheduled" | "newslettersSent">): Set<StepKey> {
+/** The open steps the brand got to without a press: a goal whose count is at its target, and a page they have published. */
+export function reachedSteps(record: NextActionRecord | null, signals: Counts, env: ActionEnv): Set<StepKey> {
   const open = new Set((record?.steps ?? []).filter((s) => s.state === "open").map((s) => s.key));
-  return new Set((record?.card?.steps ?? []).filter((s) => open.has(s.key) && s.progress && goalReached(s.progress, signals)).map((s) => s.key));
+  return new Set((record?.card?.steps ?? []).filter((s) => open.has(s.key) && (s.progress ? goalReached(s.progress, signals) : doneBeyondPress(s.action, env))).map((s) => s.key));
 }
 
 export interface NextActionState {
@@ -140,7 +164,8 @@ export async function loadNextActionState(
     listBusinessFacts(ctx, { db: deps.db }),
     readNextActionCard(ctx, { db: deps.db, nowMs }),
   ]);
-  const env = actionEnv(ctx, signals);
+  const now = isIdeaStartEnabled() ? await startNow(ctx, tenant, signals.firstLaunchId, deps.db) : null;
+  const env: ActionEnv = { ...actionEnv(ctx, signals), ...(now ? { start: now.start } : {}) };
   const allowed = allowedActions(env);
   const inputs: NextActionInputs = {
     brandName: tenant?.tenantName ?? "",
@@ -150,7 +175,9 @@ export async function loadNextActionState(
     signals,
     outcomes: record?.outcomes ?? [],
     allowed,
-    current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals) } : null,
+    // With more ideas than one, whether the newest one's page comes first is Vizzy's to say.
+    ...(now ? { newest: { id: signals.firstLaunchId, pageWaits: now.written && signals.activeLaunches === 1 } } : {}),
+    current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, signals, env) } : null,
     model: TEXT_MODEL,
   };
   return { tenant, signals, env, allowed, inputs, hash: inputHash(inputs), record };
@@ -272,14 +299,16 @@ export async function composeNextAction(ctx: TenantContext, opts: { reason: "sta
       return { composed: false, record, state };
     }
     const outcomes = record?.outcomes ?? [];
-    const reached = reachedGoals(record, state.signals);
-    const inputs: NextActionInputs = { ...state.inputs, outcomes, current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, state.signals) } : null };
+    const reached = reachedSteps(record, state.signals, state.env);
+    const inputs: NextActionInputs = { ...state.inputs, outcomes, current: record ? { cardId: record.cardId, steps: stepsAsDecided(record, state.signals, state.env) } : null };
     const replaced = another && record?.card ? record.card.steps : [];
     asked = true;
     const result = await writeCard(
       inputs,
       {
         allowed: new Set(state.allowed),
+        // Until it's published its address says nothing about the idea, so it goes before anything that sends people there.
+        ...(state.inputs.newest?.pageWaits ? { first: OPEN_PAGE_STEP } : {}),
         quiet: quietKeys(outcomes, now()),
         doneSinceLast: doneSince(outcomes, record?.cardId ?? null) || reached.size > 0,
         ...(replaced.length ? { replaced: new Set(replaced.map(stepActionKey)) } : {}),

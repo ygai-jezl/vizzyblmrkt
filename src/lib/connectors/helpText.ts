@@ -89,15 +89,20 @@ function shareSteps(m: ConnectorManifest, steps: readonly string[]): string[] {
 /** Said after a shares line about people: such a line, and what it reads, wait for the copy's own switch. */
 export const PEOPLE_ONLY = "Only once whoever runs your copy turns on personal data from connectors (CONNECTOR_PERSONAL_DATA_ENABLED).";
 
+/** Said after a shares line about a stream with a switch of its own. */
+export const switchOnly = (name: string): string => `Only once whoever runs your copy turns it on (${name}).`;
+
 export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const token = m.connect.find((c) => c.method === "token_fields");
   const key = mcpKeyOf(m);
   const mcpSignIn = mcpOAuthOf(m);
   const signIn = oauthMethod(m);
   const share = shareMethod(m);
-  // A stream read by month waits on its own switch (CONNECTOR_MONTHS_ENABLED), so the page describes
-  // the streams every copy offers; the page says in words what reading by month adds.
-  const daily = m.produces.filter((p) => !p.liveBy.includes("month"));
+  // A stream read by month waits on its own switch (CONNECTOR_MONTHS_ENABLED), as does one that names
+  // a switch, so the page describes the streams every copy offers; the page says in words what those add.
+  const daily = m.produces.filter((p) => !p.liveBy.includes("month") && !p.switch);
+  const switchOf = new Map(m.produces.map((p) => [p.stream, p.switch]));
+  const waitsFor = (s: ConnectorManifest["shares"][number]) => (s.personal ? PEOPLE_ONLY : s.stream && switchOf.get(s.stream) ? switchOnly(switchOf.get(s.stream)!) : null);
   const streams = daily.length ? daily : m.produces;
   const measures = [...new Set(streams.flatMap((p) => p.measures))];
   const lag = Math.max(...streams.map((p) => p.lagDays));
@@ -109,12 +114,13 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
     icon: m.icon ?? null,
     summary: m.summary,
     gives,
-    // A line about people says it is read only while the copy reads personal data from connectors.
+    // A line about people says it is read only while the copy reads personal data from connectors, and
+    // one about a stream with its own switch that it waits for that.
     shares: m.shares.map((s) => ({
       what: s.what,
       detail: s.detail ?? null,
       direction: s.direction === "read" ? "Read only" : s.direction === "write" ? "Writes" : "Never",
-      where: s.personal ? `${s.where} ${PEOPLE_ONLY}` : s.where,
+      where: [s.where, waitsFor(s)].filter(Boolean).join(" "),
     })),
     numbers: Object.values(meaningsOf(measures)).map((mm) => ({ name: mm!.name, definition: mm!.definition, caveat: mm!.caveat ?? null })),
     lag: gives === "numbers" ? lagWords(lag) : "",

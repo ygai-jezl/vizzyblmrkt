@@ -36,9 +36,8 @@ import { eraseSnapshots } from "./snapshots";
  * reasons on the brand's due list and on every article, Next up picks that weighed Search Console,
  * and on past refreshes their clicks before and after, those reasons and the searches they found;
  * src/lib/content/blog/freshnessErase.ts); the weeks of the brand's one number counted from it
- * (src/lib/results), when the whole connection goes; and a Search Console connection's searches in
- * brand search (ADR-0013), removed with indexing forced on, so they
- * leave whatever SEARCH_INDEX_ENABLED or CONNECTORS_SEARCH_TEXT_ENABLED says. A failed removal, or
+ * (src/lib/results); and a Search Console connection's searches in brand search (ADR-0013),
+ * removed with indexing forced on, so they leave whatever SEARCH_INDEX_ENABLED or CONNECTORS_SEARCH_TEXT_ENABLED says. A failed removal, or
  * an article step that failed or ran out of time, leaves the erase pending for the lane. Each erase
  * records one `erased` activity row, kept in the log only, never on the record's recent list.
  */
@@ -160,7 +159,7 @@ export async function eraseConnectionData(
   const { signals, declined, withdrawn } = await eraseSuggestions(ctx, connectionId, gens, { db: opts.db, now: opts.now });
   // What a team answered goes with the numbers it was asked from.
   if (searchConsole) await forgetPicks(ctx, "data_signals", DATA_SIGNAL_RULES, opts.db);
-  if (gens === "all") await eraseResultWeeks(ctx, connectionId, opts.db);
+  await eraseResultWeeks(ctx, connectionId, gens, opts.db);
   // The due list and Next up first (two documents), so Review, Next up and Vizzy stop at once.
   // These steps never throw: a failure is logged there and keeps the erase pending here.
   const due = searchConsole ? await clearSearchConsoleDue(ctx, { db: opts.db, now: opts.now }) : null;

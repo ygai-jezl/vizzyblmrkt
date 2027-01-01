@@ -4,18 +4,20 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signInWithPopup, signOut } from "firebase/auth";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
-import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, signInNote } from "@/lib/auth/accessDenied";
-import { mintSession, mustSignOut } from "@/lib/auth/clientSession";
-import { AUTH_MESSAGES } from "@/lib/auth/messages";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, signInNote, type FoundersHere } from "@/lib/auth/accessDenied";
+import { goToStartPage, mintSession, mustSignOut } from "@/lib/auth/clientSession";
+import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
 import { afterSignInPath } from "@/lib/auth/passwordClient";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import { GoogleMark } from "./parts";
 
 /**
  * The sign-in page while password sign-in is unavailable: Google only, the same page and
- * behaviour as before password sign-in existed. `onBrandStopped`: the account's own brand is
- * stopped, and LoginClient says so in this page's place.
+ * behaviour as before password sign-in existed. Where `founders` come back through it too, it speaks to
+ * them as well. `onBrandStopped`: the account's own brand is stopped, and LoginClient says so in this
+ * page's place.
  */
-export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void }) {
+export function GoogleOnlyLogin({ founders, onBrandStopped }: { founders: FoundersHere; onBrandStopped: () => void }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,10 +26,10 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
     setBusy(true);
     setError(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider());
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founders !== "none" }));
       const result = await mintSession(cred.user);
       if (result === "forbidden" || result === "not_set_up") {
-        setError(result === "forbidden" ? accessDeniedMessage() : WORKSPACE_NOT_SET_UP_MESSAGE);
+        setError(result === "forbidden" ? accessDeniedMessage(founders) : WORKSPACE_NOT_SET_UP_MESSAGE);
         setBusy(false);
         return;
       }
@@ -40,8 +42,11 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
         return;
       }
       if (result === "brand_stopped") return onBrandStopped();
-      if (result === "brand_unreadable") {
-        setError(AUTH_MESSAGES.brandUnreadable);
+      // They came with a sign-up link and stopped before their brand: back to its page, for the rest.
+      if (result === "name_your_brand") return goToStartPage();
+      const again = result === "brand_unreadable" ? AUTH_MESSAGES.brandUnreadable : result === "link_unreadable" ? START_WORDS.linkUnreadable : result === "link_closed" ? START_WORDS.closedSince : null;
+      if (again) {
+        setError(again);
         setBusy(false);
         return;
       }
@@ -62,7 +67,7 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
         <p className="text-sm font-medium uppercase tracking-widest text-neutral-500">
           YouGrow
         </p>
-        <h1 className="text-2xl font-semibold">Admin sign in</h1>
+        <h1 className="text-2xl font-semibold">{founders === "none" ? "Admin sign in" : AUTH_LABELS.signInTitle}</h1>
       </div>
       <button
         onClick={signIn}
@@ -74,7 +79,7 @@ export function GoogleOnlyLogin({ onBrandStopped }: { onBrandStopped: () => void
       </button>
       {error ? <p className="text-center text-sm text-red-600">{error}</p> : null}
       <p className="text-center text-xs text-neutral-400">
-        {signInNote()}
+        {signInNote(founders)}
       </p>
     </main>
   );

@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
-import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
-import { mintSession, mustSignOut, type MintResult } from "@/lib/auth/clientSession";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, type FoundersHere } from "@/lib/auth/accessDenied";
+import { goToStartPage, mintSession, mustSignOut, type MintResult } from "@/lib/auth/clientSession";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { AUTH_LABELS, AUTH_MESSAGES } from "@/lib/auth/messages";
 import {
@@ -17,6 +17,7 @@ import {
   type CheckLinkResult,
   type ConfirmLink,
 } from "@/lib/auth/passwordClient";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import { AuthCard, EmailField, LINK_CLASS, LiveRegion, Messages, PasswordField, PrimaryButton, PRIMARY_BUTTON_CLASS, useHydrated } from "./parts";
 import { SignInAgainView } from "./views";
 
@@ -29,8 +30,8 @@ import { SignInAgainView } from "./views";
  *  - retry          a failure that can be tried again (offline, a busy server)
  *  - stopped        nothing more to do here, with a way back to /login
  *  - sign_in_again  the door removed the account (the browser is signed out already)
- *  - leaving        confirmed: on the way to the admin home, or to /login when the account's own
- *                   brand is stopped (it says so there)
+ *  - leaving        confirmed: on the way to the admin home, to /login when the account's own brand
+ *                   is stopped (it says so there), or to their sign-up link's page to name a brand
  */
 export type ConfirmPhase =
   | { kind: "checking" }
@@ -92,12 +93,12 @@ export function linkCheckPhase(result: Exclude<CheckLinkResult, { kind: "ok" }>)
 }
 
 /** What the page does with the door's answer once the link confirmed the account (as PasswordLogin does). */
-export function mintPhase(result: MintResult): ConfirmPhase {
+export function mintPhase(result: MintResult, founders: FoundersHere): ConfirmPhase {
   switch (result) {
     case "ok":
       return { kind: "leaving" };
     case "forbidden":
-      return { kind: "stopped", message: accessDeniedMessage() };
+      return { kind: "stopped", message: accessDeniedMessage(founders) };
     case "not_set_up":
       return { kind: "stopped", message: WORKSPACE_NOT_SET_UP_MESSAGE };
     case "google_only":
@@ -111,6 +112,12 @@ export function mintPhase(result: MintResult): ConfirmPhase {
       return { kind: "leaving", to: "/login" };
     case "brand_unreadable":
       return { kind: "retry", message: AUTH_MESSAGES.brandUnreadable };
+    case "name_your_brand":
+      return { kind: "leaving" };
+    case "link_closed":
+      return { kind: "stopped", message: START_WORDS.closedSince };
+    case "link_unreadable":
+      return { kind: "retry", message: START_WORDS.linkUnreadable };
     // Just confirmed, yet still unconfirmed at the door: try the door again, never the link.
     case "email_not_verified":
     default:
@@ -126,7 +133,7 @@ export function mintPhase(result: MintResult): ConfirmPhase {
  * Then the server confirms the account, a fresh token carries that to the door, and the door's
  * answer is handled as on /login.
  */
-export function ConfirmEmail({ enabled }: { enabled: boolean }) {
+export function ConfirmEmail({ enabled, founders }: { enabled: boolean; founders: FoundersHere }) {
   const router = useRouter();
   const [phase, setPhase] = useState<ConfirmPhase>(enabled ? { kind: "checking" } : { kind: "stopped", message: AUTH_MESSAGES.passwordSigninOff });
   const token = useRef<string | null>(null);
@@ -187,8 +194,9 @@ export function ConfirmEmail({ enabled }: { enabled: boolean }) {
       await user.getIdToken(true);
       const minted = await mintSession(user);
       if (mustSignOut(minted)) await signOut(getClientAuth()).catch(() => undefined);
-      const next = mintPhase(minted);
+      const next = mintPhase(minted, founders);
       setPhase(next);
+      if (minted === "name_your_brand") return goToStartPage();
       if (next.kind === "leaving") {
         router.push(next.to ?? afterSignInPath(""));
         router.refresh();

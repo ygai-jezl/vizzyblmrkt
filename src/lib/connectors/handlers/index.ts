@@ -1,6 +1,7 @@
 import { accountCheck, metrics } from "./chartmogul";
 import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from "./cloudflare";
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
+import { siteActions } from "./googleAnalyticsActions";
 import { aboutCheck } from "./googleDrive";
 import { collectDays as searchConsoleCollect, searchAnalytics, siteCheck, sites } from "./searchConsole";
 import { mcpFind } from "../mcp/find";
@@ -25,7 +26,8 @@ export const VERIFY_HOOKS: Readonly<Record<string, VerifyHook>> = {
 export const LIVE_HOOKS: Readonly<Record<string, LiveHook>> = {
   "cloudflare.zoneDaily": zoneDaily,
   "searchConsole.searchAnalytics": searchAnalytics,
-  "googleAnalytics.runReport": runReport,
+  // What people do on the site has reports of its own.
+  "googleAnalytics.runReport": (input, deps) => (input.query.stream === "site_actions" ? siteActions : runReport)(input, deps),
   "chartmogul.metrics": metrics,
   [MCP_HOOKS.live]: mcpLive,
 };

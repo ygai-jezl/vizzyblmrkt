@@ -183,6 +183,17 @@ describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, with n
     expect(m.deleteSignup).not.toHaveBeenCalled();
   });
 
+  it("says it came through this copy for a brand made with a sign-up link, until its domain is verified", async () => {
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@copy.example>");
+    const made = { ...PLAIN_TENANT, signupLink: { id: `sul_${"a".repeat(20)}` } };
+    m.tenant = { ...made, emailSenderConfig: { ...TENANT.emailSenderConfig, domains: [{ domain: "example.com", status: "pending" }] } };
+    await post({ email: "maya@example.com", firstName: "Maya" });
+    expect(m.sendEmail.mock.calls[0]![0]).toMatchObject({ fromEmail: undefined, fromName: "Ada at Example via YouGrow" });
+    m.tenant = made;
+    await post({ email: "maya@example.com", firstName: "Maya" });
+    expect(m.sendEmail.mock.calls[1]![0]).toMatchObject({ fromEmail: "ada@example.com", fromName: "Ada at Example" });
+  });
+
   it("in the visitor's language, with no name", async () => {
     m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup({ firstName: null }), totalSignups: 12 });
     await post({ email: "maya@example.com", locale: "ar" });

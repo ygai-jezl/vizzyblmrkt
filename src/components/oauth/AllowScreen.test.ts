@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import * as words from "@/lib/oauth/words";
-import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, PRODUCTS_CAN, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, BUILDER_OFF_NEXT, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, PRODUCTS_CAN, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
 import { KEY_CAN_RULES_WORDS } from "@/lib/work/keys/screenWords";
 
 // Sign in with YouGrow's page in its four states (website builder 9). Made up brands, people and
@@ -114,6 +114,14 @@ describe("the other states", () => {
     const h = markup(createElement(RefusedScreen, { why: "bad_return" }));
     expect(h).toContain(PAGE_REFUSAL_TITLE);
     expect(h).toContain(PAGE_REFUSALS.bad_return);
+  });
+
+  it("doesn't tell someone to try again when that won't help", () => {
+    const plain = (why: "builder_off" | "bad_return") => markup(createElement(RefusedScreen, { why })).replace(/&#x27;|&#39;/g, "'");
+    expect(plain("builder_off")).toContain(PAGE_REFUSALS.builder_off);
+    expect(plain("builder_off")).toContain(BUILDER_OFF_NEXT);
+    expect(plain("builder_off")).not.toContain(PAGE_REFUSAL_NEXT);
+    expect(plain("bad_return")).toContain(PAGE_REFUSAL_NEXT);
   });
 
   it("shows an app's error with the line for its maker", () => {

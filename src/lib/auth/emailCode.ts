@@ -19,7 +19,8 @@ import {
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { adminAuth } from "./adminAuth";
 import { isListedAdminEmail } from "./allowlist";
-import { isSelfServeSignupOpen } from "./flags";
+import { isSelfServeSignupOpen, isSignupLinksEnabled } from "./flags";
+import { askSignupLink } from "./signupDoor";
 import { EMAIL_CODE_EMAIL, EMAIL_LINK_EMAIL } from "./messages";
 
 /**
@@ -32,10 +33,15 @@ import { EMAIL_CODE_EMAIL, EMAIL_LINK_EMAIL } from "./messages";
  *   the database (6 an hour, none after 15 wrong tries in a day: src/lib/tenant/emailCodes.ts).
  *   That cap fails closed, unlike the shared rate limiter. A code is made and stored (hashed)
  *   for every caller, but emailed only when the address may get in: exactly on
- *   ADMIN_ALLOWED_EMAILS, or anyone once self-serve sign-up is open. The answer is the same
+ *   ADMIN_ALLOWED_EMAILS, a newcomer with a sign-up link that is open (./signupDoor.ts), or anyone
+ *   once self-serve sign-up is open. The answer is the same
  *   either way, and every answer waits for the same SEND_FLOOR_MS while the email goes out
  *   inside the request (Cloud Run can pause work left running after a response), so neither
  *   the answer, a later check nor the time taken says whether an address is on the list.
+ * - A room of founders shares one visitor address, so whoever comes with a sign-up link is counted
+ *   apart, with a wider limit. Once their link turns out to let them start nothing, the usual limit
+ *   counts them as well. Whoever holds a link may type any address, so what one link can have sent is
+ *   capped too.
  * - Checking: right, the account gets the `email_code` custom claim (the marker the door looks
  *   for, merged into its other claims), then emailVerified, and the code is deleted. Wrong
  *   counts down from 5 tries per code, and every wrong try counts against the address for a
@@ -68,6 +74,10 @@ export const SEND_FLOOR_MS = 2_000;
 export const EMAIL_CODE_LIMITS = {
   /** Sends per visitor address. */
   ip: { prefix: "auth-code-ip", burstLimit: 5, hourlyLimit: 20 },
+  /** The same for people who came with a sign-up link: a room of them, each asking once or twice. */
+  room: { prefix: "auth-code-room", burstLimit: 60, hourlyLimit: 200 },
+  /** Sends per sign-up link, whoever asks from wherever. */
+  link: { prefix: "auth-code-signup-link", burstLimit: 60, hourlyLimit: 200 },
   /** Sends per account. */
   uid: { prefix: "auth-code-uid", burstLimit: 2, hourlyLimit: 6 },
   /** Sends per email address, keyed by its hash. */
@@ -76,6 +86,8 @@ export const EMAIL_CODE_LIMITS = {
   checkIp: { prefix: "auth-code-check-ip", burstLimit: 10, hourlyLimit: 60 },
   /** Link checks per visitor address (links need no count of wrong tries; this only slows a flood). */
   linkCheckIp: { prefix: "auth-link-check-ip", burstLimit: 10, hourlyLimit: 60 },
+  /** Checks of either kind by people who came with a sign-up link. The tries a code or an address has stay as they are. */
+  roomCheck: { prefix: "auth-check-room", burstLimit: 60, hourlyLimit: 300 },
 } as const satisfies Record<string, RateLimitConfig>;
 
 const CODE_RE = /^\d{6}$/;
@@ -99,6 +111,8 @@ export interface EmailCodeDeps {
   /** Waits this many milliseconds (a test's fake, or a real timer). */
   sleep?: (ms: number) => Promise<unknown>;
   now?: Date;
+  /** Whether a sign-up link lets the caller start a brand (a test's own answer, or ./signupDoor.ts). */
+  askSignupLink?: typeof askSignupLink;
 }
 
 /** What the route answers: an HTTP status and a JSON body. */
@@ -115,6 +129,7 @@ const RATE_LIMITED: EmailCodeAnswer = { status: 429, body: { error: "rate_limite
 const CODE_LOCKED_SEND: EmailCodeAnswer = { status: 429, body: { error: "code_locked" } };
 const LINK_UNAVAILABLE: EmailCodeAnswer = { status: 503, body: { error: "link_unavailable" } };
 const LINK_INVALID: EmailCodeAnswer = { status: 400, body: { error: "link_invalid" } };
+const SIGNUP_LINK_UNREADABLE: EmailCodeAnswer = { status: 503, body: { error: "signup_link_unreadable" } };
 
 // --- Who is asking ----------------------------------------------------------------------------
 
@@ -152,7 +167,8 @@ export function isEmailConfirmed(user: Pick<UserRecord, "emailVerified" | "custo
 /**
  * Whether an account with this address could get in once confirmed, so a code is worth sending:
  * its exact address is on ADMIN_ALLOWED_EMAILS (any case), or self-serve sign-up is open. The
- * domain list doesn't count: it is for Google sign-in only.
+ * domain list doesn't count: it is for Google sign-in only. A newcomer with a sign-up link could too,
+ * whatever their address (startSend asks).
  */
 export function mayGetIn(email: string): boolean {
   return isSelfServeSignupOpen() || isListedAdminEmail(email);
@@ -303,25 +319,33 @@ function refused(error: "invalid_id_token" | "not_a_password_account"): EmailCod
   return error === "invalid_id_token" ? { status: 401, body: { error } } : { status: 400, body: { error } };
 }
 
-// --- POST: send a code or a link -------------------------------------------------------------
+// --- A room of founders ------------------------------------------------------------------------
 
 type VerifiedCaller = Extract<PasswordCaller, { ok: true }>;
+/** `signupLink` is what the address of the sign-up link they came with ends with, when they came with one. */
+type Asker = { idToken: string; ip: string; signupLink?: string };
+
+/** Whether they say they came with a sign-up link, on a copy that has them. */
+const cameWithLink = (asker: Asker): boolean => isSignupLinksEnabled() && Boolean(asker.signupLink);
+
+// --- POST: send a code or a link -------------------------------------------------------------
 
 /**
  * Everything a send goes through before anything is stored, codes and links alike: the per
  * visitor limit (before the token is looked at), the token, an account already confirmed, the
- * per account and per address limits, then the address's count in the database (which fails
- * closed). Only a code is stopped by the lock. A link with no platform origin stops before
- * anything is counted.
+ * per account and per address limits, what a sign-up link lets them do and the limit that goes with
+ * that, then the address's count in the database (which fails closed). Only a code is stopped by the
+ * lock. A link with no platform origin stops before anything is counted.
  */
 async function startSend(
-  input: { idToken: string; ip: string },
+  input: Asker,
   deps: EmailCodeDeps,
   via: "code" | "link",
   now: Date,
-): Promise<{ answer: EmailCodeAnswer } | { caller: VerifiedCaller }> {
+): Promise<{ answer: EmailCodeAnswer } | { caller: VerifiedCaller; mayGetIn: boolean }> {
   const limitOpts = { db: deps.db, now: now.getTime() };
-  if (await isRateLimited(input.ip, EMAIL_CODE_LIMITS.ip, limitOpts)) return { answer: RATE_LIMITED };
+  const withLink = cameWithLink(input);
+  if (await isRateLimited(input.ip, withLink ? EMAIL_CODE_LIMITS.room : EMAIL_CODE_LIMITS.ip, limitOpts)) return { answer: RATE_LIMITED };
   const caller = await verifyPasswordCaller(input.idToken, deps.auth ?? adminAuth());
   if (!caller.ok) return { answer: refused(caller.error) };
   if (isEmailConfirmed(caller.user)) return { answer: { status: 200, body: { ok: true, alreadyVerified: true } } };
@@ -331,6 +355,18 @@ async function startSend(
   }
   if (await isRateLimited(caller.uid, EMAIL_CODE_LIMITS.uid, limitOpts)) return { answer: RATE_LIMITED };
   if (await isRateLimited(addressKey(caller.email), EMAIL_CODE_LIMITS.to, limitOpts)) return { answer: RATE_LIMITED };
+  // Asked for everyone who came with one, whoever they are, so this answer says nothing of the list either.
+  let starts: boolean;
+  try {
+    starts = (await (deps.askSignupLink ?? askSignupLink)(input.signupLink, caller.user)) === "start";
+  } catch (err) {
+    console.warn(`[auth-code] a sign-up link couldn't be checked, so no ${via} was sent:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+    return { answer: SIGNUP_LINK_UNREADABLE };
+  }
+  if (withLink) {
+    const [subject, limit] = starts ? [input.signupLink!, EMAIL_CODE_LIMITS.link] : [input.ip, EMAIL_CODE_LIMITS.ip];
+    if (await isRateLimited(subject, limit, limitOpts)) return { answer: RATE_LIMITED };
+  }
 
   // The hard cap per address, kept in the database. A database error refuses the send.
   let claim: Awaited<ReturnType<typeof claimEmailCodeSend>>;
@@ -344,11 +380,11 @@ async function startSend(
     console.info(`[auth-code] an address at ${domainOf(caller.email)} got no ${via} (${claim})`);
     return { answer: claim === "shut_out" ? CODE_LOCKED_SEND : RATE_LIMITED };
   }
-  return { caller };
+  return { caller, mayGetIn: mayGetIn(caller.email) || starts };
 }
 
 /** Send a code to the caller's address. See the file comment for who gets one. */
-export async function requestEmailCode(input: { idToken: string; ip: string }, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
+export async function requestEmailCode(input: Asker, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
   const now = deps.now ?? new Date();
   const start = await startSend(input, deps, "code", now);
   if ("answer" in start) return start.answer;
@@ -359,7 +395,7 @@ export async function requestEmailCode(input: { idToken: string; ip: string }, d
   await putEmailCode(caller.uid, hashEmailCode(caller.uid, caller.email, code), { now, db: deps.db });
   // The floor starts now, and the email goes out while it runs, still inside the request.
   const floor = (deps.sleep ?? wait)(SEND_FLOOR_MS);
-  if (mayGetIn(caller.email)) {
+  if (start.mayGetIn) {
     void deliver(emailCodeMessage(caller.email, code), deps.send ?? sendEmail);
   } else {
     console.info(`[auth-code] an address at ${domainOf(caller.email)} can't get in, so its code was not emailed`);
@@ -374,7 +410,7 @@ export async function requestEmailCode(input: { idToken: string; ip: string }, d
  * stored for every caller, emailed only when the address may get in, and every answer waits for
  * SEND_FLOOR_MS. 200 { ok: true, via: "link" }, or 503 link_unavailable with no platform origin.
  */
-export async function requestEmailLink(input: { idToken: string; ip: string }, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
+export async function requestEmailLink(input: Asker, deps: EmailCodeDeps = {}): Promise<EmailCodeAnswer> {
   const now = deps.now ?? new Date();
   const start = await startSend(input, deps, "link", now);
   if ("answer" in start) return start.answer;
@@ -385,7 +421,7 @@ export async function requestEmailLink(input: { idToken: string; ip: string }, d
   if (!url) return LINK_UNAVAILABLE;
   await putEmailLink(caller.uid, hashEmailLink(caller.uid, caller.email, token), { now, db: deps.db });
   const floor = (deps.sleep ?? wait)(SEND_FLOOR_MS);
-  if (mayGetIn(caller.email)) {
+  if (start.mayGetIn) {
     void deliver(emailLinkMessage(caller.email, url), deps.send ?? sendEmail, "link");
   } else {
     console.info(`[auth-code] an address at ${domainOf(caller.email)} can't get in, so its link was not emailed`);
@@ -396,17 +432,35 @@ export async function requestEmailLink(input: { idToken: string; ip: string }, d
 
 // --- PUT: check a code ------------------------------------------------------------------------
 
+/**
+ * What a check of either kind goes through first: the per visitor limit, before the token is looked
+ * at, then the token, then the usual limit too for somebody whose sign-up link lets them start
+ * nothing. A link that can't be read is taken for one of those: the check itself needs no link.
+ */
+async function startCheck(input: Asker, usual: RateLimitConfig, auth: EmailCodeAuth, deps: EmailCodeDeps, now: Date): Promise<{ answer: EmailCodeAnswer } | { caller: VerifiedCaller }> {
+  const limitOpts = { db: deps.db, now: now.getTime() };
+  const withLink = cameWithLink(input);
+  if (await isRateLimited(input.ip, withLink ? EMAIL_CODE_LIMITS.roomCheck : usual, limitOpts)) return { answer: RATE_LIMITED };
+  const caller = await verifyPasswordCaller(input.idToken, auth);
+  if (!caller.ok) return { answer: refused(caller.error) };
+  if (withLink) {
+    const answer = await (deps.askSignupLink ?? askSignupLink)(input.signupLink, caller.user).catch(() => "no" as const);
+    if (answer !== "start" && (await isRateLimited(input.ip, usual, limitOpts))) return { answer: RATE_LIMITED };
+  }
+  return { caller };
+}
+
 /** Check a typed code; right, confirm the account and delete the code. */
 export async function confirmEmailCode(
-  input: { idToken: string; code: string; ip: string },
+  input: Asker & { code: string },
   deps: EmailCodeDeps = {},
 ): Promise<EmailCodeAnswer> {
   if (!CODE_RE.test(input.code)) return { status: 400, body: { error: "invalid_input" } };
   const now = deps.now ?? new Date();
-  if (await isRateLimited(input.ip, EMAIL_CODE_LIMITS.checkIp, { db: deps.db, now: now.getTime() })) return RATE_LIMITED;
   const auth = deps.auth ?? adminAuth();
-  const caller = await verifyPasswordCaller(input.idToken, auth);
-  if (!caller.ok) return refused(caller.error);
+  const start = await startCheck(input, EMAIL_CODE_LIMITS.checkIp, auth, deps, now);
+  if ("answer" in start) return start.answer;
+  const { caller } = start;
 
   const check = await checkEmailCode(caller.uid, hashEmailCode(caller.uid, caller.email, input.code), {
     now,
@@ -458,15 +512,15 @@ async function markConfirmed(auth: EmailCodeAuth, caller: VerifiedCaller): Promi
  * plays no part.
  */
 export async function confirmEmailLink(
-  input: { idToken: string; link: string; ip: string },
+  input: Asker & { link: string },
   deps: EmailCodeDeps = {},
 ): Promise<EmailCodeAnswer> {
   if (!LINK_TOKEN_RE.test(input.link)) return { status: 400, body: { error: "invalid_input" } };
   const now = deps.now ?? new Date();
-  if (await isRateLimited(input.ip, EMAIL_CODE_LIMITS.linkCheckIp, { db: deps.db, now: now.getTime() })) return RATE_LIMITED;
   const auth = deps.auth ?? adminAuth();
-  const caller = await verifyPasswordCaller(input.idToken, auth);
-  if (!caller.ok) return refused(caller.error);
+  const start = await startCheck(input, EMAIL_CODE_LIMITS.linkCheckIp, auth, deps, now);
+  if ("answer" in start) return start.answer;
+  const { caller } = start;
 
   const check = await checkEmailLink(caller.uid, hashEmailLink(caller.uid, caller.email, input.link), { now, db: deps.db });
   if (!check.ok) {

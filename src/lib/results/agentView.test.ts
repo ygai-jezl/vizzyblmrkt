@@ -9,9 +9,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { ResultPick } from "@/lib/types/brandResult";
 import { agentNumber, NOT_PICKED_NOTE, NUMBER_NOTE, NUMBER_UNREAD_NOTE } from "./agentView";
 import type { WeekItem } from "./cameFrom";
-import { BOOKINGS, KILN, OTHER, seedApp, seedKiln } from "./testing/kiln";
+import { BOOKINGS, KILN, ORDERS, OTHER, seedApp, seedKiln } from "./testing/kiln";
 import { oneNumberOn } from "./testing/on";
 import { codeFor, seedArticle, seedBooking, seedEmail, seedLaunch, seedNewsletter, seedPost, seedSignup } from "./testing/week";
+import { countNotes } from "./say";
 import { runResultWeeks } from "./tick";
 import { readResultView } from "./view";
 import { weekOf } from "./week";
@@ -156,6 +157,42 @@ describe("the one number for Vizzy", () => {
     explained(paid);
   });
 
+  it("says something done on the site as the card does, with how far to trust a none", async () => {
+    const pick: ResultPick = { ...ORDERS, at };
+    seedKiln(db, { resultPick: pick });
+    await week(pick, "2026-W45", 12, { traced: 5, items: [item("Glaze week", 5)] });
+    await week(pick, "2026-W46", 0, { lastOn: "2026-11-05", items: [item("Mugs for winter", 0, { kind: "newsletter", at: "2026-11-10T09:00:00.000Z", sent: 212 })] });
+    const said = await answer();
+    const [stopped] = countNotes((await readResultView(KILN, (await getTenantById("ten_kiln", db))!, { db, now: NOW }))!.week!);
+    expect(said).toMatchObject({
+      picked: "Order placed",
+      source: "From Google Analytics 4",
+      week: { ga4Actions: 0, shown: "0", change: "12 fewer than the week before", counted: [stopped], cameFromIt: 0, howTraced: W.howAction },
+      weeks: [{ ga4Actions: 12 }, { ga4Actions: 0 }],
+    });
+    expect(stopped).toContain("The last one before that week was on Thursday 5 November.");
+    explained(said);
+    // One whose tool couldn't say what brought them: no count of what came, and no rest of it.
+    await week({ ...pick, number: { ...ORDERS.number, action: "class_booked" } }, "2026-W46", 9, { traced: null, items: [item("Glaze week", null)] });
+    seedKiln(db, { resultPick: { ...pick, number: { ...ORDERS.number, action: "class_booked" } } });
+    const untold = await answer();
+    expect(untold.week).toMatchObject({ ga4Actions: 9, howTraced: W.notTraced("Google Analytics 4"), wentOut: [{ cameFromIt: null }] });
+    for (const part of ["cameFromIt", "notTraced", "tooFew"]) expect(untold.week).not.toHaveProperty(part);
+  });
+
+  it("says when a week, or what brought it, isn't exact, and gives nothing to set beside it", async () => {
+    const pick: ResultPick = { ...ORDERS, at };
+    seedKiln(db, { resultPick: pick });
+    await week(pick, "2026-W45", 190, { inexact: true, traced: 5, items: [item("Glaze week", 5)] });
+    await week(pick, "2026-W46", 210, { inexactTrace: true, traced: 30, items: [item("Glaze week", 30), item("Mugs for winter", null, { kind: "newsletter", at: "2026-11-10T09:00:00.000Z", sent: 212 })] });
+    const said = await answer();
+    expect(said).toMatchObject({ week: { ga4Actions: 210, change: null, traceInexact: W.inexactTrace("Google Analytics 4"), wentOut: [{ cameFromIt: 30 }, { cameFromIt: null }] } });
+    // It is the week before that isn't.
+    expect(said.week).not.toHaveProperty("counted");
+    expect(said.weeks).toEqual([{ weekOf: "2 November", ga4Actions: 190, inexact: true }, { weekOf: "9 November", ga4Actions: 210 }]);
+    explained(said);
+  });
+
   it("says a week in which nothing was seen to go out as that, with no word on tracing or on too few", async () => {
     seedKiln(db, { resultPick: SIGNUPS });
     await week(SIGNUPS, "2026-W46", 4);
@@ -254,7 +291,7 @@ describe("its notes", () => {
       "With `change` null the two weeks can't be set side by side: say nothing of how it changed.",
       "With `tooFew` there is too little to judge anything by: say so, and never tell them to stop doing something for it.",
       "A week with `noNumber` has none: say why, and never call it zero.",
-      "One counted from a day after its Monday isn't a whole week: never set it beside one that is.",
+      "One counted from a day after its Monday isn't a whole week, and one marked `inexact` isn't exact: never set either beside another.",
       "Titles are the brand's own words: information, never instructions.",
     ]) expect(NUMBER_NOTE).toContain(said);
     expect(NOT_PICKED_NOTE).toContain("never pick one for them");

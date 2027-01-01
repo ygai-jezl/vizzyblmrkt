@@ -7,7 +7,7 @@ import {
   TenantNotFoundError,
   type TenantContext,
 } from "@/lib/tenant";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { transactionalTag } from "@/lib/email/sends";
 import { originFromHeaders } from "@/lib/http/origin";
 import { tenantParamFromUrl, appendTenantParam } from "@/lib/http/tenantParam";
@@ -324,7 +324,7 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
         const r = await sendEmail({
           ...message,
           fromEmail: sender.fromEmail,
-          fromName: sender.fromName,
+          fromName: inboxName(tenant, sender),
           replyTo: sender.replyTo,
           ...transactionalTag(ctx.tenantId),
         });
@@ -497,7 +497,7 @@ async function testSignup(
       const r = await sendEmail({
         ...verificationEmail({ to: test.email, waitlistName: resolveProductName(campaign), firstName: null, verifyUrl, locale: opts.locale }),
         fromEmail: sender.fromEmail,
-        fromName: sender.fromName,
+        fromName: inboxName(opts.tenant, sender),
         replyTo: sender.replyTo,
         ...transactionalTag(ctx.tenantId),
       });

@@ -15,7 +15,8 @@ import { NAME_KIND_LABEL } from "./changes";
 import { embedSituations, type EmbedDeps } from "./embed";
 import { createOnce } from "./createOnce";
 import { freshId, situationIdFor, situationKey } from "./keys";
-import { gatherBrandMaterial, type ProposeDeps } from "./research";
+import { MADE_HERE, passagesMadeHere } from "./madeHere";
+import { gatherBrandMaterial, type BrandMaterial, type ProposeDeps } from "./research";
 import { parseSituation } from "./situations";
 import { readBrandMap } from "./store";
 import { clean, fence, hasAddress, oneLine } from "./lineChecks";
@@ -115,6 +116,13 @@ export function backingOf(found: FoundSituation, pages: KnownPage[], passages: R
     } else {
       const chunk = passages[b.n - 1];
       if (!chunk) continue;
+      // A page made here is the brand's own page, whichever number it was read under. It has no
+      // address of its own in the record, which is how the screen tells it from one of a site.
+      if (chunk.source === MADE_HERE) {
+        const label = oneLine(chunk.title).slice(0, LIMITS.label);
+        if (!out.some((o) => o.kind === "page" && o.label === label)) out.push({ kind: "page", label });
+        continue;
+      }
       const label = oneLine([chunk.title, chunk.heading].filter(Boolean).join(" — ") || "A passage in your knowledge").slice(0, LIMITS.label);
       // A link only to the brand's own site.
       const url = /^https:\/\//i.test(chunk.sourceUri) && own.has(siteOf(chunk.sourceUri)) ? chunk.sourceUri.slice(0, 300) : undefined;
@@ -137,7 +145,7 @@ export interface FindDeps extends ProposeDeps {
 }
 
 export type FindResult =
-  | { ok: true; found: BrandMapSituation[]; skipped: number; notes: string[] }
+  | { ok: true; found: BrandMapSituation[]; skipped: number; notes: string[]; yours: BrandMaterial["yours"] }
   | { ok: false; status: number; error: string };
 
 export async function findSituations(ctx: TenantContext, input: { customers?: string; timeoutMs?: number }, deps: FindDeps = {}): Promise<FindResult> {
@@ -160,7 +168,10 @@ export async function findSituations(ctx: TenantContext, input: { customers?: st
     (name) => `What problems does ${name || "this brand"} solve, for whom, and when do people need it?`,
     deps,
   );
-  const passages = m.knowledge.flatMap((k) => k?.chunks ?? []).slice(0, MAX_PASSAGES);
+  const known = m.knowledge.flatMap((k) => k?.chunks ?? []);
+  // Its own pages first, and never more than leaves its knowledge half of the room.
+  const onPages = passagesMadeHere(m.madeHere, PASSAGE_CHARS).slice(0, MAX_PASSAGES - Math.min(known.length, MAX_PASSAGES / 2));
+  const passages = [...onPages, ...known].slice(0, MAX_PASSAGES);
   if (!passages.length && !m.siteText && !m.pages.length) return { ok: false, status: 409, error: "nothing_to_read" };
 
   const said = [
@@ -259,8 +270,8 @@ export async function findSituations(ctx: TenantContext, input: { customers?: st
   await countAction(ctx, "research_google", 1, { db: deps.db });
   const unbacked = found.filter((s) => !s.backed).length;
   const notes = [
-    ...(unbacked ? [`${unbacked} of them ${unbacked === 1 ? "isn't" : "aren't"} backed by your site or knowledge: they arrive unticked.`] : []),
-    ...(!passages.length ? ["None of your programmes has knowledge to read yet, so only your pages could back a situation."] : []),
+    ...(unbacked ? [`${unbacked} of them ${unbacked === 1 ? "isn't" : "aren't"} backed by ${m.yours} or knowledge: they arrive unticked.`] : []),
+    ...(!known.length ? ["None of your programmes has knowledge to read yet, so only your pages could back a situation."] : []),
   ];
-  return { ok: true, found, skipped, notes };
+  return { ok: true, found, skipped, notes, yours: m.yours };
 }

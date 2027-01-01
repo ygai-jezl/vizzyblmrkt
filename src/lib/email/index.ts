@@ -234,13 +234,26 @@ function parseFrom(from: string): { email: string; name?: string } {
   return { email: from.trim() };
 }
 
+/**
+ * A sender name as Resend takes one. Quotes and the like in it get the whole email refused ("Invalid
+ * `from` field"), escaped or not, and so does a question mark right before a letter. People name their
+ * brand as they like, so those are left out of the name rather than the email lost.
+ */
+function plainForResend(name: string): string {
+  return name
+    .replace(/["<>()[\]\\,:;@]/g, " ")
+    .replace(/\?(?=\p{L})/gu, "? ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 async function sendViaResend(
   msg: EmailMessage,
   apiKey: string,
 ): Promise<EmailResult> {
   const parsed = parseFrom(process.env.EMAIL_FROM ?? DEFAULT_FROM);
   const fromEmail = msg.fromEmail?.trim() || parsed.email;
-  const fromName = msg.fromName?.trim() || parsed.name;
+  const fromName = plainForResend(msg.fromName?.trim() || parsed.name || "");
   const from = fromName ? `${fromName} <${fromEmail}>` : fromEmail;
   let res: Response;
   try {

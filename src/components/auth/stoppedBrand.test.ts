@@ -77,7 +77,7 @@ function expectStoppedPage() {
 
 for (const [page, passwordSignin] of [["the Google only page", false], ["the page with passwords", true]] as const) {
   describe(`signing in on ${page}`, () => {
-    const login = () => open(createElement(LoginClient, { passwordSignin, selfServeSignup: false }));
+    const login = () => open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, founders: "none" }));
 
     it("shows the stopped page with the brand's name, and Sign out goes back to signing in", async () => {
       await login();
@@ -116,7 +116,7 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
     });
 
     it("shows it when the server finds the session ended with the brand, and Sign out ends that session too", async () => {
-      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, closed: { brand: NAME, own: null } }));
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, founders: "none", closed: { brand: NAME, own: null } }));
       expectStoppedPage();
       expect(fetch).not.toHaveBeenCalled();
       await click(AUTH_LABELS.signOut);
@@ -130,7 +130,7 @@ for (const [page, passwordSignin] of [["the Google only page", false], ["the pag
     it("goes back to signing in though neither half could be signed out", async () => {
       vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
       fb.signOut.mockRejectedValueOnce(new Error("offline"));
-      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, closed: { brand: NAME, own: null } }));
+      await open(createElement(LoginClient, { passwordSignin, selfServeSignup: false, founders: "none", closed: { brand: NAME, own: null } }));
       await click(AUTH_LABELS.signOut);
       expect(button(AUTH_LABELS.google)).toBeTruthy();
     });
@@ -153,7 +153,7 @@ describe("a brand they had switched to", () => {
   // Sam is signed in still. Mainstay Tools is Sam's own brand.
   const OWN = { id: "ten_main", name: "Mainstay Tools" };
   const assign = vi.fn();
-  const show = (closed: ClosedBrand) => open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, closed }));
+  const show = (closed: ClosedBrand) => open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, founders: "none", closed }));
   beforeEach(() => {
     assign.mockReset();
     vi.stubGlobal("location", { ...window.location, assign });
@@ -200,7 +200,7 @@ describe("a brand they had switched to", () => {
 
 describe("every other way in", () => {
   it("a password sign-in gets the stopped page too", async () => {
-    await open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false }));
+    await open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, founders: "none" }));
     await type('input[type="email"]', person.email);
     await type('input[type="password"]', "correct horse battery");
     await click(AUTH_LABELS.signIn);
@@ -215,18 +215,18 @@ describe("every other way in", () => {
       return () => {};
     });
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/auth/session" ? door() : answer(200, { ok: true }))));
-    await open(createElement(ConfirmEmail, { enabled: true }));
+    await open(createElement(ConfirmEmail, { enabled: true, founders: "none" }));
     expect(nav.push.mock.calls).toEqual([["/login"]]);
     await close();
     nav.push.mockClear();
-    await open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false }));
+    await open(createElement(LoginClient, { passwordSignin: true, selfServeSignup: false, founders: "none" }));
     expectStoppedPage();
   });
 
   it("signing back in over a page left open goes there too, and a brand that can't be checked says so", async () => {
     const back = async () => {
       window.localStorage.setItem("vzb.sessionMintedAt", String(Date.now()));
-      await open(createElement(SessionKeeper));
+      await open(createElement(SessionKeeper, { brandId: "ten_tidewell", founder: false }));
       await act(async () => void window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)));
       await click(AUTH_LABELS.google);
     };

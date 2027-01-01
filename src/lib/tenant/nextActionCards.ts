@@ -199,12 +199,12 @@ export async function releaseNextActionWrite(ctx: TenantContext, leaseId: string
 /** A step's title on a card, for its outcome. */
 const titleOf = (card: ActionCard | null, key: StepKey) => card?.steps.find((s) => s.key === key)?.title ?? "";
 
-/** Who records a goal the brand reached: nobody pressed anything, its count got there. */
+/** Who records a step the brand got to: nobody pressed anything. Its count got there, or its page is live. */
 const GOAL_ACTOR: EventActor = { type: "system", id: "next_action" };
 
 /**
- * Read the open steps' agent actions and plan each one's move: a goal the brand reached (`reached`)
- * is acted as done, any other open step is declined (superseded). A step whose action moved
+ * Read the open steps' agent actions and plan each one's move: one the brand got to (`reached`) is
+ * acted as done, any other open step is declined (superseded). A step whose action moved
  * meanwhile, or is gone, is left as it is.
  */
 async function planSupersede(
@@ -253,7 +253,7 @@ export interface NextActionWrite {
   reason: "state" | "another";
   model: string;
   promptVersion: number;
-  /** Goals on the old card the brand reached: recorded as done, not ignored. */
+  /** Steps on the old card the brand got to without a press: recorded as done, not ignored. */
   reached?: readonly StepKey[];
 }
 

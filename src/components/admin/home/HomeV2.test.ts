@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GrowthSignals } from "@/lib/nav/growth";
 
-const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction, numberTile } = vi.hoisted(() => ({
+const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSignals, loadWeekCounts, loadReview, redirect, homeNextAction, numberTile, owesFirstIdea, makeFirstIdea } = vi.hoisted(() => ({
   requireAdminContext: vi.fn(),
   getTenantById: vi.fn(),
   startBusinessProfile: vi.fn(),
@@ -13,8 +13,11 @@ const { requireAdminContext, getTenantById, startBusinessProfile, loadGrowthSign
   redirect: vi.fn(),
   homeNextAction: vi.fn(),
   numberTile: vi.fn(),
+  owesFirstIdea: vi.fn(() => false),
+  makeFirstIdea: vi.fn(),
 }));
 
+vi.mock("@/lib/signupLinks/firstIdea", () => ({ owesFirstIdea, makeFirstIdea }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext }));
 vi.mock("@/lib/tenant", () => ({ getTenantById }));
 vi.mock("@/lib/tenant/control", () => ({ startBusinessProfile }));
@@ -26,7 +29,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
 vi.mock("../chat/DashboardChat", () => ({ DashboardChat: () => null }));
-vi.mock("./AskChips", () => ({ AskChips: () => null }));
+vi.mock("./AskChips", () => ({ AskChips: ({ prompts }: { prompts: string[] }) => createElement("p", null, prompts.join(" | ")) }));
 vi.mock("@/lib/nextAction/service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/nextAction/service")>()),
   homeNextAction,
@@ -116,6 +119,19 @@ describe("Home's card of steps", () => {
     expect(getTenantById).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a founder who skipped the welcome at the page that came with their brand, until they publish it", async () => {
+    process.env.ONBOARDING_ENABLED = "true";
+    getTenantById.mockResolvedValue({ tenantName: "Fern Lane Suppers", businessProfile: { status: "skipped", answers: {}, rev: 1, startedAt: "2026-12-20T09:00:00.000Z" } });
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, welcomeEmailLive: false, signups: 0, ideaPage: "waits" });
+    const html = await renderHome();
+    expect(card(html)).toEqual({ title: "Your next action", firstStep: "Create a launch" });
+    expect(html).toContain('<a href="/admin/launches/c1/page" class="text-shell-ink hover:underline">Publish your page</a>');
+    expect(html).toContain("1 of 4 done");
+    loadGrowthSignals.mockResolvedValue({ ...SIGNALS, welcomeEmailLive: false, signups: 0, ideaPage: "live" });
+    // Then the stage they are on, as before.
+    expect(card(await renderHome()).firstStep).toBe("Verify your sending domain");
+  });
+
   it("sends a new brand's admin to the welcome without marking it shown (the welcome does that)", async () => {
     process.env.ONBOARDING_ENABLED = "true";
     getTenantById.mockResolvedValue({ tenantName: "Fernhill Plants" });
@@ -124,6 +140,35 @@ describe("Home's card of steps", () => {
     expect(redirect).toHaveBeenCalledWith("/admin/welcome");
     // A redirect can be lost to a racing refresh: Home writes nothing, so the next visit sends them again.
     expect(startBusinessProfile).not.toHaveBeenCalled();
+  });
+
+  it("makes the idea a founder is still owed before it reads what the brand has", async () => {
+    const tenant = { tenantName: "Fern Lane Suppers", businessProfile: profile({}) };
+    getTenantById.mockResolvedValue(tenant);
+    loadGrowthSignals.mockResolvedValueOnce({ ...SIGNALS, activeLaunches: 0, firstLaunchId: null, recordsEver: 0 });
+    owesFirstIdea.mockReturnValueOnce(true);
+    makeFirstIdea.mockResolvedValueOnce(true);
+    expect(await renderHome()).toContain("4 signups");
+    expect(makeFirstIdea.mock.calls).toEqual([[tenant]]);
+    expect(loadGrowthSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads once for everybody else, and for a founder whose idea still can't be made", async () => {
+    await renderHome();
+    expect(makeFirstIdea).not.toHaveBeenCalled();
+    owesFirstIdea.mockReturnValueOnce(true);
+    makeFirstIdea.mockResolvedValueOnce(false);
+    await renderHome();
+    expect(loadGrowthSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing about a website of a founder who has none", async () => {
+    for (const name of ["IDEA_START_ENABLED", "SITES_EDITOR_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED"]) vi.stubEnv(name, "true");
+    const chip = "Write my brand voice from my website";
+    expect(await renderHome()).toContain(chip);
+    getTenantById.mockResolvedValue({ tenantName: "Fern Lane Suppers", rootDomain: "", signupLink: { id: "sul_abcdefghijklmnopqrst" }, businessProfile: profile({}) });
+    expect(await renderHome()).not.toContain(chip);
+    vi.unstubAllEnvs();
   });
 
   it("is Your next action on the current stage after a skip", async () => {

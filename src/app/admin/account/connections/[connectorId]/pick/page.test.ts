@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConnectionsScreen } from "@/lib/connectors/screens";
 import { connectionView, listingFor } from "@/components/admin/connectors/testing";
+import { oneNumberOn } from "@/lib/results/testing/on";
 
-const state = vi.hoisted(() => ({ screen: null as unknown, rootDomain: "acme.example" as string | undefined }));
+const state = vi.hoisted(() => ({ screen: null as unknown, rootDomain: "acme.example" as string | undefined, number: null as Record<string, unknown> | null }));
 vi.mock("@/lib/connectors/screenLoader", () => ({ loadConnectionsScreen: async () => state.screen }));
 vi.mock("@/lib/auth/session", () => ({ requireAdminContext: async () => ({ tenantId: "ten_acme", region: "us", source: "idtoken", role: "admin" }) }));
-vi.mock("@/lib/tenant", () => ({ getTenantById: async () => ({ rootDomain: state.rootDomain }) }));
+vi.mock("@/lib/tenant", () => ({ getTenantById: async () => ({ rootDomain: state.rootDomain, ...(state.number ? { resultPick: { number: state.number } } : {}) }) }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("not_found");
@@ -35,6 +36,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_CONNECTORS_ENABLED", "true");
   state.screen = base();
   state.rootDomain = "acme.example";
+  state.number = null;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -51,6 +53,18 @@ describe("the picker page", () => {
     expect(el.props.listedNote).toContain("Sites you haven't verified are left out.");
     state.rootDomain = undefined;
     expect((await open("search-console", SIGNED_IN.id)).props.rootDomain).toBeNull();
+  });
+
+  it("tells the picker when the brand's one number is counted from this connection (BRAND_RESULT_ENABLED)", async () => {
+    const from = async () => (await open("search-console", SIGNED_IN.id)).props.numberFrom;
+    state.number = { kind: "action", connectionId: SIGNED_IN.id, action: "booking_completed" };
+    expect(await from()).toBe(false);
+    oneNumberOn();
+    expect(await from()).toBe(true);
+    state.number = { kind: "action", connectionId: "dcn_anotheranotheranothe", action: "booking_completed" };
+    expect(await from()).toBe(false);
+    state.number = { kind: "signups" };
+    expect(await from()).toBe(false);
   });
 
   it("tells a member only admins choose, and anyone that a connection isn't waiting", async () => {

@@ -29,7 +29,7 @@ export const N8N_WORDS = {
     secret: {
       title: `Give ${N8N_NAMES.send} its key`,
       /** A new one: n8n picks a login the person already has by itself, and that is another service's. */
-      body: "Open it in n8n, make a new Basic Auth credential and paste both lines.",
+      body: "Open it in n8n and make a new Basic Auth credential. Paste both the User and the Password, then save.",
       locked: "Copy the nodes first, and this step opens.",
       ...SECRET_ROW_WORDS,
       /** As n8n's own form names them. */

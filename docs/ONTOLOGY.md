@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts`, `src/lib/brands/deletePlan.ts` an
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. Each place it is kept says what becomes of it when its brand is deleted. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-141 types: 123 built and 18 planned.
+142 types: 124 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -430,19 +430,19 @@ How each published post did: impressions, reactions, comments, shares and clicks
 
 ### Weeks of the one number (`result_week`)
 
-The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took or something its app does, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
+The one number a brand wants more of, counted for one week: its sign-ups, the payments a tool took, or something people do in its app or on its site, with what went out that week by its title and how much of the number came from each. One row for each number in each week, so a new choice leaves what the old one counted. A row can wait up to two days for a tool that couldn't be read; once it is kept it never changes, and one whose tool never answered names the tool and holds no number.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `result_weeks`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Each by an id made of its week and its number; written only through `src/lib/tenant/resultWeeks.ts`, where a kept row never changes. Goes with its brand.
-- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments; `product` through number.connectionId, when the number is something an app does
+- Links: `scheduled_post` through the posts that went out that week, by id (many); `broadcast` through the newsletters sent that week, by id (many); `content_plan` through the articles that went live that week or brought some of the number, by id (many); `lifecycle_journey` through the journeys whose emails went out that week, by id (many); `data_connection` through number.connectionId, when the number is payments or an action on the brand's site; `product` through number.connectionId, when the number is something an app does
 - Erase:
-  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
+  - `eraseResultWeeks` in `src/lib/tenant/resultWeeks.ts`, on removing the record (Disconnect deletes the weeks counted from that tool, and Change property those of the account it read before, whatever any switch says; the others are counts of the brand's own records, with no one's data, kept with the brand)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Numbers; the posts, newsletters and articles are searched as themselves.
-- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
+- Numbers: `waitlistSignups`, `paymentsTaken`, `conversions`, `ga4Actions`, `cameFromIt`, `notTraced`, through `get_insights_summary`
 
 ### Trending topics (`trending_topic`)
 
@@ -2315,6 +2315,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/signupBrand.ts`. Makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, when its owner agreed to which text of the Terms and Privacy Policy, and the sentence they typed about what they are making until their first idea's page has it. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member. Goes with its brand.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation, and of `workLeft`, the organisations it left whose Work for it is still to be looked through. Goes with its brand.
@@ -2380,6 +2381,24 @@ One row per change to an organisation, written in the same transaction as the ch
   - Gap: no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to "erased" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes
 - Export: gap. Team member ids in `actor`, `from` and `to` stay as ids, with no export by team member.
 - Search: none. A control plane change log with no brand content or people.
+- Numbers: none. No numbers an agent reads.
+
+### Sign-up link (`signup_link`)
+
+A link the people who run this copy send to a founder, who makes a brand of their own with it (SIGNUP_LINKS_ENABLED). It holds the name they gave it, how many places it has and how many are used, the day it ends, who made it and who ended it before that day. Its key is the second half of its address and is kept, so the link can be copied again; the app logs its id alone. It is never deleted. Beside it, one record for each founder's account says which brand it made, so an account makes one brand and gets back into that one alone; it goes when the brand is deleted. Not a kind of site key or invite, which let a brand's own audience in.
+
+- Status: built
+- Home: the control plane
+- Personal: the brand's own team
+- Stores:
+  - `signup_links`, control plane Firestore, in `src/lib/tenant/signupLinks.ts`. One document a link, with a random id; read by id, and newest first for the list; `createdBy` and `endedBy` are Firebase user ids; residency gap: whoever opens a link has no brand yet, so no region either: the records sit in the control plane, in the United States. Not any brand's. It belongs to this copy of YouGrow, not to any brand.
+  - `signup_places`, control plane Firestore, in `src/lib/tenant/signupLinks.ts`. One document an account that made a brand with a link, with its Firebase user id as the document's: the brand's id and when; read by id at the sign-in door, and newest first for the list; residency gap: read before anyone is let into a brand, so it sits in the control plane, in the United States. Goes with its brand.
+- Links: `brand` through signup_places.tenantId, the brand an account made (many); `member` through createdBy and endedBy, and the id of each place, as user ids (many)
+- Erase:
+  - `deleteBrand` in `src/lib/brands/delete.ts`, on removing the record (the place goes with the brand it was used for; the link keeps only how many are used)
+  - Gap: no path takes the user id of whoever made or ended a link off it
+- Export: gap. Team member ids in `createdBy` and `endedBy` stay as ids, with no export by team member.
+- Search: none. A control plane record with no brand content.
 - Numbers: none. No numbers an agent reads.
 
 ### Work key (`work_key`)
@@ -2750,6 +2769,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Organisation change (`organisation_change`):
   - Erase: no path removes or rewrites a member's user id in `actor`, or in the `from` and `to` of an owners.changed row; ADR-0009 has an operator rewrite `actor` to "erased" by hand until piece O brings an erase path, which leaves `from` and `to`, including on the row that removing the owner writes
   - Export: team member ids in `actor`, `from` and `to` stay as ids, with no export by team member
+- Sign-up link (`signup_link`):
+  - Erase: no path takes the user id of whoever made or ended a link off it
+  - Export: team member ids in `createdBy` and `endedBy` stay as ids, with no export by team member
 - Work task (`work_task`):
   - Erase: member ids in origin, setBy and recent stay as ids after the member leaves, and show as Former team member, as settings history does
   - Export: team member ids in origin, setBy and recent stay as ids, with no export by team member; the team reads its tasks on Work
@@ -2846,6 +2868,8 @@ Stores that don't keep to the brand's region.
 - Counts across brands: `fleet_cells` in `src/lib/tenant/fleetCells.ts`. The control plane is in the United States for every region; the rows hold counts of organisations and capped counts of outputs, with no brand, organisation or person in them.
 - Vizzy editing memory: `edit memories` in `src/lib/agents/memoryBank.ts`. One agent location (ROOT_AGENT_LOCATION) serves every region.
 - Vizzy chat: `sessions` in `src/lib/agents/agentRuntime.ts`. One agent location (ROOT_AGENT_LOCATION) serves every region.
+- Sign-up link: `signup_links` in `src/lib/tenant/signupLinks.ts`. Whoever opens a link has no brand yet, so no region either: the records sit in the control plane, in the United States.
+- Sign-up link: `signup_places` in `src/lib/tenant/signupLinks.ts`. Read before anyone is let into a brand, so it sits in the control plane, in the United States.
 - Work task: `work_tasks` in `src/lib/tenant/work.ts`. A whole business task is kept in the region of the brand it was added from, and its owners read it from a session in any of the organisation's brands, so its words reach a server in another region.
 - Work log: `work_log` in `src/lib/tenant/work.ts`. Rows about a whole business task are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
 - Work plan version: `work_plans` in `src/lib/tenant/work.ts`. A whole business task's versions are kept beside it, in the region of the brand it was added from, and its owners read them from a session in any of the organisation's brands.
@@ -2866,11 +2890,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-165 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 80 none.
+166 kinds: 21 learn, 0 fleet only, 27 own, 37 gap and 81 none.
 
-214 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 106 none.
+215 call sites: 24 learn, 0 fleet only, 37 own, 47 gap and 107 none.
 
-Not learning: 153 of 214 call sites, under gap and none lines.
+Not learning: 154 of 215 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3264,7 +3288,9 @@ No line says this yet.
   - `src/lib/consent/confirmByRegion.ts`
 - `idea_audience` (rule, Who an idea is for until a person picks). Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn.
   - `src/lib/ideas/audience.ts`
-- `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
+- `data_region` (rule, Where a founder's data is suggested to live). Where a founder's data is suggested to live is the region nearest their time zone, which they can change before they make their brand, so there is no taste or result in it to learn from.
+  - `src/lib/signupLinks/region.ts`
+- `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea or its founder already said or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
   - `src/lib/sites/pages/checks.ts`

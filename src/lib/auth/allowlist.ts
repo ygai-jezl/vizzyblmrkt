@@ -1,5 +1,6 @@
+import type { TenantContext } from "@/lib/tenant/types";
 import { isSelfServeSignupOpen } from "./flags";
-import type { TrustedProvider } from "./trust";
+import { emailDomain, type TrustedProvider } from "./trust";
 
 /**
  * Admin access allow-list (AUTHORIZATION). Two lists, comma separated, both empty by default so
@@ -36,7 +37,7 @@ export function isAllowedAdmin(
   if (!email) return "forbidden";
   if (isListedAdminEmail(email)) return "allowed";
   const allowedDomains = list(process.env.ADMIN_ALLOWED_DOMAINS);
-  const domain = (hostedDomain ?? email.split("@")[1] ?? "").toLowerCase();
+  const domain = (hostedDomain ?? emailDomain(email)).toLowerCase();
   if (domain && allowedDomains.includes(domain)) return provider === "google.com" ? "allowed" : "google_only";
   // The self-serve seam: someone on no list who may create their own brand. Unreachable until
   // self-serve brand creation ships (isSelfServeSignupOpen is false whatever the switch says).
@@ -48,6 +49,19 @@ export function isListedAdminEmail(email: string | null | undefined): boolean {
   const e = (email ?? "").trim().toLowerCase();
   return !!e && list(process.env.ADMIN_ALLOWED_EMAILS).includes(e);
 }
+
+/**
+ * The signed in person is on either list now, so they may add a brand. Somebody who made theirs with a
+ * sign-up link (Work task 81) is on neither: that brand is the one they have here. A session at a listed
+ * domain came through Google, since the door answers "google_only" to a password, unless it is a
+ * founder's whose domain was listed later: they could have come that way too.
+ */
+export function isOnAdminList(who: Pick<TenantContext, "email" | "emailVerified">): boolean {
+  return who.emailVerified === true && isAllowedAdmin(who.email, undefined, "google.com") === "allowed";
+}
+
+/** What somebody who may not add a brand is told, on the page and by the API. */
+export const NO_NEW_BRAND_MESSAGE = "Your account can't add a brand here. If you need another one, ask whoever runs your YouGrow.";
 
 function list(v: string | undefined): string[] {
   return (v ?? "")

@@ -41,10 +41,13 @@ export function getClientAuth(): Auth {
   return auth;
 }
 
-/** Google provider, hinted to the org's Workspace domain. */
-export function googleProvider(): GoogleAuthProvider {
+/**
+ * Google provider, hinted to the org's Workspace domain. Not where `anyone` may be signing in: a
+ * founder with a sign-up link has an account of their own, which the hint would keep from the chooser.
+ */
+export function googleProvider({ anyone }: { anyone: boolean }): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
-  const hd = process.env.NEXT_PUBLIC_ADMIN_HD;
+  const hd = anyone ? undefined : process.env.NEXT_PUBLIC_ADMIN_HD;
   provider.setCustomParameters({ prompt: "select_account", ...(hd ? { hd } : {}) });
   return provider;
 }

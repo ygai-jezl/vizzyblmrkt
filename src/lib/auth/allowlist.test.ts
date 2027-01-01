@@ -3,7 +3,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 const flags = vi.hoisted(() => ({ isSelfServeSignupOpen: vi.fn(() => false) }));
 vi.mock("./flags", () => flags);
 
-import { isAllowedAdmin, isListedAdminEmail } from "./allowlist";
+import { isAllowedAdmin, isListedAdminEmail, isOnAdminList, NO_NEW_BRAND_MESSAGE } from "./allowlist";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 
 beforeEach(() => {
   vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "");
@@ -118,5 +119,40 @@ describe("isListedAdminEmail", () => {
     expect(isListedAdminEmail("sam@example.com")).toBe(false);
     expect(isListedAdminEmail("")).toBe(false);
     expect(isListedAdminEmail(null)).toBe(false);
+  });
+});
+
+describe("an address with two @s", () => {
+  it("is in the domain after the last one, so a listed domain in its first half lets nobody in", () => {
+    vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "team.example");
+    expect(isAllowedAdmin('"ada@team.example"@elsewhere.example', undefined, "google.com")).toBe("forbidden");
+    expect(isAllowedAdmin('"ada@elsewhere.example"@team.example', undefined, "google.com")).toBe("allowed");
+  });
+});
+
+describe("isOnAdminList, who may add a brand", () => {
+  const on = (email?: string, emailVerified?: boolean) => isOnAdminList({ email, emailVerified });
+
+  it("is anyone on either list, by the address their provider verified", () => {
+    vi.stubEnv("ADMIN_ALLOWED_EMAILS", "contractor@example.net");
+    vi.stubEnv("ADMIN_ALLOWED_DOMAINS", "example.com");
+    expect(on("Contractor@example.net", true)).toBe(true);
+    expect(on("ada@example.com", true)).toBe(true);
+    expect(on("ada@example.com", false)).toBe(false);
+    expect(on("ada@example.com")).toBe(false);
+    expect(on(undefined, true)).toBe(false);
+  });
+
+  it("is never somebody who made their brand with a sign-up link, or anyone where neither list is set", () => {
+    expect(on("founder@example.org", true)).toBe(false);
+    vi.stubEnv("ADMIN_ALLOWED_EMAILS", "contractor@example.net");
+    // However sign-up opens one day, a list is what lets somebody add another.
+    flags.isSelfServeSignupOpen.mockReturnValue(true);
+    expect(on("founder@example.org", true)).toBe(false);
+  });
+
+  it("says so in words that keep the house rules", () => {
+    expect(dashesIn(NO_NEW_BRAND_MESSAGE)).toEqual([]);
+    expect(aiTellsIn(NO_NEW_BRAND_MESSAGE)).toEqual([]);
   });
 });

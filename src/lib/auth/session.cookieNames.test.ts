@@ -105,13 +105,14 @@ describe("in production, what the browser is sent", () => {
   it("every __Host- cookie it sets or clears is one a browser accepts", async () => {
     const all = { [HOST.session]: "u1", [HOST.brand]: "ten_second", [HOST.keptFor]: "u1" };
     const headers: string[] = [];
-    for (const run of [
+    const every: Array<() => Promise<unknown>> = [
       () => createSession("id-token"),
       () => setActiveTenantCookie("ten_third"),
       () => clearActiveTenantCookie(),
       () => destroySession(),
       () => destroySession({ keepBrandFor: "u1" }),
-    ]) {
+    ];
+    for (const run of every) {
       const b = browser(all);
       await b.request(run);
       headers.push(...b.sent().filter((h) => h.startsWith("__Host-")));

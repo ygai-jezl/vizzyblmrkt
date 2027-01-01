@@ -1,4 +1,4 @@
-import type { ResultPick } from "@/lib/types/brandResult";
+import { toolConnection, type ResultPick } from "@/lib/types/brandResult";
 import { isBrandResultEnabled } from "./flags";
 import { sourceInWords } from "./say";
 
@@ -17,10 +17,10 @@ export function goalBy<G extends { measure: string; measureKey: string | null }>
   return goal && pick ? { ...goal, measure: pick.name, measureKey: null } : goal;
 }
 
-/** The payments connection the brand's one number is counted from, for the screen that says who can read it. */
+/** The connection the brand's one number is counted from, for the screen that says who can read it. */
 export function countedFromConnection(brand: Brand): string | null {
-  const number = pickOf(brand)?.number;
-  return number?.kind === "payments" ? number.connectionId : null;
+  const pick = pickOf(brand);
+  return pick && toolConnection(pick.number);
 }
 
 /** How they'll know: the number and where it comes from, none while nobody has picked one, or that it couldn't be looked up. */

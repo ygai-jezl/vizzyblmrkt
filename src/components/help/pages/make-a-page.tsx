@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isIdeaStartEnabled, isSignupLinksEnabled } from "@/lib/auth/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
@@ -34,6 +35,8 @@ export default function MakeAPageHelp({
   vizzySites = isVizzySitesEnabled(),
   sitesFullEditor = isSitesFullEditorEnabled(),
   sitesCanvas = isSitesCanvasEnabled(),
+  ideaStart = isIdeaStartEnabled(),
+  signupLinks = isSignupLinksEnabled(),
 }: HelpBodyProps = {}) {
   const full = sitesFullEditor;
   const W = SITE_EDITOR_WORDS;
@@ -95,7 +98,7 @@ export default function MakeAPageHelp({
       <UL>
         <li>
           <strong>Hero</strong>: the {w.own} heading, its product name above it when that is different, and its join button words. The
-          line under the heading starts empty.
+          line under the heading starts empty{ideaStart && signupLinks ? <>, or with the sentence you typed as you <Open href="/help/start-your-brand#idea">started your brand</Open></> : null}.
         </li>
         <li>
           <strong>Waitlist</strong>: the form your waitlist already asks for, with a heading and a line in the page&apos;s language.

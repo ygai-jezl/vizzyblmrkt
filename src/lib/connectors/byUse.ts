@@ -7,7 +7,7 @@ import { isCallPaused } from "./health";
 import { can, feedsPlanning, jobReads, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
-import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
+import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, needsAction, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
 import { getConnector, listConnectors } from "./registry";
@@ -41,7 +41,7 @@ import { readableOnly } from "./sources";
  *   brand's own people (`personal`), and only while this copy offers it (registry.ts); its rows name
  *   each person by contact id, never by email, and say how many weren't in the brand
  *   (unmatchedPeople). A stream read for one of the provider's ids (a link's totals) is read only
- *   when the ask gives the id, and only such a stream then.
+ *   when the ask gives the id, and only such a stream then. The same for one action on a site.
  *
  * Search Console's planning lines (src/lib/connectors/signals/planning.ts) still read its manifest
  * directly; they move onto this reader next.
@@ -66,6 +66,8 @@ export interface UseAsk {
   shape?: "numbers" | "records" | "events";
   /** One of the provider's own ids, for a stream read for one thing only (a link's totals). */
   id?: string;
+  /** One action on a site, by the name the site gives it, for a stream of them. Grouped by action, none is named. */
+  action?: string;
   /** True for a feature that shows the brand's own people: only then is a stream about people read. */
   personal?: boolean;
   /**
@@ -109,6 +111,8 @@ export interface UseRead {
   unreadShape?: true;
   /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult). Live reads only. */
   unreadMeasures?: string[];
+  /** True when the tool's own numbers aren't exact (see LiveHookResult). Live reads only. */
+  inexact?: true;
 }
 
 export interface UseResult {
@@ -226,9 +230,9 @@ const ROLLED: Partial<Record<LivePeriod, RolledSpan>> = { last_28_days: "r28", l
 /**
  * The stream of a manifest that gives the rows asked for: of the shape asked (numbers by default),
  * every number asked for, grouped as asked, about people only when the ask may read them, and read
- * for the whole account or, when the ask gives an id, for that one thing.
+ * for the whole account or, when the ask gives an id or names an action, for that one thing.
  */
-export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "personal">): ProducedStream | null {
+export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "action" | "personal">): ProducedStream | null {
   return (
     m.produces.find(
       (p) =>
@@ -237,7 +241,8 @@ export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<U
         p.liveBy.includes(ask.by) &&
         ask.measures.every((k) => p.measures.includes(k)) &&
         !needsPage(p.mcp) &&
-        needsId(p.mcp) === (ask.id !== undefined),
+        needsId(p.mcp) === (ask.id !== undefined) &&
+        needsAction(p, ask.by) === (ask.action !== undefined),
     ) ?? null
   );
 }
@@ -247,7 +252,7 @@ export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<U
  * number in order, the first stream that gives it, under the same rules as streamForUse. A stream
  * is read once however many of the numbers it gives.
  */
-export function streamsForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "personal">): ProducedStream[] {
+export function streamsForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "action" | "personal">): ProducedStream[] {
   const out: ProducedStream[] = [];
   for (const k of ask.measures) {
     if (out.some((p) => p.measures.includes(k))) continue;
@@ -305,7 +310,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   });
   const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
   // The cap check's lists are read whole whatever the limit asked (HookInput.whole, set by the service for its job).
-  const queryOf = (stream: ProducedStream) => ({ stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) });
+  const queryOf = (stream: ProducedStream) => ({ stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}), ...(ask.action !== undefined ? { action: ask.action } : {}) });
   /** A live answer as a feature reads it: keys by the shared key each joins on, numbers by meaning. */
   const liveRead = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream, a: LiveAnswer): UseRead => ({
     ...baseOf(conn, m, stream),
@@ -323,6 +328,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     ...(a.currencyFailed ? { currencyFailed: a.currencyFailed } : {}),
     ...(a.unreadShape ? { unreadShape: true as const } : {}),
     ...(a.unreadMeasures?.length ? { unreadMeasures: a.unreadMeasures } : {}),
+    ...(a.inexact ? { inexact: true as const } : {}),
   });
   // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
   // tool's: still `network` to every reader, and marked ours for one that must tell them apart.

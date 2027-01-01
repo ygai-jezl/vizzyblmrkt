@@ -131,6 +131,27 @@ describe("what Vizzy proposes on a map at any size", () => {
     expect(await author({ mode: "situation_questions" }, db)).toMatchObject({ ok: false, status: 400 });
   });
 
+  it("says which of the brand's own nothing backs a situation in: its site, or the pages it made here when it has none", async () => {
+    const find = {
+      modelReady: () => true,
+      workspaces: async () => [],
+      grounded: (async () => ({ text: "SITUATION: The board asked what AI says about us | why | in the quarterly review | Head of marketing | business | A clear answer | Put on the spot | none", model: "m", sources: [], supports: [] })) as never,
+      fetchHome: async () => ({ html: "", text: "Acme tracks AI answers.", baseUrl: "https://acme.example/" }),
+      madeHere: async () => [{ title: "Fern Lane Suppers", text: "Friday suppers for twelve in York." }],
+      embed: quiet,
+    };
+    const said = async () => {
+      __resetRateLimitState();
+      const { db } = await setup();
+      const r = await author({ mode: "situations" }, db, { find });
+      return r.ok ? r.summary : r.error;
+    };
+    expect(await said()).toContain("Research proposed 1 buying situation (1 not backed by your site or knowledge): ");
+    for (const name of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "IDEA_START_ENABLED"]) vi.stubEnv(name, "true");
+    tenant.getTenantById.mockResolvedValue({ id: "ten_A", tenantName: "Fern Lane Suppers", rootDomain: "", allowedOrigins: [] });
+    expect(await said()).toContain("Research proposed 1 buying situation (1 not backed by your pages or knowledge): ");
+  });
+
   it("checks a situation Vizzy names for a new article against the map", async () => {
     const { db, situationId } = await setup();
     expect(await reconcileWithSavedMap(ctx, { situationId }, { db })).toEqual({ situationId });

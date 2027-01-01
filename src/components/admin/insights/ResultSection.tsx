@@ -45,8 +45,8 @@ export async function ResultSection({ ctx, tenant, changing }: { ctx: TenantCont
   if (view && !(changing && isAdmin)) {
     return (
       <ResultCard view={view} isAdmin={isAdmin}>
-        {/* Only sign-ups are traced by the links in posts, so for any other number a tag adds nothing here. */}
-        {!tagged && view.pick.number.kind === "signups" ? tick : null}
+        {/* Only these are traced by the links in posts, so for any other number a tag adds nothing here. */}
+        {!tagged && ["signups", "action"].includes(view.pick.number.kind) ? tick : null}
       </ResultCard>
     );
   }

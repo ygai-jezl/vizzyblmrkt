@@ -40,12 +40,14 @@ export function nextActionOrder(answers: ProfileAnswers | null | undefined): Sta
 /**
  * The stage whose steps Home's card lists: the first not done in the answers' order. With no
  * answers (none given, or the welcome skipped) it is the growth path's current stage, as before.
+ * A page that waits to be published (`pageWaits`, IDEA_START_ENABLED) puts its stage first whatever
+ * they answered: it came with their brand, and until it's published it says nothing of their idea.
  * Null once every stage is done, as `allRunning` is.
  */
-export function nextActionStage(growth: Pick<Growth, "stages" | "current">, answers: ProfileAnswers | null | undefined): StageView | null {
+export function nextActionStage(growth: Pick<Growth, "stages" | "current">, answers: ProfileAnswers | null | undefined, pageWaits = false): StageView | null {
   const order = nextActionOrder(answers);
-  if (!order) return growth.stages.find((s) => s.key === growth.current) ?? null;
-  for (const key of order) {
+  if (!order && !pageWaits) return growth.stages.find((s) => s.key === growth.current) ?? null;
+  for (const key of [...(pageWaits ? (["launch"] as const) : []), ...(order ?? BASE)]) {
     const stage = growth.stages.find((s) => s.key === key);
     if (stage && stage.status !== "done") return stage;
   }

@@ -16,7 +16,7 @@ export interface ResultView {
   timeZone: string;
   /** The newest week that is in: counted, or kept without its tool. Null before the first. */
   week: ResultWeekDoc | null;
-  /** How far it is from the week right before it. Null unless both were counted whole, in the same money. */
+  /** How far it is from the week right before it. Null unless both were counted whole and exactly, in the same money. */
   change: number | null;
   /** The weeks up to the one shown, oldest first, from the first there is. */
   weeks: WeekBefore[];
@@ -36,14 +36,16 @@ export interface WeekBefore {
   currency?: string;
   /** The day it was counted from, when that wasn't its Monday: it is lower for that. */
   countedFrom?: string;
+  /** Its tool says it isn't exact. */
+  inexact?: true;
 }
 
 export type NextWeek =
   /** There was nothing to count yet: the first week there is, whether it is over, and the day it shows. */
   | { state: "first"; from: string; to: string; over?: true; on: string }
   | { state: "counting"; from: string; to: string }
-  /** Its tool couldn't be read, and is looked at again on a day. */
-  | { state: "waiting"; from: string; to: string; missing: NonNullable<ResultWeekDoc["missing"]>; again: string };
+  /** Its tool couldn't be read, and is looked at again on a day. `numberIn`: it gave the number, and not what brought it. */
+  | { state: "waiting"; from: string; to: string; missing: NonNullable<ResultWeekDoc["missing"]>; numberIn?: true; again: string };
 
 type Brand = { createdAt: string; timeZone?: string | null; resultPick?: ResultPick };
 
@@ -63,7 +65,7 @@ async function nextWeek(ctx: TenantContext, brand: Brand, pick: ResultPick, rows
   const row = rows.get(ready.week);
   if (row?.state === "kept") return null;
   const days = { from: ready.from, to: ready.to };
-  if (row?.missing) return { state: "waiting", ...days, missing: row.missing, again: todayIn(row.retryAt ? new Date(row.retryAt) : now, zone) };
+  if (row?.missing) return { state: "waiting", ...days, missing: row.missing, ...(row.held ? { numberIn: true as const } : {}), again: todayIn(row.retryAt ? new Date(row.retryAt) : now, zone) };
   // With a week counted behind it there is something to count, so this one is on its way.
   const first = [...rows.values()].some((r) => r.value !== null) ? null : await firstDay(ctx, brand, pick, zone, db);
   if (!first || first <= ready.to) return { state: "counting", ...days };
@@ -71,8 +73,8 @@ async function nextWeek(ctx: TenantContext, brand: Brand, pick: ResultPick, rows
   return { state: "first", from: theirs.from, to: theirs.to, ...(theirs.to < todayIn(now, zone) ? { over: true as const } : {}), on: readyOn(theirs) };
 }
 
-/** Whether a week can be set beside another: counted (one that waits has no number yet), and the whole of it. */
-const whole = (row: ResultWeekDoc | undefined): row is ResultWeekDoc & { value: number } => row !== undefined && row.value !== null && !row.countedFrom;
+/** Whether a week can be set beside another: counted (one that waits has no number yet), the whole of it, and exactly. */
+const whole = (row: ResultWeekDoc | undefined): row is ResultWeekDoc & { value: number } => row !== undefined && row.value !== null && !row.countedFrom && !row.inexact;
 const sameMoney = (a: ResultWeekDoc, b: ResultWeekDoc) => (a.currency ?? null) === (b.currency ?? null);
 
 /** A brand's weeks, or null while it has picked nothing. Throws when they couldn't be read. */
@@ -90,7 +92,14 @@ export async function readResultView(ctx: TenantContext, brand: Brand, deps: { d
   const before = rows.get(shown.at(-2)!);
   const weeks = shown.slice(shown.findIndex((w) => rows.get(w)?.state === "kept")).map((w): WeekBefore => {
     const row = rows.get(w);
-    return { week: w, from: mondayOfWeek(w), value: row?.value ?? null, ...(row?.currency ? { currency: row.currency } : {}), ...(row?.countedFrom ? { countedFrom: row.countedFrom } : {}) };
+    return {
+      week: w,
+      from: mondayOfWeek(w),
+      value: row?.value ?? null,
+      ...(row?.currency ? { currency: row.currency } : {}),
+      ...(row?.countedFrom ? { countedFrom: row.countedFrom } : {}),
+      ...(row?.inexact ? { inexact: true as const } : {}),
+    };
   });
   return {
     pick,

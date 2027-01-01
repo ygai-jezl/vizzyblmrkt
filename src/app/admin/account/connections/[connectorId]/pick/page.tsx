@@ -5,6 +5,7 @@ import { NOTE_PLAIN, PICKER_COPY, accountPickerWords, listedNoteOf, signInNounOf
 import { requireAdminContext } from "@/lib/auth/session";
 import { isConnectorsScreenEnabled } from "@/lib/connectors/flags";
 import { loadConnectionsScreen } from "@/lib/connectors/screenLoader";
+import { countedFromConnection } from "@/lib/results/goal";
 import { getTenantById } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,7 @@ export default async function PickPropertyPage({ params, searchParams }: Params)
       rootDomain={tenant?.rootDomain?.trim() || null}
       listedNote={listedNoteOf(listing)}
       accountNoun={conn.accountNoun ?? null}
+      numberFrom={countedFromConnection(tenant) === conn.id}
     />
   );
 }

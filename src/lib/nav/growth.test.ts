@@ -192,6 +192,29 @@ describe("the setup guide", () => {
   });
 });
 
+describe("the page of a founder's idea (IDEA_START_ENABLED)", () => {
+  const setup = { domainVerified: false, senderDetails: false, logo: false, voice: false, emailStyle: false, knowledge: false, brandMapSaved: null, social: false, git: false };
+  const launch = (over: Partial<GrowthSignals>) => computeGrowth({ ...LAUNCHED, welcomeEmailLive: false, signups: 0, ...over }).stages.find((st) => st.key === "launch")!;
+
+  it("is a step of its own while it waits to be published, and the first one to do", () => {
+    const stage = launch({ ideaPage: "waits" });
+    expect(stage.steps.map((st) => [st.label, st.done])).toEqual([["Create a launch", true], ["Publish your page", false], ["Turn on the welcome email", false], [`Get your first ${SIGNUP_GOAL} signups`, false]]);
+    expect(nextStepOf(stage)).toMatchObject({ label: "Publish your page", detail: "Until then its address shows a plain sign-up page.", href: "/admin/launches/c1/page" });
+    expect(nextStepOf(launch({ ideaPage: "waits", setup }))).toMatchObject({ label: "Publish your page", href: "/admin/launches/c1/page", howTo: "/help/make-a-page#publish" });
+  });
+
+  it("is done once it's live, and no step at all for a brand that made no page here", () => {
+    const live = launch({ ideaPage: "live" });
+    expect(live.steps[1]).toMatchObject({ label: "Publish your page", done: true });
+    expect(nextStepOf(live)!.label).toBe("Turn on the welcome email");
+    for (const over of [{}, { setup }]) expect(launch(over).steps.map((st) => st.label)).not.toContain("Publish your page");
+  });
+
+  it("never holds back a stage whose welcome email is on", () => {
+    expect(computeGrowth({ ...LAUNCHED, ideaPage: "waits" }).current).toBe("grow");
+  });
+});
+
 describe("Idea in place of Launch", () => {
   const SETUP = {
     domainVerified: true,

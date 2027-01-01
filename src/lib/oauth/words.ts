@@ -7,7 +7,7 @@ import type { SignInServer } from "./types";
  */
 
 /** Why a sign in link shows the error page and sends nothing back to the app. */
-export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "bad_state" | "bad_request" | "too_many" | "unavailable";
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "builder_off" | "bad_state" | "bad_request" | "too_many" | "unavailable";
 
 export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
 
@@ -17,6 +17,7 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
   app_pages_busy: "YouGrow is reading too many apps' pages just now, so it sent nothing back. Try again in a few minutes.",
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
+  builder_off: "YouGrow doesn't take sign ins from this app yet, so it sent nothing back.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
   bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",
   too_many: "Too many sign in pages were opened just now. Wait a minute and try again.",
@@ -24,6 +25,9 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
 };
 
 export const PAGE_REFUSAL_NEXT = "Go back to your app and connect it again. If it keeps happening, the app's maker needs to know.";
+/** The next step for a refusal that connecting again won't change; every other one says PAGE_REFUSAL_NEXT. */
+export const BUILDER_OFF_NEXT = "You did nothing wrong, and connecting it again won't change this.";
+export const pageRefusalNext = (why: PageRefusal): string => (why === "builder_off" ? BUILDER_OFF_NEXT : PAGE_REFUSAL_NEXT);
 export const PAGE_REFUSAL_SAFE = "Nothing was connected, and no one can use this link.";
 /** The app's error, for its maker, under a bad_request page. */
 export const pageRefusalForMaker = (detail: string) => `For the app's maker: ${detail}`;
@@ -82,10 +86,11 @@ export const STALE_WORDS = {
 } as const;
 
 /** Why Allow didn't work, as the screen says it. */
-export type AllowRefusal = "request_gone" | "sign_in_again" | "not_your_brand" | "connections_full_person" | "connections_full_organisation" | "too_many" | "invalid_input" | "no_organisation";
+export type AllowRefusal = "request_gone" | "builder_off" | "sign_in_again" | "not_your_brand" | "connections_full_person" | "connections_full_organisation" | "too_many" | "invalid_input" | "no_organisation";
 
 export const ALLOW_REFUSALS: Record<AllowRefusal, string> = {
   request_gone: "This sign in page was used or is older than 10 minutes. Go back to your app and connect it again.",
+  builder_off: "YouGrow doesn't take sign ins from this app now. Press Cancel to go back to it.",
   sign_in_again: "Your sign in has ended. Go back to your app and connect it again.",
   not_your_brand: "You can't connect an app to that brand. Pick one of yours.",
   connections_full_person: "You have 20 connected apps in this organisation. Disconnect one on Work keys, then try again.",

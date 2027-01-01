@@ -3,6 +3,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import GetSetUpHelp from "./pages/get-set-up";
 import PlanAndUsageHelp from "./pages/plan-and-usage";
 import SignInAndPasswordsHelp from "./pages/sign-in-and-passwords";
+import SignupLinksHelp from "./pages/signup-links";
+import StartYourBrandHelp from "./pages/start-your-brand";
 import WorkHelp from "./pages/work";
 import WorkKeysHelp from "./pages/work-keys";
 import EmailSendingHelp from "./pages/email-sending";
@@ -60,6 +62,8 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "": GetSetUpHelp,
   "plan-and-usage": PlanAndUsageHelp,
   "organisation-brands": OrganisationBrandsHelp,
+  "signup-links": SignupLinksHelp,
+  "start-your-brand": StartYourBrandHelp,
   "sign-in-and-passwords": SignInAndPasswordsHelp,
   "work": WorkHelp,
   "work-keys": WorkKeysHelp,

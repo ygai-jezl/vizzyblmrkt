@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
  * no membership row). Selecting the home brand clears the override cookie; any
  * other target is RE-AUTHORIZED against `tenant_users` membership (403 if the
  * user doesn't belong to it). The client calls router.refresh() after a 200 so
- * every server component re-renders scoped to the new tenant.
+ * every server component re-renders scoped to the new tenant. A brand of theirs
+ * that is stopped is a 409 with its name, for the page that says so.
  *
  * Body: `{ tenantId: string }`.
  */
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   }
   const tenant = await getTenantById(tenantId);
   if (!tenant || tenant.status === "suspended") {
-    return NextResponse.json({ error: "tenant_unavailable" }, { status: 409 });
+    return NextResponse.json({ error: "tenant_unavailable", ...(tenant ? { brand: tenant.tenantName } : {}) }, { status: 409 });
   }
 
   await setActiveTenantCookie(tenantId);

@@ -34,6 +34,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
   counted.calls = [];
 });
+const ideaStartOn = () => {
+  for (const name of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "IDEA_START_ENABLED"]) vi.stubEnv(name, "true");
+};
 
 const CLICKS = "Our clicks from Google are falling, but our rankings aren't";
 const BOARD = "The board asked what ChatGPT says about us";
@@ -112,6 +115,7 @@ describe("finding buying situations", () => {
       { title: "Why AI Overviews cut clicks", domain: "searchengineland.com" },
     ]);
     expect(r.notes[0]).toBe("1 of them isn't backed by your site or knowledge: they arrive unticked.");
+    expect(r.yours).toBe("your site");
     const prompt = ask.mock.calls[0]![0];
     expect(prompt).toContain("P1. AI Overviews and your clicks — /ai-overviews");
     expect(prompt).toContain("K1. Launch guide — Being known from day one: How to get a new product into AI answers.");
@@ -135,6 +139,75 @@ describe("finding buying situations", () => {
     expect(ask.mock.calls[0]![0]).toContain(`- ${BOARD}`);
     expect((await listSituations(ctx, { db })).map((s) => s.text).sort()).toEqual([CLICKS, LAUNCH].sort());
     expect(await brandMapRecords(ctx, db).count("sit")).toBe(3);
+  });
+
+  it("reads the pages a brand with no website made here, and backs a situation with one (IDEA_START_ENABLED)", async () => {
+    ideaStartOn();
+    const db = new FakeFirestore();
+    await ensureMoved(ctx, { db, nowMs: NOW });
+    const noWebsite = () => tenant.getTenantById.mockResolvedValueOnce({ id: "ten_A", tenantName: "Fern Lane Suppers", rootDomain: "", allowedOrigins: [] });
+    const page = { title: "Fern Lane Suppers", text: "Friday suppers for twelve at one long table in York.\nCome alone or bring a friend." };
+    const onlyAPage = { ...material, sitePages: async () => ({ pages: [], repoPaths: [] }), retrieve: (async () => null) as never, madeHere: async () => [page] };
+    const FRIDAY = "It's Friday and nobody feels like cooking";
+    const NEW_HERE = "I've just moved here and know nobody";
+    const ask = grounded(
+      [`SITUATION: ${FRIDAY} | when | Friday at five | A neighbour | business | A good dinner | Tired | K1, K2`, `SITUATION: ${NEW_HERE} | why | after a move | A newcomer | business | Company | Lonely | none`].join("\n"),
+    );
+    noWebsite();
+    const r = await findSituations(ctx, {}, { db, nowMs: NOW, ...onlyAPage, grounded: ask as never, embed: { embedSearch: async () => [] } });
+    if (!r.ok) throw new Error(r.error);
+    expect(ask.mock.calls[0]![0]).toContain("K1. Fern Lane Suppers: Friday suppers for twelve at one long table in York. Come alone or bring a friend.");
+    expect(r.found.map((s) => [s.text, s.backed, s.backedBy])).toEqual([
+      [FRIDAY, true, [{ kind: "page", label: "Fern Lane Suppers" }]],
+      [NEW_HERE, false, []],
+    ]);
+    // Its pages are what it has in place of a site. It has no knowledge, and says so as before.
+    expect(r.yours).toBe("your pages");
+    expect(r.notes).toEqual([
+      "1 of them isn't backed by your pages or knowledge: they arrive unticked.",
+      "None of your programmes has knowledge to read yet, so only your pages could back a situation.",
+    ]);
+    // A page that says nothing is nothing to read.
+    noWebsite();
+    expect(await findSituations(ctx, {}, { db, nowMs: NOW, ...onlyAPage, madeHere: async () => [] })).toEqual({ ok: false, status: 409, error: "nothing_to_read" });
+  });
+
+  it("calls them your pages for a founder who has no website, before a page of theirs says anything", async () => {
+    ideaStartOn();
+    const founder = { id: "ten_A", tenantName: "Fern Lane Suppers", rootDomain: "", allowedOrigins: [], signupLink: { id: "sul_five" } };
+    const run = async () => {
+      const db = new FakeFirestore();
+      await ensureMoved(ctx, { db, nowMs: NOW });
+      tenant.getTenantById.mockResolvedValueOnce(founder);
+      const r = await findSituations(ctx, {}, { db, nowMs: NOW, ...material, sitePages: async () => ({ pages: [], repoPaths: [] }), madeHere: async () => [], grounded: grounded() as never, embed: { embedSearch: async () => [] } });
+      return r.ok ? r.yours : r.error;
+    };
+    expect(await run()).toBe("your pages");
+    founder.rootDomain = "fernlane.example";
+    expect(await run()).toBe("your site");
+  });
+
+  it("keeps half the room for the brand's knowledge beside a long page", async () => {
+    ideaStartOn();
+    const db = new FakeFirestore();
+    await ensureMoved(ctx, { db, nowMs: NOW });
+    tenant.getTenantById.mockResolvedValueOnce({ id: "ten_A", tenantName: "Fern Lane Suppers", rootDomain: "", allowedOrigins: [] });
+    const long = { title: "Fern Lane Suppers", text: Array.from({ length: 20 }, (_, i) => `Part ${i} ${"x".repeat(500)}`).join("\n") };
+    const chunk = (i: number) => ({ title: `Recipe ${i}`, heading: null, content: "How we cook it.", sourceUri: "", path: null, topic: null, tags: [] });
+    const ask = grounded();
+    await findSituations(ctx, {}, {
+      db,
+      nowMs: NOW,
+      ...material,
+      madeHere: async () => [long],
+      retrieve: (async () => ({ formatted: "", chunks: Array.from({ length: 9 }, (_, i) => chunk(i)) })) as never,
+      grounded: ask as never,
+      embed: { embedSearch: async () => [] },
+    });
+    const numbered = ask.mock.calls[0]![0].split("\n").filter((l) => /^K\d+\./.test(l));
+    expect(numbered).toHaveLength(12);
+    expect(numbered.filter((l) => l.includes("Fern Lane Suppers"))).toHaveLength(6);
+    expect(numbered.filter((l) => l.includes("Recipe"))).toHaveLength(6);
   });
 
   it("says when there's no model, nothing to read, or nothing usable came back", async () => {

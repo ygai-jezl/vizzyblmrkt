@@ -137,6 +137,35 @@ describe("a week", () => {
     expect(said).toContain("We can't trace the rest They came another way or later, did it more than once, or we couldn't see how");
   });
 
+  it("says how something done on the site was traced, and when what brought it couldn't be read", () => {
+    const number = { kind: "action" as const, connectionId: "dcn_site", action: "order_placed" };
+    const site = { number, name: "Order placed", source: "Google Analytics 4" };
+    const pick = { pick: { ...site, at: VIEW.pick.at } };
+    // Each time counts on both sides, so the rest is no second time.
+    expect(read(pick, site)).toEqual(expect.arrayContaining(["19", "Order placed", "Came from it: 7", `${W.howAction} ${W.cantTell}`, W.rest, W.restWhy, "12"]));
+    const untold = read(pick, { ...site, traced: null, items: [item("A team day in clay", null)] });
+    expect(untold.slice(untold.indexOf(W.wentOut), untold.indexOf(W.wentOut) + 4)).toEqual([W.wentOut, "LinkedIn post: A team day in clay", "Thursday 12 November", W.notTraced("Google Analytics 4")]);
+    expect(untold).toContain("19");
+    expect(untold.join(" ")).not.toMatch(/trace the rest|Came from it|No number/);
+    // A site that stopped sending them looks like a week with none.
+    expect(read(pick, { ...site, value: 0, traced: 0, lastOn: "2026-10-22" })).toEqual(expect.arrayContaining(["0", W.lastOne("Thursday 22 October", "Sunday 15 November", "Google Analytics 4")]));
+  });
+
+  it("says when a number, or what brought it, isn't exact, on the week shown and on any before it", () => {
+    const GA = "Google Analytics 4";
+    const site = { number: { kind: "action" as const, connectionId: "dcn_site", action: "order_placed" }, name: "Order placed", source: GA };
+    const about = [{ ...VIEW.weeks[0]!, value: 1240, inexact: true as const }, VIEW.weeks[1]!, { ...VIEW.weeks[2]!, inexact: true as const }];
+    const markup = html({ change: null, weeks: about }, { ...site, inexact: true, inexactTrace: true, traced: 7, items: [item("A team day in clay", 7), item("Glaze week", null)] });
+    const said = lines(markup);
+    expect(said).toEqual(expect.arrayContaining(["19", W.inexact(GA), "Came from it: 7", W.inexactTrace(GA)]));
+    // Each week says it of itself, in the table and on its bar.
+    expect(said.join("|")).toContain("|26 October|About 1,240|2 November|14|9 November|About 19|");
+    expect(bars(markup).map(([label]) => label)).toEqual(["Week of 26 October: About 1,240", "Week of 2 November: 14", "Week of 9 November: About 19"]);
+    // None traced is never said when some may be missing.
+    expect(said.join(" ")).not.toContain(W.noneTraced);
+    expect(read({}, site).join(" ")).not.toMatch(/About|isn't exact/);
+  });
+
   it("speaks of no tagged link on a copy that doesn't tag them", () => {
     const untagged = [item("A team day in clay", null, { code: undefined }), item("What to wear", 6, { kind: "article", at: "2026-11-10T09:00:00.000Z" })];
     expect(read({}, { traced: 6, items: untagged })).toEqual(expect.arrayContaining(["Thursday 12 November. It had no tagged link in it", `${W.howSignups} ${W.cantTell}`]));
@@ -233,6 +262,16 @@ describe("a week with no number", () => {
     const markup = html({ change: null }, { value: null, traced: null, missing: { tool: "YouGrow", why: "brand_stopped", since: null, href: null, at: MISSING.at }, items: [] });
     expect(lines(markup).join(" ")).toContain("Your brand was stopped for some of that week, so a count would be too low.");
     expect(markup).not.toContain(W.checkTool);
+  });
+
+  it("has nowhere to send anybody when nobody here can put it right", () => {
+    const GA = "Google Analytics 4";
+    for (const [why, said] of [["inexact", `${GA} gave none for that week and says that isn't exact, so we can't tell.`], ["off", `When we looked on 18 November, this copy of YouGrow wasn't reading this from ${GA}. Whoever runs it can turn that on.`]] as const) {
+      const markup = html({ change: null }, { value: null, traced: null, missing: { tool: GA, why, since: null, href: null, at: MISSING.at }, items: [] });
+      expect(lines(markup).join(" ")).toContain(said);
+      expect(markup).not.toContain(W.checkTool);
+      expect(markup).not.toContain("/admin/account/connections");
+    }
   });
 
   it("is also said of the newest week, over the one that is in", () => {

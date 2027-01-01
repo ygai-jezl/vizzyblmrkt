@@ -107,6 +107,9 @@ import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/what
 import { WORK_DECISION_CARD_TITLE, WORK_DECISION_CARD_WORDS, WORK_DECISION_KEEP } from "@/lib/loops/editLoops/workDecisionWords";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
+import { signupLinksExample } from "@/components/help/pages/signup-links";
+import { accessDeniedMessage } from "@/lib/auth/accessDenied";
+import { SIGNUP_LINKS_ERRORS } from "@/lib/signupLinks/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
 import { CURRENT_CREDIT_TABLE } from "@/lib/plans/credits";
@@ -370,6 +373,8 @@ vi.hoisted(() => {
   process.env.CONSENT_WORDING_ENABLED = "true";
   // Link tags (Work task 82): their sections on Write and schedule and Email sending, and the messages they quote.
   process.env.LINK_TAGS_ENABLED = "true";
+  // Sign-up links (Work task 81): Sign-up links and Start your brand, the lines on Sign in and passwords, and the messages they quote.
+  process.env.SIGNUP_LINKS_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
   // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.
@@ -475,14 +480,20 @@ function isAppMessage(message: string): boolean {
   if ([addressError("too_many"), addressError("too_short"), builtError("version_not_found")].includes(message)) return true;
   // The same for saving one: the pass's minutes, and a check about a made-up field.
   if ([UPLOAD_WORDS.passOver, builtLine(BUILT_CHECK_WORDS.ownForm, { names: "an email field in index.html" })].includes(message)) return true;
+  // What the door says to somebody on no list, on a copy with sign-up links.
+  if (message === accessDeniedMessage("links")) return true;
+  // Settings › Sign-up links names the brand a change was about, here a made-up one.
+  if (Object.values(SIGNUP_LINKS_ERRORS).map(signupLinksExample).includes(message)) return true;
   // Built from a made-up task, as the app builds it from the real one.
   if (message === alreadyAddedLine(12, "Check the test accounts")) return true;
   // The delivery line's lines built from a made-up GitHub account, task and time (ADR-0038).
   if ([permissionLine("acme"), stampLine(76), slowDownLine("14:20")].includes(message)) return true;
   // How you ship's lines when GitHub didn't answer, built with made-up days.
   if ([SHIP_LATE, SHIP_MISSING].includes(message)) return true;
-  // One number's line for an action an app has never sent, built with a made-up name.
-  if (message === RESULT_WORDS.neverSent("Your app")) return true;
+  // One number's lines, built with a made-up app and day, and the tool that sees a site.
+  const [GA, W] = ["Google Analytics 4", RESULT_WORDS];
+  if ([W.neverSent("Your app"), W.lastOne("Tuesday 9 February", "Sunday 21 February", GA)].includes(message)) return true;
+  if ([W.nothingMarked, W.notMarkedNow, W.inexact, W.numberIn, W.notTraced, W.inexactTrace].some((said) => said(GA) === message)) return true;
   // The rules card's line when a read of the recorded chats failed, built with a made-up day.
   if (message === readWords({ triedAt: "2026-12-14T09:00:00.000Z", failedAt: "2026-12-14T09:00:00.000Z" }, "UTC")) return true;
   // Lists' notices built from their limits (piece E): the Free notice, the 2,000 notice and the ceiling.
@@ -735,6 +746,7 @@ describe("links into the help", () => {
     expect(helpFor("/admin")).toBe("/help");
     expect(helpFor("/admin/account")).toBe("/help/email-sending");
     expect(helpFor("/admin/account/connections")).toBe("/help/connected-accounts");
+    expect(helpFor("/admin/account/signup-links")).toBe("/help/signup-links");
     expect(helpFor("/admin/launches/c1/invites")).toBe("/help/invite-your-waitlist");
     expect(helpFor("/admin/launches/c1/canvas")).toBe("/help/make-a-page");
     expect(helpFor("/admin/workspace/w1/curate/grounding")).toBe("/help/programmes-and-knowledge#knowledge");

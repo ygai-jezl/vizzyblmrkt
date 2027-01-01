@@ -169,7 +169,13 @@ describe("what Vizzy's generic reads may read", () => {
     expect(agentReadable({ ...numbers, liveBy: ["link", "day"], mcp: forOne })).toBe(false);
   });
 
-  it("knows the groupings Vizzy's tools know, and no grouping by link or person", () => {
-    expect([...AGENT_BY]).toEqual(LIVE_BY.filter((b) => b !== "link" && b !== "person"));
+  it("leaves out a stream read for one action on a site: Vizzy's tools name none", () => {
+    expect(agentReadable({ ...numbers, liveBy: ["action", "day", "tag"], liveFilters: ["action"] })).toBe(false);
+    expect(agentReadable({ ...numbers, liveBy: ["day", "page"], liveFilters: ["page"] })).toBe(true);
+  });
+
+  it("knows the groupings Vizzy's tools know, and no grouping by link, person, action or tag", () => {
+    const never: readonly string[] = ["link", "person", "action", "tag"];
+    expect([...AGENT_BY]).toEqual(LIVE_BY.filter((b) => !never.includes(b)));
   });
 });

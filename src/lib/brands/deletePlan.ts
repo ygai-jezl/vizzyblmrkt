@@ -66,6 +66,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   // Its record of itself, its people and its organisation
   "control:tenants": { goes: "record" },
   "control:tenant_users": { goes: "sign_ins" },
+  "control:signup_places": ROWS,
   "control:organisations": ORGANISATION,
   "control:work_refs": ORGANISATION,
   "control:loop_lane": ORGANISATION,
@@ -251,6 +252,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "worm:audit objects": { stays: "The same record, in the bucket nobody can change until its lock runs out." },
   "control:organisation_changes": { stays: "Who stopped it, started it and deleted it, by id. It is also why its id is never given to another brand." },
   "control:domain_grants": { stays: "Which brand had each domain and address, and who added it, by id. It is why the next one to ask for it has to prove it." },
+  "control:signup_links": THE_COPYS_OWN,
   "control:connector_oauth_clients": THE_COPYS_OWN,
   "control:oauth_clients": THE_COPYS_OWN,
   "control:delivery_copy": THE_COPYS_OWN,

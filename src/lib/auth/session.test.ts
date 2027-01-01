@@ -608,7 +608,7 @@ describe("revokeAllSessions", () => {
   });
 });
 
-describe("Sign in again keeps the brand for the same account only", () => {
+describe("the brand chosen: Sign in again keeps it for the same account only, and renewing a session renews it", () => {
   /** A cookie jar that starts with `has`, and records what the code sets and deletes. */
   const jar = (has: Record<string, string>) => {
     const live = new Map(Object.entries(has));
@@ -658,10 +658,12 @@ describe("Sign in again keeps the brand for the same account only", () => {
     const c = jar({ active_tenant: "ten_second", brand_kept_for: "u1" });
     verifyIdToken.mockResolvedValue({ uid: "u2" });
     createSessionCookie.mockResolvedValue("new-session");
-    await createSession("id-token");
+    // Not a session that ran out: somebody else's brand was here a moment ago.
+    expect(await createSession("id-token")).toEqual({ startedOver: false });
     expect(c.live.has("active_tenant")).toBe(false);
     expect(c.live.has("brand_kept_for")).toBe(false);
     expect(c.live.get("__session")).toBe("new-session");
+    expect(c.set.map((x) => x.name)).toEqual(["__session"]);
   });
 
   it("a token whose account can't be read starts at home too", async () => {
@@ -692,11 +694,24 @@ describe("Sign in again keeps the brand for the same account only", () => {
     expect(c.live.has("brand_kept_for")).toBe(false);
   });
 
-  it("an ordinary sign in leaves the brand cookie as it was, and reads no token for it", async () => {
-    const c = jar({ active_tenant: "ten_second" });
-    createSessionCookie.mockResolvedValue("new-session");
-    await createSession("id-token");
-    expect(c.live.get("active_tenant")).toBe("ten_second");
+  it("an ordinary sign in or renewal gives it the session's own life again, and reads no token for it", async () => {
+    for (const has of [{ active_tenant: "ten_second" }, { __session: "s", active_tenant: "ten_second" }]) {
+      const c = jar(has as Record<string, string>);
+      createSessionCookie.mockResolvedValue("new-session");
+      expect(await createSession("id-token")).toEqual({ startedOver: false });
+      const life = 5 * 24 * 60 * 60;
+      expect(c.set).toEqual([{ name: "__session", value: "new-session", maxAge: life }, { name: "active_tenant", value: "ten_second", maxAge: life }]);
+      expect(c.deleted).toEqual([]);
+    }
     expect(verifyIdToken).not.toHaveBeenCalled();
+  });
+
+  it("chooses none for somebody who has none, and says when there was no session to renew either", async () => {
+    createSessionCookie.mockResolvedValue("new-session");
+    for (const [has, startedOver] of [[{ __session: "s" }, false], [{}, true]] as const) {
+      const c = jar(has);
+      expect(await createSession("id-token")).toEqual({ startedOver });
+      expect(c.set.map((x) => x.name)).toEqual(["__session"]);
+    }
   });
 });

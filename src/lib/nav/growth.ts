@@ -31,6 +31,12 @@ export interface GrowthSignals {
   activeLaunches: number;
   /** The newest active launch, for deep links. */
   firstLaunchId: string | null;
+  /**
+   * The newest idea's page from blocks (IDEA_START_ENABLED). `waits`: it says something of its own and
+   * was never published, and no other idea is open. `live`: published. Absent for any other, and while
+   * the switch is off.
+   */
+  ideaPage?: "waits" | "live";
   /** Any launch's welcome (nurture) journey is active. */
   welcomeEmailLive: boolean;
   /** Verified + unverified signups across launches; null when unknown. */
@@ -201,39 +207,34 @@ const createStep = (s: GrowthSignals, o: GrowthOptions): NextStep => ({
 function launchStage(s: GrowthSignals, o: GrowthOptions): Omit<StageView, "status"> {
   const launchHref = (tab: string) => (s.firstLaunchId ? `/admin/launches/${s.firstLaunchId}/${tab}` : "/admin/launches");
   const signups = s.signups ?? 0;
+  const create = createStep(s, o);
+  const publish: NextStep[] = s.ideaPage
+    ? [{ label: "Publish your page", detail: "Until then its address shows a plain sign-up page.", done: s.ideaPage === "live", href: launchHref("page") }]
+    : [];
+  const welcome: NextStep = { label: "Turn on the welcome email", done: s.welcomeEmailLive, href: launchHref("journey") };
+  const traction: NextStep = {
+    label: `Get your first ${SIGNUP_GOAL} signups`,
+    detail: `${Math.min(signups, SIGNUP_GOAL)} of ${SIGNUP_GOAL}`,
+    done: signups >= SIGNUP_GOAL,
+    href: launchHref("widget"),
+  };
+  const withSetup = (): NextStep[] => [
+    { ...create, howTo: "/help/launch-and-waitlist#create" },
+    ...publish.map((step) => ({ ...step, howTo: "/help/make-a-page#publish" })),
+    {
+      ...welcome,
+      howTo: "/help/launch-and-waitlist#welcome",
+      needs: needing(create),
+      warning: "Turn it on before you share your page, so everyone gets it from the start.",
+    },
+    { ...traction, howTo: "/help/launch-and-waitlist#share", needs: needing(create) },
+  ];
   return {
     key: "launch",
     label: ideaWord(!!o.ideas).One,
     summary: s.activeLaunches === 0 ? "Start with a waitlist" : s.signups === null ? "Live" : plural(signups, "signup"),
-    steps: s.setup ? withSetup() : plain(),
+    steps: s.setup ? withSetup() : [create, ...publish, welcome, traction],
   };
-
-  function plain(): NextStep[] {
-    return [
-      createStep(s, o),
-      { label: "Turn on the welcome email", done: s.welcomeEmailLive, href: launchHref("journey") },
-      {
-        label: `Get your first ${SIGNUP_GOAL} signups`,
-        detail: `${Math.min(signups, SIGNUP_GOAL)} of ${SIGNUP_GOAL}`,
-        done: signups >= SIGNUP_GOAL,
-        href: launchHref("widget"),
-      },
-    ];
-  }
-
-  function withSetup(): NextStep[] {
-    const [create, welcome, traction] = plain() as [NextStep, NextStep, NextStep];
-    return [
-      { ...create, howTo: "/help/launch-and-waitlist#create" },
-      {
-        ...welcome,
-        howTo: "/help/launch-and-waitlist#welcome",
-        needs: needing(create),
-        warning: "Turn it on before you share your page, so everyone gets it from the start.",
-      },
-      { ...traction, howTo: "/help/launch-and-waitlist#share", needs: needing(create) },
-    ];
-  }
 }
 
 function growStage(s: GrowthSignals, o: GrowthOptions): Omit<StageView, "status"> {

@@ -4,6 +4,7 @@ import { createElement, type ComponentType } from "react";
 import { TURNED_DOWN_WORDS } from "@/lib/lifecycle/turnedDownWords";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import type { BuildersHelp, HelpBodyProps } from "@/lib/help/pages";
+import { PAGE_REFUSALS } from "@/lib/oauth/words";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HELP_LOADERS } from "./loaders";
@@ -72,6 +73,11 @@ describe("the How to drawer's help bodies", () => {
         expect(await page(slug, ALL), slug).toMatch(/lovable-ai/);
         expect(await page(slug, { ...ALL, lovableAi: false }), slug).not.toMatch(/lovable-ai|Lovable&#x27;s Connectors/);
       }
+      // While it's off its sign in is refused, and the pages that list sign in messages say what that one means.
+      for (const slug of ["work-keys", "connect-an-ai-app"]) {
+        const refused = PAGE_REFUSALS.builder_off.replace(/'/g, "&#x27;");
+        expect([(await page(slug, ALL)).includes(refused), (await page(slug, { ...ALL, lovableAi: false })).includes(refused)], slug).toEqual([false, true]);
+      }
     });
 
     it("is told by the one object the layout gives the shell, each part by its own switches", async () => {
@@ -82,6 +88,11 @@ describe("the How to drawer's help bodies", () => {
       vi.stubEnv("LOVABLE_CONNECT_ENABLED", "");
       expect(buildersHelp()).toEqual({ ...ALL, on: { base44: true, lovable: false, n8n: true }, lovableAi: false });
       vi.stubEnv("LOVABLE_CONNECT_ENABLED", "true");
+      for (const need of ["LOVABLE_MCP_ENABLED", "LIFECYCLE_ENABLED"]) {
+        vi.stubEnv(need, "");
+        expect(buildersHelp().lovableAi, need).toBe(false);
+        vi.stubEnv(need, "true");
+      }
       vi.stubEnv("LOVABLE_MCP_ENABLED", "");
       expect(buildersHelp()).toEqual({ ...ALL, lovableAi: false });
       expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("builders={buildersHelp()}");
@@ -104,6 +115,26 @@ describe("the How to drawer's help bodies", () => {
     const Review = (await import("./pages/review-and-approvals")).default as ComponentType<HelpBodyProps>;
     expect(renderToStaticMarkup(createElement(Review, drawerBodyProps({ paste: true } as never)))).toContain("Pasted lists");
     expect(renderToStaticMarkup(createElement(Review, drawerBodyProps(null)))).not.toContain("Pasted lists");
+  });
+
+  it("passes on sign-up links from the shell, so Sign in and passwords says a founder can use one too", async () => {
+    vi.stubEnv("SIGNUP_LINKS_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ signupLinks: false });
+    const Passwords = (await import("./pages/sign-in-and-passwords")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(Passwords, drawerBodyProps({ signupLinks: true } as never)))).toContain("/help/start-your-brand");
+    expect(renderToStaticMarkup(createElement(Passwords, drawerBodyProps(null)))).not.toContain("sign-up link");
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("signupLinks={isSignupLinksEnabled()}");
+  });
+
+  it("passes on starting with an idea from the shell, so Brand map says what research reads without a website", async () => {
+    vi.stubEnv("IDEA_START_ENABLED", "");
+    const { drawerBodyProps } = await import("./HowToDrawer");
+    expect(drawerBodyProps(null)).toMatchObject({ ideaStart: false });
+    const BrandMap = (await import("./pages/brand-map")).default as ComponentType<HelpBodyProps>;
+    expect(renderToStaticMarkup(createElement(BrandMap, drawerBodyProps({ ideaStart: true } as never)))).toContain("With no website");
+    expect(renderToStaticMarkup(createElement(BrandMap, drawerBodyProps(null)))).not.toContain("With no website");
+    expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("ideaStart={isIdeaStartEnabled()}");
   });
 
   it("passes on ideas and their words from the shell", async () => {

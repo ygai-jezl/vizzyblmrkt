@@ -320,15 +320,20 @@ describe("Connected's panel stays on the connection acted on", () => {
   });
 
   it("says what the brand's one number needs of who can read it, on the tool it is counted from alone (BRAND_RESULT_ENABLED)", () => {
-    const note = CONNECTED_COPY.oneNumber;
+    const note = CONNECTED_COPY.oneNumber(true);
     const [on, off, other] = [render({ selected: SC.id, numberFrom: SC.id }), render({ selected: SC.id }), render({ selected: CF.id, numberFrom: SC.id })].map(textOf);
     // Under the two boxes it is about.
     expect(on).toContain(`${CONNECTED_COPY.members} ${CONNECTED_COPY.vizzy} ${note}`);
-    expect(off).not.toContain(note);
-    expect(other).not.toContain(note);
+    for (const without of [off, other]) expect(without).not.toContain("Your one number");
     // A member can't change who reads it, so isn't told.
-    expect(textOf(render({ isAdmin: false, selected: SC.id, numberFrom: SC.id }))).not.toContain(note);
-    expect([...dashesIn(note), ...aiTellsIn(note)]).toEqual([]);
+    expect(textOf(render({ isAdmin: false, selected: SC.id, numberFrom: SC.id }))).not.toContain("Your one number");
+    // Changing the property deletes its weeks too, on a tool that has one to change.
+    expect(note).toContain("until you disconnect it or change what it reads.");
+    const stripe = connectionView({ id: "dcn_stripe", connectorId: "stripe", connectorName: "Stripe", label: "Kiln", needsAccount: false, details: { method: "token_fields", account: "acct_1" } });
+    const paid = textOf(render({ connections: [stripe], selected: stripe.id, numberFrom: stripe.id }));
+    expect(paid).toContain(CONNECTED_COPY.oneNumber(false));
+    expect(paid).toContain("until you disconnect it.");
+    expect(paid).not.toContain("change what it reads");
   });
 
   it("never offers members a tool that finds investors: only Vizzy, for an admin, and only where Vizzy reads connected data", () => {
@@ -562,7 +567,7 @@ describe("Connected's words", () => {
   });
 
   it("write in house style", () => {
-    for (const line of Object.values(CONNECTED_COPY)) {
+    for (const words of Object.values(CONNECTED_COPY)) for (const line of typeof words === "function" ? [words(true), words(false)] : [words]) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

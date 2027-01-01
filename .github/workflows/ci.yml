@@ -52,6 +52,39 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
         run: npm run build
 
+  # The n8n node (sdk/n8n) is a package of its own, built and checked with n8n's tools, so none of them
+  # is in the app's install. No package's install script runs: those tools work without them.
+  n8n-node:
+    name: n8n node
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/n8n
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: sdk/n8n/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - name: Lint (n8n's rules for a node it lists)
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: The check n8n makes before it lists a node
+        run: npm run scan
+
   # Vizzy's Python tests, beside verify, so a result takes no longer. No path filter: a required
   # check that a filter skips stays pending. Python 3.11, as the engine's image runs.
   vizzy-tests:

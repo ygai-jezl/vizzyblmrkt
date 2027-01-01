@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { NO_AGENT_GRANT } from "./agentApi";
-import { BETA_HELP, connectedDataHelp, connectorHelp, filesGrantsLine, GRANTS_HELP, SHARE_ACCESS_HELP, SIGN_IN_HELP, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
+import { BETA_HELP, connectedDataHelp, connectorHelp, filesGrantsLine, GRANTS_HELP, PEOPLE_ONLY, SHARE_ACCESS_HELP, SIGN_IN_HELP, switchOnly, TROUBLESHOOTING_QUOTES, VIZZY_HELP } from "./helpText";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
@@ -79,6 +79,20 @@ describe("the connected data help words", () => {
     expect(ga.numbers.map((n) => n.name)).toEqual(["Analytics sessions", "Analytics active users", "Analytics views", "Analytics key events"]);
     expect(ga.lag).toBe("A day's numbers are final about 2 days later.");
     expect(connectorHelp(parseManifest(cloudflareManifest)).share).toBeNull();
+  });
+
+  it("says a line waits for its own switch, and no other line does", () => {
+    const m = parseManifest(ga4Manifest);
+    const ga = connectorHelp(m);
+    const line = ga.shares.find((s) => s.what.startsWith("How often an action"))!;
+    expect(line).toMatchObject({ direction: "Read only" });
+    expect(line.where).toBe(`${m.shares.find((s) => s.stream)!.where} ${switchOnly("CONNECTOR_GA4_ACTIONS_ENABLED")}`);
+    expect(line.where).toContain("Only once whoever runs your copy turns it on (CONNECTOR_GA4_ACTIONS_ENABLED).");
+    expect(ga.shares.filter((s) => s !== line).map((s) => s.where)).toEqual(m.shares.filter((s) => !s.stream).map((s) => s.where));
+    // A line about people keeps its own words.
+    const people = connectedDataHelp().connectors.flatMap((c) => c.shares).filter((s) => s.where.endsWith(PEOPLE_ONLY));
+    expect(people.length).toBeGreaterThan(0);
+    expect(people.every((s) => !s.where.includes("turns it on ("))).toBe(true);
   });
 
   it("says what share access keeps, what Disconnect leaves on the property, and quotes its messages", () => {

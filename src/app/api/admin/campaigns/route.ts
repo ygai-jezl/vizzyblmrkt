@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { forTenant } from "@/lib/tenant";
-import { CampaignSettingsSchema, newLaunchId } from "@/lib/admin/campaignSettings";
-import { createLaunch, LaunchIdTakenError } from "@/lib/admin/createLaunch";
-import { isWaitlistEngineEnabled, isWaitlistEnginePilot, isWaitlistEngineUiEnabled } from "@/lib/lifecycle/waitlist/flags";
-import { createWaitlistJourney } from "@/lib/lifecycle/service";
+import { CampaignSettingsSchema } from "@/lib/admin/campaignSettings";
+import { newIdea } from "@/lib/admin/newIdea";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,48 +43,9 @@ export async function POST(req: Request) {
     );
   }
 
-  const provided = typeof body?.id === "string" ? body.id : "";
-  // A derived id that is reserved ("Any" gives `any`) goes on to createLaunch, which suffixes it.
-  const id = newLaunchId(provided, settings.data.waitlistName);
-  if (!id.ok) {
-    return NextResponse.json({ error: "invalid_id", message: id.message }, { status: 400 });
+  const made = await newIdea(ctx, { id: typeof body?.id === "string" ? body.id : "", settings: settings.data });
+  if (!made.ok) {
+    return NextResponse.json({ error: made.error, message: made.message }, { status: made.error === "id_taken" ? 409 : 400 });
   }
-  const explicit = id.explicit;
-
-  // Engine move (pilot): a pilot tenant's new launch starts on the lifecycle
-  // engine, with a draft welcome journey there. Its first publish enrols everyone.
-  const now = new Date().toISOString();
-  const onLifecycle = isWaitlistEngineEnabled() && isWaitlistEngineUiEnabled() && isWaitlistEnginePilot(ctx.tenantId);
-  try {
-    const createdId = await createLaunch(
-      forTenant(ctx).campaigns,
-      id.id,
-      {
-        ...settings.data,
-        createdAt: now,
-        ...(onLifecycle
-          ? {
-              waitlistEngine: "lifecycle" as const,
-              waitlistEngineSince: now,
-              waitlistEngineHistory: [{ engine: "lifecycle" as const, at: now, by: ctx.email ?? ctx.userId ?? null }],
-            }
-          : {}),
-      },
-      { explicit },
-    );
-    if (onLifecycle) {
-      const created = await createWaitlistJourney(ctx, { campaignId: createdId }).catch(() => null);
-      if (!created?.ok) console.warn(`[engine] welcome journey not created for new launch ${createdId}`);
-    }
-    return NextResponse.json({ ok: true, id: createdId }, { status: 201 });
-  } catch (err) {
-    // Explicit slug taken (or derived suffixes exhausted) → conflict.
-    if (err instanceof LaunchIdTakenError) {
-      return NextResponse.json(
-        { error: "id_taken", message: err.message },
-        { status: 409 },
-      );
-    }
-    throw err;
-  }
+  return NextResponse.json({ ok: true, id: made.id }, { status: 201 });
 }

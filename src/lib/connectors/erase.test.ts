@@ -286,7 +286,7 @@ describe("a half done erase", () => {
 });
 
 describe("the weeks of the brand's one number", () => {
-  const weekOf = async (ctx: TenantContext, connectionId: string | null, value: number) =>
+  const weekOf = async (ctx: TenantContext, connectionId: string | null, value: number, over: { week?: string; gen?: number } = {}) =>
     writeResultWeek(
       ctx,
       {
@@ -306,6 +306,9 @@ describe("the weeks of the brand's one number", () => {
         traced: null,
         more: null,
         capped: false,
+        // What its tool's connection read then, as the job keeps it.
+        ...(connectionId ? { gen: 0 } : {}),
+        ...over,
       },
       NOW.toISOString(),
       db,
@@ -325,9 +328,11 @@ describe("the weeks of the brand's one number", () => {
     expect(kept()).toEqual([2, 3, 4]);
   });
 
-  it("stay when only the property changes, and go with the purge", async () => {
+  it("go when the property changes if they were counted from the old one, and all of them with the purge", async () => {
+    // One the job counted from the new property, before the old one's were gone.
+    await weekOf(A, ID, 5, { week: "2026-W47", gen: 1 });
     expect((await pickAccount(A, admin, ID, { account: NEW_SITE }, deps())).ok).toBe(true);
-    expect(kept()).toEqual([1, 2, 3, 4]);
+    expect(kept()).toEqual([2, 3, 4, 5]);
     await purgeConnections({ ...A, source: "system" }, { apply: true, by: "ops", now: NOW, db, searchIndex });
     expect(kept()).toEqual([2, 3, 4]);
   });

@@ -3,7 +3,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { TenantCollection } from "@/lib/tenant/repository";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { linkTagging } from "./load";
+import { linksOffYouGrow, linkTagging } from "./load";
 
 /** What the tagger learns about a brand: Harbour Kiln (ten_kiln), beside another brand on the same copy. */
 const ctx: TenantContext = { tenantId: "ten_kiln", region: "eu", source: "system" };
@@ -52,6 +52,26 @@ const tagged = async (address: string, tenant = kiln()) => {
   const tagger = await linkTagging(ctx, tenant, db)!.tagger(SEND, [`See ${address}`]);
   return tagger !== null && tagger.text(address) !== address;
 };
+
+describe("linksOffYouGrow", () => {
+  const [idea, hosted, shop] = ["https://launch.example/waitlist/cmp_clay", "https://harbour-kiln.pages.example/cmp_clay/", "https://harbourkiln.example/shop"];
+
+  it("looks through everything a link can be in, on any address this copy serves pages at", () => {
+    vi.stubEnv("SITES_PAGES_HOST", "pages.example");
+    vi.stubEnv("EMAIL_LINK_ORIGIN", "https://test-copy.example");
+    expect(linksOffYouGrow([`Join us: ${idea}`, null, undefined, "", hosted, "https://test-copy.example/waitlist/cmp_clay"])).toBe(false);
+    // What only the address says is served here: a form on this copy's own, or on the one its emails link to.
+    expect(linksOffYouGrow(["https://launch.example/embed/cmp_clay", "https://test-copy.example/embed/cmp_clay"])).toBe(false);
+    expect(linksOffYouGrow(["https://harbourkiln.example/embed/cmp_clay"])).toBe(true);
+    expect(linksOffYouGrow([`Join us: ${idea}`, null, shop])).toBe(true);
+    expect(linksOffYouGrow([])).toBe(false);
+  });
+
+  it("takes no address for one of this copy's while none is set", () => {
+    vi.stubEnv("SITES_PAGES_HOST", "");
+    expect(linksOffYouGrow([hosted])).toBe(true);
+  });
+});
 
 describe("linkTagging", () => {
   it("is null, with nothing read, while the switch or the brand's tick is off", async () => {

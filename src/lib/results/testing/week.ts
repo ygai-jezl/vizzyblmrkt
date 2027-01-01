@@ -38,14 +38,14 @@ export function seedPost(db: FakeFirestore, id: string, over: Over = {}, at = "2
   });
 }
 
-/** The brand's newsletter, sent on the Tuesday to 212 people, with its links tagged. */
+/** The brand's newsletter, sent on the Tuesday to 212 people, with a tagged link to the studio's own site. */
 export function seedNewsletter(db: FakeFirestore, id: string, over: Over = {}): void {
   db.seed("broadcasts", id, {
     tenantId: "ten_kiln",
     campaignId: null,
     name: "Issue 4",
     subject: id,
-    body: "b",
+    body: `Six people, six bowls: ${JOIN}`,
     status: "sent",
     audienceMode: "newsletter",
     stats: { emailsSent: 212 },

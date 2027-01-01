@@ -37,13 +37,17 @@ export class LaunchIdTakenError extends Error {
  *  - EXPLICIT id (typed by the user): honoured verbatim — a collision throws
  *    LaunchIdTakenError rather than silently changing the slug they chose.
  *
+ * `same` is for a launch that is only ever made once: when a taken id holds one of
+ * this brand's own that it recognises, that one's id is the answer and nothing is
+ * written, so asking twice, even at the same moment, never makes a second.
+ *
  * Returns the id actually written.
  */
 export async function createLaunch(
   campaigns: TenantCollection<Campaign>,
   baseId: string,
   data: NewLaunch,
-  opts: { explicit: boolean },
+  opts: { explicit: boolean; same?: (held: Campaign) => boolean },
 ): Promise<string> {
   const maxAttempts = opts.explicit ? 1 : MAX_SUFFIX_ATTEMPTS;
   let lastId = baseId;
@@ -65,8 +69,9 @@ export async function createLaunch(
     } catch (err) {
       // Slug taken → try the next suffix (or, when explicit, fall straight out
       // of the single-iteration loop and report the conflict below).
-      if (err instanceof TenantIsolationError) continue;
-      throw err;
+      if (!(err instanceof TenantIsolationError)) throw err;
+      const held = opts.same ? await campaigns.getById(valid.data) : null;
+      if (held && opts.same?.(held)) return valid.data;
     }
   }
 

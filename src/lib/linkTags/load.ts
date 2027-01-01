@@ -1,6 +1,7 @@
 import { isAllowedLink } from "@/lib/connect/links";
 import { emailLinkOrigin } from "@/lib/email/footer";
 import { platformHost } from "@/lib/platform/origin";
+import { pagesHost } from "@/lib/sites/built/hosts";
 import { brandPageAddresses } from "@/lib/sites/tagVerify";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -9,7 +10,7 @@ import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
 import type { Tenant } from "@/lib/types/tenant";
 import { linkTagsOn } from "./flags";
-import { makeLinkTagger, ownPages, type LinkTagger, type TaggedSend } from "./tag";
+import { makeLinkTagger, opensElsewhere, ownPages, type LinkTagger, type TaggedSend } from "./tag";
 
 /**
  * What the tagger needs to know about a brand, read once for a send or a run of them
@@ -116,6 +117,14 @@ function copyHosts(): string[] {
   const links = emailLinkOrigin();
   return [...new Set([platformHost(), URL.canParse(links) ? new URL(links).host.toLowerCase() : null])].filter((host): host is string => Boolean(host));
 }
+
+/**
+ * Whether any link in what was sent opens a page that YouGrow doesn't serve, such as one on the brand's own
+ * site. A page it does serve, an idea's or one built elsewhere and published here, has none of the brand's own
+ * analytics on it, so a tool there never sees who came by a link to one. `written`: everything a link can be in.
+ */
+export const linksOffYouGrow = (written: readonly (string | null | undefined)[]): boolean =>
+  opensElsewhere(written.filter(Boolean).join("\n"), [...copyHosts(), pagesHost()].filter(Boolean));
 
 /** The same tagger, handing back the words as they were written if it can't tag them. */
 function orAsWritten(tagger: LinkTagger): LinkTagger {

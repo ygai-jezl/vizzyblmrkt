@@ -1,6 +1,7 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskUiEnabled, isRefreshReasonLearningEnabled } from "@/lib/brandMap/flags";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
 import { REASON_WORDS } from "@/lib/content/blog/refreshReasonWords";
@@ -50,7 +51,7 @@ const SHARE_LINE = OUTCOME_WORDS.missing({ kind: "search", state: "not_shared", 
 /** Not now's reasons, as the picker says them: "Not a priority, Already doing it, The numbers are wrong or Other". */
 const NOT_NOW_WORDS = `${NOT_NOW_REASONS.slice(0, -1).map((r) => NOT_NOW_LABEL[r]).join(", ")} or ${NOT_NOW_LABEL[NOT_NOW_REASONS.at(-1)!]}`;
 
-export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled() }: HelpBodyProps = {}) {
+export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled(), refreshReasons = isRefreshReasonLearningEnabled(), brandResult = isBrandResultEnabled(), ideaStart = isIdeaStartEnabled() }: HelpBodyProps = {}) {
   // Linked from Review and Connected data whenever signals are on; at any size the questions wait here.
   // The How to drawer passes the server's switches: it can't read them itself.
   const fromSearches = connectorSignals;
@@ -66,6 +67,11 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
           <>
             <li>
               Your website as the <strong>Primary domain</strong> in <Open href="/admin/account">Settings › Sending</Open>
+              {ideaStart ? (
+                <>
+                  . No website yet? <Open href="/help/brand-map#no-website">Research reads the pages you made here</Open>
+                </>
+              ) : null}
             </li>
             <li>
               A programme with your website in its knowledge (
@@ -111,6 +117,21 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
           and whoever runs it can turn it on.
         </li>
       </Steps>
+
+      {ideaStart ? (
+        <>
+          <H2 id="no-website">With no website</H2>
+          <P>
+            With no Primary domain set, and none of your site&apos;s pages in a programme&apos;s knowledge, research reads the pages you
+            made in YouGrow in their place, up to five, the ones you changed last first. It reads what visitors see on a published
+            page. It reads the draft of a page you haven&apos;t published, or published with only a name on it, unless Vizzy wrote that
+            draft. So say what you make and who it&apos;s for on your page first: a sentence or two is enough to start from.
+          </P>
+          <P>
+            Home pages and profile links need a website, so research suggests none until you add yours. Then research again.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="save">Review and save</H2>
       <Steps>
@@ -726,8 +747,18 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
         rows={[
           [
             "There's nothing to research from yet: add your website in Settings, or a source in a programme's knowledge.",
-            "Set your Primary domain in Settings › Sending, or add your website to a programme's Knowledge. Then research again.",
+            ideaStart
+              ? "Set your Primary domain in Settings › Sending, or add your website to a programme's Knowledge. No website? Say what you make on your page. Then research again."
+              : "Set your Primary domain in Settings › Sending, or add your website to a programme's Knowledge. Then research again.",
           ],
+          ...(ideaStart
+            ? ([
+                [
+                  "Your account has no website domain, so research read the pages you made here instead. Home pages and profile links need a website: if you have one, set it in Settings.",
+                  "No website? Nothing is wrong. Once you have one, set it as your Primary domain in Settings › Sending and research again.",
+                ],
+              ] as Array<[string, string]>)
+            : []),
           ["Not saved yet: articles are written without it until you save.", "Press Save brand map."],
           ...(isNextUpRepeatsEnabled()
             ? ([

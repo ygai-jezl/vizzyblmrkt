@@ -11,8 +11,8 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE } from "@/lib/auth/accessDenied";
-import { mintSession } from "@/lib/auth/clientSession";
+import { accessDeniedMessage, WORKSPACE_NOT_SET_UP_MESSAGE, type FoundersHere } from "@/lib/auth/accessDenied";
+import { goToStartPage, mintSession } from "@/lib/auth/clientSession";
 import { getClientAuth, googleProvider } from "@/lib/auth/firebaseClient";
 import { AUTH_MESSAGES, linkSentMessage, resetSentMessage } from "@/lib/auth/messages";
 import {
@@ -36,10 +36,28 @@ import {
   startPasswordBotChecks,
   type SendCodeResult,
 } from "@/lib/auth/passwordClient";
+import type { LegalHrefs } from "@/lib/legal/hrefs";
+import { START_WORDS } from "@/lib/signupLinks/words";
 import { liveMessage, LiveRegion } from "./parts";
-import { CodeView, CreateView, ForgotView, SignInAgainView, SignInView, type Busy, type LegalHrefs } from "./views";
+import { CodeView, CreateView, ForgotView, InviteView, SignInAgainView, SignInView, type Busy } from "./views";
 
-export type PasswordLoginView = "sign_in" | "create" | "code" | "forgot" | "sign_in_again";
+export type PasswordLoginView = "sign_in" | "create" | "invite" | "code" | "forgot" | "sign_in_again";
+
+/**
+ * What a sign-up link's page adds to signing in (./StartBrand.tsx): it starts at the invitation, and
+ * what happens once the door has answered is that page's.
+ */
+export interface InvitedProps {
+  /** Google alone, where this copy offers no passwords. */
+  googleOnly: boolean;
+  /** Still looking whether this browser is signed in: the invitation's buttons wait. */
+  looking: boolean;
+  /** They came back to it from Name your brand, so its first button takes the focus. */
+  back: boolean;
+  /** What to say from the start, after the account they had was no use. */
+  error: string | null;
+  onAnswer: (answer: "ok" | "name_your_brand" | "link_closed") => void;
+}
 
 const hasPassword = (user: User) => user.providerData.some((p) => p.providerId === "password");
 
@@ -48,20 +66,29 @@ const hasPassword = (user: User) => user.providerData.some((p) => p.providerId =
  * code, and ask for a password reset. The password goes from this page to Identity Platform only;
  * our server sees Google's ID token. Every way in ends at mintSession (the door), and each of its
  * answers has its own screen or message. `onBrandStopped`: the account's own brand is stopped, and
- * LoginClient says so in this page's place.
+ * LoginClient says so in this page's place. `founders`: whether whoever is here may be one, who is on
+ * no list. `invited`: it is on a sign-up link's page. On /login a newcomer who came with a link and
+ * stopped half way is taken back to that page.
  */
-export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { selfServeSignup: boolean; legal: LegalHrefs; onBrandStopped: () => void }) {
+export function PasswordLogin({ selfServeSignup, founders, legal, onBrandStopped, invited }: { selfServeSignup: boolean; founders: FoundersHere; legal: LegalHrefs; onBrandStopped: () => void; invited?: InvitedProps }) {
   const router = useRouter();
-  const [view, setView] = useState<PasswordLoginView>("sign_in");
+  // Where an account is created: the invitation has fewer fields.
+  const createView: PasswordLoginView = invited ? "invite" : "create";
+  const googleOnly = invited?.googleOnly === true;
+  // With Google alone the invitation is the only way in: there is no form for a password to show.
+  const signInView: PasswordLoginView = googleOnly ? "invite" : "sign_in";
+  const [view, setView] = useState<PasswordLoginView>(invited ? "invite" : "sign_in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(invited?.error ?? null);
   const [notice, setNotice] = useState<string | null>(null);
   // The code screen: the address the code went to, where "Start again" goes, when to offer another.
   const [codeEmail, setCodeEmail] = useState("");
+  // Whether this page had one sent there. An ask that was refused may be the first, or follow a code that has run out.
+  const [codeSent, setCodeSent] = useState(false);
   const [codeFrom, setCodeFrom] = useState<"create" | "sign_in">("create");
   const [resendAt, setResendAt] = useState(0);
   const [now, setNow] = useState(0);
@@ -74,12 +101,13 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
 
   // reCAPTCHA (addon:password turns it on) scores a password call only once its config is loaded.
   useEffect(() => {
+    if (googleOnly) return;
     try {
       startPasswordBotChecks(getClientAuth());
     } catch {
       // No client sign-in config in this browser: the password calls will say so.
     }
-  }, []);
+  }, [googleOnly]);
 
   useEffect(() => {
     if (view !== "code" || resendAt <= Date.now()) return;
@@ -115,12 +143,13 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
     const result = await mintSession(user);
     switch (result) {
       case "ok":
+        if (invited) return invited.onAnswer("ok");
         // Stay busy: the page is leaving.
         router.push(afterSignInPath(window.location.search));
         router.refresh();
         return;
       case "forbidden":
-        return fail(accessDeniedMessage());
+        return fail(invited ? START_WORDS.refused : accessDeniedMessage(founders));
       case "not_set_up":
         return fail(WORKSPACE_NOT_SET_UP_MESSAGE);
       case "google_only":
@@ -141,12 +170,19 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
         // A renamed Google address: the move revoked this sign-in, so the next Google sign-in gets in.
         await signOut(getClientAuth()).catch(() => undefined);
         setPassword("");
-        show("sign_in");
+        show(signInView);
         return fail(AUTH_MESSAGES.googleAddressChanged);
       case "brand_stopped":
         return onBrandStopped();
       case "brand_unreadable":
         return fail(AUTH_MESSAGES.brandUnreadable);
+      case "name_your_brand":
+        // They made their account and stopped there: back to their link's page, for the rest.
+        return invited ? invited.onAnswer(result) : goToStartPage();
+      case "link_closed":
+        return invited ? invited.onAnswer(result) : fail(START_WORDS.closedSince);
+      case "link_unreadable":
+        return fail(START_WORDS.linkUnreadable);
       default:
         return fail(AUTH_MESSAGES.somethingWentWrong);
     }
@@ -160,6 +196,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
       return finish(user, true);
     }
     setCodeEmail(user.email ?? email.trim());
+    setCodeSent(result.kind === "sent");
     setCodeFrom(from);
     setCode("");
     setCodesLocked(result.kind === "locked");
@@ -176,7 +213,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
     setError(null);
     setNotice(null);
     try {
-      const cred = await signInWithPopup(getClientAuth(), googleProvider());
+      const cred = await signInWithPopup(getClientAuth(), googleProvider({ anyone: founders !== "none" }));
       await finish(cred.user, false);
     } catch (err) {
       const named = authErrorEmail(err);
@@ -202,7 +239,8 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
   }
 
   async function createAccount() {
-    if (!name.trim()) return fail(AUTH_MESSAGES.nameMissing);
+    // The invitation asks for no name, to stay one short screen.
+    if (!invited && !name.trim()) return fail(AUTH_MESSAGES.nameMissing);
     if (!looksLikeEmail(email)) return fail(AUTH_MESSAGES.emailLooksWrong);
     setBusy("form");
     setError(null);
@@ -213,7 +251,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
       const cred = await createUserWithEmailAndPassword(getClientAuth(), email.trim(), password);
       setPassword("");
       // The name is a nicety: an account without one still confirms and signs in.
-      await updateProfile(cred.user, { displayName: name.trim() }).catch(() => undefined);
+      if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() }).catch(() => undefined);
       await startCode(cred.user, "create");
     } catch (err) {
       fail(authErrorMessage(err, "create"));
@@ -224,7 +262,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
   function codeUser(): User | null {
     const user = getClientAuth().currentUser;
     if (!user) {
-      show("sign_in");
+      show(signInView);
       setError(AUTH_MESSAGES.somethingWentWrong);
     }
     return user;
@@ -271,6 +309,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
         return await finish(user, true);
       }
       waitBeforeResend(result.kind === "sent" ? result.resendAfter : DEFAULT_RESEND_AFTER);
+      if (result.kind === "sent") setCodeSent(true);
       if (result.kind === "locked") setCodesLocked(true);
       setNotice(result.kind === "sent" ? AUTH_MESSAGES.codeResent : null);
       fail(sendCodeMessage(result));
@@ -312,7 +351,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
     setResendAt(0);
     setCodesLocked(false);
     setLinkSent(false);
-    show(codeFrom);
+    show(codeFrom === "create" ? createView : signInView);
     setBusy(null);
   }
 
@@ -353,6 +392,23 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
 
   function screen() {
     switch (view) {
+      case "invite":
+        return (
+          <InviteView
+            googleOnly={googleOnly}
+            email={email}
+            onEmail={setEmail}
+            password={password}
+            onPassword={setPassword}
+            busy={busy}
+            looking={invited?.looking === true}
+            back={invited?.back === true}
+            error={error}
+            onGoogle={signInWithGoogle}
+            onSubmit={createAccount}
+            onSignIn={() => show("sign_in")}
+          />
+        );
       case "create":
         return (
           <CreateView
@@ -365,6 +421,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
             busy={busy}
             error={error}
             selfServeSignup={selfServeSignup}
+            signupLinks={founders === "links"}
             legal={legal}
             onSubmit={createAccount}
             onSignIn={() => show("sign_in")}
@@ -374,13 +431,15 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
         return (
           <CodeView
             email={codeEmail}
+            unsent={!codeSent}
             code={code}
             onCode={(v) => setCode(cleanCode(v))}
             busy={busy}
             error={error}
             notice={notice}
             resendIn={resendIn}
-            selfServeSignup={selfServeSignup}
+            selfServeSignup={selfServeSignup || invited !== undefined}
+            signupLinks={founders === "links"}
             codesLocked={codesLocked}
             linkSent={linkSent}
             onSubmit={confirmCode}
@@ -402,7 +461,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
           />
         );
       case "sign_in_again":
-        return <SignInAgainView onContinue={() => show("sign_in")} />;
+        return <SignInAgainView onContinue={() => show(signInView)} />;
       default:
         return (
           <SignInView
@@ -416,7 +475,7 @@ export function PasswordLogin({ selfServeSignup, legal, onBrandStopped }: { self
             onGoogle={signInWithGoogle}
             onSubmit={signInWithPassword}
             onForgot={() => show("forgot")}
-            onCreate={() => show("create")}
+            onCreate={() => show(createView)}
           />
         );
     }

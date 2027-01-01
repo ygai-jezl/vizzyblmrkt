@@ -118,7 +118,7 @@ describe("Tools for your editor", () => {
     const md = () => docToMarkdown(EditorToolsDocs(), "https://app.example.com");
     const products = (text: string) => text.slice(text.indexOf("## Products"), text.indexOf("## Errors"));
     beforeEach(() => {
-      for (const k of ["LOVABLE_CONNECT_ENABLED", "API_V2_ENABLED", "MCP_SIGN_IN_ENABLED"]) vi.stubEnv(k, "true");
+      for (const k of ["LOVABLE_CONNECT_ENABLED", "API_V2_ENABLED", "MCP_SIGN_IN_ENABLED", "LIFECYCLE_ENABLED"]) vi.stubEnv(k, "true");
     });
 
     it("shows Products in its own words only with LOVABLE_MCP_ENABLED on, and names no other builder", () => {

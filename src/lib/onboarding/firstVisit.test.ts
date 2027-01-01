@@ -48,6 +48,18 @@ describe("who Home sends to the welcome", () => {
     expect(shouldWelcome(fresh, s, "admin")).toBe(false);
   });
 
+  it("for a founder whose sentence became their first idea, until they make another", async () => {
+    const idea = (id: string, over: object) => ({ tenantId: "ten_new", waitlistName: id, createdAt: "2027-01-04T10:01:00Z", ...over });
+    const first = await signalsFor((db) => db.seed("campaigns", "fern-lane", idea("fern-lane", { fromSignup: true })));
+    expect(first.activeLaunches).toBe(1);
+    expect(shouldWelcome(fresh, first, "admin")).toBe(true);
+    const second = await signalsFor((db) => {
+      db.seed("campaigns", "fern-lane", idea("fern-lane", { fromSignup: true }));
+      db.seed("campaigns", "market-stall", idea("market-stall", {}));
+    });
+    expect(shouldWelcome(fresh, second, "admin")).toBe(false);
+  });
+
   it("never for a brand with only a sandbox connection", async () => {
     const s = await signalsFor((db) =>
       db.seed("product_connections", "pc_sandbox", { tenantId: "ten_new", kind: "sandbox", status: "active", createdAt: "2026-09-03T00:00:00Z" }),

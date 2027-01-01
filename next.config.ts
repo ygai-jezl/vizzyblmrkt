@@ -252,6 +252,16 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
       },
       {
+        // A sign-up link's page (/start/<token>, SIGNUP_LINKS_ENABLED): its address lets somebody new
+        // in, so it is kept out of search, and a Referer names this site alone. Some is needed: people
+        // sign in to Google here, and a Firebase browser key kept to a site's own address refuses none.
+        source: "/start/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "strict-origin" },
+        ],
+      },
+      {
         // An investor's data room page (/room/r-..., RAISE_ROOM_LINKS_ENABLED): its address is the
         // only key, so it is kept out of search, sends no Referer to the files it links to and runs no
         // script. The route sets the same headers; listed after the catch-all so these win.

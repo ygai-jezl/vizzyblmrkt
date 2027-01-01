@@ -59,7 +59,7 @@ import { NotSkillsSchema } from "@/lib/types/brandSkill";
 import { architectAfter, architectLifecycleDraft, emailCount } from "./architect";
 import { duplicateJourney, exportJourneyDocument, importJourneyDocument, type ExportWhich } from "./transfer";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
-import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveFooterBrand, resolveSender } from "@/lib/email/sender";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { paletteChips } from "@/components/admin/brand-kit/emailStyleForm";
 import { countHeldWaitlistEnrolments } from "./waitlist/enrol";
@@ -197,7 +197,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       ...(held && version && (version.version > 1 || version.settings.sendPolicy.hardStopDays !== null) ? { mayEnd: true } : {}),
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,
-      sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },
+      sender: { verified: true, fromEmail: sender.fromEmail ?? null, fromName: inboxName(tenant, sender) ?? null },
       // Previews wear what the send does: the launch's footer brand and the Email style.
       footerBrand: resolveFooterBrand(tenant, campaign),
       emailStyle: resolveEmailStyle(tenant),
@@ -271,7 +271,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
           },
         }
       : {}),
-    sender: { verified: sender.verified, fromEmail: sender.fromEmail ?? null, fromName: sender.fromName ?? null },
+    sender: { verified: sender.verified, fromEmail: sender.fromEmail ?? null, fromName: inboxName(tenant, sender) ?? null },
     // The footer brand when the journey names no sender (as the runner falls back), and the Email style.
     footerBrand: resolveFooterBrand(tenant, null),
     emailStyle: resolveEmailStyle(tenant),

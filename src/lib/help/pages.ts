@@ -6,7 +6,7 @@ import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
 import { isOrganisationJoinEnabled, isPlansUiEnabled } from "@/lib/plans/flags";
 import { isConnectorsScreenEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
-import { isPasswordSigninAvailable } from "@/lib/auth/flags";
+import { isPasswordSigninAvailable, isSignupLinksEnabled } from "@/lib/auth/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
@@ -50,7 +50,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result" | "signup_links";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -101,7 +101,7 @@ export interface BuildersHelp {
   tagAddresses?: boolean;
   /** Base44's AI can have a key of its own (isBase44McpEnabled()). */
   base44Ai?: boolean;
-  /** Lovable's AI can sign in and work with the brand's Lovable products (isLovableMcpEnabled()). */
+  /** Lovable's AI can sign in and work with the brand's Lovable products (isBuilderAiOn("lovable")). */
   lovableAi?: boolean;
 }
 
@@ -131,6 +131,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   linkTags?: boolean;
   /** A brand picks one number, and Insights says each week how it moved and what came from what (isBrandResultEnabled()). */
   brandResult?: boolean;
+  /** That number can be something done on the brand's site, from Google Analytics (isGa4ActionsEnabled()). */
+  siteActions?: boolean;
   /** A deck can use Bold, Dark and Paper beside Clean (isRaiseDeckLooksEnabled()). */
   deckLooks?: boolean;
   /** Which looks land is counted (isRaiseLookResultsEnabled()). */
@@ -255,6 +257,10 @@ export interface HelpBodyProps extends LearningHelpProps {
   sitesHosting?: boolean;
   /** What the help says about app builders (buildersHelp(), Work tasks 34 and 85, server switches, from the shell too). */
   builders?: BuildersHelp;
+  /** Founders make a brand of their own with a link (isSignupLinksEnabled(), Work task 81, a server switch, from the shell too). */
+  signupLinks?: boolean;
+  /** A founder's sentence becomes their first idea, and research reads the pages of a brand with no website (isIdeaStartEnabled(), Work task 81, a server switch, from the shell too). */
+  ideaStart?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -361,6 +367,20 @@ export const HELP_PAGES: HelpPage[] = [
     "start",
     "Bring a brand you run into your organisation, or move one out to an organisation of its own, on the same plan.",
     "join",
+  ),
+  page(
+    "signup-links",
+    "Sign-up links",
+    "start",
+    "For the people who run a copy of YouGrow: let founders make a brand of their own with a link, see those brands, stop one and start it again.",
+    "signup_links",
+  ),
+  page(
+    "start-your-brand",
+    "Start your brand",
+    "start",
+    "You were sent a sign-up link: make your account, name your brand and start on your idea.",
+    "signup_links",
   ),
   page(
     "sign-in-and-passwords",
@@ -644,6 +664,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // As /login decides: the switch on and a way to deliver the code, so the page never describes
   // password screens the sign-in page doesn't show.
   if (p.onlyWhen === "password_signin") return isPasswordSigninAvailable();
+  // Sign-up links (SIGNUP_LINKS_ENABLED): Settings › Sign-up links, and what a founder sees when they open one.
+  if (p.onlyWhen === "signup_links") return isSignupLinksEnabled();
   // Image style versions, or the learning loops, whose counts across brands a brand can leave here.
   if (p.onlyWhen === "learning") return isImageStyleVersionsOn() || isLoopsEnabled();
   // The weekly retro (learning loops step 6): its page shows with its switch, so Settings › Loops can link it even with Work off.

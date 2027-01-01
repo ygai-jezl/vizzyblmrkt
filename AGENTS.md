@@ -56,6 +56,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 - `workers/pages-server`: the Cloud Run service that serves pages brands built in their own editor, apart from the app. Own AGENTS.md.
 - `infra`: setup scripts, each for one Google Cloud project. Own AGENTS.md.
 - `sdk/node`: the MIT Node SDK, `@yougrowai/node`. Own AGENTS.md.
+- `sdk/n8n`: the MIT n8n node, `@yougrowai/n8n-nodes-yougrow`, with its own install, lint and tests. Own AGENTS.md.
 - `src/ee`: Enterprise code under its own licence (`src/ee/LICENSE`, map in `LICENSING.md`). Only `src/lib/enterprise/registry.ts` imports it, and the app must build without it. Own AGENTS.md.
 - `scripts`: doctor, local run, self-host, checks and seed. `docs`: architecture, decisions, self-hosting.
 

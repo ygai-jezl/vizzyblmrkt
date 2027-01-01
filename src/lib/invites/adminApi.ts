@@ -4,7 +4,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { InviteWave } from "@/lib/types/invite";
 import { INVITE_LIMITS } from "@/lib/types/invite";
 import { sendEmail } from "@/lib/email";
-import { resolveSender } from "@/lib/email/sender";
+import { inboxName, resolveSender } from "@/lib/email/sender";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { journeyFooterValues } from "@/lib/email/footer";
 import { resolveCampaignLocale } from "@/lib/i18n/locale";
@@ -252,7 +252,7 @@ export async function sendTestInvite(ctx: TenantContext, campaignId: string, wav
     html: rendered.html,
     text: rendered.text,
     fromEmail: sender.fromEmail,
-    fromName: sender.fromName,
+    fromName: inboxName(tenant, sender),
     replyTo: sender.replyTo,
     track: { opens: false, clicks: false },
     tags: ["invite-test"],

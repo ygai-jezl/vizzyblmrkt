@@ -28,6 +28,8 @@ export interface PickerProps {
   listedNote: string | null;
   /** For a sign in to an MCP server (ADR-0046): what the vendor calls one account (company, account). */
   accountNoun?: string | null;
+  /** The brand's one number is counted from this connection, so its weeks go with what it reads. */
+  numberFrom?: boolean;
 }
 
 type Loaded = { accounts: ConnectorAccount[]; more: boolean; cappedAt?: number; current: string };
@@ -117,6 +119,7 @@ export function PickerForm({
   rootDomain,
   listedNote,
   accountNoun,
+  numberFrom,
   loaded,
   loadError,
   chosen,
@@ -206,6 +209,7 @@ export function PickerForm({
         )}
       </div>
       <p className={HINT}>{isNew ? PICKER_COPY.newHint : PICKER_COPY.changeHint}</p>
+      {!isNew && numberFrom ? <p className={HINT}>{PICKER_COPY.changesNumber}</p> : null}
       {empty ? (
         <Link href={listingPath(connectorId)} className="text-sm font-medium text-sky-700 underline-offset-2 hover:underline dark:text-sky-400">
           Back to {connectorName}

@@ -22,6 +22,15 @@ describe("firstDraft", () => {
     expect(blockOf(d, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "" });
   });
 
+  it("says what its founder typed under the name, on the idea their sentence started and no other", () => {
+    const founded = { ...brand, signupLink: { id: "sul_abcdefghijklmnopqrst", making: "Home cooked suppers,  delivered every Friday." } };
+    const lede = (over: object, tenant: Parameters<typeof firstDraft>[1] = founded) => blockOf(firstDraft({ ...idea, ...over }, tenant, "en"), "hero").lede;
+    expect(lede({ fromSignup: true })).toBe("Home cooked suppers, delivered every Friday.");
+    expect(lede({})).toBe("");
+    expect(lede({ fromSignup: true }, brand)).toBe("");
+    expect(lede({ fromSignup: true }, null)).toBe("");
+  });
+
   it("takes the page language's default words for the Waitlist and Count", () => {
     const d = firstDraft(idea, brand, "en");
     expect(blockOf(d, "waitlist").heading).toBe("Be first in line");

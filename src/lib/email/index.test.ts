@@ -311,6 +311,24 @@ describe("sendEmail via Resend: one-click unsubscribe with the consent check on 
     expect(body).not.toHaveProperty("headers");
   });
 
+  it.each([
+    ["Tidewell Bike Repairs via YouGrow", "Tidewell Bike Repairs via YouGrow"],
+    ["Müller & Söhne's 100% Café! No. 1", "Müller & Söhne's 100% Café! No. 1"],
+    ['The "Good" Oven, <bakers> (est. 1990)', "The Good Oven bakers est. 1990"],
+    ["pay@bank.example: Bank; [x]\\", "pay bank.example Bank x"],
+    ["Who?next and what's next?", "Who? next and what's next?"],
+  ])("names a sender as Resend takes one, however they named themselves: %s", async (fromName, plain) => {
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@yougrow.example>");
+    await sendEmail({ ...msg, fromName });
+    expect(body?.from).toBe(`${plain} <hello@yougrow.example>`);
+  });
+
+  it("falls back to the address alone when nothing of the name is left", async () => {
+    vi.stubEnv("EMAIL_FROM", "YouGrow <hello@yougrow.example>");
+    await sendEmail({ ...msg, fromName: '"@"' });
+    expect(body?.from).toBe("hello@yougrow.example");
+  });
+
   it("on: the same List-Unsubscribe headers the Mandrill path sends", async () => {
     for (const s of [...RECORD, "CONSENT_CHECK_ENABLED"]) vi.stubEnv(s, "true");
     await sendEmail(msg);

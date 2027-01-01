@@ -303,7 +303,7 @@ export async function purgeConnections(
     const stopped = await changeDataConnection(
       ctx,
       c.id,
-      (cur) => ({ patch: { status: "disconnected", disconnectedAt: cur.disconnectedAt ?? at, collect: { ...(cur.collect ?? freshCollect()), erasePending: pendingWith(cur.collect?.erasePending ?? null, "all"), nextAt: null } }, activity: [] }),
+      (cur) => ({ patch: { status: "disconnected", disconnectedAt: cur.disconnectedAt ?? at, ...(cur.accountName ? { accountName: null } : {}), collect: { ...(cur.collect ?? freshCollect()), erasePending: pendingWith(cur.collect?.erasePending ?? null, "all"), nextAt: null } }, activity: [] }),
       opts.db,
     );
     // Everything it collected goes next, with no row of its own: the purged row is the trace. The

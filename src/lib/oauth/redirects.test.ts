@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BUILDER_LIST, BUILDERS } from "@/lib/connect/builders";
-import { builderOfReturn, isAllowedRedirectUri, keptRedirectUris, redirectHost, redirectMatches } from "./redirects";
+import { builderOfReturn, builderSiteOfReturn, isAllowedRedirectUri, keptRedirectUris, redirectHost, redirectMatches } from "./redirects";
 import { SIGN_IN_LIMITS } from "./types";
 
 // Where Sign in with YouGrow may send a person back (website builder 9). Made up addresses only.
@@ -119,5 +119,12 @@ describe("the app builder a return address belongs to (Work task 85)", () => {
       expect(new URL(uri).hostname === b.appHost || new URL(uri).hostname.endsWith(`.${b.appHost}`)).toBe(false);
     }
     expect(new Set(returns.map((r) => r.uri)).size).toBe(returns.length);
+  });
+
+  it("knows a builder's site by its host alone, and no look alike", () => {
+    for (const on of [LOVABLE_RETURN, "https://lovable.dev/x", "https://API.Lovable.dev/x", LOVABLE_RETURN.replace("lovable.dev", "lovable.dev.")]) expect(builderSiteOfReturn(on), on).toBe(BUILDERS.lovable);
+    for (const off of ["https://lovable.dev.example.test/x", "https://notlovable.dev/x", "https://fernhill.lovable.app/x", "https://example.test/lovable.dev", "http://localhost/x", ""]) expect(builderSiteOfReturn(off), off).toBeNull();
+    // A builder whose AI signs in names both, and its address is on its site.
+    for (const b of BUILDER_LIST) expect(b.signInReturn ? builderSiteOfReturn(b.signInReturn) : null, b.id).toBe(b.signInSite ? b : null);
   });
 });

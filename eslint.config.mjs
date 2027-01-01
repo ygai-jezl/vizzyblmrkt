@@ -207,6 +207,8 @@ const eslintConfig = [
       "workers/**",
       // The SDK's build output (its CommonJS half uses require()); the sources are linted.
       "sdk/node/dist/**",
+      // The n8n node has its own packages and n8n's own linter: `npm run lint` in its folder.
+      "sdk/n8n/**",
     ],
   },
 ];

@@ -1,5 +1,6 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { Messages, NextPage, Open, Warning } from "@/components/help/blocks";
+import { isIdeaStartEnabled } from "@/lib/auth/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isPhoneLayoutEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { PHONE_WORDS } from "@/lib/nav/phoneWords";
@@ -24,7 +25,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * (`nextActionCard`), #next-action says how Your next action works: the steps and their why, the
  * buttons, a quick question's answer waiting in About your business, Dismiss, Show another, when a
  * new card comes, and the messages it shows. With the panel's sizes on (`vizzySizes`, Work task 38),
- * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen.
+ * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen. With
+ * IDEA_START_ENABLED (`ideaStart`, Work task 81), the welcome also comes to a brand that has only the
+ * idea made with it, and the card starts with a page that waits to be published.
  */
 export default function GetSetUpHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -33,7 +36,9 @@ export default function GetSetUpHelp({
   nextActionCard = isNextActionCardEnabled(),
   phoneLayout = isPhoneLayoutEnabled(),
   vizzySizes = isVizzyPanelSizesEnabled(),
+  ideaStart = isIdeaStartEnabled(),
 }: HelpBodyProps = {}) {
+  const ownIdea = ideaStart ? " The idea made from your sentence as you named your brand doesn't count." : "";
   return (
     <article>
       <H1>Get set up</H1>
@@ -48,7 +53,7 @@ export default function GetSetUpHelp({
         Everything in YouGrow belongs to a brand. Make one from the brand switcher at the top of the sidebar with{" "}
         <strong>Add Brand</strong>, or <Open href="/admin/brands/new">here</Open>. You need its name, your website (such as
         yourbrand.com) and a <strong>Data region</strong>. The region is where its data lives, and it can&apos;t be changed
-        later.
+        later. <strong>Add Brand</strong> shows for the people on your YouGrow&apos;s admin list.
       </P>
 
       {onboarding ? (
@@ -59,13 +64,13 @@ export default function GetSetUpHelp({
               The first time an admin opens Home for a new brand, YouGrow opens a welcome page. Choose{" "}
               <strong>{WELCOME_WORDS.talk}</strong> to talk it through by voice in 3 to 5 minutes, or answer 4 quick questions
               instead. <strong>Skip for now</strong> goes straight to Home. It shows once per brand. Members don&apos;t see it,
-              and a brand that already has something in it never gets it.
+              and a brand that already has something in it never gets it.{ownIdea}
             </P>
           ) : (
             <P>
               The first time an admin opens Home for a new brand, YouGrow opens a welcome page. Choose{" "}
               <strong>Answer 4 quick questions</strong>, or <strong>Skip for now</strong> to go straight to Home. It shows
-              once per brand. Members don&apos;t see it, and a brand that already has something in it never gets it.
+              once per brand. Members don&apos;t see it, and a brand that already has something in it never gets it.{ownIdea}
             </P>
           )}
           <P>
@@ -148,6 +153,9 @@ export default function GetSetUpHelp({
             first for an idea, content first when you want an audience, and your product first for an app that wants
             customers. A shop or a service never starts with connecting an app. With no answers, it starts at the first stage
             not done.
+            {ideaStart
+              ? ` While you have one ${ideaWords ? "idea" : "launch"} and its page is written but not published, it starts there, whatever you answered or skipped.`
+              : null}
           </P>
 
           {nextActionCard ? (
@@ -164,17 +172,25 @@ export default function GetSetUpHelp({
                 you do. A goal you named shows how far you&apos;ve got, and counts as done once you get there. What you&apos;ve
                 done moves to the top of the card as a green note, marked {NEXT_ACTION_WORDS.doneToday} on the day you did it.
               </P>
+              {ideaStart ? (
+                <P>
+                  While you have one {ideaWords ? "idea" : "launch"} and its page is written but not published, the first step
+                  opens that page. Opening it isn&apos;t publishing it, so the step stays on the card until you do. Vizzy offers to
+                  write a page only where your plan includes it. If you named your brand without a website, it suggests nothing that
+                  needs one until you add yours as the Primary domain on <Open href="/admin/account">Settings › Sending</Open>.
+                </P>
+              ) : null}
               <P>
                 <strong>{NEXT_ACTION_WORDS.dismiss}</strong> takes a step off the card. Add a reason if you like: Vizzy reads it,
                 and won&apos;t suggest that step again for 30 days. <strong>{NEXT_ACTION_WORDS.another}</strong> asks Vizzy for a
                 different card.
               </P>
               <P>
-                Vizzy writes a new card when something changes, such as your first idea, your first sign-ups or a fact you kept,
-                and once every step on the card is done or dismissed. It never writes one on every visit, and Home never waits for
-                it. Removing a fact or deleting a conversation clears the card and everything it said, and Vizzy writes a new one;
-                a step you dismissed still stays off it. When Vizzy can&apos;t write one, Home lists the steps of the stage that
-                fits your answers instead, and tries again later.
+                Vizzy writes a new card when something changes, such as {ideaStart ? "a new idea" : "your first idea"}, your first
+                sign-ups or a fact you kept, and once every step on the card is done or dismissed. It never writes one on every
+                visit, and Home never waits for it. Removing a fact or deleting a conversation clears the card and everything it
+                said, and Vizzy writes a new one; a step you dismissed still stays off it. When Vizzy can&apos;t write one, Home
+                lists the steps of the stage that fits your answers instead, and tries again later.
               </P>
               <Messages
                 rows={[
@@ -234,6 +250,11 @@ export default function GetSetUpHelp({
         <li>
           <Open href="/help/launch-and-waitlist#create">{ideaWords ? "Create an idea" : "Create a launch"}</Open>
         </li>
+        {ideaStart ? (
+          <li>
+            <Open href="/help/make-a-page#publish">Publish your page</Open>, if you wrote one here
+          </li>
+        ) : null}
         <li>
           <Open href="/help/launch-and-waitlist#welcome">Turn on the welcome email</Open>
         </li>

@@ -9,6 +9,7 @@ import { inviteLockText } from "@/lib/invites/lockText";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { loadInviteSetup } from "@/lib/invites/waves";
+import { pagePath } from "@/lib/sites/pages/paths";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function LaunchLayout({
       <h1 className="text-xl font-semibold">{campaign.waitlistName}</h1>
       <p className="text-sm text-neutral-500">
         /{campaign.id} · hosted at{" "}
-        <code className="text-neutral-600 dark:text-neutral-400">/waitlist/{campaign.id}</code>
+        <code className="text-neutral-600 dark:text-neutral-400">{pagePath(ctx.tenantId, campaign.id)}</code>
       </p>
     </div>
   );

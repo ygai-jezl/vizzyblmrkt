@@ -8,11 +8,11 @@ import type { SignInServer } from "@/lib/oauth/types";
 import {
   ALLOW_REFUSALS,
   ALLOW_WORDS,
-  PAGE_REFUSAL_NEXT,
   PAGE_REFUSAL_SAFE,
   PAGE_REFUSAL_TITLE,
   PAGE_REFUSALS,
   pageRefusalForMaker,
+  pageRefusalNext,
   PRODUCTS_CAN,
   SERVER_NAME,
   SIGN_IN_CAN,
@@ -277,7 +277,7 @@ export function SignInAgainScreen({ here }: { here: string }) {
 export function RefusedScreen({ why, detail }: { why: PageRefusal; detail?: string }) {
   return (
     <AuthCard title={PAGE_REFUSAL_TITLE} lead={PAGE_REFUSALS[why]}>
-      <p className={BOX}>{PAGE_REFUSAL_NEXT}</p>
+      <p className={BOX}>{pageRefusalNext(why)}</p>
       {detail ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{pageRefusalForMaker(detail)}</p> : null}
       <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">{PAGE_REFUSAL_SAFE}</p>
     </AuthCard>

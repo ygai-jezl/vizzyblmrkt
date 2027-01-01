@@ -13,7 +13,6 @@ import {
   UPLOAD_ERRORS,
   type SitesErrorRow,
 } from "@/lib/developers/editorToolsDocs";
-import { BUILDERS } from "@/lib/connect/builders";
 import { isBuilderAiOn } from "@/lib/connect/builders/on";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
@@ -62,8 +61,8 @@ const errorRow = (e: SitesErrorRow): [string, string, string] => [e.code, String
  * With SITES_MORE_EDITORS_ENABLED on (website builder 8), the plugin for Claude Code, Grok Build
  * and VS Code too, and the people's steps on Build your page in your editor.
  * Served and listed in llms.txt only while the switch is on. With BASE44_MCP_ENABLED on, the
- * Products tools for a Base44 key too (Work task 34), and with LOVABLE_MCP_ENABLED on, for Lovable's
- * sign in (Work task 85). With SITES_HOSTING_ENABLED on, saving a page to YouGrow (Work task 28).
+ * Products tools for a Base44 key too (Work task 34), and with LOVABLE_MCP_ENABLED on, for a Lovable
+ * key (Work task 85). With SITES_HOSTING_ENABLED on, saving a page to YouGrow (Work task 28).
  */
 export default function EditorToolsDocs() {
   if (!isSitesMcpEnabled()) notFound();
@@ -139,7 +138,7 @@ export default function EditorToolsDocs() {
         The server&apos;s instructions, sent on <C>initialize</C>: &quot;{SITES_INSTRUCTIONS}&quot;
       </P>
 
-      {signIn ? <SignInSection origin={origin} sites={sites} lovable={lovable} /> : null}
+      {signIn ? <SignInSection origin={origin} sites={sites} /> : null}
 
       <H2 id="key">The key</H2>
       <UL>
@@ -152,10 +151,12 @@ export default function EditorToolsDocs() {
           for Work&apos;s, or both. An Antigravity key starts with Sites only, and Work is a tick away. A key made before Sites opens
           Work only.
         </li>
-        {base44 ? (
+        {base44 || lovable ? (
           <li>
-            A key made for Base44 opens <C>{WORK_KEY_PERMISSION_LABEL.sites}</C> and <C>{WORK_KEY_PERMISSION_LABEL.products}</C>, and
-            never Work. Products adds the tools for the brand&apos;s app built with Base44: see <a href="#products">Products</a>.
+            A key made for {base44 && lovable ? "Base44 or for Lovable" : base44 ? "Base44" : "Lovable"} opens{" "}
+            <C>{WORK_KEY_PERMISSION_LABEL.sites}</C> and <C>{WORK_KEY_PERMISSION_LABEL.products}</C>, and never Work. Products adds the
+            tools for the brand&apos;s app built with {base44 && lovable ? "that builder" : base44 ? "Base44" : "Lovable"}: see{" "}
+            <a href="#products">Products</a>.
           </li>
         ) : null}
         <li>
@@ -252,9 +253,9 @@ export default function EditorToolsDocs() {
 }
 
 /**
- * The Products tools: for Base44's AI, which calls with a key (Work task 34, BASE44_MCP_ENABLED), and for
- * Lovable's, which signs in (Work task 85, LOVABLE_MCP_ENABLED). Each has the same three, in its own words,
- * so with both on the page lists them once.
+ * The Products tools: for Base44's AI (Work task 34, BASE44_MCP_ENABLED) and for Lovable's (Work task 85,
+ * LOVABLE_MCP_ENABLED), each calling with a key made for it. Each has the same three, in its own words, so
+ * with both on the page lists them once.
  */
 function ProductsSection({ base44, lovable }: { base44: boolean; lovable: boolean }) {
   const both = base44 && lovable;
@@ -271,22 +272,21 @@ function ProductsSection({ base44, lovable }: { base44: boolean; lovable: boolea
             <Link href="/help/grow-your-base44-app">Grow your Base44 app</Link>.
           </P>
           <P>
-            For a key with Products, the instructions go on: &quot;{PRODUCTS_INSTRUCTIONS}&quot;
+            For a {both ? "Base44 key" : "key"} with Products, the instructions go on: &quot;{PRODUCTS_INSTRUCTIONS}&quot;
           </P>
         </>
       ) : null}
       {lovable ? (
         <>
           <P>
-            Lovable&apos;s AI opens Products by <a href="#sign-in">signing in</a>, with no key: tools for the brand&apos;s app built with
-            Lovable, so it can send the app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Lovable it is a
-            custom MCP server with this server&apos;s address alone. The Allow page then has a tick for Products, whatever name the app
-            gives itself: YouGrow shows it only for a sign in that names this server as its <C>resource</C> and goes back to{" "}
-            <C>{BUILDERS.lovable.signInReturn}</C>. The steps are in{" "}
+            A key made for Lovable opens Products: tools for the brand&apos;s app built with Lovable, so Lovable&apos;s AI can send the
+            app&apos;s sign ups to YouGrow, check they arrive, and propose the app&apos;s steps. In Lovable it is a custom MCP server with
+            this server&apos;s address and the key as a bearer token: YouGrow takes no sign in from Lovable. People make the key on the
+            Lovable product&apos;s Integration guide or on Work keys; the steps are in{" "}
             <Link href="/help/grow-your-lovable-app">Grow your Lovable app</Link>.
           </P>
           <P>
-            With Products ticked, the instructions go on: &quot;{LOVABLE_PRODUCTS_INSTRUCTIONS}&quot;
+            For a {both ? "Lovable key" : "key"} with Products, the instructions go on: &quot;{LOVABLE_PRODUCTS_INSTRUCTIONS}&quot;
           </P>
         </>
       ) : null}
@@ -382,7 +382,7 @@ function HostingSection({ origin }: { origin: string }) {
  * Sign in with YouGrow for apps (website builder 9, MCP_SIGN_IN_ENABLED): OAuth 2.1 as the MCP
  * authorization spec asks, so an app connects with the server's address alone.
  */
-function SignInSection({ origin, sites, lovable }: { origin: string; sites: string; lovable: boolean }) {
+function SignInSection({ origin, sites }: { origin: string; sites: string }) {
   const hour = Math.round(SIGN_IN_LIMITS.accessMs / 60_000);
   const idle = Math.round(SIGN_IN_LIMITS.refreshIdleMs / 86_400_000);
   const most = Math.round(SIGN_IN_LIMITS.connectionMs / 86_400_000);
@@ -423,11 +423,6 @@ function SignInSection({ origin, sites, lovable }: { origin: string; sites: stri
         <li>
           Return addresses are https, or this computer at any port. A key left in an app&apos;s settings is used instead of signing in.
         </li>
-        {lovable ? (
-          <li>
-            A sign in opens the one server it asked for. Lovable&apos;s AI can open <a href="#products">Products</a> on this one too.
-          </li>
-        ) : null}
       </UL>
     </>
   );

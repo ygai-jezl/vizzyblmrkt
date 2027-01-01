@@ -192,18 +192,22 @@ type Generate = (prompt: string) => Promise<string | null>;
 export type AskJourneySkills = (asks: readonly SkillAsk[]) => Promise<ReadonlyMap<string, SkillsForPiece> | null>;
 
 /**
- * A rebuilt draft never emails more people than the one it replaces: an email the brand has as
- * marketing stays marketing (and so does a new one beside it in the same pool), and a journey only
- * people with marketing consent may join stays theirs. The templates' emails are service, so
- * without this a rebuild would start emailing people who never agreed, and nobody would be asked.
+ * A rebuilt draft never makes an email the brand had as marketing into service. Where the old
+ * draft had any marketing email, one that's new to it is marketing too (a pool they deleted, or a
+ * journey of their own), and a journey only people with marketing consent may join stays theirs.
+ * The starter template's emails are service, so without this a rebuild would start emailing people
+ * who never agreed, and nobody would be asked.
  */
 export function keepMarketing(draft: LifecycleDraft, current: Pick<LifecycleDraft, "pools" | "settings">): LifecycleDraft {
-  const pools = draft.pools.map((pool) => {
-    const was = current.pools.find((p) => p.id === pool.id);
-    if (!was?.items.some((i) => i.messageClass === "marketing")) return pool;
-    const items = pool.items.map((item) => ((was.items.find((i) => i.id === item.id)?.messageClass ?? "marketing") === "marketing" ? { ...item, messageClass: "marketing" as const } : item));
-    return { ...pool, items };
-  });
+  const key = (poolId: string, itemId: string) => `${poolId}:${itemId}`;
+  const was = new Map(current.pools.flatMap((p) => p.items.map((i) => [key(p.id, i.id), i.messageClass] as const)));
+  const hadMarketing = [...was.values()].includes("marketing");
+  const pools = hadMarketing
+    ? draft.pools.map((p) => ({
+        ...p,
+        items: p.items.map((i) => ((was.get(key(p.id, i.id)) ?? "marketing") === "marketing" ? { ...i, messageClass: "marketing" as const } : i)),
+      }))
+    : draft.pools;
   const entry = current.settings.entry?.requireMarketingConsent ? { ...draft.settings.entry, requireMarketingConsent: true } : draft.settings.entry;
   return { ...draft, pools, settings: { ...draft.settings, entry } };
 }
@@ -287,7 +291,7 @@ async function writeItem(
  * sequence that comes next (its timing counted from that journey's end), and
  * `product_onboarding` simply starts after it instead of at sign-up.
  *
- * With `current`, this draft replaces that one, and emails no one the old one wouldn't (`keepMarketing`).
+ * With `current`, this draft replaces that one, and keeps its marketing emails marketing (`keepMarketing`).
  */
 export async function architectLifecycleDraft(a: {
   connection: Pick<ProductConnection, "name" | "catalog">;

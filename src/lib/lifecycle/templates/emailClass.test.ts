@@ -69,6 +69,13 @@ describe("the class of each template's emails", () => {
       expect(kept.settings.entry).toMatchObject({ requireMarketingConsent: true });
     });
 
+    it("makes an email marketing when the brand had deleted its pool, or had only pools of its own", () => {
+      const deleted = { ...old, pools: old.pools.filter((p) => p.id !== "recap" && p.id !== "last_note") };
+      expect(classes(keepMarketing(fresh, deleted).pools)).toEqual(classes(old.pools));
+      const own = { ...old, pools: [{ id: "pool_k3x9", label: "Ours", items: [{ ...fresh.pools[0]!.items[0]!, id: "hello", messageClass: "marketing" as const }] }] };
+      expect(new Set(classes(keepMarketing(fresh, own).pools).map(([, c]) => c))).toEqual(new Set(["marketing"]));
+    });
+
     it("keeps one a brand made service as service, and leaves a new journey's emails as the template has them", () => {
       const mixed = { ...old, pools: old.pools.map((p) => ({ ...p, items: p.items.map((i) => (i.id === "r1" ? { ...i, messageClass: "service" as const } : i)) })) };
       expect(Object.fromEntries(classes(keepMarketing(fresh, mixed).pools))).toMatchObject({ w: "service", r1: "service", r2: "marketing", e1: "marketing" });

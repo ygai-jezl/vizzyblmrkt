@@ -86,6 +86,12 @@ describe("what a prompt is told about an idea", () => {
     // Who it's for is a line too, when it's the only one they gave.
     expect(ideaSection({ strategy, audience: { from: "idea_line", words: ["dog owners"] }, offer: null })).toContain(rule);
     expect(ideaSection({ strategy, audience: { from: "brand_map", words: ["dog owners"] }, offer: null })).not.toContain(rule);
+    // An email leaves it out without a word, as a customer shouldn't read what the founder hasn't said. A chat can say so.
+    const [written, spoken] = [false, true].map((spoken) => ideaSection({ strategy, audience: null, offer, spoken }));
+    expect(written).toContain("Never tell the reader that a fact is missing");
+    expect(written).not.toContain("don't know yet");
+    expect(spoken).toContain("say you don't know yet");
+    expect(spoken).not.toContain("Never tell the reader");
     // A picture says nothing of the thing in words.
     expect(ideaPictureSection({ strategy, audience: null, offer })).not.toContain(rule);
   });

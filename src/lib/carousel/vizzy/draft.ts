@@ -170,7 +170,7 @@ export async function draftCarousel(ctx: TenantContext, { workspace, planId, nod
   };
   // What is kept so far is a carousel already. A person can finish it.
   await finish().catch((err) => console.error("[carousel] Vizzy couldn't finish its slides:", err));
-  const bare = story.slides.flatMap(({ screens }, i) => (screens.length && first.slides[i] && cutsOn(first.slides[i]).length && kept.carousel.slides[i]?.kind === "words" ? [i + 1] : []));
+  const bare = story.slides.flatMap(({ screens }, i) => (screens.length && first.slides[i] && cutsOn(first.slides[i]).length && kept.carousel.slides[i] && !cutsOn(kept.carousel.slides[i]).length ? [i + 1] : []));
   // The post is gone, or went to another channel, and its slides with it.
   if (end.why === "not_found" || end.why === "not_linkedin") return { ok: false, error: end.why };
   return {
@@ -243,7 +243,7 @@ async function showScreens({ words, story, screens, assets, brand }: { words: Ca
   const slides = words.slides.map((slide, i) => {
     const shown = chosen[i];
     if (!shown) return slide;
-    if (shown.none) return asKind(slide, "words");
+    if (shown.none) return slide.kind === "cover" ? { ...slide, cut: undefined } : asKind(slide, "words");
     if (shown.guessed) guessed.push(i + 1);
     return fitted(withCuts(slide, shown.cuts), { number: i + 1, of: words.slides.length }, brand, screens);
   });

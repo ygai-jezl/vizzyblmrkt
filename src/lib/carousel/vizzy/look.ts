@@ -146,7 +146,7 @@ async function putRight({ words, brand, screens, facts }: Made, { index, fix, wi
     const chosen = await chooseCuts(slide, open, { ask, usage: usage.crops, region, timeoutMs }, { wanted: wish, orNone: true });
     // The largest part that fits is no better an answer to what was wrong.
     if (!chosen || chosen.guessed) return { slide: null };
-    if (chosen.none) return { slide: asKind(slide, "words") };
+    if (chosen.none) return { slide: slide.kind === "cover" ? null : asKind(slide, "words") };
     return { slide: fitted(withCuts(slide, chosen.cuts), { number: index + 1, of: words.slides.length }, brand, screens), covers: chosen.covers };
   }
   const written = fix === "words" ? await rewriteSlide(slide, { by: "vizzy", says: wish }, facts, { ask, usage: usage.words, region, timeoutMs }) : null;

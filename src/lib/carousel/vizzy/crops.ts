@@ -6,7 +6,7 @@ import { held, unionOf } from "../boxes";
 import { cleanEdges } from "../edges";
 import { firstCut } from "../edit";
 import { plainHeadline, type Area, type CarouselSlide, type Cover, type Cut } from "../types";
-import { cutsWords, leftSide, wholeLines, withoutFoot, withRoom, type Measured } from "./gaps";
+import { cutsWords, leftSide, roughSide, wholeLines, withoutFoot, withRoom, type Measured } from "./gaps";
 import { coveredOf, detailsIn, type ScreenMap, type ScreenPart } from "./parts";
 
 /**
@@ -51,7 +51,7 @@ export interface Wish {
   /** What somebody asked to see. */
   wanted?: string;
   others?: readonly OtherPicture[];
-  /** It may say that nothing fits. Never for a cover, which only has to show what this is about. */
+  /** It may say that nothing fits. A cover only has to show what this is about, so the model isn't asked that about one. */
   orNone?: boolean;
 }
 
@@ -203,8 +203,7 @@ function read(said: Said, by: ReadonlyMap<string, Offered>, kind: Shown["kind"],
     }
     if (detailsIn(area, screen).length) problems.push(`${name} shows somebody's name or details. Choose parts without them.`);
     const crop = { screen, parts, area, wide: most };
-    const shown = isPhoto(screen) ? null : readable(crop);
-    if (shown && cutsWords(tidy(shown), screen)) {
+    if (!isPhoto(screen) && cutsWords(tidy(readable(crop)), screen)) {
       short++;
       problems.push(`${name} cuts a line of words off at its right side. Leave out the part with that line, and keep the rest.`);
     }
@@ -229,20 +228,21 @@ const mayRing = ({ kind, area, people, screen }: Offered): boolean => !isPhoto(s
 const ringFits = ({ screen, area }: Offered, crop: Crop): boolean =>
   screen === crop.screen && held(area, crop.area) > 0.97 && sizeOf(area) < sizeOf(crop.area) * 0.55 && area.height < RING_HIGH * screen.density;
 
-/** A crop that is still too wide, as its left side. Null when it can't be cut there. */
-function readable(crop: Crop): Crop | null {
+/** A crop that is still too wide, as its left side. A line of words cut short there is a smaller fault than none of it. */
+function readable(crop: Crop): Crop {
   if (isPhoto(crop.screen) || crop.area.width <= (crop.wide + 8) * crop.screen.density) return crop;
-  const area = leftSide(crop.area, crop.wide, crop.screen);
-  return area && { ...crop, area };
+  return { ...crop, area: leftSide(crop.area, crop.wide, crop.screen) ?? roughSide(crop.area, crop.wide, crop.screen) };
 }
 
-/** The largest part that fits, when the model can't choose. */
-function largest(screen: Screen, offered: readonly Offered[], kind: Shown["kind"]): Crop | null {
+/** The largest part that fits, when the model can't choose. None that is hardly more than a strip under a cover's words, if it may go without. */
+function largest(screen: Screen, offered: readonly Offered[], kind: Shown["kind"], orNone: boolean): Crop | null {
   const { wide, narrow } = SIZES[kind];
   const fits = offered.filter((part) => part.screen === screen && !CONTROLS.includes(part.kind) && !detailsIn(part.area, screen).length && (isPhoto(screen) || (part.area.width <= (wide + 8) * screen.density && part.area.width >= narrow * screen.density)));
   const [best] = fits.sort((a, b) => sizeOf(b.area) - sizeOf(a.area));
-  return best ? { screen, parts: [best], area: best.area, wide } : null;
+  return best && !(orNone && kind === "cover" && !isPhoto(screen) && best.area.height < STRIP * screen.density) ? { screen, parts: [best], area: best.area, wide } : null;
 }
+/** A part lower than this, in the page's own pixels, leaves a cover empty. */
+const STRIP = 180;
 
 /** Its words come out small, and that was meant: all of a diagram, or columns with the one that names their rows. */
 export const wideOnPurpose = ({ area }: Cut, { map }: Screen): boolean =>
@@ -280,7 +280,7 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
   // Somebody's details, or words too small to read, are never shown because a second answer was no better than the first.
   const usable = (crops: readonly Crop[]) =>
     crops
-      .flatMap((crop) => readable(crop) ?? [])
+      .map(readable)
       .filter(({ area, screen }) => coveredOf(area, screen) < MOST_COVERED)
       .filter((crop, i, all) => !all.slice(0, i).some((before) => sameThing(before, crop)))
       // A title on its own is no picture, next to one that is.
@@ -297,8 +297,8 @@ export async function chooseCuts(slide: Pick<Shown, "kind" | "headline" | "line"
     const thin = found.cutShort && shows(better) < shows(kept) * 0.6;
     if (next && better.length && (!kept.length || (next.problems.length <= found.problems.length && !thin))) [found, kept] = [next, better];
   }
-  const crops = kept.length ? kept : screens.slice(0, slide.kind === "cover" ? 1 : 2).flatMap((screen) => largest(screen, offered, slide.kind) ?? []);
-  if (!crops.length) return null;
+  const crops = kept.length ? kept : screens.slice(0, slide.kind === "cover" ? 1 : 2).flatMap((screen) => largest(screen, offered, slide.kind, mayHaveNone) ?? []);
+  if (!crops.length) return mayHaveNone && slide.kind === "cover" ? { cuts: [], covers: [], none: true } : null;
   const ring = kept.length && found?.ring ? found.ring : null;
   let ringed = false;
   const cuts = crops.map((crop): Cut => {

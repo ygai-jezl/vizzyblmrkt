@@ -128,6 +128,14 @@ describe("what a slide shows of a screen", () => {
     }
   });
 
+  it("leaves a cover without a picture when there is hardly a strip to show, if it may", async () => {
+    const shallow = testScreen([{ name: "your story", kind: "card", area: px(280, 220, 600, 130) }]);
+    ask.mockResolvedValue(null);
+    expect(await chooseCuts(cover, [shallow], deps, { orNone: true })).toEqual({ cuts: [], covers: [], none: true });
+    // Somebody who asks for it on the cover gets it.
+    expect((await chooseCuts(cover, [shallow], deps))!.cuts).toHaveLength(1);
+  });
+
   it("shows columns with the first one of their table, which says what each row is", async () => {
     const column = (name: string, x: number, width: number, people = false) => ({ name, kind: "column" as const, area: px(x, 200, width, 300), people });
     const table = (first: number, people = false) =>

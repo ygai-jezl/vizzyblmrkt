@@ -57,6 +57,19 @@ export function leftSide(area: Area, most: number, picture: Measured): Area | nu
   return best < COLUMN_GAP * px ? null : { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
 }
 
+/** The left side of a part that has no clear gap, as where one long line goes across all of it: cut where the fewest lines go on. */
+export function roughSide(area: Area, most: number, picture: Measured): Area {
+  const { scale, left, top, bottom } = inGreys(area, picture);
+  const px = scale * picture.density;
+  const to = Math.min(picture.greys.width, left + Math.round(most * px));
+  let [at, least] = [to, Infinity];
+  for (let line = to; line >= left + most * px * 0.75; line--) {
+    const through = standing(picture.greys, true, line, top, bottom);
+    if (through < least) [at, least] = [line, through];
+  }
+  return { ...area, width: Math.max(1, Math.round(at / scale) - area.x) };
+}
+
 /** Two words of a line are no further apart than this, in the page's pixels. */
 const WORD_GAP = 9;
 /** Words have at least as many lines of pixels with something on both sides of a gap between them. */

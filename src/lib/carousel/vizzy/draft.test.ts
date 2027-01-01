@@ -135,7 +135,7 @@ describe("Vizzy making a post's carousel", () => {
   it("leaves a slide without a picture when no part of one shows what it says, and says so", async () => {
     says.crops = JSON.stringify({ crops: [], ring: "none" });
     const { bare, guessed, whole, unseen, carousel } = await drafted();
-    // A cover only has to show what this is about, so it never goes without.
+    // A cover only has to show what this is about, so it goes without only when there is hardly a strip to show.
     expect({ bare, guessed, whole, unseen }).toEqual({ bare: [2], guessed: [1], whole: [], unseen: [] });
     expect(kinds(carousel.slides)).toEqual(["cover", "words", "numbers", "words", "close"]);
     expect(carousel.slides[1]).toMatchObject({ headline: "Every order in one place." });
@@ -155,8 +155,11 @@ describe("Vizzy making a post's carousel", () => {
 
   it("covers somebody's details on a whole screenshot too, when no part of it will do", async () => {
     says.map = ONLY_PEOPLE;
-    const { whole, unseen, carousel } = await drafted();
-    expect([whole, unseen]).toEqual([[1, 2], []]);
+    const { whole, unseen, bare, carousel } = await drafted();
+    // The cover does without, and says so.
+    expect([whole, unseen, bare]).toEqual([[2], [], [1]]);
+    expect(carousel.slides[0]).toMatchObject({ kind: "cover", headline: "Your bread was *up before you.*" });
+    expect((carousel.slides[0] as { cut?: unknown }).cut).toBeUndefined();
     expect(carousel.slides[1]).toMatchObject({ cuts: [{ area: px(0, 0, 1440, 900) }] });
     expect(node().carousel!.covers).toEqual([{ picture: "orders", x: 576, y: 360, width: 1152, height: 1080 }]);
   });

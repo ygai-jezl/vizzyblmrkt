@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { densityOf } from "../crop";
-import { cutsWords, leftSide, wholeLines, wholeRows, withoutFoot, withRoom } from "./gaps";
+import { cutsWords, leftSide, roughSide, wholeLines, wholeRows, withoutFoot, withRoom } from "./gaps";
 import { px, testScreen } from "./testing";
 
 const card = px(280, 140, 1000, 500);
@@ -25,6 +25,17 @@ describe("where a part can be cut", () => {
     // Its rows are 10 tall and start every 40 from 15 down.
     const intoRow = (height / 2 - 15) % 40;
     expect(intoRow).toBeGreaterThan(10);
+  });
+
+  it("is where the fewest lines go on, when one goes all the way across", () => {
+    const list = testScreen([]);
+    const { data, width } = list.greys as unknown as { data: Uint8Array; width: number };
+    // Four short lines, and a long one with no space in it.
+    for (const [y, end] of [[420, 600], [440, 640], [460, 1200], [480, 560], [500, 620]] as const) for (let row = 2 * y; row < 2 * (y + 8); row++) data.fill(40, row * width + 2 * 210, row * width + 2 * end);
+    const part = px(200, 410, 1040, 120);
+    expect(leftSide(part, 660, list)).toBeNull();
+    const rough = roughSide(part, 660, list).width / 2;
+    expect([rough > 440, rough <= 660]).toEqual([true, true]);
   });
 
   it("is where no line of words goes on, a little to either side", () => {

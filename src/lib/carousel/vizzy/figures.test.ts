@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { unfounded } from "./figures";
 
 it.each([
@@ -13,6 +13,9 @@ it.each([
   ["millions of money", "£5m raised", ["We raised £5,000"], ["£5m"]],
   ["the same number in another currency the post uses", "€3.50 a loaf", ["£3.50 a loaf, and €20 for the post"], ["€3.50"]],
   ["one that is spelled out", "Ten thousand cafes. Trois mille clients", ["12 cafes"], ["Ten thousand", "Trois mille"]],
+  ["a length of time in words", "Six days a week, in ten minutes. Sechs Tage, trois fois, a twelve-hour rest", ["310 loaves"], ["Six days", "ten minutes", "Sechs Tage", "trois fois", "twelve-hour"]],
+  ["a length of time that stars or a line break run through", "*Six* days a week, ten\nminutes, *twelve hours*, *40*% off", ["310 loaves"], ["40%", "Six days", "ten minutes", "twelve hours"]],
+  ["a length of time beside another number", "Three ten-minute walks, between two and nine days", ["3 walks of 12 minutes, 2 days"], ["ten-minute", "nine days"]],
   ["a number of times", "x3 more orders, 4x faster", ["310"], ["3", "4"]],
 ])("%s is unfounded", (_, words, sources, found) => expect(unfounded(words, sources)).toEqual(found));
 
@@ -32,11 +35,29 @@ it.each([
   ["money in other words", "$5M, $2B and £5", "5 million US dollars, $2b, and £5.00"],
   ["a small letter for millions", "2 million people", "2m people"],
   ["numbers that are spelled out in full", "18 months, 300 cafes, 25 shops, 1,000,000 loaves, 1000 clients", "Eighteen months, three hundred cafes, vingt-cinq shops, a million loaves, mille clients"],
+  ["a length of time the post gives, and a small count that is only how people talk", "Twenty hours, ten minutes, one day. Two ovens, three steps", "20 hours and 10 minutes"],
+  ["two numbers in words beside each other", "Three ten-minute walks, seven one-hour sessions, between two and three days", "3 walks of 10 minutes, 7 sessions of 1 hour, 2 to 3 days"],
+  ["a number of several words in French", "Quatre-vingt-dix minutes, soixante-quinze jours, dix-sept ans, vingt et une nuits, quatre-vingts heures", "90 minutes, 75 jours, 17 ans, 80 heures, 20"],
+  ["a number of several words in Portuguese and Spanish", "Vinte e quatro horas, cento e vinte minutos, treinta y seis horas", "24 horas, 120 minutos, 36 horas"],
+  ["a large number in words", "Two hundred and ten thousand, mille deux cents", "210,000 and 1,200"],
   ["a share in words", "40%, and 30 percent", "40 per cent, 30 %"],
   ["a version", "Crumbwick v2.0 with GPT4.5", "nothing"],
   ["one number in Japanese", "12,000人", "1万2000人"],
   ["a weight, which is no money", "5 kg of flour, 5m long", "5kg of flour on a table 5 m long"],
 ])("%s is fine", (_, words, source) => expect(unfounded(words, [source])).toEqual([]));
+
+describe("a figure only a skill gives", () => {
+  const skill = "Write 6 to 8 slides. Keep headlines under 60 characters, 150 words in all. Example: We saved Cafe Sol 40% in 3 weeks. We open six days a week, 8am to 2pm. A loaf is £3.50. End on: Call 020 7946 0991 before noon, and join 310 bakers.";
+  it.each(["Call 020 7946 0991 before noon.", "Ring *020 7946 0991*", "£3.50 a loaf", "Open *six days* a week", "From 8am to 2pm", "Join 310 bakers"])("holds as it stands there: %s", (words) => expect(unfounded(words, [""], skill)).toEqual([]));
+  it.each([
+    ["We deliver to 60 cafes", ["60"]],
+    ["150 bakers, 8 ovens", ["150", "8"]],
+    ["40% less waste in 3 days", ["40%", "3"]],
+    ["£3 a loaf, or €3.50", ["£3", "€3.50"]],
+    ["Call 020 7946 0992", ["020", "7946", "0992"]],
+    ["Only 60", ["60"]],
+  ])("is no figure for anything else: %s", (words, made) => expect(unfounded(words, [""], skill)).toEqual(made));
+});
 
 it.each([
   "Once 100 founders had joined", "On day one 300 people came", "One 200-page book", "Payment due 500 euros", "Il reste dix 100 euros", "A loaf is £3.50, or £10-20 a box", "5 millions d'euros", "2 Mio. €", "$2b in sales",

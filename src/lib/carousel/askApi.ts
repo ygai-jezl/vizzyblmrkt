@@ -23,7 +23,7 @@ const AskSchema = z
     ask: z.string().trim().max(ASK_MAX).default(""),
   })
   .refine(({ what, ask }) => what === "picture" || ask, { message: "Say what should change.", path: ["ask"] });
-const STATUS: Record<AskRefusal, number> = { no_slide: 409, which_screenshot: 422, no_screenshots: 422, phone_shows_all: 422, screenshots_unread: 503, write_failed: 502 };
+const STATUS: Record<AskRefusal, number> = { no_slide: 409, which_screenshot: 422, no_screenshots: 422, phone_shows_all: 422, screenshot_too_long: 422, nothing_to_show: 422, screenshots_unread: 503, write_failed: 502 };
 
 /** One slide, changed as somebody asked. It's handed back for the editor to show, and nothing is saved here. Counted once it's different, and a crop that is only a guess is free. */
 export async function askFromRequest(req: Request, params: PostParams): Promise<Response> {
@@ -41,9 +41,9 @@ export async function askFromRequest(req: Request, params: PostParams): Promise<
   return drawn(async () => {
     const made = await askForSlide(ctx, { workspace, plan, node }, { words: carousel, ...asked });
     if (!made.ok) return refuse(made.error, STATUS[made.error]);
-    const { slide, covers, guessed } = made;
+    const { slide, covers, guessed, unseen, off } = made;
     if (sameWords(withCovers(changeSlide(carousel, asked.slide, () => slide), covers), carousel)) return answer({ same: true });
     if (!guessed) await countAction(ctx, "carousel_change").catch(() => undefined);
-    return answer({ slide, covers, guessed });
+    return answer({ slide, covers, guessed, unseen, off });
   });
 }

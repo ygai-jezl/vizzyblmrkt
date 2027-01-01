@@ -119,13 +119,47 @@ describe("Vizzy changing one slide", () => {
     // A screenshot that can't be opened.
     showing({ kind: "screens", cuts: [cutOf("orders"), cutOf("ovens")] });
     bucket.files.delete("brand/ten_A/private-screenshots/ovens.png");
-    expect(await change({ what: "picture", slide: 2, ask: "Show the orders" })).toMatchObject({ ok: true });
+    const made = await change({ what: "picture", slide: 2, ask: "Show the orders" });
+    expect(made).toMatchObject({ ok: true });
     expect(picturesOn()).toEqual(["orders", "ovens"]);
-    // Another screenshot they named takes the place of the one that was there.
-    await seedScreen("ovens", "The ovens");
+    expect(made).toMatchObject({ value: { unseen: true } });
+  });
+
+  it("puts a screenshot they name in the place of the one that was there, and says so", async () => {
     showing({ kind: "screens", cuts: [cutOf("orders")] });
-    await change({ what: "picture", slide: 2, ask: "Show the ovens", screenshot: "The ovens" });
+    expect(await change({ what: "picture", slide: 2, ask: "Show the ovens", screenshot: "The ovens" })).toMatchObject({ value: { off: ["Today's orders"] } });
     expect(picturesOn()).toEqual(["ovens"]);
+    // One that is there already, beside another, is only shown another way.
+    showing({ kind: "screens", cuts: [cutOf("orders", { fade: true }), cutOf("ovens")] });
+    const closer = await change({ what: "picture", slide: 2, ask: "Show the ovens closer", screenshot: "The ovens" });
+    expect([picturesOn(), node().carousel!.slides[1], closer.ok && closer.value.off]).toMatchObject([["orders", "ovens"], { cuts: [cutOf("orders", { fade: true }), {}] }, undefined]);
+  });
+
+  it("covers somebody on a picture that stays, as a new one is", async () => {
+    // Nearly all of this one is customers, so Vizzy has no part of it to show.
+    const people = { version: 1, about: "The customers.", parts: [{ id: "p1", name: "the customers", kind: "list", words: "", area: { x: 0, y: 200, width: 2880, height: 1500 }, people: true }] };
+    db().seed("brand_assets", "ovens", { ...(db().raw("brand_assets", "ovens") as object), screenMap: people });
+    showing({ kind: "screens", cuts: [cutOf("orders"), cutOf("ovens")] });
+    expect(await change({ what: "picture", slide: 2, ask: "Show the orders closer", screenshot: "Today's orders" })).toMatchObject({ ok: true });
+    expect(picturesOn()).toEqual(["orders", "ovens"]);
+    expect(node().carousel!.covers).toContainEqual({ picture: "ovens", x: 0, y: 200, width: 2880, height: 1500 });
+    expect(node().carousel!.slides[1]).toMatchObject({ cuts: [{}, cutOf("ovens")] });
+  });
+
+  it("says what made way for a picture, so that nothing goes without a word", async () => {
+    showing({ kind: "words", points: ["Flour", "Water"] });
+    expect(await change({ what: "picture", slide: 2, ask: "Show the orders", screenshot: "Today's orders" })).toMatchObject({ value: { off: ["“Flour”", "“Water”"] } });
+  });
+
+  it("says why there is nothing to show of a screenshot, when trying again won't help", async () => {
+    const show = () => change({ what: "picture", slide: 2, ask: "Show the prices", screenshot: "The ovens" });
+    db().seed("brand_assets", "ovens", { ...(db().raw("brand_assets", "ovens") as object), width: 1440, height: 9_000 });
+    bucket.files.set("brand/ten_A/private-screenshots/ovens.png", await sharp({ create: { width: 1440, height: 9_000, channels: 3, background: "#fff" } }).png().toBuffer());
+    expect(await show()).toEqual({ ok: false, error: "screenshot_too_long" });
+    await seedScreen("ovens", "The ovens");
+    says.map = JSON.stringify({ about: "The customers.", parts: [{ name: "the customers", kind: "list", words: "", people: true, box_2d: [0, 0, 1000, 1000] }] });
+    expect(await show()).toEqual({ ok: false, error: "nothing_to_show" });
+    expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
   });
 
   it("keeps a screenshot with no part that will do, when nobody said what to show", async () => {
@@ -138,10 +172,15 @@ describe("Vizzy changing one slide", () => {
 
   it("leaves a phone as somebody cropped it, and says it shows all of its screen", async () => {
     db().seed("brand_assets", "phone", { id: "phone", tenantId: "ten_A", category: "screenshot", private: true, filename: "phone.png", mimeType: "image/png", title: "On a phone", byteSize: 1, width: 1170, height: 2532, createdAt: T });
+    db().seed("brand_assets", "older", { id: "older", tenantId: "ten_A", category: "screenshot", private: true, filename: "older.png", mimeType: "image/png", title: "An older one", byteSize: 1, createdAt: T });
+    bucket.files.set("brand/ten_A/private-screenshots/older.png", await sharp({ create: { width: 1170, height: 2532, channels: 3, background: "#fff" } }).png().toBuffer());
     showing({ kind: "phone", cut: cutOf("phone", { ring: { x: 10, y: 10, width: 50, height: 50 } }) });
     const before = JSON.stringify(node());
     for (const screenshot of [undefined, "On a phone"]) expect(await change({ what: "picture", slide: 2, ask: "Ring the total instead", screenshot })).toEqual({ ok: false, error: "phone_shows_all" });
     expect([JSON.stringify(node()), counted.mock.calls.length, ask.mock.calls.length]).toEqual([before, 0, 0]);
+    // One that was added before its size was kept is opened to see.
+    showing({ kind: "phone", cut: cutOf("older") });
+    expect(await change({ what: "picture", slide: 2, ask: "Ring the total instead" })).toEqual({ ok: false, error: "phone_shows_all" });
   });
 
   it("leaves a post alone that somebody approves while it works", async () => {

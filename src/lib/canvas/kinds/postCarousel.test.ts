@@ -77,7 +77,7 @@ describe("a carousel from the chat", () => {
     expect(await says({ guessed: [2, 4] })).toContain("what to show on slides 2 and 4, so they show");
     expect(await says({ whole: [3] })).toContain("couldn't pick a part to show on slide 3, so it shows the whole screenshot. Crop it");
     expect(await says({ unseen: [3] })).toContain("couldn't look at the screenshot on slide 3, so all of it shows and nothing on it is covered.");
-    expect(await says({ leftOut: ["40%", "£3"] })).toContain("I left out 40% and £3, because neither the post nor your brand's facts say them.");
+    expect(await says({ leftOut: ["40%", "£3"] })).toContain("I left out 40% and £3, because I couldn't find them in the post or your brand's facts.");
     expect(await says({ unlooked: true })).toContain("couldn't look over the finished slides");
     expect(await says({ stopped: "changed", unlooked: true })).toMatch(/Somebody changed it while I was working(?!.*look over)/);
     expect(await says({ stopped: "post_locked" })).toContain("Somebody approved or scheduled the post");

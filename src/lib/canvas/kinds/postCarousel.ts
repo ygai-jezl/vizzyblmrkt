@@ -64,6 +64,8 @@ const STATUS: Record<Refusal | ChangeRefusal, number> = {
   changed: 409,
   which_screenshot: 422,
   phone_shows_all: 422,
+  screenshot_too_long: 422,
+  nothing_to_show: 422,
   no_screenshots: 422,
   screenshots_unread: 503,
   write_failed: 502,
@@ -151,10 +153,10 @@ async function drafted(ctx: TenantContext, post: Post, { ask, replace }: Req, de
 async function changed(ctx: TenantContext, post: Post, change: SlideChange, deps: CarouselKindDeps): Promise<CanvasAuthorOutcome> {
   const made = await (deps.change ?? changeCarousel)(ctx, { ...post, change }, deps);
   if (!made.ok) return refused(STATUS[made.error], made.error, made.titles);
-  const { carousel, slide, guessed, changed: any } = made.value;
+  const { carousel, slide, guessed, unseen, off, changed: any } = made.value;
   const done = { words: W.changed, picture: W.changed, add: W.added, move: W.moved, remove: W.removed }[change.what](slide);
   const pictured = any && (change.what === "picture" || (change.what === "add" && cutsOn(carousel.slides[slide - 1]!).length > 0));
-  const summary = [any ? done : W.same(slide), ...(guessed ? [W.guessed([slide])] : []), ...(pictured ? [W.check] : [])].join(" ");
+  const summary = [any ? done : W.same(slide), ...(off ? [W.off(off)] : []), ...(guessed ? [W.guessed([slide])] : []), ...(unseen ? [W.stillUnseen(slide)] : []), ...(pictured ? [W.check] : [])].join(" ");
   return { ok: true, id: post.nodeId, status: "draft", url: url(post), summary, warnings: [], card: cardOf(post.workspace, post.planId, post.nodeId, carousel), saved: any ? "rewritten" : "none" };
 }
 

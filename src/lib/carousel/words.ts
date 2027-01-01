@@ -291,12 +291,19 @@ export const ASK_WORDS = {
   done: "Vizzy changed this slide. Undo takes it back.",
   guessed: "Vizzy couldn't tell what to show, so this is the largest part that reads on a phone. Undo takes it back.",
   same: "Vizzy left this slide as it was.",
+  /** A picture that was there isn't any more. */
+  off: (titles: readonly string[]) => `Vizzy changed this slide and took off ${listed(titles)}. Undo brings ${titles.length > 1 ? "them" : "it"} back.`,
+  unseen: "Vizzy changed this slide, but couldn't look at all of its pictures. Check them for anyone's name or details.",
+  /** Somebody went on with the same part of the slide. */
+  meanwhile: "You changed this slide while Vizzy was working, so it stays as you have it. Ask again if you still want to.",
   gone: "That slide isn't here any more, so nothing changed.",
   suggest: "Suggest the crop",
   suggestHint: (credits: number) => `Vizzy picks the part that shows what your words say. ${credits === 1 ? "1 credit" : `${credits} credits`}, and Undo takes it back.`,
   failed: "Vizzy couldn't change this slide. Try again, or say it another way.",
   rateLimited: "That's a lot of changes at once. Try again in a few minutes.",
   notIncluded: "Your brand can't make carousels right now, so Vizzy can't change them.",
+  tooLong: "That screenshot is too long for Vizzy to read, so nothing changed. Crop it by hand, or add one of the part you want.",
+  nothingToShow: "Vizzy found no part of that screenshot to show that reads on a phone and has nobody's details on it, so nothing changed. Crop it by hand, and cover any names.",
   screenshotsUnread: "Your screenshots couldn't be opened just now, so nothing changed. Try again in a minute.",
   /** Somebody has gone on to another slide. */
   ofSlide: (number: number, says: string) => `Slide ${number}: ${says}`,
@@ -314,7 +321,7 @@ export const VIZZY_WORDS = {
   guessed: (numbers: readonly number[]) => `I couldn't tell what to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the largest part of the screenshot that reads on a phone.`,
   whole: (numbers: readonly number[]) => `I couldn't pick a part to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the whole screenshot. Crop ${numbers.length > 1 ? "them" : "it"} to the part you want.`,
   unseen: (numbers: readonly number[]) => `I couldn't look at the screenshot on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so all of it shows and nothing on it is covered. Crop it, and cover anyone's name or details.`,
-  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because neither the post nor your brand's facts say ${figures.length > 1 ? "them" : "it"}.`,
+  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because I couldn't find ${figures.length > 1 ? "them" : "it"} in the post or your brand's facts.`,
   unlooked: "I couldn't look over the finished slides this time, so read each one.",
   stopped: {
     changed: "Somebody changed it while I was working, so I stopped there and kept theirs.",
@@ -322,6 +329,8 @@ export const VIZZY_WORDS = {
     too_big: "There was no room in its plan for my last changes, so the slides are as they were before those.",
   },
   changed: (number: number) => `Changed slide ${number}. The others are as they were.`,
+  off: (things: readonly string[]) => `To make room, I took this off it: ${listed(things)}.`,
+  stillUnseen: (number: number) => `I couldn't look at every picture on slide ${number}, so check it for anyone's name or details and cover them.`,
   added: (number: number) => `Added a slide. It's slide ${number} now.`,
   moved: (number: number) => `Moved it. It's slide ${number} now.`,
   removed: (number: number) => `Took slide ${number} out.`,

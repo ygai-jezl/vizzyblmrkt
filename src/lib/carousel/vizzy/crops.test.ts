@@ -193,7 +193,8 @@ describe("somebody's details", () => {
     const all = { x: 0, y: 0, width: 2880, height: 1800 };
     expect(detailsIn(all, row("row", "thing"))).toEqual([px(100, 100, 600, 48)]);
     expect(detailsIn(all, row("card", "column"))).toEqual([px(100, 100, 600, 48)]);
-    expect(detailsIn(all, row("row", "column"))).toEqual([px(104, 104, 40, 40)]);
+    // A column has everybody's, from the top of what it's in to its foot, wherever its own box stops.
+    expect(detailsIn(all, row("row", "column"))).toEqual([px(104, 100, 40, 48)]);
   });
 
   it("are covered where a crop shows even a part of them, and have no ring", async () => {

@@ -85,6 +85,8 @@ _ERRORS = {
     "which_screenshot": "I couldn't tell which screenshot to show. The brand has",
     "no_screenshots": "The brand has no screenshots yet. A person adds them in Brand, under Screenshots.",
     "phone_shows_all": "That slide is a phone, which shows its whole screen, so there's no part to choose and nothing changed. To show another screen, name its screenshot. A person can change the kind of slide, or the crop, in the editor.",
+    "screenshot_too_long": "That screenshot is so long that I can't read it, so nothing changed. A person can crop it in the editor, or add one of the part to show.",
+    "nothing_to_show": "I found no part of that screenshot that reads on a phone and has nobody's details on it, so nothing changed. Show another one, or a person can crop it in the editor and cover the names.",
     "screenshots_unread": "I couldn't open the brand's screenshots just now, so nothing changed. Please try again in a minute.",
     "write_failed": "I couldn't write that well enough just now, so nothing changed. Please try again.",
     "busy": "Lots of slides are being drawn right now. Please try again in a minute.",

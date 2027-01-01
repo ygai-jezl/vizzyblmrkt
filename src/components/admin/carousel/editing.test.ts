@@ -264,6 +264,22 @@ describe("asking Vizzy to change a slide", () => {
     expect(await saved()).toMatchObject({ headline: "Written meanwhile", cuts: [cut] });
   });
 
+  it("leaves a part they went on with themselves, and says so", async () => {
+    await open([second]);
+    await type("Say it shorter");
+    await press(ASK_WORDS.ask);
+    await write(FIELD_WORDS.headline, "Mine");
+    await asks[0]!.answer({ slide: shorter, covers: [] });
+    expect([(await saved()).headline, box().value, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["Mine", "Say it shorter", ASK_WORDS.meanwhile]);
+  });
+
+  it("says which picture it took off", async () => {
+    await open([screens({ cuts: [{ picture: "people", area }, { picture: "till", area }] })]);
+    await press(ASK_WORDS.suggest);
+    await asks[0]!.answer({ slide: screens(), covers: [], off: ["The till"] });
+    expect(document.querySelector('form [role="status"]')!.textContent).toBe(ASK_WORDS.off(["The till"]));
+  });
+
   it("keeps what is typed on each slide, and says on any of them that nothing came of it", async () => {
     await open([second, screens()]);
     const show = (at: number) => act(async () => document.querySelectorAll<HTMLElement>("ol li button")[at]!.click());

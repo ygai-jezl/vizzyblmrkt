@@ -56,7 +56,7 @@ const IN_COLUMNS: readonly ScreenPart["kind"][] = ["table", "list", "row"];
 /**
  * Where somebody's details are on a picture: all of a part that shows some. A table or a row is
  * narrowed to the columns that do, when any are named: a column runs from its top to its foot, so it
- * has everybody's. Nothing else narrows it. The map may name only the first few rows of a table, and
+ * has everybody's, also when its own box stops a little short of that. Nothing else narrows it. The map may name only the first few rows of a table, and
  * the profile picture on a row with a name beside it.
  */
 function detailsOn({ map, madeUp }: Seen): Area[] {
@@ -65,7 +65,7 @@ function detailsOn({ map, madeUp }: Seen): Area[] {
   const places = people.flatMap(({ kind, area }) => {
     const columns = people.flatMap((other) => {
       const both = IN_COLUMNS.includes(kind) && other.kind === "column" && other.area.width < area.width * 0.8 ? shared(area, other.area) : null;
-      return both && both.height >= area.height * 0.8 && both.width >= other.area.width * 0.6 ? [both] : [];
+      return both && both.height >= area.height * 0.8 && both.width >= other.area.width * 0.6 ? [{ ...both, y: area.y, height: area.height }] : [];
     });
     return columns.length ? columns : [area];
   });

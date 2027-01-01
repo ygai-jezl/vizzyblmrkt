@@ -14,9 +14,9 @@ const asPicture = ({ width, height, density, madeUp }: Screen): Picture => ({ im
 /**
  * A slide of screens whose pictures are too tall for the room under its words, with the tallest cut
  * after a whole row so that all of them show. The layout itself says how much room there is, in the
- * brand's own fonts. No crop is cut through its ring, and a ring that is still too low to show is left out.
+ * brand's own fonts. One in `staying` is somebody's own, and isn't touched. No crop is cut through its ring, and a ring that is still too low to show is left out.
  */
-export function fitted(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, screens: ReadonlyMap<string, Screen>): CarouselSlide {
+export function fitted(slide: CarouselSlide, place: { number: number; of: number }, brand: SlideBrand, screens: ReadonlyMap<string, Screen>, staying: readonly Cut[] = []): CarouselSlide {
   if (slide.kind !== "screens" && slide.kind !== "cover") return slide;
   const pictures = new Map([...screens].map(([id, screen]) => [id, asPicture(screen)]));
   const picturesOn = (each: CarouselSlide) => layOut(each, place, brand, pictures).slide.marks.flatMap((mark) => (mark.kind === "picture" && mark.cut ? [{ ...mark, top: mark.cut.top }] : []));
@@ -36,7 +36,7 @@ export function fitted(slide: CarouselSlide, place: { number: number; of: number
     const cuts = now.cuts.map((cut, i): Cut => {
       const screen = screens.get(cut.picture);
       const { width, height } = shown[i]!;
-      if (!screen || height <= most) return cut;
+      if (!screen || height <= most || staying.includes(cut)) return cut;
       const zoom = width / (cut.area.width / screen.density);
       const tall = slide.cuts[i]!.area.height / screen.density;
       const area = wholeRows(cut.area, Math.max(most / zoom, tall * LEAST_LEFT), screen);
@@ -46,7 +46,7 @@ export function fitted(slide: CarouselSlide, place: { number: number; of: number
     now = { ...now, cuts };
   }
   const shown = picturesOn(now);
-  return shown.length < now.cuts.length ? now : { ...now, cuts: now.cuts.map((cut, i) => withoutLowRing(cut, shown[i])) };
+  return shown.length < now.cuts.length ? now : { ...now, cuts: now.cuts.map((cut, i) => (staying.includes(cut) ? cut : withoutLowRing(cut, shown[i]))) };
 }
 
 /** How tall the tallest may be for all of them to take no more than `room`. The short ones keep their height. */

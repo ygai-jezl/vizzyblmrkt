@@ -80,12 +80,16 @@ export async function withMaps(ctx: TenantContext, screens: readonly BrandAsset[
   );
 }
 
+/** Made small enough to send, a very long page has words nobody can read, so nobody can say what or who is on it. */
+export function tooLong({ width, height, density }: Pick<BrandAsset, "width" | "height" | "density">): boolean {
+  return !!width && !!height && Math.min(1, SEEN_AT / Math.max(width, height)) * (density ?? densityOf({ width, height })) < READABLE;
+}
+
 async function mapScreen(ctx: TenantContext, screen: BrandAsset, { ask = generateJsonWithSchema, read = readBrandAsset, save = updateBrandAsset }: MapDeps): Promise<ScreenMap | null> {
   const file = await read(ctx.tenantId, folderOf(screen), screen.filename);
   if (!file) return null;
   const size = await uprightSize(file.bytes);
-  // Made small enough to send, a very long page has words nobody can read, so nobody can say who is on it.
-  if ((Math.min(1, SEEN_AT / Math.max(size.width, size.height)) * (screen.density ?? densityOf(size))) < READABLE) return null;
+  if (tooLong({ ...size, density: screen.density })) return null;
   const picture = await forModel(file.bytes, SEEN_AT);
   const said = await ask(renderPrompt(PROMPT, { most: L.parts }), { schema: SCHEMA, timeoutMs: MAP_TIMEOUT_MS, temperature: 0, pictures: [picture], thinksLittle: true, usage: aiUsage(ctx, "carousel_crops"), region: ctx.region });
   const answer = said && Answer.safeParse(parseFirstJson(said)).data;

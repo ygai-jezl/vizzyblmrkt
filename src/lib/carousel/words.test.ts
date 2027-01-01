@@ -13,6 +13,7 @@ function* said(value: unknown): Generator<string> {
   else if (value === words.VIZZY_WORDS.whole) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.whole(on);
   else if (value === words.VIZZY_WORDS.unseen) for (const on of [[2], [2, 4]]) yield words.VIZZY_WORDS.unseen(on);
   else if (value === words.VIZZY_WORDS.leftOut) for (const figures of [["£3"], ["40%", "£3"]]) yield words.VIZZY_WORDS.leftOut(figures);
+  else if (value === words.VIZZY_WORDS.off || value === words.ASK_WORDS.off) for (const things of [["Orders"], ["Orders", "“Flour”"]]) yield (value as typeof words.ASK_WORDS.off)(things);
   else if (typeof value === "function") yield (value as (...given: unknown[]) => string)(2, 3, "People");
   else if (value && typeof value === "object") for (const v of Object.values(value)) yield* said(v);
 }

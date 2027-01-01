@@ -16,7 +16,7 @@ import { newRelease, releaseBrand } from "./brand";
 import { pressAbout, rememberAbout, savePressContact } from "./details";
 import { fillRelease, REFUSED_STATUS } from "./fill";
 import { isPressReleasesEnabled } from "./flags";
-import { isRelease } from "./kind";
+import { isRelease, newsOf } from "./kind";
 import { releaseDraft } from "./text";
 import { RELEASE_LIMITS, ReleaseWordsSchema, type Release } from "./types";
 
@@ -71,13 +71,13 @@ export async function readFromRequest(req: Request, params: ReleaseParams): Prom
   const node = plan.graph.nodes.find((n) => isRelease(plan, n));
   if (!node) return refuse("not_a_release", 409);
   if (node.body && !node.release) return refuse("unreadable", 409);
-  if (node.release) return answer(written(node.release, node));
+  if (node.release) return answer(written(plan, node, node.release));
   const [tenant, about] = await Promise.all([getTenantById(g.ctx.tenantId), pressAbout(g.ctx)]);
   return answer({ release: newRelease(releaseBrand(tenant), about) });
 }
 
-/** A release, which of the brand's skills its last draft followed, and what couldn't be read for it. */
-const written = (release: Release, { warnings, skills }: ContentNode) => ({ release, warnings, skills: skills ?? null });
+/** A release, the news it is about, which of the brand's skills its last draft followed, and what couldn't be read for it. */
+const written = (plan: ContentPlan, node: ContentNode, release: Release) => ({ release, news: newsOf(plan, node), warnings: node.warnings, skills: node.skills ?? null });
 
 const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), release: ReleaseWordsSchema });
 
@@ -115,7 +115,7 @@ export async function writeFromRequest(req: Request, params: ReleaseParams): Pro
   const done = await fillRelease(g.ctx, { workspace: g.workspace, plan: kept.plan, node: kept.node });
   if (!done.ok) return refuse(done.error, done.status, done.release ? { release: done.release } : {});
   indexPlanAfterSave(g.ctx, done.plan);
-  return answer(written(done.release, done.node));
+  return answer(written(done.plan, done.node, done.release));
 }
 
 /** The workflow with the release as an AI's draft of it is kept, so that only what somebody changed in the writing counts as a change. */

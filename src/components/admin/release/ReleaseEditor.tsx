@@ -35,8 +35,17 @@ const RELEASE: Saved<ReleaseWords, Release> = { name: "release", isKept, leave: 
 interface Answer {
   error?: string;
   release?: Release;
+  news?: string;
   warnings?: string[];
   skills?: PieceSkills | null;
+}
+/** What a release was last written from, as the server has it. */
+interface From {
+  news: string;
+  /** The brand's skills its last draft followed. */
+  skills: PieceSkills | null;
+  /** The brand's ideas couldn't be read for it. */
+  ideasUnread: boolean;
 }
 /** What the release's API says. Empty when no answer came. */
 async function answerTo(url: string, method: "GET" | "POST", body?: object): Promise<Answer> {
@@ -44,6 +53,7 @@ async function answerTo(url: string, method: "GET" | "POST", body?: object): Pro
   return ((await res?.json().catch(() => null)) as Answer | null) ?? {};
 }
 
+const isSame = (a: ReleaseWords, b: ReleaseWords): boolean => JSON.stringify(a) === JSON.stringify(b);
 const everyStep = ({ past, present, future, ...rest }: History<ReleaseWords>, make: (words: ReleaseWords) => ReleaseWords): History<ReleaseWords> => ({ ...rest, past: past.map(make), present: make(present), future: future.map(make) });
 
 /**
@@ -97,10 +107,10 @@ export function ReleaseEditor({
   const { saving, saver } = useVersionSaver(RELEASE, api, start.version, () => router.refresh(), keep);
 
   const [open, setOpen] = useState(hasWords(start));
+  const [from, setFrom] = useState<From>({ news: told, skills: used, ideasUnread });
+  /** The news in its box. It is kept once something is written from it. */
   const [news, setNews] = useState(told);
   const [contact, setContact] = useState(named);
-  const [skills, setSkills] = useState(used);
-  const [unread, setUnread] = useState(ideasUnread);
   const [busy, setBusy] = useState<"write" | "approve" | "look" | null>(null);
   /** What went wrong with a press. `look`: no answer came, so they can look again at what came of it. */
   const [problem, setProblem] = useState<{ say: string; look?: () => void } | null>(null);
@@ -113,7 +123,8 @@ export function ReleaseEditor({
   const missing = whatIsMissing(release);
   // What the AI writes goes over these words, and nobody who has left by then can take it back.
   const over = busy === "write" && hasWords(release);
-  useAskToStay(over, over ? W.leaveWriting : null);
+  const unkept = busy !== "write" && Boolean(news.trim()) && news.trim() !== from.news.trim();
+  useAskToStay(over || unkept, over ? W.leaveWriting : unkept ? W.leaveNews : null);
 
   function keep(now: Release): void {
     lastKept.current = now;
@@ -127,6 +138,7 @@ export function ReleaseEditor({
   }
   /** Every change goes through here: on screen, into Undo, and to be saved. */
   const change: Change = (make, typing) => {
+    if (busy) return;
     const next = recordChange(latest.current, make(latest.current.present), Date.now(), typing ?? null);
     if (next === latest.current) return;
     show(next);
@@ -139,40 +151,63 @@ export function ReleaseEditor({
     show(next);
     saver.edited(next.present);
   }
-  /** What is kept is theirs now. A tick they have taken away since is gone from mine, and from every step Undo goes back to. */
-  function goOnFrom(theirs: Release): void {
-    const was = lastKept.current;
+  /**
+   * What is kept is theirs now. A tick they have taken away since is gone from mine, and from every step
+   * Undo goes back to. `sent`: saves of mine that never got an answer, and may have been kept in between.
+   */
+  function goOnFrom(theirs: Release, sent: readonly ReleaseWords[] = []): void {
+    const was = [lastKept.current, ...sent];
     keep(theirs);
     show(everyStep(latest.current, (mine) => withoutOldTicks(mine, was, theirs)));
   }
-  /** The server's own, as a step that Undo takes back. */
+  /** Whether anything is written here, as it is on screen this moment. */
+  const hasMine = () => hasWords(asItStands(lastKept.current, latest.current.present));
+  /** The server's own, as a step that Undo takes back. With nothing written here there is nothing to go back to. */
   function adopt(theirs: Release, say: string): void {
+    const had = hasMine();
     goOnFrom(theirs);
-    show(adoptFromServer(latest.current, releaseWordsOf(theirs), Date.now(), () => false));
+    show(had ? adoptFromServer(latest.current, releaseWordsOf(theirs), Date.now(), isSame) : startHistory(releaseWordsOf(theirs)));
     setOpen(true);
     setCame(say);
   }
-  /** One the AI or Vizzy wrote, with what it was written from. */
-  function adoptWritten(theirs: Release, from: { skills?: PieceSkills | null; ideasUnread: boolean }, say: string): void {
+  /** A newer one that came by itself: Vizzy's, or what the AI wrote when its answer was lost. */
+  const adoptNewest = (now: Release) => adopt(now, hasMine() ? W.newest : W.written);
+  /** Somebody else's in place of mine. The news it was written from comes with the page, asked for again. */
+  function adoptTheirs(theirs: Release, say: string): void {
     adopt(theirs, say);
-    setSkills(from.skills ?? null);
-    setUnread(from.ideasUnread);
+    router.refresh();
   }
   /** Somebody else saved in between: go on from theirs, or put mine over it. */
   function keepMine(mine: boolean): void {
     const { theirs } = saving;
     goOn(AT.words);
-    saver.chosen();
-    if (theirs && !mine) return adopt(theirs, W.tookTheirs);
-    if (theirs) goOnFrom(theirs);
+    const sent = saver.chosen();
+    if (theirs) goOnFrom(theirs, sent);
+    if (theirs && !mine) return adoptTheirs(theirs, hasMine() ? W.tookTheirs : W.already);
     saver.edited(latest.current.present);
   }
   // The shell asks for this page again when Vizzy saves. With something here not saved yet, saving that finds Vizzy's, and the person says which one to keep.
   useEffect(() => {
-    if (!busy && saver.adopt(start.version)) adoptWritten(start, { skills: used, ideasUnread }, W.newest);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer version, or the end of a press, can change the answer.
-  }, [start, busy]);
+    if (!busy && saver.adopt(start.version)) adoptNewest(start);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer version, or the end of a press or a choice, can change the answer.
+  }, [start, busy, saving.status]);
 
+  /** What it was last written from is this now. News typed here since stays in its box. */
+  function wroteFrom(now: From): void {
+    setNews((mine) => (mine === from.news ? now.news : mine));
+    setFrom(now);
+  }
+  useEffect(() => {
+    wroteFrom({ news: told, skills: used, ideasUnread });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the page, asked for again, can change it.
+  }, [told, used, ideasUnread]);
+
+  /** Another release came in before a press. Everything here is saved, so nobody has to choose: theirs takes its place, and Undo brings mine back. */
+  function cameFirst(what: "write" | "approve", theirs: Release): void {
+    saver.took(theirs.version);
+    const isMine = isKept(latest.current.present, theirs);
+    adoptTheirs(theirs, what === "approve" ? W.newest : !hasMine() ? W.already : isMine && theirs.approved ? W.approvedFirst : W.changedFirst);
+  }
   /** Sends one press, over what is saved. No `release` in what comes back: no answer did. Null: there is nothing to go on with, and the page says why. */
   async function press(what: "write" | "approve", body: (version: number) => object, notDone: string): Promise<Answer | null> {
     setBusy(what);
@@ -183,18 +218,19 @@ export function ReleaseEditor({
     const out = await answerTo(`${api}/${what}`, "POST", body(last.version));
     setBusy(null);
     if (!out.error) return out;
-    if (out.error === "changed" && out.release) saver.somebodyElse(out.release);
+    if (out.error === "changed" && out.release) cameFirst(what, out.release);
     else setProblem({ say: NOT_SAVED[out.error] ?? notDone });
     return null;
   }
-  const writtenFrom = ({ skills: followed, warnings }: Answer) => ({ skills: followed, ideasUnread: Boolean(warnings?.includes("ideas_unread")) });
+  const fromOf = ({ news: about = from.news, skills = null, warnings = [] }: Answer): From => ({ news: about, skills, ideasUnread: warnings.includes("ideas_unread") });
   async function write(): Promise<void> {
     goOn(...(open ? [] : [AT.words]), AT.write);
     const out = await press("write", (base) => ({ base, news: news.trim() }), W.notWritten);
     if (!out) return;
     if (!out.release) return look();
     saver.took(out.release.version);
-    adoptWritten(out.release, writtenFrom(out), W.written);
+    adopt(out.release, W.written);
+    wroteFrom(fromOf(out));
   }
   async function approve(approved: boolean): Promise<void> {
     goOn(AT.takeBack, AT.approve);
@@ -215,7 +251,7 @@ export function ReleaseEditor({
     const out = await answerTo(api, "GET");
     setBusy(null);
     const now = out.release;
-    if (now && saver.adopt(now.version)) return adoptWritten(now, writtenFrom(out), W.newest);
+    if (now && saver.adopt(now.version)) return adoptNewest(now), wroteFrom(fromOf(out));
     if (now && approved !== undefined) {
       approvedOrNot(now);
       return setProblem(Boolean(now.approved) === approved ? null : { say: W.notApproved });
@@ -268,7 +304,8 @@ export function ReleaseEditor({
       {saving.status === "conflict" ? (
         <Notice tone="err" text={W.changed}>
           <Button onClick={() => keepMine(false)}>{W.useTheirs}</Button>
-          <Button onClick={() => keepMine(true)}>{W.keepMine}</Button>
+          {/* Nothing written here never takes the place of something. */}
+          {hasWords(release) ? <Button onClick={() => keepMine(true)}>{W.keepMine}</Button> : null}
         </Notice>
       ) : saving.status === "failed" ? (
         <Notice tone="err" text={NOT_SAVED[saving.why ?? ""] ?? W.notSaved}>
@@ -306,8 +343,8 @@ export function ReleaseEditor({
               onRight={(number) => change((now) => ({ ...now, unsure: now.unsure?.filter((n) => n !== number) }))}
             />
             {again}
-            {unread ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.ideasUnread}</p> : null}
-            <DraftSkills skills={skills} piece={{ workspaceId, planId, nodeId }} said={SKILLS_SAID} onNoted={setSkills} />
+            {from.ideasUnread ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.ideasUnread}</p> : null}
+            <DraftSkills skills={from.skills} piece={{ workspaceId, planId, nodeId }} said={SKILLS_SAID} onNoted={(skills) => setFrom((was) => ({ ...was, skills }))} />
           </div>
         </div>
       ) : (

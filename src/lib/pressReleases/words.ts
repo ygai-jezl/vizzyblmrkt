@@ -70,6 +70,10 @@ export const RELEASE_PAGE_WORDS = {
   leave,
   changed: "Someone else changed this release while you were working on it. Nothing more is saved until you choose which one to keep.",
   newest: "This release has just been changed, and this is the newest one. Undo brings back the one you had.",
+  /** Why Write wrote nothing: another release came in first. */
+  already: "This release is already written, so nothing was written over it. To write it from your own news, press Write it again.",
+  changedFirst: "This release was changed in the meantime, so nothing was written over it, and this is the newest one. Undo brings back the one you had.",
+  approvedFirst: "An admin approved this release in the meantime, so nothing was written over it. If you still want a new one, press Write it again.",
   noRoom: "There's no room for more in this release. Take something out.",
   /** Beside one field that is full. */
   noMore: "There's no room for more here.",
@@ -89,6 +93,7 @@ export const RELEASE_PAGE_WORDS = {
   lookAgain: "Look again",
   notYet: "Nothing new has come yet. Press Look again in a minute, or start it once more.",
   leaveWriting: "YouGrow is still writing. If you leave now, you can't get back the words it writes over. Leave anyway?",
+  leaveNews: "What you typed under What's the news? isn't kept until YouGrow writes from it. Leave without it?",
   ideasUnread: "Your ideas couldn't be read just now, so this was written without what they are, what they cost and which claims have no proof yet. Press Write it again, or check those yourself.",
 
   inPlace: "Click any words to change them.",

@@ -70,7 +70,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("writing a press release over the API", () => {
   it("keeps what somebody typed, and gives back the release with what it followed", async () => {
-    expect(await said(await write())).toMatchObject([200, { release: { version: 1, headline: ANSWER.headline }, warnings: [], skills: null }]);
+    expect(await said(await write())).toMatchObject([200, { release: { version: 1, headline: ANSWER.headline }, news: NEWS, warnings: [], skills: null }]);
     expect(stored()).toMatchObject({ scope: { spark: NEWS }, status: "ready" });
     expect(release()).toMatchObject({ version: 1, approved: null });
     expect(search.indexPlanAfterSave).toHaveBeenCalledOnce();

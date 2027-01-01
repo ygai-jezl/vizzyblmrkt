@@ -29,17 +29,22 @@ describe("a tick, when somebody else has saved meanwhile", () => {
     return asItStands({ ...was, version: 2 }, now);
   };
   const mine = { ...words, headline: "Mine" };
-  const kept = (version: Release, from = mine, before = was) => quoteIn(withoutOldTicks(from, before, version));
+  const kept = (version: Release, from = mine, before: Parameters<typeof withoutOldTicks>[1] = [was]) => quoteIn(withoutOldTicks(from, before, version));
 
   it("stays while theirs has it, and is gone with theirs when they took it off", () => {
-    expect(withoutOldTicks(mine, was, theirs({}))).toEqual(mine);
+    expect(withoutOldTicks(mine, [was], theirs({}))).toEqual(mine);
     for (const change of [{ agreed: false }, { words: "We're coming.", agreed: true }, { role: "owner", agreed: true }, null]) expect(kept(theirs(change))).toEqual({ ...quoteIn(mine), agreed: false });
   });
   it("is mine to keep when I gave it since", () => {
     const suggested = asItStands(was, changeBlock(words, "q1", { agreed: false }));
-    expect(kept(theirs({ agreed: false }), mine, suggested).agreed).toBe(true);
+    expect(kept(theirs({ agreed: false }), mine, [suggested]).agreed).toBe(true);
     const mineToo = changeBlock(changeBlock(mine, "q1", { words: "We're on our way." }), "q1", { agreed: true });
     expect(kept(theirs({ agreed: false }), mineToo).agreed).toBe(true);
+  });
+  it("is an old one too when I sent it and no answer came: they may have taken it off since", () => {
+    const suggested = asItStands(was, changeBlock(words, "q1", { agreed: false }));
+    expect(kept(theirs({ agreed: false }), mine, [suggested, words]).agreed).toBe(false);
+    expect(kept(theirs({}), mine, [suggested, words]).agreed).toBe(true);
   });
 });
 

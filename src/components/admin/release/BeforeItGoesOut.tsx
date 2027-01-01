@@ -5,7 +5,7 @@ import { Section } from "@/components/admin/connect/ui";
 import type { ReleaseCheck } from "@/lib/pressReleases/checks";
 import type { Missing } from "@/lib/pressReleases/missing";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
-import { AT, goTo, useGoOn } from "./keyboard";
+import { AT, goTo, once, useGoOn } from "./keyboard";
 import { fieldId } from "./ReleaseFields";
 
 const LINK = "text-left underline decoration-neutral-400 underline-offset-2 hover:decoration-current";
@@ -37,7 +37,7 @@ export function BeforeItGoesOut({ missing, checks, disabled, onRight }: { missin
           <Line key={i} of={Eye} state={W.look} tone="text-amber-600 dark:text-amber-400">
             {c.say}{" "}
             {c.number ? (
-              <button id={rightId(c.number)} type="button" disabled={disabled} className={`${LINK} font-medium disabled:opacity-50`} onClick={() => right(c.number!)}>
+              <button id={rightId(c.number)} type="button" disabled={disabled} className={`${LINK} font-medium disabled:opacity-50`} onClick={once(() => right(c.number!))}>
                 {W.right}
               </button>
             ) : null}

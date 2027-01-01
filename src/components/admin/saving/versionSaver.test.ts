@@ -55,6 +55,18 @@ describe("saving something with a version", () => {
     expect(sent).toEqual([{ base: 8, note: "Next" }]);
   });
 
+  it("gives back what was sent and never answered once the person has chosen, as any of it may have been kept", async () => {
+    const s = saver();
+    const offline = () => Promise.reject(new TypeError("offline"));
+    answers = [offline, offline, async () => Response.json({ error: "changed", note: { version: 6, text: "Theirs" } }, { status: 409 })];
+    for (const text of ["One", "Two", "Three"]) {
+      s.edited(text);
+      await typed();
+    }
+    expect(last.status).toBe("conflict");
+    expect([s.chosen(), last.version, s.chosen()]).toEqual([["One", "Two"], 6, []]);
+  });
+
   it("goes on from a newer version only while everything here is saved", async () => {
     const s = saver();
     expect([s.adopt(3), s.adopt(2), s.adopt(5), last.version]).toEqual([false, false, true, 5]);

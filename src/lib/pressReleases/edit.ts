@@ -34,12 +34,13 @@ export function moveBlock(words: ReleaseWords, id: string, by: -1 | 1): ReleaseW
 
 /**
  * Mine, to put over what somebody else saved meanwhile (`theirs`), or to come back to with Undo. A tick
- * that was there before (`was`, the last one we both had) comes along only while theirs still has it:
- * they may have taken it off because that person said no. One I gave since is mine to keep.
+ * that was there before (`was`, the last one we both had, and any of mine that may have been kept since)
+ * comes along only while theirs still has it: they may have taken it off because that person said no.
+ * One I gave since is mine to keep.
  */
-export function withoutOldTicks(mine: ReleaseWords, was: Release, theirs: Release): ReleaseWords {
-  const agreedIn = (release: Release, quote: WordsQuote) => release.blocks.some((b) => b.kind === "quote" && Boolean(b.agreed) && b.id === quote.id && isSameQuote(b, quote));
-  return withBlocks(mine, (all) => all.map((b) => (b.kind === "quote" && b.agreed && agreedIn(was, b) && !agreedIn(theirs, b) ? { ...b, agreed: false } : b)));
+export function withoutOldTicks(mine: ReleaseWords, was: ReadonlyArray<Release | ReleaseWords>, theirs: Release): ReleaseWords {
+  const agreedIn = ({ blocks }: Release | ReleaseWords, quote: WordsQuote) => blocks.some((b) => b.kind === "quote" && Boolean(b.agreed) && b.id === quote.id && isSameQuote(b, quote));
+  return withBlocks(mine, (all) => all.map((b) => (b.kind === "quote" && b.agreed && was.some((one) => agreedIn(one, b)) && !agreedIn(theirs, b) ? { ...b, agreed: false } : b)));
 }
 
 /** Somebody's words as they would be kept, with no space round any of them. Ones that can't be kept come back as they are. */

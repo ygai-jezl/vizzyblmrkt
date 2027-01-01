@@ -131,8 +131,12 @@ export function versionSaver<Words, Kept extends { version: number }>({ name, is
       took(version);
       return true;
     },
-    /** The person has chosen. The next save goes over the other one, whichever they kept. */
-    chosen: (): void => took(theirs?.version ?? 0),
+    /** The person has chosen. The next save goes over the other one, whichever they kept. Gives back what was sent and never answered: the other one may have been made over any of it. */
+    chosen(): readonly Words[] {
+      const sent = unanswered;
+      took(theirs?.version ?? 0);
+      return sent;
+    },
     leaving(now: boolean): void {
       leaving = now;
       if (now) void send();
@@ -197,7 +201,8 @@ export function useAskToStay(unloading: boolean, going: string | null): void {
     const ask = (e: MouseEvent) => {
       if (!leaves(e, location.href) || window.confirm(going)) return;
       e.preventDefault();
-      e.stopPropagation();
+      // A page can have two reasons to ask, and one no is enough.
+      e.stopImmediatePropagation();
     };
     document.addEventListener("click", ask, true);
     return () => document.removeEventListener("click", ask, true);

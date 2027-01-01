@@ -12,6 +12,16 @@ const GAP = "after:content-[attr(data-gap)] after:[direction:ltr] after:[unicode
 const ASKS = `${GAP} after:text-amber-800 dark:after:text-amber-300`;
 const OFFERS = `${GAP} after:text-neutral-500 dark:after:text-neutral-400`;
 
+/** Where the stretch that is different ends in the new words: where whoever changed them is. */
+function endOfChange(was: string, now: string): number {
+  const most = Math.min(was.length, now.length);
+  let same = 0;
+  while (same < most && was[same] === now[same]) same++;
+  let after = 0;
+  while (after < most - same && was.at(-1 - after) === now.at(-1 - after)) after++;
+  return now.length - after;
+}
+
 /**
  * One text of a release, changed where it is read: no box, only the words in the look the release
  * gives them. Like the site builder's EditableText, but it can run on in a line with other words,
@@ -66,16 +76,23 @@ export function InPlace({
 
   function show(words: string): void {
     const field = ref.current!;
+    const at = endOfChange(read(), words);
     field.textContent = words;
-    if (document.activeElement === field) caretToEnd(field);
+    if (document.activeElement === field) getSelection()?.collapse(field.firstChild ?? field, at);
   }
   // Undo, a newer version or the AI changed it.
   useBeforePaint(() => {
     if (read() !== value) show(value);
   }, [value]);
+  // No browser puts a caret in a field that got the keyboard while it couldn't be changed.
+  useEffect(() => {
+    const field = ref.current!;
+    if (!still && document.activeElement === field && !field.contains(getSelection()?.focusNode ?? null)) caretToEnd(field);
+  }, [still]);
 
   /** `composing`: a word is still being put together by the keyboard, so what is on screen is left alone. */
   function take(composing = false): void {
+    if (still) return show(value);
     const words = onOneLine(read());
     if (words.length > most) {
       if (composing) return;
@@ -90,6 +107,7 @@ export function InPlace({
   /** Only its words, and as many of them as there is room for. */
   function paste(e: ClipboardEvent): void {
     e.preventDefault();
+    if (still) return;
     const text = onOneLine(e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
     window.getSelection()?.deleteFromDocument();
     // Never half of a letter that takes two.
@@ -108,7 +126,7 @@ export function InPlace({
         tabIndex={0}
         aria-label={label}
         aria-placeholder={gap}
-        aria-multiline={lines}
+        aria-multiline={Boolean(lines)}
         aria-readonly={still}
         aria-describedby={hint}
         lang={lang}

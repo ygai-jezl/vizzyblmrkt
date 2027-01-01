@@ -37,7 +37,8 @@ export function ReleaseRead({ workspaceId, name, release, body, contact: named, 
             {text}
           </div>
         ) : null}
-        {contact && admin ? <PressContactBox contact={contact} admin canChange={false} onChange={setContact} /> : null}
+        {/* Once they are taken out, it says so. */}
+        {named && admin ? <PressContactBox contact={contact} admin canChange={false} onChange={setContact} /> : null}
       </div>
       {copying && release ? <CopyRelease release={release} contact={contact} onClose={() => setCopying(false)} /> : null}
     </div>

@@ -20,7 +20,7 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
   const goOn = useGoOn(busy);
 
   async function send(method: "PUT" | "DELETE", body?: { contact: PressContact }): Promise<void> {
-    goOn(AT.contact, AT.contactSave, AT.words);
+    goOn(AT.contact, AT.contactSave, AT.contactIs);
     setBusy(true);
     setProblem(null);
     const res = await fetch("/api/admin/press-details", { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
@@ -62,7 +62,9 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-          <span className="text-base sm:text-[15px]">{contact ? contactLine(contact) : W.contactNone}</span>
+          <span id={AT.contactIs} tabIndex={-1} className="text-base outline-none sm:text-[15px]">
+            {contact ? contactLine(contact) : W.contactNone}
+          </span>
           {admin && canChange ? <Button id={AT.contact} onClick={() => setDraft(contact ?? NOBODY)}>{contact ? W.contactChange : W.contactAdd}</Button> : null}
           {admin && contact ? (
             <Button disabled={busy} onClick={() => void send("DELETE")}>

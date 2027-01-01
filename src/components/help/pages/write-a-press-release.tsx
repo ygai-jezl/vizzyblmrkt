@@ -103,7 +103,8 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
         <li>News about money from investors. Check that with a lawyer before it goes out.</li>
       </UL>
       <P>
-        It can look for advert words and money from investors in English only. In any other language it asks you to read the release through for both.
+        It can look for advert words, numbers in words and money from investors in English only. In any other language it asks you to read the release
+        through for all three.
       </P>
 
       <H2 id="quotes">Quote people who agreed</H2>

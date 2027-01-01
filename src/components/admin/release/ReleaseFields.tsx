@@ -13,7 +13,7 @@ import { around, dayWords, gapFor, unmarked } from "@/lib/pressReleases/text";
 import { RELEASE_LIMITS as L, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import { InPlace } from "./InPlace";
-import { AT, goTo, useGoOn } from "./keyboard";
+import { AT, goTo, once, useGoOn } from "./keyboard";
 
 /** Every change to the words. `typing` names the field, so that Undo takes back a burst of typing in it. */
 export type Change = (make: (words: ReleaseWords) => ReleaseWords, typing?: string) => void;
@@ -29,10 +29,14 @@ const PLAIN = `${HOLD} -mx-2 px-2 py-1 hover:bg-neutral-100 focus-within:!bg-tra
 const SMALL = "underline decoration-transparent decoration-dashed underline-offset-4 group-hover/hold:decoration-neutral-400 focus:!decoration-blue-600 focus-within:!decoration-blue-600";
 const LABEL = "flex justify-between gap-2 text-xs text-neutral-600 dark:text-neutral-400";
 
-/** A click beside the words is for them. */
+/** A click beside the words is for them. Words selected up to there stay selected. */
 const beside = (id: string) => (e: MouseEvent) => {
-  if (!(e.target as Element).closest("[role=textbox], input, button, label")) goTo(id);
+  if (!(e.target as Element).closest("[role=textbox], input, button, label") && getSelection()?.isCollapsed !== false) goTo(id, e);
 };
+
+/** What each part of the first line is for, said while it is empty. */
+const HINTS = { place: W.placeHint, date: W.dateHint, opening: W.openingHint } as const;
+const hintId = (part: keyof typeof HINTS) => `release-${part}-hint`;
 
 /** A line of the release, with each part drawn between the words its language puts round them. `bare` leaves those out. */
 const drawn = (lang: string, line: Parameters<typeof around>[1], parts: Record<string, ReactNode>, bare = false): ReactNode =>
@@ -47,7 +51,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
   const dir = directionOf(lang);
   const count = words.blocks.length;
   const long = [...release.headline].length;
-  const hints = [release.place ? "" : W.placeHint, release.date ? "" : W.dateHint, release.opening ? "" : W.openingHint].filter(Boolean);
+  const hints = (["place", "date", "opening"] as const).filter((name) => !release[name]);
   const goOn = useGoOn();
   const then = (make: Parameters<Change>[0], ...to: string[]) => (goOn(...to), change(make));
   const add = (kind: WordsBlock["kind"]) => {
@@ -59,6 +63,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
     value: words[name],
     lang,
     still,
+    hint: hints.some((empty) => empty === name) ? hintId(name as keyof typeof HINTS) : undefined,
     onChange: (value: string) => change((now) => ({ ...now, [name]: value }), name),
   });
 
@@ -83,11 +88,15 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
               date: <Day {...part("date")} />,
             })}
           </strong>{" "}
-          <InPlace {...part("opening")} label={W.opening} gap={gapFor("opening")} most={L.opening} lines hint={hints.length ? "release-hints" : undefined} />
+          <InPlace {...part("opening")} label={W.opening} gap={gapFor("opening")} most={L.opening} lines />
         </p>
         {hints.length ? (
-          <p id="release-hints" className="text-xs text-neutral-500 dark:text-neutral-400">
-            {hints.join(" ")}
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            {hints.map((name) => (
+              <span key={name} id={hintId(name)}>
+                {HINTS[name]}{" "}
+              </span>
+            ))}
           </p>
         ) : null}
       </div>
@@ -100,29 +109,31 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
             const [up, down] = [`${inBlock(id)}-up`, `${inBlock(id)}-down`];
             const quote = block.kind === "quote";
             const tools = (
-              // Pressing one leaves the keyboard where it is, so these stay on screen until it is done.
+              // Pressing one leaves the keyboard where it is, so these stay on screen until it is done. A quote's are inside its card, so where there is a touch screen they are always seen: a tap could find them otherwise.
               <span
                 onMouseDown={(e) => e.preventDefault()}
-                className={`flex shrink-0 opacity-0 transition-opacity group-focus-within/hold:opacity-100 group-hover/hold:opacity-100 ${quote ? "-my-1.5 -me-2" : "pointer-events-none absolute -top-7 end-0 z-10 rounded-md border border-neutral-200 bg-white shadow-sm group-focus-within/hold:pointer-events-auto group-hover/hold:pointer-events-auto dark:border-neutral-700 dark:bg-neutral-950"}`}
+                className={`flex shrink-0 opacity-0 transition-opacity group-focus-within/hold:opacity-100 group-hover/hold:opacity-100 ${quote ? "-my-1.5 -me-2 [@media(any-pointer:coarse)]:opacity-100" : "pointer-events-none absolute -top-7 end-0 z-10 rounded-md border border-neutral-200 bg-white shadow-sm group-focus-within/hold:pointer-events-auto group-hover/hold:pointer-events-auto dark:border-neutral-700 dark:bg-neutral-950"}`}
               >
                 <IconButton id={up} of={ArrowUp} label={W.up} disabled={!i} onClick={() => then((now) => moveBlock(now, id, -1), up, down)} />
                 <IconButton id={down} of={ArrowDown} label={W.down} disabled={i === count - 1} onClick={() => then((now) => moveBlock(now, id, 1), down, up)} />
-                <IconButton of={Trash2} label={W.remove} onClick={() => then((now) => removeBlock(now, id), near ? inBlock(near.id) : AT.add)} />
+                <IconButton of={Trash2} label={W.remove} onClick={once(() => then((now) => removeBlock(now, id), near ? inBlock(near.id) : AT.add))} />
               </span>
             );
             return (
               // A list sets its text to its own side in Safari, and these may run the other way.
-              <li key={id} className="text-start" aria-label={W.at(block.kind === "quote" ? (block.agreed ? W.agreed : W.suggested) : W.paragraph, i + 1, count)} role="group">
-                {block.kind === "quote" ? (
-                  <Quote quote={block} lang={lang} still={still} tools={tools} change={change} />
-                ) : (
-                  <div className={PLAIN} onClick={beside(inBlock(id))}>
-                    <p dir={dir}>
-                      <InPlace id={inBlock(id)} label={W.paragraph} gap={W.paragraphHint} optional value={block.text} most={L.words} lines block lang={lang} still={still} onChange={(text) => change((now) => changeBlock(now, id, { text }), id)} />
-                    </p>
-                    {tools}
-                  </div>
-                )}
+              <li key={id} className="text-start">
+                <div role="group" aria-label={W.at(block.kind === "quote" ? (block.agreed ? W.agreed : W.suggested) : W.paragraph, i + 1, count)}>
+                  {block.kind === "quote" ? (
+                    <Quote quote={block} lang={lang} still={still} tools={tools} change={change} />
+                  ) : (
+                    <div className={PLAIN} onClick={beside(inBlock(id))}>
+                      <p dir={dir}>
+                        <InPlace id={inBlock(id)} label={W.paragraph} gap={W.paragraphHint} optional value={block.text} most={L.words} lines block lang={lang} still={still} onChange={(text) => change((now) => changeBlock(now, id, { text }), id)} />
+                      </p>
+                      {tools}
+                    </div>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -152,7 +163,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
 }
 
 /** The day in the first line, as the release writes it. The browser's own date field lies over it, and shows itself while it has the keyboard. */
-function Day({ id, value, lang, onChange }: { id: string; value: string; lang: string; onChange: (value: string) => void }) {
+function Day({ id, value, lang, hint, onChange }: { id: string; value: string; lang: string; /** The id of what explains it. */ hint?: string; onChange: (value: string) => void }) {
   return (
     <span className={`relative inline-block whitespace-nowrap ${SMALL} ${value ? "" : "text-amber-800 dark:text-amber-300"}`}>
       <span aria-hidden>{value ? dayWords(value, lang) : <bdi dir="ltr">{gapFor("date")}</bdi>}</span>
@@ -161,6 +172,7 @@ function Day({ id, value, lang, onChange }: { id: string; value: string; lang: s
         type="date"
         max="9999-12-31"
         aria-label={W.date}
+        aria-describedby={hint}
         value={value}
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0 focus:z-20 focus:w-40 focus:rounded focus:border focus:border-neutral-300 focus:bg-white focus:px-1.5 focus:text-sm focus:font-normal focus:opacity-100 focus:outline-none dark:focus:border-neutral-700 dark:focus:bg-neutral-950"
         onClick={(e) => {

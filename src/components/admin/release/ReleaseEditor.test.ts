@@ -28,11 +28,12 @@ const release = await import("@/app/api/admin/workspace/[workspaceId]/content-pl
 const approve = await import("@/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/release/approve/route");
 const write = await import("@/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/release/write/route");
 const details = await import("@/app/api/admin/press-details/route");
-const { saveRelease } = await import("@/lib/tenant/workspaceContent");
+const { approveRelease, keepReleaseNews, saveRelease } = await import("@/lib/tenant/workspaceContent");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const admin = { tenantId: "ten_wrenfold", region: "us" as const, source: "idtoken" as const, userId: "usr_admin", role: "admin" as const };
 const member = { ...admin, userId: "usr_member", role: "member" as const };
+const BRAND = { company: "Wrenfold Cycles", language: "en" };
 const NEWS = "From Monday our repair van stops in 12 villages with no bike shop. Ida Marsh, our founder, is behind it.";
 const ANSWER = {
   headline: "Wrenfold Cycles Sends a Repair Van to 12 Villages",
@@ -59,6 +60,9 @@ const seed = (stored?: Release) =>
   }));
 const stored = () => ContentPlanSchema.parse(db.raw(PATH, "plan_1")).graph.nodes[0]!;
 const as = (who: typeof admin | typeof member) => (session.getAdminContext.mockResolvedValue(who), session.requireAdminContext.mockResolvedValue(who));
+/** Somebody else's save of the release, over that version. */
+const byIda = (headline: string, base: number) => saveRelease(member, at, { ...releaseWordsOf(wrenfold()), headline }, base, BRAND, { byPerson: true }, db);
+/** The page, or the same one asked for again, as a refresh does it. */
 const open = async () => {
   const page = await ReleasePage({ params: Promise.resolve(at) });
   await act(async () => root.render(page));
@@ -110,6 +114,8 @@ const reopen = async () => {
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await open();
 };
+/** A mouse's click, which says which one of a quick row it is and where it was. */
+const click = (on: Element, more: MouseEventInit = {}) => act(async () => void on.dispatchEvent(new MouseEvent("click", { bubbles: true, ...more })));
 /** Pressed with the keyboard, so it has it first. */
 const pressKey = async (name: string) => (await act(async () => button(name)!.focus()), await press(name));
 const undoKeyIn = async (label: string) => (await act(async () => field(label).focus()), key("z", { metaKey: true }));
@@ -317,13 +323,76 @@ describe("words changed where they are read", () => {
   it("is clicked into from the space beside its words, and a quote's tick is only its own", async () => {
     seed(wrenfold());
     await open();
-    const click = (on: Element) => act(async () => on.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     for (const label of [W.headline, W.opening, W.said, W.person, W.paragraph, W.about("Wrenfold Cycles")]) {
       await click(field(label).parentElement!);
       expect([keyboardOn(), caret()]).toEqual([label, said(label).length]);
     }
     await click(document.querySelector("li label span")!);
     expect(keyboardOn()).toBe(W.about("Wrenfold Cycles"));
+  });
+
+  it("has the caret on the line that was clicked beside, and lets words that are selected be", async () => {
+    seed(wrenfold());
+    await open();
+    const words = field(W.opening);
+    const stretch = (top: number, left: number, right: number) => ({ left, right, width: right - left, top, bottom: top + 18 });
+    // Two stretches on the first line, a line with nothing on it, and one more.
+    words.getClientRects = () => [stretch(0, 10, 90), stretch(0, 110, 200), stretch(24, 10, 10), stretch(48, 10, 90)] as unknown as DOMRectList;
+    // jsdom has no places on a screen. This is what a browser says: the seventh letter is on the first line, and the twenty-first on the last.
+    const near = vi.fn((_x: number, y: number): [Node, number] => [words.firstChild!, y < 20 ? 7 : 21]);
+    const browsers = { caretPositionFromPoint: (x: number, y: number) => (([offsetNode, offset]) => ({ offsetNode, offset }))(near(x, y)), caretRangeFromPoint: (x: number, y: number) => (([startContainer, startOffset]) => ({ startContainer, startOffset }))(near(x, y)) };
+    for (const [name, says] of Object.entries(browsers)) {
+      Object.assign(document, { [name]: says });
+      near.mockClear();
+      await click(words.parentElement!, { clientX: 400, clientY: 20 });
+      const first = caret();
+      await click(words.parentElement!, { clientX: 2, clientY: 30 });
+      await click(words.parentElement!, { clientX: 2, clientY: 90 });
+      expect([first, caret(), near.mock.calls]).toEqual([7, 21, [[199, 17], [11, 17], [11, 65]]]);
+      // It named a place outside the words, so the caret goes after them.
+      near.mockReturnValueOnce([document.body, 0]);
+      await click(words.parentElement!, { clientX: 400, clientY: 20 });
+      expect(caret()).toBe(said(W.opening).length);
+      await key("Escape");
+      getSelection()!.setBaseAndExtent(words.firstChild!, 2, words.firstChild!, 9);
+      await click(words.parentElement!, { clientX: 400, clientY: 20 });
+      expect([document.activeElement, getSelection()!.toString()]).toEqual([document.body, said(W.opening).slice(2, 9)]);
+      getSelection()!.removeAllRanges();
+      Reflect.deleteProperty(document, name);
+    }
+  });
+
+  it("keeps the caret where the words change when it isn't typing that changes them", async () => {
+    seed(wrenfold({ opening: "A van stops in 12 villages." }));
+    await open();
+    await act(async () => field(W.opening).focus());
+    await type(W.opening, "A red van stops in 12 villages.");
+    await key("z", { metaKey: true });
+    expect([said(W.opening), caret()]).toEqual(["A van stops in 12 villages.", 2]);
+    await key("z", { metaKey: true, shiftKey: true });
+    expect([said(W.opening), caret()]).toEqual(["A red van stops in 12 villages.", 6]);
+    // One letter too many in the middle of a full field, and a new line that came without Enter.
+    await type(W.place, `xxxx${"y".repeat(76)}`);
+    await act(async () => field(W.place).focus());
+    await type(W.place, `xxxxz${"y".repeat(76)}`);
+    expect([said(W.place).length, caret()]).toEqual([80, 4]);
+    await act(async () => field(W.headline).focus());
+    await type(W.headline, "A van\nstops here");
+    expect([said(W.headline), caret()]).toEqual(["A van stops here", 6]);
+  });
+
+  it("is named and explained part by part to somebody who listens to it", async () => {
+    seed(wrenfold({ place: "", date: "", opening: "" }));
+    await open();
+    const explained = (label: string) => {
+      const by = field(label).getAttribute("aria-describedby");
+      return by && document.getElementById(by)!.textContent!.trim();
+    };
+    expect([W.headline, W.place, W.date, W.opening].map(explained)).toEqual([null, W.placeHint, W.dateHint, W.openingHint]);
+    expect([W.headline, W.place, W.opening, W.paragraph].map((label) => field(label).getAttribute("aria-multiline"))).toEqual(["false", "false", "true", "true"]);
+    expect([...document.querySelectorAll("ol > li > [role=group]")].map((part) => part.getAttribute("aria-label"))).toEqual([W.at(W.agreed, 1, 2), W.at(W.paragraph, 2, 2)]);
+    await type(W.place, "Hexley");
+    expect([W.place, W.opening].map(explained)).toEqual([null, W.openingHint]);
   });
 
   it("can't have a quote agreed to by nobody, or more parts than a release holds", async () => {
@@ -367,10 +436,22 @@ describe("words changed where they are read", () => {
     await press(W.again);
     expect(can()).toEqual(["false", "true", true, true]);
     await undoKeyIn(W.headline);
-    expect(said(W.headline)).toBe("Mine");
-    await act(async () => answer());
-    await wait(50);
+    // Some browsers still paste into what can't be changed, and a word on its way from a keyboard, or a day from a calendar that was open, still arrives.
+    await paste(W.headline, "Pasted ".repeat(50));
+    await type(W.headline, "Typed");
+    await type(W.date, "2027-03-01");
+    expect([said(W.headline), said(W.date), text().includes(W.noMore), sent]).toEqual(["Mine", "2027-02-03", false, ["PUT release", "POST release/write"]]);
+    const written = async () => (await act(async () => answer()), await wait(50));
+    getSelection()!.removeAllRanges();
+    await written();
     expect(can()).toEqual(["plaintext-only", "false", false, false]);
+    // The field that got the keyboard meanwhile can be typed in: at its end, or where somebody clicked in it.
+    expect([keyboardOn(), caret()]).toEqual([W.headline, 4]);
+    await pressKey(W.again);
+    await act(async () => field(W.headline).focus());
+    getSelection()!.collapse(field(W.headline).firstChild, 2);
+    await written();
+    expect([keyboardOn(), caret()]).toEqual([W.headline, 2]);
   });
 });
 
@@ -396,6 +477,12 @@ describe("the keyboard, after a press", () => {
     expect(document.activeElement).toBe(button(W.approve));
     await pressKey(W.again);
     expect([keyboardOn(), text().includes(W.written)]).toEqual([W.again, true]);
+  });
+
+  it("does a thing once on a double click, as the second one lands on what has come in its place", async () => {
+    for (const name of [W.remove, W.right]) for (const detail of [1, 2]) await click(button(name)!, { detail });
+    await wait();
+    expect(stored().release).toMatchObject({ unsure: ["35"], blocks: [{ id: "w1" }] });
   });
 
   it("goes to the contact's first box, and back to its button", async () => {
@@ -567,6 +654,78 @@ describe("a press whose answer never came", () => {
   });
 });
 
+describe("a press that another release came before", () => {
+  const undoIsOff = () => button(W.undo)!.disabled;
+
+  it("writes nothing over the one the AI wrote already, when only its answer was lost", async () => {
+    await open();
+    lost = "POST release/write";
+    instead = (call) => (call === "GET release" ? Promise.reject(new TypeError("offline")) : null);
+    await press(W.write);
+    expect(text()).toContain(W.noAnswer);
+    [lost, instead] = [null, null];
+    await press(W.write);
+    expect([said(W.headline), text().includes(W.already), undoIsOff(), button(W.keepMine)]).toEqual([ANSWER.headline, true, true, undefined]);
+    await wait(5_000);
+    expect([stored().release!.version, model.mock.calls.length, sent.includes("PUT release")]).toEqual([1, 1, false]);
+  });
+
+  it("shows somebody else's first one, and what was typed here stays in its box", async () => {
+    await open();
+    await keepReleaseNews(member, at, "Ida's news.", 0, db);
+    await byIda("Ida's", 0);
+    await type(W.news, "My news.");
+    nav.refresh.mockClear();
+    await press(W.write);
+    expect([said(W.headline), text().includes(W.already), undoIsOff(), nav.refresh.mock.calls.length]).toEqual(["Ida's", true, true, 1]);
+    await open();
+    expect([said(W.news), ContentPlanSchema.parse(db.raw(PATH, "plan_1")).scope.spark, model.mock.calls.length]).toEqual(["My news.", "Ida's news.", 0]);
+  });
+
+  it("shows the newest one when it was changed, and Undo has their own", async () => {
+    seed(wrenfold());
+    await open();
+    await byIda("Ida's", 1);
+    await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+    await press(W.again);
+    expect([said(W.headline), text().includes(W.changedFirst), model.mock.calls.length]).toEqual(["Ida's", true, 0]);
+    await press(W.undo);
+    await wait();
+    expect(stored().release).toMatchObject({ version: 3, headline: wrenfold().headline });
+  });
+
+  it("leaves an approval that came while the AI was writing, and says so", async () => {
+    seed(wrenfold());
+    await open();
+    model.mockImplementation(async () => (await approveRelease(admin, at, { version: 1, approved: true }, {}, db), JSON.stringify(ANSWER)));
+    await press(W.again);
+    expect([said(W.headline), text().includes(W.approvedFirst), Boolean(button(W.takeBack))]).toEqual([wrenfold().headline, true, true]);
+    expect(stored()).toMatchObject({ status: "approved", release: { version: 1, headline: wrenfold().headline, approved: { by: "usr_admin" } } });
+  });
+
+  it("can't approve one they haven't seen", async () => {
+    seed(wrenfold());
+    await open();
+    await byIda("Ida's", 1);
+    await press(W.approve);
+    expect([said(W.headline), text().includes(W.newest), stored().release!.approved]).toEqual(["Ida's", true, null]);
+    await press(W.approve);
+    expect(stored().release).toMatchObject({ version: 2, headline: "Ida's", approved: { by: "usr_admin" } });
+  });
+
+  it("never lets a page with nothing written take the place of a release", async () => {
+    await open();
+    await press(W.byHand);
+    await press(W.addParagraph);
+    await byIda("Ida's", 0);
+    await wait();
+    expect([text().includes(W.changed), button(W.keepMine)]).toEqual([true, undefined]);
+    await press(W.useTheirs);
+    await wait(5_000);
+    expect([said(W.headline), text().includes(W.already), undoIsOff(), stored().release!.version]).toEqual(["Ida's", true, true, 1]);
+  });
+});
+
 describe("leaving", () => {
   const link = () => [...document.querySelectorAll("a")].find((a) => a.textContent === W.back)!;
   /** Whether they get to go. */
@@ -597,8 +756,33 @@ describe("leaving", () => {
     expect(unload()).toBe(true);
     seed();
     await reopen();
+    await type(W.news, "My news.");
     await press(W.write);
     expect([unload(), confirm.mock.calls.length]).toEqual([true, 1]);
+  });
+
+  it("asks first while there is news nothing was written from yet, and one no is enough", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await open();
+    expect(unload()).toBe(true);
+    for (const nothingNew of [`${NEWS} `, " "]) {
+      await type(W.news, nothingNew);
+      expect(unload()).toBe(true);
+    }
+    await type(W.news, "My news.");
+    expect([await go(), unload(), confirm.mock.calls]).toEqual([false, false, [[W.leaveNews]]]);
+    await press(W.write);
+    expect([said(W.news), unload()]).toEqual(["My news.", true]);
+    // What the server has counts, also when the answer got lost.
+    await type(W.news, "My other news.");
+    lost = "POST release/write";
+    await press(W.again);
+    expect([text().includes(W.newest), unload()]).toEqual([true, true]);
+    await type(W.news, "News I haven't used.");
+    await byIda("Ida's", 2);
+    await type(W.headline, "Mine");
+    await wait();
+    expect([text().includes(W.changed), await go(), confirm.mock.calls.length]).toEqual([true, false, 2]);
   });
 
   it("has the lists made again once it is approved, as no save did that", async () => {
@@ -611,7 +795,6 @@ describe("leaving", () => {
 });
 
 describe("two people at once", () => {
-  const byIda = (headline: string, base: number) => saveRelease(member, at, { ...releaseWordsOf(wrenfold()), headline }, base, { company: "Wrenfold Cycles", language: "en" }, { byPerson: true }, db);
   beforeEach(async () => {
     seed(wrenfold());
     await open();
@@ -639,11 +822,32 @@ describe("two people at once", () => {
     expect(stored().release).toMatchObject({ version: 3, headline: "Mine" });
   });
 
+  it("has the news theirs is about along with it, unless somebody typed here", async () => {
+    await keepReleaseNews(member, at, "Ida's news.", 2, db);
+    nav.refresh.mockClear();
+    await press(W.useTheirs);
+    expect(nav.refresh).toHaveBeenCalledOnce();
+    await open();
+    expect([said(W.news), text().includes(W.tookTheirs)]).toEqual(["Ida's news.", true]);
+    await type(W.news, "My news.");
+    await keepReleaseNews(member, at, "Ida's other news.", 2, db);
+    await open();
+    expect(said(W.news)).toBe("My news.");
+  });
+
+  it("goes on to the newest one, when there is another by the time they have chosen", async () => {
+    await byIda("Ida's again", 2);
+    await open();
+    expect(said(W.headline)).toBe("Mine");
+    await press(W.useTheirs);
+    expect([said(W.headline), text().includes(W.newest)]).toEqual(["Ida's again", true]);
+  });
+
   /** Ida Marsh has said no, and somebody else takes the tick off. */
   const saidNo = () => {
     const { version, ...now } = stored().release!;
     const words = releaseWordsOf({ version, ...now });
-    return saveRelease(member, at, { ...words, blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: false } : b)) }, version, { company: "Wrenfold Cycles", language: "en" }, { byPerson: true }, db);
+    return saveRelease(member, at, { ...words, blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: false } : b)) }, version, BRAND, { byPerson: true }, db);
   };
   const agreed = () => stored().release!.blocks.map((b) => b.kind === "quote" && Boolean(b.agreed))[0];
 
@@ -684,12 +888,21 @@ describe("two people at once", () => {
     expect([stored().release!.headline, agreed()]).toEqual(["Mine", false]);
   });
 
-  it("can't approve one they haven't seen", async () => {
-    await press(W.useTheirs);
-    await byIda("Ida's again", 2);
-    await press(W.approve);
-    expect(stored().release).toMatchObject({ version: 3, approved: null });
-    expect(text()).toContain(W.changed);
+  it("nor one that was kept, when nobody here heard that it was", async () => {
+    const [quote, ...rest] = wrenfold().blocks;
+    seed(wrenfold({ blocks: [{ ...quote!, agreed: null } as never, ...rest] }));
+    await reopen();
+    lost = "PUT release";
+    await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    await wait();
+    expect([text().includes(W.notSaved), agreed()]).toEqual([true, true]);
+    lost = null;
+    await saidNo();
+    await type(W.headline, "Mine");
+    await wait();
+    await press(W.keepMine);
+    await wait();
+    expect([stored().release!.headline, agreed()]).toEqual(["Mine", false]);
   });
 });
 
@@ -697,7 +910,7 @@ describe("a change Vizzy made in the chat beside the page", () => {
   /** Vizzy's save, and the page asked for again, as the chat does once its card comes. */
   const byVizzy = async (headline: string) => {
     const { version, approved } = stored().release!;
-    const saved = await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(stored().release!), headline }, version, { company: "Wrenfold Cycles", language: "en" }, { unsure: ["12"], approved }, db);
+    const saved = await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(stored().release!), headline }, version, BRAND, { unsure: ["12"], approved }, db);
     expect(saved).toMatchObject({ ok: true });
     await open();
   };
@@ -717,6 +930,22 @@ describe("a change Vizzy made in the chat beside the page", () => {
     // The same page again changes nothing.
     await open();
     expect([said(W.headline), sent]).toEqual([wrenfold().headline, ["PUT release"]]);
+  });
+
+  it("is there in place of a page with nothing written, and there is nothing for Undo to go back to", async () => {
+    seed();
+    await reopen();
+    await saveRelease({ ...admin, source: "agent" }, at, releaseWordsOf(wrenfold()), 0, BRAND, { unsure: [], approved: null }, db);
+    await open();
+    expect([said(W.headline), text().includes(W.written), button(W.undo)!.disabled]).toEqual([wrenfold().headline, true, true]);
+  });
+
+  it("comes with the skills its words follow, and with what couldn't be read for them", async () => {
+    const [node] = ContentPlanSchema.parse(db.raw(PATH, "plan_1")).graph.nodes;
+    const skills = PieceSkillsSchema.parse({ used: [{ skillId: "skl_plain", version: 2, name: "Plain words" }] });
+    db.seed(PATH, "plan_1", { ...db.raw(PATH, "plan_1"), graph: { nodes: [{ ...node!, skills, warnings: ["ideas_unread"] }], edges: [] } });
+    await open();
+    expect([text().includes("Plain words"), text().includes(W.ideasUnread)]).toEqual([true, true]);
   });
 
   it("never goes over words that aren't saved yet: the person chooses", async () => {
@@ -803,8 +1032,9 @@ describe("the press contact", () => {
     await press(RELEASE_COPY_WORDS.open);
     expect(document.querySelector<HTMLTextAreaElement>("textarea")!.value).toMatch(/^Draft, not approved yet\n\nWrenfold[\s\S]*Nell Quill/);
     await press("Close");
-    await press(W.contactRemove);
+    await pressKey(W.contactRemove);
     expect(db.raw("press_details", "prd_ten_wrenfold")).toMatchObject({ contact: null });
-    expect(text()).not.toContain("Nell");
+    // It says that it is done, where the keyboard is.
+    expect([text().includes("Nell"), document.activeElement!.textContent, button(W.contactRemove)]).toEqual([false, W.contactNone, undefined]);
   });
 });

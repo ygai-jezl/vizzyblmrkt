@@ -36,6 +36,9 @@ import type { CanvasKindName } from "./names";
  *    form. YouGrow never submits anything.
  *  - `site_page`: an idea's page (scope: the idea, by its id), planned, written as its draft or
  *    changed a block or the look at a time from the chat (VIZZY_SITES_ENABLED). A person publishes.
+ *  - `post_carousel`: the slides of one LinkedIn post (scope: a programme, its plan and the post),
+ *    made whole or changed a slide at a time from the chat (CAROUSELS_ENABLED). Vizzy never
+ *    approves, schedules or posts.
  * Each kind owns its request shape, scope loading, content fill, validation,
  * persistence and the words it says back, behind one `authorDraft`, so the
  * agent endpoint stays generic.
@@ -63,7 +66,8 @@ export type CanvasScope =
   | { kind: "list_draft"; listId?: string | null }
   | { kind: "list_entries" }
   | { kind: "list_entry"; personId: string }
-  | { kind: "site_page"; campaignId: string };
+  | { kind: "site_page"; campaignId: string }
+  | { kind: "post_carousel"; workspaceId: string; planId: string; nodeId?: string | null };
 
 /** What the chat shows for a saved draft (a card with an "Open canvas" link). */
 export interface CanvasCard {

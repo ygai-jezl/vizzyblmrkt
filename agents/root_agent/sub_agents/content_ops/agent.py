@@ -16,6 +16,8 @@ from google.adk.agents import LlmAgent
 
 from .instruction_builder import build_content_ops_instruction
 from .tools.content_tools import (
+    change_carousel,
+    draft_carousel,
     draft_content_plan,
     get_content_context,
     get_content_plan,
@@ -33,8 +35,9 @@ content_ops_agent = LlmAgent(
     description=(
         "Content Ops Agent: drafts content plans in the brand's content programmes — "
         "a newsletter or blog hub with social posts, or an email sequence — and rewrites "
-        "pieces on request, saving drafts for human review. Delegate here for planning "
-        "posts, newsletters or a programme's content."
+        "pieces on request, and makes the carousel of a LinkedIn post or changes its slides, "
+        "saving drafts for human review. Delegate here for planning posts, newsletters or a "
+        "programme's content, and for LinkedIn carousels."
     ),
     instruction=build_content_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
@@ -45,5 +48,5 @@ content_ops_agent = LlmAgent(
     before_model_callback=[strip_context_envelope, apply_brand_skills, note_model_call],
     after_model_callback=stamp_model_response,
     after_tool_callback=collect_inputs,
-    tools=[get_content_context, draft_content_plan, get_content_plan, rewrite_content_nodes, load_brand_skill, read_brand_skill_file],
+    tools=[get_content_context, draft_content_plan, get_content_plan, rewrite_content_nodes, draft_carousel, change_carousel, load_brand_skill, read_brand_skill_file],
 )

@@ -187,6 +187,15 @@ describe("saving a carousel", () => {
     expect(db.raw(PATH, "plan_1")).toEqual(before);
   });
 
+  it("leaves the post alone when the caller's own reason holds for it as it's stored, not as it was read", async () => {
+    seed(node);
+    const unless = ({ status }: ContentNode) => status === "approved";
+    expect(await saveCarousel(A, post, words("One"), 0, db, { unless })).toMatchObject({ ok: true, carousel: { version: 1 } });
+    db.onBeforeCommit = async () => void (await db.collection(PATH).doc("plan_1").update({ "graph.nodes": [{ ...nodes()[0]!, status: "approved" }] }));
+    expect(await saveCarousel(A, post, words("Two"), 1, db, { unless })).toEqual({ ok: false, error: "locked" });
+    expect(nodes()[0]).toMatchObject({ status: "approved", carousel: { version: 1 } });
+  });
+
   it("says so when the workflow has no room left for it, rather than failing at the database", async () => {
     seed(node, ...Array.from({ length: 39 }, (_, i) => ({ ...node, id: `full${i}`, body: "x".repeat(20_000) })));
     expect(await save(words("Fits"), 0)).toMatchObject({ ok: true });

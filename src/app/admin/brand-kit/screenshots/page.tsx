@@ -6,7 +6,7 @@ import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
-import type { BrandAsset } from "@/lib/types/brandAsset";
+import { assetForPage, type BrandAsset } from "@/lib/types/brandAsset";
 import { BrandAssetLibrary } from "@/components/admin/brand-kit/BrandAssetLibrary";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export default async function BrandKitScreenshotsPage() {
 
   let assets: BrandAsset[] = [];
   try {
-    assets = await listBrandAssets(ctx, "screenshot");
+    assets = (await listBrandAssets(ctx, "screenshot")).map(assetForPage);
   } catch (err) {
     console.error("[brand-kit] screenshots failed to load (index building?)", err);
   }

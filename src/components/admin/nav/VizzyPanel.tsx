@@ -109,6 +109,7 @@ export function VizzyPanel() {
     personFields: onPerson && !shell.personBrief,
     ideas: shell.ideaWords,
     workVizzy: shell.workVizzy,
+    carousels: shell.vizzyCarousels,
   });
   // Split screen and full screen read like Home: a centred column, not lines across the screen.
   const wide = mode !== "side";

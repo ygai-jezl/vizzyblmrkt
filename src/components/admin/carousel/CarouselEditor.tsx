@@ -4,12 +4,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Copy, Download, Eye, Plus, Redo2, Trash2, Undo2, type LucideIcon } from "lucide-react";
+import { carouselHears } from "@/components/admin/chat/cardData";
 import { Banner, Button } from "@/components/admin/connect/ui";
+import { useShell } from "@/components/admin/nav/ShellProvider";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey } from "@/components/sites/editor/undo";
 import { addSlide, changeSlide, coverPicture, coversOf, emptySlide, moveSlide, newId, removeSlide, wordsOf, type Tried } from "@/lib/carousel/edit";
 import { unfinished, unfinishedOn } from "@/lib/carousel/checks";
-import { CAROUSEL_LIMITS as L, cutsOn, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
-import { CHECK_WORDS, EDITOR_WORDS as W, FILE_WORDS, saysLeft } from "@/lib/carousel/words";
+import { CAROUSEL_LIMITS as L, cutsOn, type Carousel, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
+import { ASK_WORDS, CHECK_WORDS, EDITOR_WORDS as W, FILE_WORDS, saysLeft } from "@/lib/carousel/words";
+import { useAsking } from "./asking";
+import { AskVizzy } from "./AskVizzy";
 import { CarouselDownload } from "./CarouselDownload";
 import { CarouselPreview } from "./CarouselPreview";
 import { useLooks } from "./looker";
@@ -65,7 +69,8 @@ export function CarouselEditor({
   const [selected, setSelected] = useState(start.slides[0]?.id);
   const [pictures, setPictures] = useState(listed);
   const [open, setOpen] = useState<"preview" | "download" | null>(null);
-  const [tookTheirs, setTookTheirs] = useState(false);
+  /** What to say when what's on screen came from elsewhere, until it's changed here. */
+  const [came, setCame] = useState<string | null>(null);
   const router = useRouter();
   // The canvas was drawn before this carousel changed, and Back would show it as it was.
   const { saving, saver } = useCarouselSaver(api, version, () => router.refresh());
@@ -78,11 +83,21 @@ export function CarouselEditor({
   const at = Math.max(0, words.slides.findIndex(({ id }) => id === selected));
   const slide = words.slides[at];
   const look = slide && looks.slides.get(slide.id);
+  const asking = useAsking(`${api}/ask`, () => latest.current.present, (make) => change(make));
+  /** The number of the slide Vizzy was asked about last. 0 for one taken away since. */
+  const askedAt = words.slides.findIndex(({ id }) => id === asking.asked?.slide) + 1;
+  /** What is typed for Vizzy on each slide, by its id: somebody may look at another one before they ask. */
+  const [typed, setTyped] = useState<Record<string, string>>({});
+
+  // Vizzy chooses from the brand's screenshots. A phone shows the whole of one, and a third picture would be left out.
+  const cuts = slide && (slide.kind === "cover" || slide.kind === "screens") ? cutsOn(slide) : [];
+  const canSuggest = cuts.length > 0 && cuts.length < 3 && cuts.every((cut) => pictures?.find(({ id }) => id === cut.picture)?.kind === "screenshot");
 
   function show(next: typeof history): void {
     latest.current = next;
     setHistory(next);
-    setTookTheirs(false);
+    setCame(null);
+    asking.settle(slide?.id);
   }
   /** Every change goes through here: on screen, into Undo, and to be saved. */
   function change(make: (words: CarouselWords) => CarouselWords, typing?: string): void {
@@ -125,7 +140,7 @@ export function CarouselEditor({
     saver.chosen();
     if (mine) return saver.edited(latest.current.present);
     show(adoptFromServer(latest.current, theirs, Date.now(), () => false));
-    setTookTheirs(true);
+    setCame(W.tookTheirs);
   }
 
   async function files(): Promise<Files | string> {
@@ -142,6 +157,18 @@ export function CarouselEditor({
     return made.say;
   }
 
+  // Vizzy changed this carousel from the chat beside it. With something here not saved yet, saving that finds Vizzy's, and the person says which one to keep.
+  const subscribe = useShell()?.onCanvasSaved;
+  const hear = useRef(async () => {});
+  hear.current = async () => {
+    const res = await fetch(api, { cache: "no-store" }).catch(() => null);
+    const { carousel } = ((await res?.json().catch(() => null)) ?? {}) as { carousel?: Carousel | null };
+    if (!res?.ok || !carousel || !saver.adopt(carousel.version)) return;
+    show(adoptFromServer(latest.current, wordsOf(carousel), Date.now(), () => false));
+    setCame(ASK_WORDS.fromChat);
+  };
+  useEffect(() => subscribe?.((card) => void (carouselHears(card, nodeId) && hear.current())), [subscribe, nodeId]);
+
   // Ctrl or Cmd Z is the editor's own, before a field's. A dialog keeps its fields' own.
   const root = useRef<HTMLDivElement>(null);
   const stepNow = useRef(step);
@@ -152,6 +179,7 @@ export function CarouselEditor({
       const here = root.current;
       if (!kind || !here || here.querySelector('[role="dialog"]')) return;
       if (e.target instanceof Node && e.target !== document.body && !here.contains(e.target)) return;
+      if (e.target instanceof Element && e.target.closest("[data-own-undo]")) return;
       e.preventDefault();
       stepNow.current(kind);
     };
@@ -201,8 +229,8 @@ export function CarouselEditor({
         <Notice tone="err" text={NOT_SAVED[saving.why ?? ""] ?? W.notSaved}>
           <Button onClick={() => void saver.now()}>{W.tryAgain}</Button>
         </Notice>
-      ) : tookTheirs ? (
-        <Notice tone="info" text={W.tookTheirs} />
+      ) : came ? (
+        <Notice tone="info" text={came} />
       ) : approved && saving.version === version && saving.status === "saved" ? (
         <Notice tone="info" text={W.approved} />
       ) : null}
@@ -256,6 +284,16 @@ export function CarouselEditor({
                   {NOT_SHOWN[looks.why] ?? W.notShown}
                 </p>
               ) : null}
+              <AskVizzy
+                key={`ask.${slide.id}`}
+                slide={slide.id}
+                pictures={canSuggest}
+                text={typed[slide.id] ?? ""}
+                onText={(make) => setTyped((now) => ({ ...now, [slide.id]: make(now[slide.id] ?? "") }))}
+                asked={asking.asked}
+                askedAt={askedAt}
+                onAsk={(what, text) => asking.ask(slide.id, what, text)}
+              />
               <SlideChecks slide={slide} look={look} brand={looks.brand} madeUp={cutsOn(slide).some((cut) => pictures?.find(({ id }) => id === cut.picture)?.madeUp)} />
             </>
           ) : (
@@ -276,6 +314,8 @@ export function CarouselEditor({
             alt={look?.alt}
             shelf={shelf}
             tried={tried}
+            onSuggest={canSuggest ? () => void asking.ask(slide.id, "picture", "") : undefined}
+            working={!!asking.asked?.working}
             onChange={(make, typing) => change((now) => changeSlide(now, slide.id, make), typing && `${slide.id}.${typing}`)}
           />
         ) : null}

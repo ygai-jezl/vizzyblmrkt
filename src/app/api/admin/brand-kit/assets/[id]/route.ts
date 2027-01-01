@@ -5,7 +5,7 @@ import { mayMakeCarousels } from "@/lib/carousel/access";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getBrandAsset, updateBrandAsset, deleteBrandAsset } from "@/lib/admin/brandAssets";
 import { deleteBrandAssetBytes, folderOf, removeBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
-import { isLibraryAsset, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
+import { assetForPage, isLibraryAsset, SCREENSHOT_SHOWS_MAX } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,7 +48,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   const asset = await updateBrandAsset(ctx, id, { ...(title ? { title } : {}), ...facts });
   if (!asset) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  return NextResponse.json({ asset });
+  return NextResponse.json({ asset: assetForPage(asset) });
 }
 
 /**

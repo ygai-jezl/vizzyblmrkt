@@ -60,6 +60,8 @@ export const CutSchema = z.object({
   ring: AreaSchema.optional(),
   /** Fades out towards the bottom, for a list that goes on. */
   fade: z.boolean().optional(),
+  /** All of it shows: too tall for its room, it gets smaller and never runs off the slide. Half of a chart says nothing. */
+  whole: z.boolean().optional(),
   /** The side of the slide it lines up with. Left out, the layout decides. */
   side: z.enum(["left", "right"]).optional(),
 });

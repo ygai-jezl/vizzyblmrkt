@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 from root_agent_pkg.sub_agents.content_ops.tools import content_client as cc
 
@@ -115,3 +116,93 @@ def test_a_blog_hub_can_be_for_a_buying_situation():
     assert cc.build_intake("x", "brand_visibility", "s", hub_channel="blog", situation_id="none")["blog"]["situationId"] is None
     assert "blog" not in cc.build_intake("x", "newsletter_signups", "s", situation_id="sit_aaaaaaaa")
 
+
+CAROUSEL_CARD = {"kind": "post_carousel", "id": "hub", "url": "/admin/workspace/ws1/create/p1/carousel?post=hub"}
+
+
+def _carousel_app(monkeypatch, status=200, body=None):
+    """The app's answer to a carousel request, and what it was sent."""
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+    sent = []
+
+    def fake(method, url, token, payload=None):
+        sent.append(payload)
+        return status, json.dumps(body or {"ok": True, "id": "hub", "status": "draft", "url": CAROUSEL_CARD["url"], "card": CAROUSEL_CARD, "summary": "Made it"})
+
+    monkeypatch.setattr(cc, "_request", fake)
+    return sent
+
+
+def test_a_carousel_is_made_for_the_post_in_view(monkeypatch):
+    sent = _carousel_app(monkeypatch)
+    out = cc.draft_carousel({"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, "", "", "", "Show a day")
+    assert out["status"] == "success" and out["card"] == CAROUSEL_CARD and out["message"] == "Made it"
+    assert (out["planId"], out["postId"]) == ("p1", "hub")
+    assert sent == [{"kind": "post_carousel", "action": "save_draft", "scope": {"workspaceId": "ws1", "planId": "p1"}, "brief": "Show a day", "mode": "draft", "ask": "Show a day"}]
+    # Only when the operator asked to start again, and only about the post they named.
+    cc.draft_carousel({"ctxToken": "tok"}, "ws1", "p2", "spoke_1", "", True)
+    assert sent[1]["replace"] is True and sent[1]["scope"] == {"workspaceId": "ws1", "planId": "p2", "nodeId": "spoke_1"}
+
+
+def test_one_slide_is_changed_at_a_time(monkeypatch):
+    sent = _carousel_app(monkeypatch)
+    state = {"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}
+    cc.change_carousel(state, "", "", "", "Picture", 3, "Show the ovens", 0, "", " The ovens ")
+    cc.change_carousel(state, "", "", "", "move", 3, "", 1)
+    cc.change_carousel(state, "", "", "", "add", 0, "A hook", 0, "Cover")
+    asked = [{k: v for k, v in p.items() if k not in ("kind", "action", "scope", "brief", "mode")} for p in sent]
+    assert asked == [
+        {"what": "picture", "slide": 3, "ask": "Show the ovens", "screenshot": "The ovens"},
+        {"what": "move", "slide": 3, "ask": "", "to": 1},
+        {"what": "add", "slide": 0, "ask": "A hook", "slideKind": "cover"},
+    ]
+    assert cc.change_carousel(state, "", "", "", "redo", 3)["status"] == "needs_change"
+    assert cc.change_carousel({"ctxToken": "tok"}, "", "", "", "words", 3)["status"] == "needs_plan"
+    assert len(sent) == 3
+
+
+def test_a_carousel_that_cant_be_made_says_why(monkeypatch):
+    state = {"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}
+
+    def refused(code, status=409, issues=None):
+        _carousel_app(monkeypatch, status, {"error": code, **({"issues": issues} if issues else {})})
+        return cc.draft_carousel(state, "", "", "", "x")
+
+    assert "approved or scheduled" in refused("post_locked")["message"]
+    assert refused("which_screenshot", 422, ["The ovens", "Today's orders"])["message"].endswith("The brand has: The ovens; Today's orders")
+    assert "carousels" in refused("unavailable", 503)["message"]
+    assert "plans" not in refused("rate_limited", 429)["message"]
+    for code in ("not_included", "not_found", "which_post", "not_linkedin", "no_post", "has_slides", "no_carousel", "no_slide", "only_slide", "too_many", "changed", "no_screenshots", "phone_shows_all", "screenshot_too_long", "nothing_to_show", "screenshots_unread", "write_failed", "busy", "too_big"):
+        assert refused(code)["message"] != cc.error_result(409, {"error": "anything else"})["message"], code
+
+
+def test_no_answer_in_time_says_the_slides_may_be_there_all_the_same(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com/")
+
+    def slow(req, timeout):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(cc.urllib.request, "urlopen", slow)
+    out = cc.draft_carousel({"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, "", "", "", "x")
+    assert (out["status"], out["code"]) == ("error", "network_error") and "Read the plan again" in out["message"]
+
+
+def test_starting_again_counts_only_when_the_operator_said_so_this_turn():
+    for words in (
+        "Start again", "start the carousel over please", "Make it again with more screens", "Redo the carousel", "Replace it", "From scratch this time", "I want a new one",
+        "Recommence le carrousel", "Refais-le", "Fang von vorne an", "Mach es nochmal", "Hazlo de nuevo", "Empieza desde cero", "最初から作り直して", "ابدأ من جديد",
+    ):
+        assert cc.person_asked_to_start_again(words), words
+    for words in ("", "yes", "Make a carousel for this post", "Show the newsletter on slide 3", "What does the carousel say?"):
+        assert not cc.person_asked_to_start_again(words), words
+
+
+def test_slides_are_only_replaced_on_the_operators_own_words(monkeypatch):
+    from root_agent_pkg.sub_agents.content_ops.tools import content_tools
+
+    sent = _carousel_app(monkeypatch)
+    for words in ("Make a carousel for this post", "Start the carousel again"):
+        said = SimpleNamespace(parts=[SimpleNamespace(text=words)])
+        ctx = SimpleNamespace(state={"ctxToken": "tok", "workspaceId": "ws1", "planId": "p1"}, user_content=said)
+        assert content_tools.draft_carousel("Show a day", ctx, start_again=True)["status"] == "success"
+    assert ["replace" in each for each in sent] == [False, True]

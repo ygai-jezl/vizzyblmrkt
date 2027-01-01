@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSlide, asKind, changeCuts, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, removeSlide, tryKind } from "./edit";
+import { addSlide, asKind, changeCuts, changeSlide, coverPicture, coversOf, emptySlide, firstCut, firstWords, KINDS, moveSlide, partAsked, removeSlide, tryKind, withAsked, withCovers } from "./edit";
 import { CAROUSEL_LIMITS, CarouselWordsSchema, SlideSchema, type CarouselSlide, type CarouselWords, type Cut } from "./types";
 
 const ids = (words: CarouselWords) => words.slides.map((slide) => slide.id).join("");
@@ -132,5 +132,55 @@ it("a picture's first crop is all of it, and in a phone no wider than a phone", 
   expect(firstCut("p", laptop, "screens")).toEqual({ picture: "p", area: { x: 0, y: 0, ...laptop } });
   expect(firstCut("p", laptop, "phone").area).toEqual({ x: 0, y: 0, width: 900, height: 1800 });
   expect(firstCut("p", { width: 1170, height: 2532 }, "phone").area).toEqual({ x: 0, y: 0, width: 1170, height: 2532 });
+  // An older phone's screen is wider, and all of it shows too.
+  for (const older of [{ width: 750, height: 1334 }, { width: 1080, height: 1920 }]) expect(firstCut("p", older, "phone").area).toEqual({ x: 0, y: 0, ...older });
   expect(firstCut("p", { width: 1, height: 1 }, "phone").area.width).toBe(1);
+});
+
+describe("somebody's details", () => {
+  const cover = (picture: string, i: number) => ({ picture, x: i * 10, y: 0, width: 5, height: 5 });
+  const of = (picture: string, many: number) => Array.from({ length: many }, (_, i) => cover(picture, i));
+
+  it("are still covered when other pictures have taken up all the room", () => {
+    const full = { title: "A", slides: [], covers: [...of("one", 70), ...of("two", 50)] };
+    const { covers } = withCovers(full, [cover("new", 1), cover("new", 2)]);
+    expect(coversOf({ covers }, "new")).toHaveLength(2);
+    // The picture with the most has one cover over all of them.
+    expect(coversOf({ covers }, "one")).toEqual([{ x: 0, y: 0, width: 695, height: 5 }]);
+    expect(coversOf({ covers }, "two")).toHaveLength(50);
+  });
+});
+
+describe("what Vizzy changed of a slide", () => {
+  const cut = (x: number) => ({ picture: "p", area: { x, y: 0, width: 10, height: 10 } });
+  const now: CarouselSlide = { id: "a", kind: "screens", headline: "Mine, typed meanwhile", line: "Old line", tone: "light", cuts: [cut(7)] };
+
+  it("is only what was asked for, on the slide as it is by now", () => {
+    const made: CarouselSlide = { id: "a", kind: "screens", headline: "Old", line: "New line", cuts: [cut(1)] };
+    expect(withAsked(now, made, "picture")).toEqual({ ...now, cuts: [cut(1)] });
+    expect(withAsked(now, made, "words")).toEqual({ ...now, headline: "Old", line: "New line" });
+    const points: CarouselSlide = { id: "a", kind: "words", headline: "How", line: undefined, points: ["Flour"] };
+    expect(withAsked({ ...points, points: [], note: "Mine" }, points, "words")).toEqual({ ...points, note: "Mine" });
+  });
+
+  it("takes out a line that isn't there any more", () => {
+    const made = JSON.parse(JSON.stringify({ id: "a", kind: "screens", headline: "Old", line: undefined, cuts: [cut(1)] })) as CarouselSlide;
+    expect(withAsked(now, made, "words").line).toBeUndefined();
+  });
+
+  it("is left alone when somebody went on with that part, also with only a star, a source or a kind", () => {
+    const figure = { value: "4", label: "ovens" };
+    const numbers: CarouselSlide = { id: "a", kind: "numbers", title: "Day 1", figures: [figure] };
+    const went: [CarouselSlide, CarouselSlide, "words" | "picture"][] = [[now, { ...now, headline: "*Mine*, typed meanwhile" }, "words"], [numbers, { ...numbers, figures: [{ ...figure, source: "The till" }] }, "words"], [now, asKind(now, "cover"), "picture"]];
+    for (const [one, other, what] of went) {
+      expect(partAsked(one, what)).not.toBe(partAsked(other, what));
+      expect(partAsked(one, what === "words" ? "picture" : "words")).toBe(partAsked(other, what === "words" ? "picture" : "words"));
+    }
+  });
+
+  it("fits a slide that became another kind", () => {
+    const words: CarouselSlide = { id: "a", kind: "words", headline: "Mine", points: ["One"] };
+    expect(withAsked(words, { id: "a", kind: "screens", headline: "Old", cuts: [cut(1)] }, "picture")).toMatchObject({ kind: "screens", headline: "Mine", cuts: [cut(1)] });
+    expect(withAsked(now, { ...words, headline: "New" }, "words")).toMatchObject({ kind: "screens", headline: "New", cuts: [cut(7)] });
+  });
 });

@@ -205,6 +205,14 @@ export const PieceSkillsSchema = z.object({
 });
 export type PieceSkills = z.infer<typeof PieceSkillsSchema>;
 
+/**
+ * The same for the carousel on a LinkedIn post (CAROUSELS_ENABLED), which has its own: a skill that
+ * isn't for the slides may still be for the post. `ask` is what was asked for when they were picked,
+ * so a slide changed later follows the ones the others do.
+ */
+export const CarouselSkillsSchema = PieceSkillsSchema.extend({ ask: z.string().max(1_500).default("") });
+export type CarouselSkills = z.infer<typeof CarouselSkillsSchema>;
+
 /** Skills a screen was told aren't for what it drafts, sent with the next draft it asks for. */
 export const NotSkillsSchema = z.array(SkillId).max(BRAND_SKILL_LIMITS.MAX_SKILLS).optional();
 

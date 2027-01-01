@@ -66,7 +66,9 @@ import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, 
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
+import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { isContentChatAuthoringEnabled } from "@/lib/content/chatAuthoring";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -201,6 +203,8 @@ export default async function AdminLayout({
     const watchNames = isPublishersEnabled();
     // A brand picks its one number: Insights' How to, and what the drawer's pages say of it.
     const brandResult = isBrandResultEnabled();
+    // Vizzy offers a carousel only to a brand that may make one.
+    const vizzyCarousels = isContentChatAuthoringEnabled() && (await mayMakeCarousels(ctx, undefined, async () => tenant));
     const shell = (
       <>
         {keeper}
@@ -331,6 +335,7 @@ export default async function AdminLayout({
               workRules={isWorkRulesEnabled()}
               skillsWriters={isBrandSkillsWritersEnabled()}
               carousels={isCarouselsEnabled()}
+              vizzyCarousels={vizzyCarousels}
               workSessionLearning={isWorkSessionLearningEnabled()}
               brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}

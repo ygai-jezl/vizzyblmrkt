@@ -58,6 +58,7 @@ export const CREDIT_ACTION_IDS = [
   "repo_learn",
   "room_answer",
   "page_block_change",
+  "carousel_change",
   "whats_new_draft",
   "skill_adapt",
 ] as const;
@@ -88,8 +89,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "vizzy_thinking", label: "Ask Vizzy, thinking", purposes: ["vizzy_chat"], headline: true },
   // A turn in which one of Vizzy's helpers (a sub-agent) built something: a journey, a content plan, a deck
   // or a plan for one person, its building tool answering success (SUB_AGENT_BUILD_TOOLS). Reads are not builds.
-  // An idea page Vizzy writes is one build, with the page's words (site_write) inside its price.
-  { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat", "site_write"], headline: true },
+  // An idea page Vizzy writes is one build, with the page's words (site_write) inside its price. So is a carousel, with its words and its crops.
+  { id: "vizzy_build", label: "Vizzy builds something", note: "plus what it makes", purposes: ["vizzy_chat", "site_write", "carousel_write", "carousel_crops"], headline: true },
   // A plan's layout (architect) is priced inside the pieces written from it.
   { id: "post_or_email", label: "Post or email", purposes: ["content_write", "content_email", "email_copy", "email_layout", "architect"], headline: true },
   // Standard or detailed by the model that drew it (imageActionOf), so both cover every purpose that draws images.
@@ -140,6 +141,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "room_answer", label: "A question answered in Ask the room", purposes: ["room_chat"], headline: false },
   // One block of an idea page Vizzy changed and saved, counted once it saves; a look change, a refusal or a failure is free.
   { id: "page_block_change", label: "Vizzy changes a page block", purposes: ["site_write"], headline: false },
+  // One slide Vizzy wrote or cropped again, counted once it saves or is handed back. A move, a delete, the same words or a crop that is only a guess is free.
+  { id: "carousel_change", label: "Vizzy changes a slide", purposes: ["carousel_write", "carousel_crops"], headline: false },
   // Each product's first learn is free (setup), with its reruns charged.
   { id: "repo_learn", label: "Learn your app again from its repo", note: "the first time is free", purposes: ["product_map"], headline: false },
 ];
@@ -194,6 +197,7 @@ const TABLE_2026_11: CreditTable = {
   repo_learn: 200,
   room_answer: 2,
   page_block_change: 2,
+  carousel_change: 2,
   whats_new_draft: 5,
   skill_adapt: 3,
 };

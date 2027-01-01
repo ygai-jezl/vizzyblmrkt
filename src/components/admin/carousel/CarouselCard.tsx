@@ -1,12 +1,13 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Layers } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
 import { carouselOf, type Carousel } from "@/lib/carousel/types";
 import { EDITOR_WORDS as W } from "@/lib/carousel/words";
 
-/** On a LinkedIn post: the way to its carousel, or to its first one. */
-export function CarouselCard({ node, onOpen, disabled }: { node: { channel: string; carousel?: Carousel | null }; onOpen: () => void; disabled?: boolean }) {
+/** On a LinkedIn post: the way to its carousel, or to its first one. `children` is what is said under a carousel it has. */
+export function CarouselCard({ node, onOpen, disabled, children }: { node: { channel: string; carousel?: Carousel | null }; onOpen: () => void; disabled?: boolean; children?: ReactNode }) {
   const slides = carouselOf(node)?.slides.length;
   return (
     <section className="mb-4 space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
@@ -16,6 +17,7 @@ export function CarouselCard({ node, onOpen, disabled }: { node: { channel: stri
         <Layers size={14} />
         {slides ? W.open : W.make}
       </Button>
+      {slides ? children : null}
     </section>
   );
 }

@@ -634,8 +634,8 @@ export function addChatUsage(evt: VertexEvent, totals: Map<string, ModelTokens>)
 /**
  * The tools with which Vizzy's helpers (its sub-agents, each named `<area>_ops_agent`) build
  * something for a person to accept: a journey or its graph, an invite wave, a content plan or
- * pieces rewritten in it, a deck or its revision, a plan for one person, an idea's page drafted
- * whole (a block change is its own action, counted where it saves). Their other tools read,
+ * pieces rewritten in it, a deck or its revision, a plan for one person, an idea's page or a
+ * carousel drafted whole (a change to a block or a slide is its own action, counted where it saves). Their other tools read,
  * look up or propose fields, which are not builds.
  */
 export const SUB_AGENT_BUILD_TOOLS: ReadonlySet<string> = new Set([
@@ -649,6 +649,7 @@ export const SUB_AGENT_BUILD_TOOLS: ReadonlySet<string> = new Set([
   "draft_raise_doc",
   "revise_raise_doc",
   "write_idea_page",
+  "draft_carousel",
 ]);
 
 /**

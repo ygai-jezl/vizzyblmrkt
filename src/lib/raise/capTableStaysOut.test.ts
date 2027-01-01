@@ -71,6 +71,9 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/metrics/measureReader.ts": ["src/lib/connectors/byUse", "src/lib/connectors/outcomes", "src/lib/connectors/sources"],
   // Search over the brand's knowledge: whether a shared part may be read, never a provider's rows.
   "src/lib/search/query.ts": ["src/lib/connectors/sources"],
+  // Keeping search up to date. A carousel Vizzy makes is indexed as it's saved (indexPlanAfterSave), which
+  // reads only that plan. The same file has the sweep that lists Search Console's words for search.
+  "src/lib/search/feeders.ts": ["src/lib/connectors/snapshots"],
   // Review's suggestions from Search Console signals, the offers to change how big a number one needs
   // (counts of the team's own answers, never a provider's rows), and which shared parts are live.
   "src/lib/review/summary.ts": ["src/lib/connectors/signals/cutoffs", "src/lib/connectors/signals/review", "src/lib/connectors/sources"],

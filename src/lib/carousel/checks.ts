@@ -10,7 +10,7 @@ import { cutsOn, plainHeadline, wordsOn, type CarouselSlide, type CarouselWords 
  */
 
 /** Something a slide can't go out without. */
-export type Unfinished = "headline" | "picture" | "numbers" | "number" | "chart";
+export type Unfinished = "headline" | "picture" | "numbers" | "number" | "chart" | "bar" | "point";
 
 /** What is left to do on one slide. Client-safe. */
 export function unfinishedOn(slide: CarouselSlide): Unfinished[] {
@@ -19,7 +19,11 @@ export function unfinishedOn(slide: CarouselSlide): Unfinished[] {
     case "numbers":
       if (!slide.title.trim() && !slide.figures.length && !slide.chart) left.push("numbers");
       if (slide.figures.some(({ value }) => !value.trim())) left.push("number");
-      if (slide.chart && !slide.chart.bars.some(({ value, label }) => value || label.trim())) left.push("chart");
+      if (slide.chart) {
+        const empty = slide.chart.bars.filter(({ value, label, display }) => !value && !label.trim() && !display?.trim()).length;
+        if (empty === slide.chart.bars.length) left.push("chart");
+        else if (empty) left.push("bar");
+      }
       break;
     // What these show can say it all.
     case "screens":
@@ -29,6 +33,8 @@ export function unfinishedOn(slide: CarouselSlide): Unfinished[] {
     default:
       if (!plainHeadline(slide.headline).trim()) left.push("headline");
   }
+  // A slide numbers its points, so an empty one shows as a number with nothing after it.
+  if (slide.kind === "words" && slide.points.some((point) => !point.trim())) left.push("point");
   return left;
 }
 

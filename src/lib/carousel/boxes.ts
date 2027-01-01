@@ -43,3 +43,40 @@ export function middleOf({ x, y, width, height }: Area, share: Size): Area {
   const [w, h] = [Math.max(1, Math.round(width * share.width)), Math.max(1, Math.round(height * share.height))];
   return { x: x + Math.floor((width - w) / 2), y: y + Math.floor((height - h) / 2), width: w, height: h };
 }
+
+/** The smallest box round all of them. */
+export function unionOf(areas: readonly Area[]): Area {
+  const [x, y] = [Math.min(...areas.map((a) => a.x)), Math.min(...areas.map((a) => a.y))];
+  return { x, y, width: Math.max(...areas.map((a) => a.x + a.width)) - x, height: Math.max(...areas.map((a) => a.y + a.height)) - y };
+}
+
+/** How much of one box another holds, from 0 to 1. */
+export function held(part: Area, by: Area): number {
+  const width = Math.min(part.x + part.width, by.x + by.width) - Math.max(part.x, by.x);
+  const height = Math.min(part.y + part.height, by.y + by.height) - Math.max(part.y, by.y);
+  return width > 0 && height > 0 ? (width * height) / (part.width * part.height) : 0;
+}
+
+/** What two boxes share. Null when they don't meet. */
+export function shared(one: Area, other: Area): Area | null {
+  const [x, y] = [Math.max(one.x, other.x), Math.max(one.y, other.y)];
+  const [width, height] = [Math.min(one.x + one.width, other.x + other.width) - x, Math.min(one.y + one.height, other.y + other.height) - y];
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
+/** How much of a box all of the others hold together, from 0 to 1. */
+export function heldByAll(part: Area, by: readonly Area[]): number {
+  const inside = by.flatMap((each) => shared(part, each) ?? []);
+  const xs = [...new Set(inside.flatMap(({ x, width }) => [x, x + width]))].sort((a, b) => a - b);
+  // In strips between the sides of all of them, where each either runs through or isn't there.
+  const area = xs.slice(1).reduce((sum, right, i) => {
+    const left = xs[i]!;
+    let [high, end] = [0, -Infinity];
+    for (const { y, height } of inside.filter(({ x, width }) => x <= left && x + width >= right).sort((a, b) => a.y - b.y)) {
+      high += Math.max(0, y + height - Math.max(y, end));
+      end = Math.max(end, y + height);
+    }
+    return sum + high * (right - left);
+  }, 0);
+  return area / (part.width * part.height);
+}

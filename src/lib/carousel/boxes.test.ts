@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxBetween, fitBox, middleOf, moveBox, pullBox, type Side } from "./boxes";
+import { boxBetween, fitBox, heldByAll, middleOf, moveBox, pullBox, shared, type Side } from "./boxes";
 
 const whole = { width: 1000, height: 600 };
 const box = { x: 100, y: 200, width: 300, height: 100 };
@@ -44,4 +44,14 @@ describe("a box on a picture", () => {
     expect(middleOf(box, { width: 0.4, height: 0.3 })).toEqual({ x: 190, y: 235, width: 120, height: 30 });
     expect(middleOf({ x: 5, y: 5, width: 1, height: 1 }, { width: 0.1, height: 0.1 })).toEqual({ x: 5, y: 5, width: 1, height: 1 });
   });
+});
+
+it("boxes share what is in both, and a place two of them hold counts once", () => {
+  expect(shared(box, { x: 350, y: 250, width: 500, height: 500 })).toEqual({ x: 350, y: 250, width: 50, height: 50 });
+  expect(shared(box, { ...box, x: 400 })).toBeNull();
+  expect(heldByAll(box, [])).toBe(0);
+  expect(heldByAll(box, [{ ...box, width: 150 }, { ...box, x: 200, width: 100 }])).toBeCloseTo(200 / 300);
+  expect(heldByAll(box, [box, { ...box, width: 20 }])).toBe(1);
+  // Two corners, apart in both ways.
+  expect(heldByAll(box, [{ x: 0, y: 0, width: 130, height: 250 }, { x: 370, y: 250, width: 900, height: 900 }])).toBeCloseTo((30 * 50 + 30 * 50) / (300 * 100));
 });

@@ -47,8 +47,8 @@ import {
  * angles, which Write and schedule explains. With image style learning (IMAGE_PICKS_LEARNING_ENABLED,
  * Work task 54, `imagePicks`) it says when Image style offers a style the team keeps picking, and
  * with notes taken out resting (NOTES_REMOVED_REST_ENABLED, `notesRemovedRest`) that those rest too.
- * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says who can open a screenshot, and
- * what to write about one.
+ * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says who can open a screenshot, what
+ * to write about one, and that a carousel's words follow the guidelines too.
  */
 export default function YourBrandHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -126,7 +126,10 @@ export default function YourBrandHelp({
           Fix anything that&apos;s wrong, then press <strong>Save brand kit</strong>.
         </li>
       </Steps>
-      <P>The tone and voice from your PDF guide images and email layouts. Written copy follows your brand voice.</P>
+      <P>
+        The tone and voice from your PDF guide images and email layouts. Written copy follows your brand voice.
+        {carousels ? " The words on a carousel follow both, and your brand voice wins where they disagree." : null}
+      </P>
 
       <H2 id="colours">Add your colours</H2>
       <Steps>

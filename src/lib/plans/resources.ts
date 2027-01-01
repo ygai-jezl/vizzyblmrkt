@@ -91,6 +91,8 @@ export const RESOURCES = {
       "publisher_articles",
       "room_chat",
       "site_write",
+      "carousel_write",
+      "carousel_crops",
       "whats_new",
       "other",
     ],
@@ -248,6 +250,8 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   waitlist_voice: "Sign-up voice chat",
   room_chat: "Ask the room",
   site_write: "Writing idea pages",
+  carousel_write: "Writing carousels",
+  carousel_crops: "Choosing what slides show",
   whats_new: "What's new drafts",
 };
 

@@ -9,21 +9,24 @@ import { DRAFT_SKILLS_COPY, inJourney, withoutFiles } from "./draftSkillsWords";
  * a skill off the next one (BRAND_SKILLS_WRITERS_ENABLED). Nothing at all when no skill fitted.
  */
 
-/** For a piece in a content workflow: "Not for this" is kept on the piece, from its next Regenerate on. */
-export function DraftSkills({ skills, piece, onNoted }: { skills: PieceSkills | null | undefined; piece: { workspaceId: string; planId: string; nodeId: string }; onNoted: (skills: PieceSkills) => void }) {
+/**
+ * For a piece in a content workflow: "Not for this" is kept on the piece, from its next Regenerate on.
+ * A post's carousel has a line of its own (`part`), and `said` is how to have that written again.
+ */
+export function DraftSkills<S extends PieceSkills>({ skills, piece, said = { noted: DRAFT_SKILLS_COPY.noted(), unread: DRAFT_SKILLS_COPY.unread() }, onNoted }: { skills: S | null | undefined; piece: { workspaceId: string; planId: string; nodeId: string; part?: "carousel" }; said?: { noted: string; unread: string }; onNoted: (skills: S) => void }) {
   if (!skills || (!skills.used.length && !skills.unread)) return null;
   return (
     <div className={`mt-2 ${SKILLS_USED_LINE}`}>
-      {skills.unread ? <p>{DRAFT_SKILLS_COPY.unread()}</p> : <span>{SKILLS_USED_COPY.used}</span>}
+      {skills.unread ? <p>{said.unread}</p> : <span>{SKILLS_USED_COPY.used}</span>}
       {skills.used.map((s) => (
         <UsedSkill
-          key={`${piece.nodeId}:${s.useId ?? s.skillId}`}
+          key={`${piece.nodeId}:${piece.part ?? ""}:${s.useId ?? s.skillId}`}
           skill={s}
           tell={{ use: s.useId, piece }}
-          noted={DRAFT_SKILLS_COPY.noted()}
+          noted={said.noted}
           already={skills.not.includes(s.skillId)}
           after={withoutFiles(skills.files, s.skillId)}
-          onNoted={() => onNoted(withNotForPiece(skills, s.skillId))}
+          onNoted={() => onNoted({ ...skills, ...withNotForPiece(skills, s.skillId) })}
         />
       ))}
       {skills.leftOut ? <p className="basis-full">{DRAFT_SKILLS_COPY.leftOut(skills.leftOut.name)}</p> : null}

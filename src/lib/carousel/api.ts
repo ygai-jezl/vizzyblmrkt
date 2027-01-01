@@ -50,7 +50,7 @@ export async function readFromRequest(req: Request, params: PostParams): Promise
 export const refuseInput = ({ issues }: z.ZodError) => refuse("invalid_input", 400, { issues: issues.slice(0, 5).map((i) => `${i.path.map(String).join(".")}: ${i.message}`) });
 
 const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), carousel: CarouselWordsSchema });
-const STATUS = { not_found: 404, not_linkedin: 409, changed: 409, too_big: 413 } as const;
+const STATUS = { not_found: 404, not_linkedin: 409, changed: 409, locked: 409, too_big: 413 } as const;
 
 /** Keeps a carousel over the version it was changed from. When somebody else saved in between, theirs comes back and nothing is written. */
 export async function saveFromRequest(req: Request, params: PostParams): Promise<Response> {

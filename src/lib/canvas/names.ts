@@ -26,6 +26,7 @@ export const CANVAS_KIND_NAMES = [
   "list_entries",
   "list_entry",
   "site_page",
+  "post_carousel",
 ] as const;
 
 export type CanvasKindName = (typeof CANVAS_KIND_NAMES)[number];

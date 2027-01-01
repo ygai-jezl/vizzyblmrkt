@@ -73,6 +73,9 @@ export const SKILL_LENGTH = ` That is the usual length. The brief can set anothe
 export const SKILL_BEATS_GAP =
   "\nThe brand's skills above come before this list. Where closing a gap would add a part they leave out, put anything after the ending they ask for, or go against the order, length or wording they ask for, leave that gap open. A gap about a link, a figure or a reference in double braces is always closed.";
 
+/** What the brand itself wrote in a block, without what the writer is told about it. "" with none. */
+export const skillWords = (block: string): string => /<brand_skills>([\s\S]*)<\/brand_skills>/.exec(block)?.[1]?.replace(/<\/?brand_[^>]*>/g, " ").trim() ?? "";
+
 /** Someone's text, unable to close or open the block it sits in. */
 const fenced = (s: string) => cleanText(s).replace(/<(?=\s*\/?\s*brand_(?:skills|skill|file)\b)/gi, " ");
 const attribute = (s: string) => fenced(s).replace(/["<>\n]/g, " ").replace(/\s+/g, " ").trim();

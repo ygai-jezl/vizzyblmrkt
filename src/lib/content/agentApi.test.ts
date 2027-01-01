@@ -121,7 +121,7 @@ describe("content agent API", () => {
       { id: "c", kind: "numbers", title: "Quick", figures: [{ value: "5", label: "dinners", source: "This week's plan" }] },
     ];
     const plan = db.raw("workspaces/ws1/content_plans", "p1") as { graph: { nodes: Array<Record<string, unknown>> } };
-    const withCarousel = (carousel: unknown) => db.seed("workspaces/ws1/content_plans", "p1", { ...plan, graph: { ...plan.graph, nodes: plan.graph.nodes.map((n) => (n.id === "s1" ? { ...n, carousel } : n)) } });
+    const withCarousel = (carousel: unknown, carouselSkills?: unknown) => db.seed("workspaces/ws1/content_plans", "p1", { ...plan, graph: { ...plan.graph, nodes: plan.graph.nodes.map((n) => (n.id === "s1" ? { ...n, carousel, carouselSkills } : n)) } });
     const pieces = async () => ((await agentContentPlan(ctx, "ws1", "p1", db)).body as { pieces: Array<Record<string, unknown>> }).pieces;
     withCarousel({ version: 3, title: "Five quick dinners", slides, firstComment: "The recipes are on our site." });
     expect((await pieces())[1]).not.toHaveProperty("carousel");
@@ -138,6 +138,12 @@ describe("content agent API", () => {
       ],
       firstComment: "The recipes are on our site.",
     });
+    // Which of the brand's skills its words follow, by our record, while writers follow skills.
+    withCarousel({ version: 3, title: "Five quick dinners", slides: slides.slice(0, 1) }, { used: [{ skillId: `bs_${"1".repeat(32)}`, version: 1, name: "Recipe posts" }] });
+    expect((await pieces())[1]!.carousel).not.toHaveProperty("followedSkills");
+    vi.stubEnv("BRAND_SKILLS_ENABLED", "true");
+    vi.stubEnv("BRAND_SKILLS_WRITERS_ENABLED", "true");
+    expect((await pieces())[1]!.carousel).toMatchObject({ followedSkills: ["Recipe posts"] });
     // Somebody took every slide away: the post has no carousel.
     withCarousel({ version: 4, title: "Five quick dinners", slides: [] });
     expect((await pieces())[1]).not.toHaveProperty("carousel");

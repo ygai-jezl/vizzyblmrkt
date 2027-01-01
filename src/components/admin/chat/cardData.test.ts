@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
+import { asCard, asLookPreview, cardListeners, carouselHears, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
 import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 
 const card = (over: Record<string, unknown> = {}) => ({
@@ -194,6 +194,12 @@ describe("a page plan card", () => {
     expect(asCard(plan({ outline: "Hero" }))).not.toHaveProperty("outline");
   });
 
+  it("lists every slide of a carousel, up to the most one can have", () => {
+    const slides = Array.from({ length: 30 }, (_, i) => ({ name: `${i + 1}. Words`, says: "x", shown: true }));
+    const card = { kind: "post_carousel", id: "hub", title: "A day", url: "/admin/workspace/ws/create/p/carousel?post=hub", stats: [], warnings: 0, outline: slides };
+    expect(asCard({ card })!.outline).toHaveLength(20);
+  });
+
   it("draws a look only when every colour, number and font is plain", () => {
     expect(asLookPreview(preview)).toEqual(preview);
     expect(asLookPreview({ ...preview, ground: "url(https://evil.example.com/x)" })).toBeUndefined();
@@ -215,6 +221,13 @@ describe("a page plan card", () => {
     expect(choiceAsk({ ...choice, replaces: true }, "paper")).toBe("Replace the draft for Rare plant box, in the Paper look");
     expect(choiceButton({ replaces: true })).toBe("Replace the draft");
     expect(choiceAsk(choice, "dark")).toBeNull();
+  });
+});
+
+describe("an open carousel editor", () => {
+  it("hears about its own post's slides, whatever the page names", () => {
+    expect(pageHearsCard({ kind: "post_carousel" }, false)).toBe(true);
+    expect([carouselHears({ kind: "post_carousel", id: "hub" }, "hub"), carouselHears({ kind: "post_carousel", id: "x" }, "hub"), carouselHears({ kind: "journey", id: "hub" }, "hub")]).toEqual([true, false, false]);
   });
 });
 

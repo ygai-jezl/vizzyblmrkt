@@ -90,7 +90,7 @@ export async function markNotForThis(ctx: TenantContext, skillId: string, useId:
  * and the kept use says so too when there is one. The piece is what matters to them, so a use that
  * can't be marked doesn't fail it.
  */
-export async function markNotForPiece(ctx: TenantContext, skillId: string, useId: string | null, piece: { workspaceId: string; planId: string; nodeId: string }, deps: SkillsDeps = {}): Promise<SkillsResult<null>> {
+export async function markNotForPiece(ctx: TenantContext, skillId: string, useId: string | null, piece: Parameters<typeof setNotForPiece>[1], deps: SkillsDeps = {}): Promise<SkillsResult<null>> {
   if (!isBrandSkillsWritersEnabled()) return { ok: false, status: 503, error: "brand_skills_disabled" };
   if (!/^bs_[a-z0-9]{32}$/.test(skillId) || !(await verifyWorkspace(ctx, piece.workspaceId, deps.db)) || !(await setNotForPiece(ctx, piece, skillId, deps.db))) return { ok: false, status: 404, error: "not_found" };
   if (useId) await markNotForThis(ctx, skillId, useId, deps).catch((err: unknown) => console.warn("[brand-skills] a use wasn't marked", err instanceof Error ? err.message.slice(0, 200) : "error"));

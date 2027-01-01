@@ -56,6 +56,9 @@ const slides = (n: number) => `${n} ${n === 1 ? "slide" : "slides"}`;
 /** The carousel editor, and the card on a LinkedIn post that opens it. */
 export const EDITOR_WORDS = {
   card: "Carousel",
+  /** What to do after "Not for this" under the carousel, and when the skills couldn't be checked. */
+  cardWithout: "Noted. Ask Vizzy to make the carousel again to write it without this skill.",
+  cardUnread: "YouGrow couldn't check your skills this time, so it wrote these slides without them. Ask Vizzy to make the carousel again to try again.",
   cardHint: "Slides that go with this post. LinkedIn shows them as a carousel people swipe through.",
   cardHas: (n: number) => `This post has a carousel of ${slides(n)}.`,
   cardPosting: "YouGrow can't post a carousel yet. If you schedule this post, only its words go out. Open the carousel, download the PDF and post it on LinkedIn yourself.",
@@ -112,6 +115,8 @@ export const CHECK_WORDS = {
     numbers: "Add a number, or a big word at the top.",
     number: "One of the numbers is empty. Fill it in, or take it away.",
     chart: "The bar chart is empty. Fill it in, or take it away.",
+    bar: "One of the bars is empty. Fill it in, or take it away.",
+    point: "One of the points is empty. Fill it in, or take it away.",
   },
   leftOut: (letters: string) => `Your fonts can't write ${letters}, so this slide leaves it out.`,
   pictureGone: "A picture on this slide is gone, or can't be opened. Choose another.",
@@ -279,5 +284,91 @@ export const FILE_WORDS = {
   picturesGone: (numbers: readonly number[]) => `A picture is missing on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}. Choose another one there, then try again.`,
 } as const;
 
+/** Asking Vizzy to change the slide on screen, and for the part of its picture that says the most. */
+const GUESSED = "Vizzy couldn't tell what to show, so this is the largest part that reads on a phone.";
+export const ASK_WORDS = {
+  title: "Ask Vizzy to change this slide",
+  /** What is asked of a slide that shows a picture. */
+  what: { words: "Its words", picture: "What it shows" },
+  placeholder: { words: "Such as: say it in fewer words", picture: "Such as: show the total too" },
+  ask: "Ask",
+  note: (credits: number) => `Only this slide changes, and Undo takes it back. A change costs ${credits === 1 ? "1 credit" : `${credits} credits`}.`,
+  working: (number: number) => `Vizzy is changing slide ${number}. You can go on with the others.`,
+  guessed: GUESSED,
+  /** What came of it. Everything somebody should know is said, and not only the first of it. */
+  made: ({ guessed, unseen, off = [], skills }: { guessed?: boolean; unseen?: boolean; off?: readonly string[]; skills?: { names: readonly string[]; unread: boolean } }) =>
+    [
+      guessed ? GUESSED : "Vizzy changed this slide.",
+      ...(skills?.names.length ? [`Its words follow ${skillsNamed(skills.names)}.`] : skills?.unread ? ["It couldn't check your brand's skills this time, so it wrote this without them. Ask again to have them followed."] : []),
+      ...(off.length ? [`It took off ${listed(off)}.`] : []),
+      ...(unseen ? ["It couldn't look at all of the pictures here, so check them for anyone's name or details."] : []),
+      "Undo takes it back.",
+    ].join(" "),
+  same: "Vizzy left this slide as it was.",
+  /** Somebody went on with the same part of the slide. */
+  meanwhile: "You changed this slide while Vizzy was working, so it stays as you have it. Ask again if you still want to.",
+  gone: "That slide isn't here any more, so nothing changed.",
+  suggest: "Suggest the crop",
+  suggestHint: (credits: number) => `Vizzy picks the part that shows what your words say. ${credits === 1 ? "1 credit" : `${credits} credits`}, and Undo takes it back.`,
+  failed: "Vizzy couldn't change this slide. Try again, or say it another way.",
+  rateLimited: "That's a lot of changes at once. Try again in a few minutes.",
+  notIncluded: "Your brand can't make carousels right now, so Vizzy can't change them.",
+  tooLong: "That screenshot is too long for Vizzy to read, so nothing changed. Crop it by hand, or add one of the part you want.",
+  nothingToShow: "Vizzy found no part of that screenshot to show that reads on a phone and has nobody's details on it, so nothing changed. Crop it by hand, and cover any names.",
+  screenshotsUnread: "Your screenshots couldn't be opened just now, so nothing changed. Try again in a minute.",
+  /** Somebody has gone on to another slide. */
+  ofSlide: (number: number, says: string) => `Slide ${number}: ${says}`,
+  /** An open editor, when Vizzy changed this carousel from the chat. */
+  fromChat: "Vizzy changed this carousel. Undo takes it back.",
+} as const;
+
+/** What a slide hasn't any more after Vizzy changed it, as the middle of a sentence. */
+export const OFF_WORDS = {
+  picture: "a picture",
+  part: (title: string) => `another part of ${title}`,
+  ring: (title: string) => `the ring on ${title}`,
+  phone: "the phone around it",
+  line: "the line under the headline",
+  ask: "what to do next",
+  points: (many: number) => (many === 1 ? "1 point" : `${many} points`),
+  figures: (many: number) => (many === 1 ? "1 number" : `${many} numbers`),
+} as const;
+
+/** What Vizzy says when it made or changed a carousel from the chat, and on the card under it. */
+export const VIZZY_WORDS = {
+  drafted: (title: string, numbers: number) => `Made “${title}”, a carousel of ${slides(numbers)}, and kept it as a draft on the post.`,
+  again: (title: string, numbers: number) => `Made the carousel again as “${title}”, with ${slides(numbers)}, and kept it as a draft on the post.`,
+  check: "Look through the slides before you approve the post, above all for anyone's name or details in a picture.",
+  noScreens: "Your brand has no screenshots yet, so the slides are words and numbers. Add screens of your product, or photos of what you sell, in Brand › Screenshots, and ask me to show them.",
+  unread: "I couldn't open your screenshots just now, so the slides are words and numbers.",
+  guessed: (numbers: readonly number[]) => `I couldn't tell what to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the largest part of the screenshot that reads on a phone.`,
+  bare: (numbers: readonly number[]) => `I left ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)} without a picture, because no part of the screenshot I could use shows what ${numbers.length > 1 ? "they say" : "it says"}. I don't pick a part that is mostly people's names or details. If those are made up, tick "${SCREENSHOT_WORDS.madeUp}" on it in Brand › Screenshots, and ask me to show it.`,
+  whole: (numbers: readonly number[]) => `I couldn't pick a part to show on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so ${numbers.length > 1 ? "they show" : "it shows"} the whole screenshot. Crop ${numbers.length > 1 ? "them" : "it"} to the part you want.`,
+  unseen: (numbers: readonly number[]) => `I couldn't look at the screenshot on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}, so all of it shows and nothing on it is covered. Crop it, and cover anyone's name or details.`,
+  leftOut: (figures: readonly string[]) => `I left out ${listed(figures)}, because I couldn't find ${figures.length > 1 ? "them" : "it"} in the post or your brand's facts.`,
+  unlooked: "I couldn't look over the finished slides this time, so read each one.",
+  follows: (names: readonly string[], number?: number) => `${number ? `Slide ${number}'s words follow` : "Its words follow"} ${skillsNamed(names)}.`,
+  skillsUnread: "I couldn't check your brand's skills this time, so I wrote it without them. Ask me again to have them followed.",
+  stopped: {
+    changed: "Somebody changed it while I was working, so I stopped there and kept theirs.",
+    post_locked: "Somebody approved or scheduled the post while I was working, so I stopped there. Open the slides to check they're finished.",
+    too_big: "There was no room in its plan for my last changes, so the slides are as they were before those.",
+  },
+  changed: (number: number) => `Changed slide ${number}. The others are as they were.`,
+  off: (things: readonly string[]) => `I took this off it: ${listed(things)}.`,
+  stillUnseen: (number: number) => `I couldn't look at every picture on slide ${number}, so check it for anyone's name or details and cover them.`,
+  added: (number: number) => `Added a slide. It's slide ${number} now.`,
+  moved: (number: number) => `Moved it. It's slide ${number} now.`,
+  removed: (number: number) => `Took slide ${number} out.`,
+  same: (number: number) => `Slide ${number} came out just as it was, so nothing changed.`,
+  noName: "A carousel with no name yet",
+  cardNote: "Draft: nothing is posted. Look through it, then approve the post.",
+  slides: "slides",
+  slide: (number: number, kind: string) => `${number}. ${kind}`,
+  /** A slide with no words, such as a screen on its own. */
+  noWords: "No words",
+} as const;
+
+const skillsNamed = (names: readonly string[]) => `your brand's ${names.length > 1 ? "skills" : "skill"} ${listed(names.map((name) => `“${name}”`))}`;
 /** 2, 4 and 5 */
-const listed = (numbers: readonly number[]) => [numbers.slice(0, -1).join(", "), ...numbers.slice(-1)].filter(String).join(" and ");
+const listed = (numbers: readonly (number | string)[]) => [numbers.slice(0, -1).join(", "), ...numbers.slice(-1)].filter(String).join(" and ");

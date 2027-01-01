@@ -1,4 +1,4 @@
-import { GoogleGenAI, Modality } from "@google/genai";
+import { GoogleGenAI, Modality, type ThinkingLevel } from "@google/genai";
 import type { ModelTokens } from "@/lib/types/usageMeter";
 import type { CreditActionId } from "@/lib/plans/credits";
 import { TEXT_MODEL, IMAGE_MODEL, CAROUSEL_IMAGE_MODEL, EBOOK_IMAGE_MODEL } from "./modelConfig";
@@ -225,24 +225,37 @@ export async function generateTextWithDeadline(
  */
 export async function generateJsonWithSchema(
   prompt: string,
-  opts: { schema: Record<string, unknown>; timeoutMs: number; temperature?: number; usage: AiUsage; region?: Region } & ThinkingOptions,
+  opts: {
+    schema: Record<string, unknown>;
+    timeoutMs: number;
+    temperature?: number;
+    usage: AiUsage;
+    region?: Region;
+    /** What it looks at, in order, before it reads the prompt. */
+    pictures?: readonly { image: Uint8Array; mimeType: string }[];
+    /** Thinks a little before it answers. Finding things in a picture takes some, and no more than that. Not with a `thinkingBudget`. */
+    thinksLittle?: boolean;
+  } & ThinkingOptions,
 ): Promise<string | null> {
   const global = getClient();
   if (!global) return null;
   const regional = regionalClient(opts.region);
   let ai = regional?.ai ?? global;
   const signal = AbortSignal.timeout(opts.timeoutMs);
+  const contents = opts.pictures?.length
+    ? [{ role: "user", parts: [...opts.pictures.map(({ image, mimeType }) => ({ inlineData: { data: Buffer.from(image).toString("base64"), mimeType } })), { text: prompt }] }]
+    : prompt;
   const ask = (withSchema: boolean) =>
     Promise.race([
       ai.models.generateContent({
         model: TEXT_MODEL,
-        contents: prompt,
+        contents,
         config: {
           abortSignal: signal,
           responseMimeType: "application/json",
           ...(withSchema ? { responseJsonSchema: opts.schema } : {}),
           ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
-          ...thinkingConfig(opts),
+          ...(opts.thinksLittle ? { thinkingConfig: { thinkingLevel: "LOW" as ThinkingLevel } } : thinkingConfig(opts)),
         },
       }),
       new Promise<never>((_, reject) => {

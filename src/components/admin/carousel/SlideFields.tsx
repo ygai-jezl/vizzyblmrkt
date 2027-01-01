@@ -22,6 +22,8 @@ export function SlideFields({
   shelf,
   tried,
   alt,
+  onSuggest,
+  working,
 }: {
   slide: CarouselSlide;
   /** Changes the slide from how it is by then, so a picture that took a moment to open can't bring old words back. */
@@ -31,6 +33,10 @@ export function SlideFields({
   tried: Map<string, Tried>;
   /** What its pictures show, as Brand says it. */
   alt?: string;
+  /** Has Vizzy choose what its pictures show, when it can. */
+  onSuggest?: () => void;
+  /** Vizzy is changing a slide already. */
+  working?: boolean;
 }) {
   const change = (part: object, typing?: string) => onChange((now) => ({ ...now, ...part }) as CarouselSlide, typing);
   const cuts = cutsOn(slide);
@@ -50,7 +56,7 @@ export function SlideFields({
         </>
       )}
       {slide.kind === "cover" || slide.kind === "screens" || slide.kind === "phone" ? (
-        <SlidePictures kind={slide.kind} cuts={cuts} onChange={(make, typing) => onChange((now) => changeCuts(now, make), typing)} shelf={shelf} />
+        <SlidePictures kind={slide.kind} cuts={cuts} onChange={(make, typing) => onChange((now) => changeCuts(now, make), typing)} shelf={shelf} onSuggest={onSuggest} working={working} />
       ) : null}
       {slide.kind === "words" ? <Points slide={slide} change={change} /> : null}
       {slide.kind === "close" ? <Close slide={slide} change={change} /> : null}
@@ -176,8 +182,14 @@ function Extras({ slide, change, alt }: Fields<CarouselSlide> & { alt?: string }
   );
 }
 
+/** Adds one to the list it stands in, and puts the cursor there. Left on the button, the first space somebody types would add another. */
 const Add = ({ label, onClick }: { label: string; onClick: () => void }) => (
-  <Button onClick={onClick}>
+  <Button
+    onClick={({ currentTarget: { parentElement: list } }) => {
+      onClick();
+      setTimeout(() => [...(list?.querySelectorAll(":scope > fieldset") ?? [])].at(-1)?.querySelector<HTMLElement>("input, textarea")?.focus());
+    }}
+  >
     <Plus size={14} />
     {label}
   </Button>

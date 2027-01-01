@@ -439,6 +439,14 @@ export const LOOPS = {
     "An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.",
     EDITS_LATER,
   ),
+  carousel_write: gap(
+    "A person changes the words of a slide where they stand, and nothing keeps what Vizzy wrote beside them, so there is no pair to learn from until the first version is kept.",
+    EDITS_LATER,
+  ),
+  carousel_crops: gap(
+    "Which part of a screen each slide shows follows one set of rules for every brand, and when a person moves a crop nothing keeps where Vizzy put it, so the next one doesn't learn from it yet.",
+    EDITS_LATER,
+  ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.", LATER),
@@ -468,6 +476,7 @@ export const LOOPS = {
     "With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.",
     PAGES_BY,
   ),
+  "canvas.post_carousel": none("The carousel only gathers slides, and their words and what they show each say how they learn, under Writing carousels and Choosing what slides show."),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: counted(

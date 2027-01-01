@@ -105,6 +105,11 @@ def _first_text(content: Any) -> Optional[str]:
     return None
 
 
+def person_words(tool_context: Any) -> str:
+    """The person's own words in the message that started this turn, without the app's prefix."""
+    return split_app_prefix(_first_text(getattr(tool_context, "user_content", None)) or "")[0]
+
+
 def turn_prefix(callback_context: Any) -> Tuple[Optional[dict], Optional[str]]:
     """This turn's envelope and mode, read from the message that started the turn."""
     text = _first_text(getattr(callback_context, "user_content", None))

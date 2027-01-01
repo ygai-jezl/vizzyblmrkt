@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { EyeOff, Image as ImageIcon, Maximize2, Plus } from "lucide-react";
+import { EyeOff, Image as ImageIcon, Maximize2, Plus, Sparkles } from "lucide-react";
 import { Banner, Button, Toggle } from "@/components/admin/connect/ui";
 import { middleOf } from "@/lib/carousel/boxes";
 import { firstCut } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L, type Cut, type SlideKind } from "@/lib/carousel/types";
-import { CROP_WORDS, FIELD_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { ASK_WORDS, CROP_WORDS, FIELD_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetFileUrl } from "@/lib/content/brandKit";
+import { ASK_CREDITS } from "./AskVizzy";
 import { CaptureButton } from "./CaptureScreen";
 import { CropTool } from "./CropTool";
 import { Dialog } from "./Dialog";
@@ -19,13 +20,37 @@ import type { Shelf } from "./pictures";
 type ChangeCut = (make: (cut: Cut) => Cut, typing?: string) => void;
 
 /** The pictures of a slide: which ones, and the part of each that shows. */
-export function SlidePictures({ kind, cuts, onChange, shelf }: { kind: SlideKind; cuts: readonly Cut[]; onChange: (make: (cuts: readonly Cut[]) => readonly Cut[], typing?: string) => void; shelf: Shelf }) {
+export function SlidePictures({
+  kind,
+  cuts,
+  onChange,
+  shelf,
+  onSuggest,
+  working,
+}: {
+  kind: SlideKind;
+  cuts: readonly Cut[];
+  onChange: (make: (cuts: readonly Cut[]) => readonly Cut[], typing?: string) => void;
+  shelf: Shelf;
+  /** Has Vizzy choose the part that shows, when it can. */
+  onSuggest?: () => void;
+  working?: boolean;
+}) {
   /** The one somebody is choosing a picture for. One past the last is another. */
   const [choosing, setChoosing] = useState<{ at: number; screen?: MediaStream } | null>(null);
   /** Not when another picture has taken its place meanwhile. */
   const changeAt = (at: number, { picture }: Cut): ChangeCut => (make, typing) => onChange((now) => (now[at]?.picture === picture ? now.map((cut, i) => (i === at ? make(cut) : cut)) : now), typing);
   return (
     <div data-home tabIndex={-1} className="space-y-5 outline-none">
+      {onSuggest ? (
+        <div className="space-y-1">
+          <Button disabled={working} onClick={onSuggest}>
+            <Sparkles size={14} />
+            {ASK_WORDS.suggest}
+          </Button>
+          <p className="text-xs text-neutral-500">{ASK_WORDS.suggestHint(ASK_CREDITS)}</p>
+        </div>
+      ) : null}
       {cuts.map((cut, i) => (
         <OnePicture key={i} kind={kind} cut={cut} at={i} of={cuts.length} shelf={shelf} onChange={changeAt(i, cut)} onChoose={(screen) => setChoosing({ at: i, screen })} onTakeOff={() => onChange((now) => now.filter((_, k) => k !== i))} />
       ))}

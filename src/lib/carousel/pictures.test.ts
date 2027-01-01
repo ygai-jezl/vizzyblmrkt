@@ -26,6 +26,22 @@ describe("a brand's pictures, opened for its slides", () => {
     expect(store.readBrandAsset).toHaveBeenCalledWith("ten_A", "private-screenshot", "f.png");
   });
 
+  it("are described as Vizzy saw them when the brand hasn't said what they show", async () => {
+    const screenMap = { version: 1, about: "The sign-ups page.", parts: [] };
+    for (const [shows, says] of [["", "The sign-ups page."], ["Five new sign-ups", "Five new sign-ups"]] as const) {
+      rows.getBrandAsset.mockResolvedValue(row({ shows, screenMap }));
+      expect(await brandPictures(ctx)("p")).toMatchObject({ shows: says });
+    }
+  });
+
+  it("are never read out in Vizzy's words when somebody's details are on them, unless those are made up", async () => {
+    const screenMap = { version: 1, about: "Ada Example's page.", parts: [{ id: "p1", name: "a row with somebody's details", kind: "row" as const, words: "", people: true, area: { x: 0, y: 0, width: 9, height: 9 } }] };
+    for (const [more, says] of [[{}, undefined], [{ madeUp: true }, "Ada Example's page."], [{ shows: "The team" }, "The team"]] as const) {
+      rows.getBrandAsset.mockResolvedValue(row({ ...more, screenMap }));
+      expect((await brandPictures(ctx)("p"))!.shows).toBe(says);
+    }
+  });
+
   it("can be older screenshots and graphics, with nothing said about them", async () => {
     for (const category of ["screenshot", "graphic"] as const) {
       rows.getBrandAsset.mockResolvedValue(row({ category, shows: "", madeUp: false }));

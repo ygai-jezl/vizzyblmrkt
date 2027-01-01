@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { PieceSkillsSchema, type JourneySkills, type PieceSkills } from "@/lib/types/brandSkill";
+import { EDITOR_WORDS } from "@/lib/carousel/words";
+import { CarouselSkillsSchema, PieceSkillsSchema, type CarouselSkills, type JourneySkills, type PieceSkills } from "@/lib/types/brandSkill";
 import { DraftSkills, ScreenDraftSkills } from "./DraftSkills";
 import { DRAFT_SKILLS_COPY, withoutFiles } from "./draftSkillsWords";
 
@@ -33,6 +34,13 @@ describe("the skills under a draft", () => {
 
   it("still say Noted after a reload, until the piece is written again", () => {
     expect(shown({ used: [RESTOCK], not: ["bs_1"] })).toBe(`Used: Restock post ${DRAFT_SKILLS_COPY.noted()}`);
+  });
+
+  it("say how to have a carousel written again, which has no Regenerate", () => {
+    const under = (skills: object) => wordsOf(createElement(DraftSkills<CarouselSkills>, { skills: CarouselSkillsSchema.parse(skills), piece: { ...piece, part: "carousel" }, said: { noted: EDITOR_WORDS.cardWithout, unread: EDITOR_WORDS.cardUnread }, onNoted: () => {} }));
+    expect(under({ used: [RESTOCK] })).toBe("Used: Restock post Not for this");
+    expect(under({ used: [RESTOCK], not: ["bs_1"] })).toBe(`Used: Restock post ${EDITOR_WORDS.cardWithout}`);
+    expect(under({ unread: true })).toBe(EDITOR_WORDS.cardUnread);
   });
 
   it("say what the draft was written without", () => {

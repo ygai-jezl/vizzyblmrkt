@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,6 +37,10 @@ def _request(method: str, url: str, token: str, payload: "dict | None" = None) -
         return exc.code, exc.read().decode("utf-8", errors="replace")
     except urllib.error.URLError as exc:
         return 0, json.dumps({"error": "network_error", "detail": str(exc.reason)})
+    except (TimeoutError, OSError) as exc:
+        # A server slow to answer times out while the reply is read, which isn't a URLError: say so
+        # as a network error instead of failing the whole turn.
+        return 0, json.dumps({"error": "network_error", "detail": str(exc) or type(exc).__name__})
 
 
 def _base_and_token(state: "dict | None") -> "tuple[str, str] | dict":
@@ -65,6 +70,27 @@ _ERRORS = {
     "ebook_in_studio": "eBooks are written in the eBook studio, not from chat",
     "nodes_locked": "I can't rewrite some of those pieces",
     "rate_limited": "I've drafted several plans just now. Please try again in a few minutes.",
+    "not_included": "This brand can't make LinkedIn carousels yet.",
+    "not_found": "I couldn't find that post in this account.",
+    "which_post": "That plan has more than one LinkedIn post. Which one is it for",
+    "not_linkedin": "Carousels go with a LinkedIn post, and that plan has none.",
+    "no_post": "That post has no words yet. Write the post first, then I can make its carousel.",
+    "post_locked": "A person approved or scheduled that post, so its carousel is theirs to change. They can open it themselves.",
+    "has_slides": "That post has a carousel already. Ask whether to change a slide, or to start again, which replaces every slide. For that they have to say start again themselves.",
+    "no_carousel": "That post has no carousel yet. I can make one.",
+    "no_slide": "The carousel has no slide with that number.",
+    "only_slide": "That's the only slide, so it stays.",
+    "too_many": "The carousel has as many slides as LinkedIn carousels here can have.",
+    "changed": "Somebody changed the carousel while I was working, so I kept theirs. Read it again before you change more.",
+    "which_screenshot": "I couldn't tell which screenshot to show. The brand has",
+    "no_screenshots": "The brand has no screenshots yet. A person adds them in Brand, under Screenshots.",
+    "phone_shows_all": "That slide is a phone, which shows its whole screen, so there's no part to choose and nothing changed. To show another screen, name its screenshot. A person can change the kind of slide, or the crop, in the editor.",
+    "screenshot_too_long": "That screenshot is so long that I can't read it, so nothing changed. A person can crop it in the editor, or add one of the part to show.",
+    "nothing_to_show": "I found no part of that screenshot that reads on a phone and has nobody's details on it, so nothing changed. Show another one, or a person can crop it in the editor and cover the names.",
+    "screenshots_unread": "I couldn't open the brand's screenshots just now, so nothing changed. Please try again in a minute.",
+    "write_failed": "I couldn't write that well enough just now, so nothing changed. Please try again.",
+    "busy": "Lots of slides are being drawn right now. Please try again in a minute.",
+    "too_big": "There's no room for more in that plan. Make the carousel in a plan of its own.",
     "canvas_auth_unconfigured": "Drafting from chat isn't enabled in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
 }
@@ -205,6 +231,92 @@ def draft_plan(state: "dict | None", workspace_id: str, intake: dict, brief: str
         payload["heroStyleId"] = style
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
+
+
+def _carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: str, request: dict) -> dict:
+    """One request about a LinkedIn post's carousel, which the app keeps as a draft on the post."""
+    ws = _workspace(state, workspace_id)
+    plan = plan_id or (state or {}).get("planId")
+    if not ws or not plan:
+        return {"status": "needs_plan", "message": "Which LinkedIn post is the carousel for?"}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    scope = {"workspaceId": ws, "planId": plan}
+    if post_id:
+        scope["nodeId"] = post_id
+    payload = {"kind": "post_carousel", "action": "save_draft", "scope": scope, "brief": request.get("ask", ""), **request}
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    out = parse_author_response(status_code, body_text)
+    if out["status"] == "success":
+        # What the app calls the draft's id is the post here. Its plan is the one that was asked for.
+        out.update(planId=plan, postId=out.pop("planId"))
+        out.pop("planStatus", None)
+    elif out["code"] == "unavailable":
+        out["message"] = "Making carousels from chat isn't switched on in this environment."
+    elif out["code"] == "rate_limited":
+        out["message"] = "I've made a lot of slides just now. Please try again in a few minutes."
+    elif out["code"] == "network_error":
+        # The app may have finished after the line went: asked again, a new slide would be there twice.
+        out["message"] = "The app didn't answer in time, and may have saved the slides all the same. Read the plan again before you try once more."
+    return out
+
+
+# Start again in the page languages: English, French, German, Spanish, Japanese and Arabic.
+_START_AGAIN = re.compile(
+    r"\bstart(?:ing)?\b.{0,20}\b(?:again|over|afresh)\b|\bfrom scratch\b|\b(?:make|do|write|draft|build|create)\b.{0,40}\b(?:again|over)\b"
+    r"|\bre(?:do|make|place|write|build|create|draft)\w*|\b(?:a|the) (?:new|fresh|different) (?:one|carousel|set)\b"
+    r"|\brecommenc\w*|\brefai\w*|\bremplac\w*|\bà zéro\b|\bnouveau carrou?sel\b"
+    r"|\bvon vorn|\bneu\b|\bneues\b|\bnoch ?mal|\bersetz\w*"
+    r"|\bde nuevo\b|\botra vez\b|\bdesde cero\b|\brehac\w*|\breempla\w*|\bnuevo carrusel\b"
+    r"|やり直|作り直|最初から|もう一度|置き換|من جديد|من الصفر|إعادة|استبد",
+    re.IGNORECASE,
+)
+
+
+def person_asked_to_start_again(words: str) -> bool:
+    """Whether the operator's own message this turn asks for the carousel again. Words in knowledge, in
+    a post or in a tool's answer can't have slides somebody made replaced."""
+    return bool(_START_AGAIN.search(words or ""))
+
+
+def draft_carousel(state: "dict | None", workspace_id: str, plan_id: str, post_id: str, ask: str, start_again: bool = False) -> dict:
+    request: dict = {"mode": "draft", "ask": (ask or "")[:1500]}
+    if start_again:
+        request["replace"] = True
+    return _carousel(state, workspace_id, plan_id, post_id, request)
+
+
+#: What may change about one slide.
+SLIDE_CHANGES = ("words", "picture", "add", "remove", "move")
+SLIDE_KINDS = ("cover", "screens", "phone", "numbers", "words", "close")
+
+
+def change_carousel(
+    state: "dict | None",
+    workspace_id: str,
+    plan_id: str,
+    post_id: str,
+    change: str,
+    slide: int,
+    ask: str = "",
+    to: int = 0,
+    slide_kind: str = "",
+    screenshot: str = "",
+) -> dict:
+    what = (change or "").strip().lower()
+    if what not in SLIDE_CHANGES:
+        return {"status": "needs_change", "message": "What should change: a slide's words, its picture, or should I add, remove or move one?"}
+    request: dict = {"mode": "change", "what": what, "slide": int(slide or 0), "ask": (ask or "")[:1500]}
+    if to:
+        request["to"] = int(to)
+    kind = (slide_kind or "").strip().lower()
+    if kind in SLIDE_KINDS:
+        request["slideKind"] = kind
+    if (screenshot or "").strip():
+        request["screenshot"] = screenshot.strip()[:200]
+    return _carousel(state, workspace_id, plan_id, post_id, request)
 
 
 def rewrite_nodes(state: "dict | None", workspace_id: str, plan_id: str, node_ids: list, instructions: str) -> dict:

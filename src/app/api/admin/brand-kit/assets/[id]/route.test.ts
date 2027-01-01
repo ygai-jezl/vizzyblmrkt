@@ -51,6 +51,12 @@ describe("PATCH /api/admin/brand-kit/assets/[id]", () => {
     expect(await res.json()).toEqual({ asset: expect.objectContaining({ category: "icon", title: "Leaf" }) });
   });
 
+  it("keeps Vizzy's notes about a screenshot to itself", async () => {
+    assets.getBrandAsset.mockResolvedValue(row("screenshot"));
+    assets.updateBrandAsset.mockResolvedValue({ ...row("screenshot"), title: "People", screenMap: { version: 1, about: "Who signed up.", parts: [] } });
+    expect((await (await PATCH(req("PATCH", { title: "People" }), params)).json()).asset).toEqual({ ...row("screenshot"), title: "People" });
+  });
+
   it("404s a header image, and an unknown id, writing nothing", async () => {
     assets.getBrandAsset.mockResolvedValue(row("header"));
     const res = await PATCH(req("PATCH", { title: "Renamed" }), params);

@@ -3,8 +3,8 @@ import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { carouselHref } from "@/lib/carousel/paths";
 import { cutsOn, plainHeadline, wordsOn, type Carousel } from "@/lib/carousel/types";
-import { changeCarousel, type ChangeDeps, type ChangeRefusal, type SlideChange } from "@/lib/carousel/vizzy/change";
-import { draftCarousel, type Refusal } from "@/lib/carousel/vizzy/draft";
+import { CAROUSEL_CHANGE_LIMIT, changeCarousel, type ChangeDeps, type ChangeRefusal, type SlideChange } from "@/lib/carousel/vizzy/change";
+import { CAROUSEL_DRAFT_LIMIT, draftCarousel, type Refusal } from "@/lib/carousel/vizzy/draft";
 import { DrawingBusyError } from "@/lib/carousel/draw/queue";
 import { KINDS } from "@/lib/carousel/edit";
 import { KIND_WORDS, saysLeft, VIZZY_WORDS as W } from "@/lib/carousel/words";
@@ -24,11 +24,6 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind } fr
  * post. What a person approved or scheduled stays as it is, and Vizzy never approves, schedules or
  * posts. The brand comes from the signed token, so another brand's post is simply not found.
  */
-
-/** Whole carousels from one brand: each several model calls, and about eight slides to draw. */
-export const CAROUSEL_DRAFT_LIMIT: RateLimitConfig = { prefix: "carousel_vizzy_draft", burstLimit: 3, hourlyLimit: 12 };
-/** Changes to one slide, from the chat and in the editor together. */
-export const CAROUSEL_CHANGE_LIMIT: RateLimitConfig = { prefix: "carousel_vizzy_change", burstLimit: 10, hourlyLimit: 60 };
 
 const Id = z.string().trim().min(1).max(200);
 const CarouselInput = z.object({

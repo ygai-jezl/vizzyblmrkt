@@ -34,6 +34,17 @@ afterEach(() => {
 });
 const kept = (version: number) => [200, { carousel: { version, title: "", slides: [] } }] as const;
 
+describe("a newer version from elsewhere", () => {
+  it("is gone on from when everything here is saved, and never otherwise", async () => {
+    const s = saver();
+    expect([s.adopt(3), s.adopt(2), s.adopt(5), last.version]).toEqual([false, false, true, 5]);
+    s.edited(words("Mine"));
+    expect(s.adopt(6)).toBe(false);
+    await vi.advanceTimersByTimeAsync(700);
+    expect([sent[0]!.base, s.adopt(6)]).toEqual([5, false]);
+  });
+});
+
 describe("saving a carousel while somebody writes it", () => {
   it("waits for typing to stop, then saves the last words over the version they changed", async () => {
     const s = saver();

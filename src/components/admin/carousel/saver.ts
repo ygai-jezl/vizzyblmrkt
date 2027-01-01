@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AUTOSAVE_DELAY_MS, canSendNow, isSettled, mayLoseChanges, settledNow, shouldSave, startSave, stepSave, type SaveEvent, type SaveStatus } from "@/components/sites/editor/autosave";
-import { CarouselWordsSchema, type Carousel, type CarouselWords } from "@/lib/carousel/types";
+import { sameWords, wordsOf } from "@/lib/carousel/edit";
+import type { Carousel, CarouselWords } from "@/lib/carousel/types";
 import { EDITOR_WORDS as W } from "@/lib/carousel/words";
 
 /** Where saving a carousel stands. */
@@ -14,12 +15,6 @@ export interface Saving {
   why?: string;
   /** What somebody else saved meanwhile, until the person says which one to keep. Null when they took it away. */
   theirs?: Carousel | null;
-}
-
-/** Whether somebody's words are what the server keeps, which tidies them first. */
-function isKept(words: CarouselWords, kept: Carousel): boolean {
-  const tidy = CarouselWordsSchema.safeParse(words);
-  return tidy.success && JSON.stringify(tidy.data) === JSON.stringify(CarouselWordsSchema.parse(kept));
 }
 
 /**
@@ -69,7 +64,7 @@ export function carouselSaver(url: string, version: number, onChange: (saving: S
         step({ type: "saved", updatedAt: String(out.carousel.version) });
       } else if (out?.error === "changed") {
         const { carousel = null } = out;
-        if (carousel && unanswered.some((mine) => isKept(mine, carousel))) goOnFrom(carousel.version);
+        if (carousel && unanswered.some((mine) => sameWords(mine, wordsOf(carousel)))) goOnFrom(carousel.version);
         else somebodyElse(carousel);
       } else {
         why = out?.error ?? "no_answer";
@@ -111,6 +106,12 @@ export function carouselSaver(url: string, version: number, onChange: (saving: S
     },
     /** Somebody else's change came to light another way, such as when making the files. */
     somebodyElse,
+    /** A newer version came from elsewhere, such as Vizzy's from the chat, to go on from. No while something here isn't saved yet: saving it finds the other one. */
+    adopt(version: number): boolean {
+      if (state.status !== "saved" || version <= Number(state.updatedAt)) return false;
+      step({ type: "reset", updatedAt: String(version) });
+      return true;
+    },
     /** The person has chosen. The next save goes over the other one, whichever they kept. */
     chosen(): void {
       const over = theirs?.version ?? 0;

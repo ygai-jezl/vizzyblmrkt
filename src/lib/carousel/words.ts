@@ -279,6 +279,28 @@ export const FILE_WORDS = {
   picturesGone: (numbers: readonly number[]) => `A picture is missing on ${numbers.length > 1 ? "slides" : "slide"} ${listed(numbers)}. Choose another one there, then try again.`,
 } as const;
 
+/** Asking Vizzy to change the slide on screen, and for the part of its picture that says the most. */
+export const ASK_WORDS = {
+  title: "Ask Vizzy to change this slide",
+  /** What is asked of a slide that shows a picture. */
+  what: { words: "Its words", picture: "What it shows" },
+  placeholder: { words: "Such as: say it in fewer words", picture: "Such as: show the total too" },
+  ask: "Ask",
+  note: (credits: number) => `Only this slide changes, and Undo takes it back. A change costs ${credits === 1 ? "1 credit" : `${credits} credits`}.`,
+  working: (number: number) => `Vizzy is changing slide ${number}. You can go on with the others.`,
+  done: "Vizzy changed this slide. Undo takes it back.",
+  guessed: "Vizzy couldn't tell what to show, so this is the largest part that reads on a phone. Undo takes it back.",
+  same: "Vizzy left this slide as it was.",
+  gone: "That slide isn't here any more, so nothing changed.",
+  suggest: "Suggest the crop",
+  suggestHint: (credits: number) => `Vizzy picks the part that shows what your words say. ${credits === 1 ? "1 credit" : `${credits} credits`}, and Undo takes it back.`,
+  failed: "Vizzy couldn't change this slide. Try again, or say it another way.",
+  rateLimited: "That's a lot of changes at once. Try again in a few minutes.",
+  notIncluded: "Your brand can't make carousels right now, so Vizzy can't change them.",
+  /** An open editor, when Vizzy changed this carousel from the chat. */
+  fromChat: "Vizzy changed this carousel. Undo takes it back.",
+} as const;
+
 /** What Vizzy says when it made or changed a carousel from the chat, and on the card under it. */
 export const VIZZY_WORDS = {
   drafted: (title: string, numbers: number) => `Made “${title}”, a carousel of ${slides(numbers)}, and kept it as a draft on the post.`,

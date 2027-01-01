@@ -11,7 +11,7 @@ import { CAROUSEL_LIMITS, CarouselWordsSchema } from "./types";
 /** The two APIs of the carousel editor that lay slides out: how they look while somebody writes, and the files. Apart from api.ts, so a save doesn't load the drawing library. */
 
 /** What stands in the way of a slide, as an answer the editor can explain. */
-async function drawn(make: () => Promise<Response>): Promise<Response> {
+export async function drawn(make: () => Promise<Response>): Promise<Response> {
   try {
     return await make();
   } catch (err) {

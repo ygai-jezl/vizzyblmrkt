@@ -233,10 +233,10 @@ export function choiceButton(choice: Pick<CardChoice, "replaces">): string {
  * Whether the page in view hears about a card Vizzy saved: every card while a page names what is in
  * view (a journey, a person, a deck), a data room suggestion (`raise_room`) whatever the page, so
  * the Room tab shows it without a reload (its card link only changes the hash), and an idea's page
- * (`site_page`), so an open editor shows Vizzy's draft.
+ * (`site_page`) or a post's carousel (`post_carousel`), so an open editor shows Vizzy's draft.
  */
 export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boolean): boolean {
-  return inContext || card.kind === "raise_room" || card.kind === "site_page";
+  return inContext || card.kind === "raise_room" || card.kind === "site_page" || card.kind === "post_carousel";
 }
 
 /**
@@ -246,6 +246,9 @@ export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boo
 export function editorHears(card: Pick<CanvasCardData, "kind" | "id" | "choice">, campaignId: string): boolean {
   return card.kind === "site_page" && card.id === campaignId && !card.choice;
 }
+
+/** Whether an open carousel editor reads its carousel again when Vizzy answers: for this post's. */
+export const carouselHears = (card: Pick<CanvasCardData, "kind" | "id">, nodeId: string): boolean => card.kind === "post_carousel" && card.id === nodeId;
 
 /** Who hears about the cards one chat saves; `add` returns the unsubscribe. */
 export interface CardListeners {

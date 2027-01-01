@@ -2,6 +2,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import { indexPlanAfterSave } from "@/lib/search/writeThrough";
+import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, saveCarousel } from "@/lib/tenant/workspaceContent";
 import type { BrandAsset } from "@/lib/types/brandAsset";
@@ -9,7 +10,7 @@ import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
 import { unfinished, type LeftToDo } from "../checks";
-import { wordsOf } from "../edit";
+import { withCovers, wordsOf } from "../edit";
 import { deleteCarouselFiles } from "../keptFiles";
 import type { SlideBrand } from "../layout";
 import { brandPictures } from "../pictures";
@@ -17,7 +18,7 @@ import { carouselOf, wordsOn, type Carousel, type CarouselSlide, type CarouselWo
 import { chooseCuts, peopleIn, phoneShows, type CropDeps, type Screen } from "./crops";
 import { fitted } from "./fit";
 import { lookOver } from "./look";
-import { withCovers, withCuts } from "./put";
+import { withCuts } from "./put";
 import { mapOf } from "./screenMap";
 import { gatherSources, openScreen, type SourceDeps } from "./sources";
 import { writeStory, type StorySlide } from "./story";
@@ -29,6 +30,9 @@ import { writeStory, type StorySlide } from "./story";
  * only ever writes slides: it never approves, schedules or posts, and it never writes over a change
  * somebody made while it worked.
  */
+
+/** Whole carousels by one brand: each several model calls, and about eight slides to draw. */
+export const CAROUSEL_DRAFT_LIMIT: RateLimitConfig = { prefix: "carousel_vizzy_draft", burstLimit: 3, hourlyLimit: 12 };
 
 export type PostRef = { workspaceId: string; planId: string; nodeId: string };
 
@@ -75,8 +79,8 @@ export interface Drafted {
 
 export type DraftResult = { ok: true; value: Drafted } | { ok: false; error: Refusal };
 
-/** A chat waits about two minutes for a tool. Looking at the slides stops in time for that. */
-const FINISH_WITHIN_MS = 95_000;
+/** Vizzy waits 170 seconds for this (content_client.py). Looking at the slides stops well before that. */
+const FINISH_WITHIN_MS = 130_000;
 
 /** A post that may have its slides changed from the chat. What a person approved, or has sent on its way, is theirs. */
 export function lockedFor(node: Pick<ContentNode, "channel" | "status" | "distributionStatus" | "scheduledAt">): Refusal | null {

@@ -5,12 +5,13 @@ import type { Region } from "@/lib/types/tenant";
 import type { Advice } from "../checks";
 import type { OpenPicture } from "../crop";
 import { forModel } from "../draw/images";
+import { withCovers } from "../edit";
 import { drawSlide } from "../files";
 import type { SlideBrand } from "../layout";
 import { cutsOn, plainHeadline, SLIDE_SIZE, wordsOn, type CarouselSlide, type CarouselWords } from "../types";
 import { chooseCuts, type Screen } from "./crops";
 import { fitted } from "./fit";
-import { withCovers, withCuts } from "./put";
+import { withCuts } from "./put";
 import { rewriteSlide, type StoryFacts } from "./story";
 
 /**

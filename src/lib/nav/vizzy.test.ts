@@ -44,6 +44,11 @@ describe("vizzySuggestions", () => {
     expect(homePrompts("grow", { ideas: true })).toEqual(homePrompts("grow"));
   });
 
+  it("offers a carousel under Content only, and only to a brand that may make one", () => {
+    expect(vizzySuggestions("content", { carousels: true })).toEqual([...vizzySuggestions("content"), "Make a carousel for a LinkedIn post"]);
+    expect(vizzySuggestions("home", { carousels: true })).toEqual(vizzySuggestions("home"));
+  });
+
   it("asks nothing about the website of a brand that has none", () => {
     expect(homePrompts("ready", { ideas: true }).join(" ")).toContain("from my website");
     expect(homePrompts("ready", { ideas: true, noWebsite: true })).toEqual(["Help me plan and test my idea", "What should I set up first?"]);

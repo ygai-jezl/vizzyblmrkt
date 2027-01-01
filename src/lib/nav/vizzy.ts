@@ -33,6 +33,8 @@ export const WORK_SUGGESTIONS = ["What should I check today?", "Suggest next tas
 
 /** Nav v2 phase 4: extra starters that only make sense while their feature is on. */
 const INVITE_SUGGESTION = "Draft an invite wave for my top 100";
+/** While Vizzy can make carousels for this brand (mayMakeCarousels, from the server). */
+const CAROUSEL_SUGGESTION = "Make a carousel for a LinkedIn post";
 /** Answered from real numbers by Vizzy's get_insights_summary tool. */
 const INSIGHTS_SUGGESTION = "Which content brings signups?";
 
@@ -49,15 +51,17 @@ export const PERSON_FIELD_SUGGESTIONS = ["What do their fields say?", "Which of 
  * The starters for the area in view. On a person's page: `person` when Vizzy can read their
  * situation (the brief), else `personFields` when it can read only their fields. `ideas` (from the
  * server) says idea where the launches area would say launch. On Work, `workVizzy` (from the
- * server: Vizzy has its Work tools) gives Work's own starters, else Home's.
+ * server: Vizzy has its Work tools) gives Work's own starters, else Home's. `carousels` (from the
+ * server) adds one for the slides of a LinkedIn post.
  */
-export function vizzySuggestions(key: NavKey | null, opts: { person?: boolean; personFields?: boolean; ideas?: boolean; workVizzy?: boolean } = {}): string[] {
+export function vizzySuggestions(key: NavKey | null, opts: { person?: boolean; personFields?: boolean; ideas?: boolean; workVizzy?: boolean; carousels?: boolean } = {}): string[] {
   if (opts.person) return PERSON_SUGGESTIONS;
   if (opts.personFields) return PERSON_FIELD_SUGGESTIONS;
   if (key === "work") return opts.workVizzy ? WORK_SUGGESTIONS : SUGGESTIONS.work;
   const base = key === "launches" && opts.ideas ? IDEA_SUGGESTIONS : SUGGESTIONS[key ?? "home"];
   if (key === "launches" && isInvitesUiEnabled()) return [...base, INVITE_SUGGESTION];
   if (key === "insights" && isInsightsHubEnabled()) return [...base, INSIGHTS_SUGGESTION];
+  if (key === "content" && opts.carousels) return [...base, CAROUSEL_SUGGESTION];
   return base;
 }
 

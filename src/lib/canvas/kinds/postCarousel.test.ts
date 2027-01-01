@@ -5,7 +5,9 @@ import { seedBrand } from "@/lib/newsletter/testing/seed";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
-import { authorPostCarousel, CAROUSEL_CHANGE_LIMIT, CAROUSEL_DRAFT_LIMIT } from "./postCarousel";
+import { CAROUSEL_CHANGE_LIMIT } from "@/lib/carousel/vizzy/change";
+import { CAROUSEL_DRAFT_LIMIT } from "@/lib/carousel/vizzy/draft";
+import { authorPostCarousel } from "./postCarousel";
 
 // What Vizzy may ask for, and what it says back. Making and changing have their own tests (draft.test.ts, change.test.ts).
 const T = "2026-12-01T09:00:00.000Z";

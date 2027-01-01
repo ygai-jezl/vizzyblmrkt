@@ -37,6 +37,8 @@ export interface Sources {
   facts: StoryFacts;
   /** The screenshots behind `facts.screens`, each with its map when it has one. */
   assets: BrandAsset[];
+  /** Every screenshot the brand has, for one that is named or already on a slide. */
+  all: BrandAsset[];
   /** They couldn't be read, so the words are all there is. */
   unread?: true;
 }
@@ -47,9 +49,11 @@ type Post = { workspace: Pick<Workspace, "id" | "brandVoice" | "audience">; plan
 export async function gatherSources(ctx: TenantContext, { workspace, plan, node }: Post, ask: string, { look }: { look: boolean }, deps: SourceDeps = {}): Promise<Sources> {
   const { db, knowledge = retrieveSemanticKnowledgeContext, list = listBrandAssets, ask: model, read } = deps;
   let unread = false;
+  let all: BrandAsset[] = [];
   const screens = async (): Promise<BrandAsset[]> => {
     try {
-      const newest = (await list(ctx, "screenshot")).slice(0, SCREENS_TOLD);
+      all = await list(ctx, "screenshot");
+      const newest = all.slice(0, SCREENS_TOLD);
       return look ? await withMaps(ctx, newest, { ask: model, read }) : newest;
     } catch (err) {
       console.error("[carousel] the brand's screenshots couldn't be read:", err);
@@ -66,6 +70,7 @@ export async function gatherSources(ctx: TenantContext, { workspace, plan, node 
   return {
     tenant,
     assets,
+    all,
     ...(unread ? { unread: true } : {}),
     facts: {
       brandName: tenant?.tenantName?.trim() ?? "",

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
+import { asCard, asLookPreview, cardListeners, carouselHears, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
 import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 
 const card = (over: Record<string, unknown> = {}) => ({
@@ -221,6 +221,13 @@ describe("a page plan card", () => {
     expect(choiceAsk({ ...choice, replaces: true }, "paper")).toBe("Replace the draft for Rare plant box, in the Paper look");
     expect(choiceButton({ replaces: true })).toBe("Replace the draft");
     expect(choiceAsk(choice, "dark")).toBeNull();
+  });
+});
+
+describe("an open carousel editor", () => {
+  it("hears about its own post's slides, whatever the page names", () => {
+    expect(pageHearsCard({ kind: "post_carousel" }, false)).toBe(true);
+    expect([carouselHears({ kind: "post_carousel", id: "hub" }, "hub"), carouselHears({ kind: "post_carousel", id: "x" }, "hub"), carouselHears({ kind: "journey", id: "hub" }, "hub")]).toEqual([true, false, false]);
   });
 });
 

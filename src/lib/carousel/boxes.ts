@@ -43,3 +43,16 @@ export function middleOf({ x, y, width, height }: Area, share: Size): Area {
   const [w, h] = [Math.max(1, Math.round(width * share.width)), Math.max(1, Math.round(height * share.height))];
   return { x: x + Math.floor((width - w) / 2), y: y + Math.floor((height - h) / 2), width: w, height: h };
 }
+
+/** The smallest box round all of them. */
+export function unionOf(areas: readonly Area[]): Area {
+  const [x, y] = [Math.min(...areas.map((a) => a.x)), Math.min(...areas.map((a) => a.y))];
+  return { x, y, width: Math.max(...areas.map((a) => a.x + a.width)) - x, height: Math.max(...areas.map((a) => a.y + a.height)) - y };
+}
+
+/** How much of one box another holds, from 0 to 1. */
+export function held(part: Area, by: Area): number {
+  const width = Math.min(part.x + part.width, by.x + by.width) - Math.max(part.x, by.x);
+  const height = Math.min(part.y + part.height, by.y + by.height) - Math.max(part.y, by.y);
+  return width > 0 && height > 0 ? (width * height) / (part.width * part.height) : 0;
+}

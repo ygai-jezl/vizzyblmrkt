@@ -89,6 +89,13 @@ describe("Vizzy changing one slide", () => {
     expect([node().carousel!.version, counted.mock.calls.length]).toEqual([3, 0]);
   });
 
+  it("finds a slide's own screenshot however many newer ones there are", async () => {
+    for (let i = 0; i < 14; i++) db().seed("brand_assets", `new${i}`, { ...db().raw("brand_assets", "orders"), id: `new${i}`, title: `New ${i}`, createdAt: "2026-12-02T09:00:00.000Z" });
+    seedPost({ carousel: { title: "A day", version: 3, slides: [{ id: "s1", kind: "screens", headline: "Orders", cuts: [{ picture: "orders", area: { x: 0, y: 0, width: 2880, height: 1800 } }] }] } });
+    expect(await change({ what: "picture", slide: 1, ask: "Closer" })).toMatchObject({ ok: true, value: { changed: true } });
+    expect(node().carousel!.slides[0]).toMatchObject({ cuts: [{ picture: "orders" }] });
+  });
+
   it("adds a slide where it's asked to, words first and then what proves them", async () => {
     expect(await change({ what: "add", after: 1, kind: "screens", ask: "The orders page", screenshot: "orders" })).toMatchObject({ ok: true, value: { slide: 2, changed: true } });
     expect(node().carousel!.slides).toMatchObject([SLIDES[0]!, { kind: "screens", headline: "We knead every loaf by hand.", cuts: [{ picture: "orders" }] }, SLIDES[1]!, SLIDES[2]!]);

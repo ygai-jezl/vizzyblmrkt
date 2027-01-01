@@ -1,4 +1,5 @@
-import { CAROUSEL_LIMITS as L, cutsOn, plainHeadline, type Area, type Carousel, type CarouselSlide, type CarouselWords, type Cut, type SlideKind } from "./types";
+import { held, unionOf } from "./boxes";
+import { CAROUSEL_LIMITS as L, CarouselWordsSchema, cutsOn, plainHeadline, type Area, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type Cut, type SlideKind } from "./types";
 
 /**
  * What somebody can do to a carousel in the editor. Each gives a new one and leaves the old as it
@@ -26,6 +27,12 @@ export function emptySlide(kind: SlideKind, id: string = newId()): CarouselSlide
 
 /** What somebody changes of a saved carousel. */
 export const wordsOf = ({ version: _version, ...words }: Carousel): CarouselWords => words;
+
+/** Whether two are the same once tidied, as the server keeps them. What can't be kept is never the same. */
+export function sameWords(a: CarouselWords, b: CarouselWords): boolean {
+  const [one, other] = [a, b].map((words) => CarouselWordsSchema.safeParse(words));
+  return !!one?.success && !!other?.success && JSON.stringify(one.data) === JSON.stringify(other.data);
+}
 
 /** Where a post's first carousel starts: a cover that says what the post opens with. */
 export function firstWords(title: string, body: string): CarouselWords {
@@ -63,6 +70,16 @@ export const coversOf = ({ covers = [] }: Pick<CarouselWords, "covers">, picture
 export function coverPicture(words: CarouselWords, picture: string, areas: readonly Area[]): CarouselWords {
   const covers = [...(words.covers ?? []).filter((cover) => cover.picture !== picture), ...areas.map((area) => ({ picture, ...area }))];
   return covers.length > L.covers ? words : { ...words, covers: covers.length ? covers : undefined };
+}
+
+/** Somebody's details, covered on every slide that shows their picture. With no room for one more, one cover goes over all of that picture's. */
+export function withCovers(words: CarouselWords, covers: readonly Cover[]): CarouselWords {
+  return covers.reduce((now, { picture, ...area }) => {
+    const covered = coversOf(now, picture);
+    if (covered.some((each) => held(area, each) === 1)) return now;
+    const more = coverPicture(now, picture, [...covered, area]);
+    return more === now ? coverPicture(now, picture, [unionOf([...covered, area])]) : more;
+  }, words);
 }
 
 /** One place earlier (-1) or later (1). At either end it stays. */

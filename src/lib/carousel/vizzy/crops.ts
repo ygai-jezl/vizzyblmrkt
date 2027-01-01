@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import type { Region } from "@/lib/types/tenant";
+import { held, unionOf } from "../boxes";
 import { cleanEdges } from "../edges";
 import { firstCut } from "../edit";
 import { plainHeadline, type Area, type CarouselSlide, type Cover, type Cut } from "../types";
@@ -59,17 +60,7 @@ interface Offered extends ScreenPart {
   screen: Screen;
 }
 
-export const unionOf = (areas: readonly Area[]): Area => {
-  const [x, y] = [Math.min(...areas.map((a) => a.x)), Math.min(...areas.map((a) => a.y))];
-  return { x, y, width: Math.max(...areas.map((a) => a.x + a.width)) - x, height: Math.max(...areas.map((a) => a.y + a.height)) - y };
-};
 const sizeOf = ({ width, height }: Area) => width * height;
-/** How much of one box another holds, from 0 to 1. */
-export const held = (part: Area, by: Area) => {
-  const width = Math.min(part.x + part.width, by.x + by.width) - Math.max(part.x, by.x);
-  const height = Math.min(part.y + part.height, by.y + by.height) - Math.max(part.y, by.y);
-  return width > 0 && height > 0 ? (width * height) / sizeOf(part) : 0;
-};
 const padded = (area: Area, by: number, { width, height }: { width: number; height: number }): Area => {
   const [x, y] = [Math.max(0, area.x - by), Math.max(0, area.y - by)];
   return { x, y, width: Math.min(width, area.x + area.width + by) - x, height: Math.min(height, area.y + area.height + by) - y };

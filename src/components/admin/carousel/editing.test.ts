@@ -3,10 +3,14 @@ import { act, createElement, StrictMode, type ComponentProps, type ReactNode } f
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAROUSEL_LIMITS as L, type Area, type CarouselSlide, type CarouselWords } from "@/lib/carousel/types";
-import { CAPTURE_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { ASK_WORDS, CAPTURE_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, KIND_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 
 // Somebody at work in the carousel editor: what is slow, what is quick, and leaving. A browser's
 // pictures and boxes are made up here, as jsdom has none. How it all looks is for a real browser.
+/** Vizzy's panel beside the editor, which says when the chat saved something. */
+const shell = vi.hoisted(() => ({ tell: null as ((card: { kind: string; id: string }) => void) | null }));
+vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => ({ onCanvasSaved: subscribe }) }));
+const subscribe = vi.hoisted(() => (listener: (card: { kind: string; id: string }) => void) => ((shell.tell = listener), () => void (shell.tell = null)));
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 const WHOLE = { width: 1440, height: 900 };
@@ -32,6 +36,9 @@ let root: Root;
 /** What was saved last, and how the server answers a save. */
 let kept: { base: number; carousel: CarouselWords } | null;
 let save: (sent: { base: number; carousel: CarouselWords }) => Response | Promise<Response>;
+/** What Vizzy was asked from the slide, each answered when the test says so, and what the chat saved meanwhile. */
+let asks: { body: { slide: string; what: string; ask: string; carousel: CarouselWords }; answer: (body: object, status?: number) => Promise<void> }[];
+let chat: (CarouselWords & { version: number }) | null;
 const TAKEN = { ok: (base: number) => Response.json({ carousel: { version: base + 1, title: "", slides: [] } }) };
 
 async function open(slides: CarouselSlide[], props: Partial<ComponentProps<typeof CarouselEditor>> = {}, wrap: (editor: ReactNode) => ReactNode = (editor) => editor) {
@@ -66,10 +73,12 @@ const drag = async (at: HTMLElement, by: [number, number][]) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [opening.sizes, gaps.asked, kept] = [[], [], null];
+  [opening.sizes, gaps.asked, kept, asks, chat] = [[], [], null, [], null];
   save = ({ base }) => TAKEN.ok(base);
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/ask")) return new Promise<Response>((done) => asks.push({ body: JSON.parse(init.body as string), answer: (body, status = 200) => act(async () => done(Response.json(body, { status }))) }));
     if (!url.endsWith("/carousel")) return Response.json({ slides: [] });
+    if (init.method !== "PUT") return Response.json({ carousel: chat });
     kept = JSON.parse(init.body as string);
     return save(kept!);
   });
@@ -204,6 +213,99 @@ describe("the kinds of a slide", () => {
     await act(async () => document.querySelectorAll<HTMLElement>("ol button[aria-current]")[0]!.click());
     await press(KIND_WORDS.words.name);
     expect(await saved()).toMatchObject({ kind: "words", points: ["Flour", "Water"] });
+  });
+});
+
+describe("asking Vizzy to change a slide", () => {
+  const box = () => document.querySelector<HTMLInputElement>(`input[aria-label^="${ASK_WORDS.title}"]`)!;
+  const type = (text: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), text);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const shorter: CarouselSlide = { ...second, headline: "Shorter" } as CarouselSlide;
+
+  it("puts its answer on the slide that was asked about, as one step Undo takes back", async () => {
+    await open([second, screens()]);
+    await write(FIELD_WORDS.headline, "Typed first");
+    await type("Say it shorter");
+    await press(ASK_WORDS.ask);
+    expect(asks[0]!.body).toMatchObject({ slide: "s2", what: "words", ask: "Say it shorter", carousel: { slides: [{ headline: "Typed first" }, { id: "s1" }] } });
+    // Meanwhile they go on with another one.
+    await act(async () => document.querySelectorAll<HTMLElement>("ol li button")[1]!.click());
+    expect(document.body.textContent).toContain(ASK_WORDS.working(1));
+    await write(FIELD_WORDS.headline, "Written meanwhile");
+    await asks[0]!.answer({ slide: shorter, covers: [] });
+    expect([(await saved(0)).headline, (await saved(1)).headline]).toEqual(["Shorter", "Written meanwhile"]);
+    await press(W.undo);
+    expect([(await saved(0)).headline, (await saved(1)).headline]).toEqual(["Typed first", "Written meanwhile"]);
+  });
+
+  it("keeps what was asked when nothing came of it, and says why", async () => {
+    await open([second]);
+    await type("Say it shorter");
+    await press(ASK_WORDS.ask);
+    await asks[0]!.answer({ error: "write_failed" }, 502);
+    expect([box().value, document.querySelector('form [role="alert"]')!.textContent]).toEqual(["Say it shorter", ASK_WORDS.failed]);
+    await press(ASK_WORDS.ask);
+    await asks[1]!.answer({ error: "rate_limited" }, 429);
+    expect(document.querySelector('form [role="alert"]')!.textContent).toBe(ASK_WORDS.rateLimited);
+    await press(ASK_WORDS.ask);
+    await asks[2]!.answer({ slide: shorter, covers: [] });
+    expect([box().value, document.querySelector('form [role="status"]')!.textContent, kept]).toEqual(["", ASK_WORDS.done, null]);
+  });
+
+  it("suggests the crop of its screenshots, and covers somebody's details on every slide that shows them", async () => {
+    await open([screens(), screens({ id: "s3" })]);
+    await press(ASK_WORDS.suggest);
+    expect([asks[0]!.body, button(ASK_WORDS.suggest)!.disabled]).toMatchObject([{ slide: "s1", what: "picture", ask: "" }, true]);
+    const cut = { picture: "people", area: { ...area, width: 700 } };
+    await asks[0]!.answer({ slide: screens({ cuts: [cut] }), covers: [{ picture: "people", x: 1, y: 2, width: 30, height: 10 }] });
+    expect([(await saved()).cuts, kept!.carousel.covers]).toEqual([[cut], [{ picture: "people", x: 1, y: 2, width: 30, height: 10 }]]);
+  });
+
+  it("asks about the picture only where Vizzy can choose one", async () => {
+    const pictures = [{ id: "people", title: "People", kind: "screenshot" as const }, { id: "logo", title: "A badge", kind: "graphic" as const }];
+    const cut = (picture: string) => ({ picture, area });
+    await open([second, screens({ id: "a", cuts: [cut("logo")] }), screens({ id: "b", cuts: [cut("people"), cut("people"), cut("people")] }), { id: "c", kind: "phone", headline: "", cut: cut("people") }, screens({ id: "d" })], { pictures });
+    const offered = [];
+    for (const at of [0, 1, 2, 3, 4]) {
+      await act(async () => document.querySelectorAll<HTMLElement>("ol li button")[at]!.click());
+      offered.push([!!button(ASK_WORDS.what.picture), !!button(ASK_WORDS.suggest)]);
+    }
+    expect(offered).toEqual([[false, false], [false, false], [false, false], [false, false], [true, true]]);
+  });
+
+  it("leaves Undo to its own box while something is typed there", async () => {
+    await open([second]);
+    await write(FIELD_WORDS.headline, "Changed");
+    await type("Say it");
+    box().focus();
+    await key("z", { metaKey: true });
+    expect((await saved()).headline).toBe("Changed");
+    await type("");
+    await key("z", { metaKey: true });
+    expect((await saved()).headline).toBe("Two");
+  });
+
+  it("shows what Vizzy changed from the chat, unless something here isn't saved yet", async () => {
+    await open([second]);
+    chat = { version: 4, title: "Bread", slides: [shorter] };
+    await act(async () => shell.tell!({ kind: "post_carousel", id: "another" }));
+    expect(field(FIELD_WORDS.headline).value).toBe("Two");
+    await act(async () => shell.tell!({ kind: "post_carousel", id: "hub" }));
+    expect([field(FIELD_WORDS.headline).value, document.body.textContent!.includes(ASK_WORDS.fromChat)]).toEqual(["Shorter", true]);
+    await press(W.undo);
+    await slow(1_000);
+    expect(kept).toMatchObject({ base: 4, carousel: { slides: [{ headline: "Two" }] } });
+
+    await write(FIELD_WORDS.headline, "Mine, not saved yet");
+    chat = { version: 9, title: "Bread", slides: [shorter] };
+    save = () => Response.json({ error: "changed", carousel: chat }, { status: 409 });
+    await act(async () => shell.tell!({ kind: "post_carousel", id: "hub" }));
+    expect(field(FIELD_WORDS.headline).value).toBe("Mine, not saved yet");
+    await slow(1_000);
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain(W.changed);
   });
 });
 

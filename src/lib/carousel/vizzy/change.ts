@@ -1,18 +1,19 @@
 import { aiUsage, countAction } from "@/lib/plans/meter";
+import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import type { Workspace } from "@/lib/types/workspace";
 import { loadSlideBrand } from "../brand";
-import { addSlide, asKind, changeSlide, emptySlide, removeSlide, wordsOf } from "../edit";
+import { addSlide, asKind, changeSlide, emptySlide, removeSlide, sameWords, withCovers, wordsOf } from "../edit";
 import { CAROUSEL_LIMITS, carouselOf, cutsOn, wordsOn, type Carousel, type CarouselSlide, type CarouselWords, type Cover, type SlideKind } from "../types";
 import { chooseCuts, phoneShows, type Chosen } from "./crops";
 import { keepSlides, lockedFor, type DraftDeps, type Refusal } from "./draft";
 import { fitted } from "./fit";
-import { withCovers, withCuts } from "./put";
+import { withCuts } from "./put";
 import { withMaps } from "./screenMap";
-import { gatherSources, openScreen } from "./sources";
+import { gatherSources, openScreen, SCREENS_TOLD } from "./sources";
 import { rewriteSlide } from "./story";
 
 /**
@@ -21,6 +22,9 @@ import { rewriteSlide } from "./story";
  * next version (changeCarousel). In the editor it's handed back, for the person to keep or undo
  * (askForSlide).
  */
+
+/** Changes to one slide by one brand, from the chat and in the editor together. */
+export const CAROUSEL_CHANGE_LIMIT: RateLimitConfig = { prefix: "carousel_vizzy_change", burstLimit: 10, hourlyLimit: 60 };
 
 type Post = { workspace: Pick<Workspace, "id" | "brandVoice" | "audience">; plan: ContentPlan; node: ContentNode };
 
@@ -37,7 +41,7 @@ export interface Asked {
   /** The slide, by its id. */
   slide: string;
   what: "words" | "picture";
-  /** What should change, as the person said it. */
+  /** What should change, as the person said it. Empty for a picture: the part that best shows what the slide says. */
   ask: string;
   /** Another screenshot to show, by its id in Brand or its title. The slide's own when left out. */
   screenshot?: string;
@@ -49,14 +53,14 @@ export type AskAnswer = { ok: true; slide: CarouselSlide; covers: Cover[]; /** T
 export async function askForSlide(ctx: TenantContext, post: Post, asked: Asked, deps: DraftDeps = {}): Promise<AskAnswer> {
   const slide = asked.words.slides.find(({ id }) => id === asked.slide);
   if (!slide) return { ok: false, error: "no_slide" };
-  const { tenant, facts, assets } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
+  const { tenant, facts, all } = await gatherSources(ctx, post, asked.ask, { look: false }, deps);
   if (asked.what === "words") {
     const written = await rewriteSlide(slide, asked.ask, facts, { ask: deps.ask, usage: aiUsage(ctx, "carousel_write", { db: deps.db, tenant }), region: ctx.region });
     return written ? { ok: true, slide: written, covers: [] } : { ok: false, error: "write_failed" };
   }
 
-  const wanted = pick(assets, slide, asked.screenshot);
-  if (!wanted.length) return assets.length ? { ok: false, error: "which_screenshot", titles: assets.map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
+  const wanted = pick(all, slide, asked.screenshot);
+  if (!wanted.length) return all.length ? { ok: false, error: "which_screenshot", titles: all.slice(0, SCREENS_TOLD).map(({ title }) => title) } : { ok: false, error: "no_screenshots" };
   const mapped = await withMaps(ctx, wanted, { ask: deps.ask, read: deps.read });
   const open = (await Promise.all(mapped.map((asset) => openScreen(ctx, asset, deps)))).flatMap((screen) => screen ?? []);
   if (!open.length) return { ok: false, error: "write_failed" };
@@ -152,7 +156,7 @@ export async function changeCarousel(ctx: TenantContext, { workspace, planId, no
       guessed = answer.guessed;
     }
   }
-  if (JSON.stringify(next) === JSON.stringify(words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };
+  if (sameWords(next, words)) return { ok: true, value: { plan, carousel: now, slide: number, changed: false } };
   const saved = await keepSlides(ctx, { workspaceId: workspace.id, planId, nodeId }, next, now.version, deps.db);
   if (!saved.ok) return { ok: false, error: saved.error };
   if (change.what !== "remove" && change.what !== "move") await (deps.counted ?? countAction)(ctx, "carousel_change", 1, { db: deps.db }).catch(() => undefined);

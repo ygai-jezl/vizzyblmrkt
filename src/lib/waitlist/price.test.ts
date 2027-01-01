@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountTyped, currencyName, isPriceCurrency, PRICE_CURRENCIES, priceLabel } from "./price";
+import { amountText, amountTyped, currencyName, isPriceCurrency, PRICE_CURRENCIES, priceIn, priceLabel, startCurrency } from "./price";
 
 describe("a price as people read it", () => {
   it("leaves the pence off a whole amount, and keeps them on any other", () => {
@@ -48,4 +48,37 @@ it("offers each currency once, with a name", () => {
   expect(isPriceCurrency(undefined)).toBe(false);
   expect(currencyName("GBP")).toBe("British pounds");
   expect(currencyName("XYZ")).toBe("XYZ");
+});
+
+it("puts an amount back in the box as it was typed", () => {
+  expect([amountText(1200, "GBP"), amountText(750, "GBP"), amountText(1200, "JPY"), amountText(0, "USD")]).toEqual(["12", "7.50", "1200", "0"]);
+  for (const [code] of PRICE_CURRENCIES) for (const minor of [5_000, 1_234_567]) expect([code, amountTyped(amountText(minor, code), code)]).toEqual([code, minor]);
+});
+
+describe("what a line about price costs", () => {
+  it.each([
+    ["£12 a box", "GBP", 1200],
+    ["£12", "GBP", 1200],
+    ["12 GBP a box", "GBP", 1200],
+    ["€7,50 each", "EUR", 750],
+    ["7,50 € each", "EUR", 750],
+    ["£1,200.", "GBP", 120_000],
+    ["¥1,200 a bowl", "JPY", 1200],
+  ])("reads %s", (line, currency, minor) => expect(priceIn(line, currency)).toBe(minor));
+  it.each([
+    ["€12 a box", "GBP"],
+    ["Free, with £5 parking", "GBP"],
+    ["£12, or £20 for two", "GBP"],
+    ["£12 for 6", "GBP"],
+    ["£10-15", "GBP"],
+    ["from £12", "GBP"],
+    ["12 a box", "GBP"],
+    ["Free", "GBP"],
+    ["", "GBP"],
+    [null, "GBP"],
+    ["£12k a year", "GBP"],
+  ])("says nothing for %j in %s", (line, currency) => expect(priceIn(line, currency)).toBeNull());
+  it("starts a question in that currency, else the first offered", () => {
+    expect([startCurrency("R$45 a class"), startCurrency("$9 a month"), startCurrency("€3"), startCurrency("45 NOK"), startCurrency("Free"), startCurrency(undefined)]).toEqual(["BRL", "USD", "EUR", "NOK", "GBP", "GBP"]);
+  });
 });

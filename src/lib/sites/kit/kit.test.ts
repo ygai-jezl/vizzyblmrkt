@@ -97,6 +97,12 @@ describe("missingFields", () => {
     expect(missingFields(settings({ contact: "BOTH" }), input())).toEqual(["phone"]);
     expect(missingFields(settings({ names: true }), input({ firstName: "Maya" }))).toEqual(["lastName"]);
   });
+
+  it("wants one tick or more on a question that takes several", () => {
+    const s = settings({ questions: [{ question: "Which treats?", options: ["Chews", "Bones"], optional: false, several: true, id: "q_aaaaaaaa" }] });
+    expect(missingFields(s, input({ answers: { "Which treats?": [] } }))).toEqual(["Which treats?"]);
+    expect(missingFields(s, input({ answers: { "Which treats?": ["Bones"] } }))).toEqual([]);
+  });
 });
 
 describe("signupBody", () => {
@@ -119,6 +125,19 @@ describe("signupBody", () => {
       utm: { source: "news" },
       referrerUrl: "https://news.example.com/",
     });
+  });
+
+  it("sends an answer for each one ticked, with the question's id", () => {
+    const questions = [
+      { question: "Which treats?", options: ["Chews", "Bones"], optional: true, several: true, id: "q_aaaaaaaa" },
+      { question: "What would you pay?", options: ["£8", "£12"], optional: true, id: "q_bbbbbbbb" },
+    ];
+    const body = signupBody(settings({ questions }), input({ answers: { "Which treats?": ["Chews", "Bones"], "What would you pay?": "£12" } }), { ref: null, recaptchaToken: null, pageUrl: "https://x.test/", test: false });
+    expect(body.answers).toEqual([
+      { question_value: "Which treats?", answer_value: "Chews", question_id: "q_aaaaaaaa" },
+      { question_value: "Which treats?", answer_value: "Bones", question_id: "q_aaaaaaaa" },
+      { question_value: "What would you pay?", answer_value: "£12", question_id: "q_bbbbbbbb" },
+    ]);
   });
 
   it("sends the words' version, the offers box's only when ticked, and test only when asked", () => {

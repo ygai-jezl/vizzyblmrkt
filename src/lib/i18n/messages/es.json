@@ -50,6 +50,8 @@
   "widget.signup.phone": "Teléfono",
   "widget.signup.optional": "(opcional)",
   "widget.signup.selectPlaceholder": "Seleccionar…",
+  "widget.signup.pickSeveral": "Elige todas las que correspondan.",
+  "widget.signup.pickOne": "Elige al menos una respuesta: {question}",
   "widget.signup.verify.title": "Ya casi está — revisa tu correo 📧",
   "widget.signup.verify.body": "Te enviamos un enlace de confirmación para asegurar tu lugar. Tu puesto no se contará hasta que lo confirmes.",
   "widget.signup.joinCta": "Unirse a la lista de espera",

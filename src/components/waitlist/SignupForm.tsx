@@ -11,13 +11,8 @@ import { translate, type MessageCatalog } from "@/lib/i18n/messages";
 import { referralCodeOf } from "@/lib/waitlist/referralCode";
 import { pageAround, siteBefore } from "@/lib/widget/pageAround";
 import { pageTags } from "@/lib/widget/pageTags";
+import type { FormQuestion } from "@/lib/waitlist/questions";
 import { SignupSuccess } from "./SignupSuccess";
-
-interface Question {
-  question_value: string;
-  optional: boolean;
-  answer_value: string[] | null;
-}
 
 /** Layout shapes — see src/lib/widget/types.ts. "full" is the hosted-page form. */
 export type SignupVariant = "full" | "mini" | "docked";
@@ -26,7 +21,7 @@ interface Props {
   campaignId: string;
   requiredContactDetail: "EMAIL" | "PHONE" | "BOTH" | "EITHER";
   usesFirstnameLastname: boolean;
-  questions: Question[];
+  questions: FormQuestion[];
   referredBySignupToken?: string;
   buttonColor: string;
   successMessage: string;
@@ -112,7 +107,8 @@ export function SignupForm({
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  // By the question's place on the form: what they typed or picked, or everything they ticked.
+  const [answers, setAnswers] = useState<Record<number, string[]>>({});
   const [status, setStatus] = useState<"idle" | "submitting" | "error" | "success">("idle");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<SuccessState | null>(null);
@@ -136,6 +132,14 @@ export function SignupForm({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // A browser can require one box, never one of several, so a question that takes several is checked here.
+    const unticked = shownQuestions.findIndex((q, qi) => q.several && !q.optional && !answers[qi]?.length);
+    if (unticked >= 0) {
+      setError(t("widget.signup.pickOne", { question: questionLabels?.[unticked]?.question || shownQuestions[unticked]!.question_value }));
+      setStatus("error");
+      document.getElementById(`${formId}-q${unticked}-0`)?.focus();
+      return;
+    }
     setStatus("submitting");
     setError(null);
 
@@ -149,9 +153,9 @@ export function SignupForm({
     // Another site's own `?ref=` can be anything: one that can't be a friend's code is nobody's, and never stops a sign-up.
     const friend = referralCodeOf(referredBySignupToken);
     if (friend) body.referredBySignupToken = friend;
-    const answerList = shownQuestions
-      .filter((q) => (answers[q.question_value] ?? "").length > 0)
-      .map((q) => ({ question_value: q.question_value, answer_value: answers[q.question_value]! }));
+    const answerList = shownQuestions.flatMap((q, qi) =>
+      (answers[qi] ?? []).filter(Boolean).map((answer_value) => ({ question_value: q.question_value, answer_value, ...(q.id ? { question_id: q.id } : {}) })),
+    );
     if (answerList.length) body.answers = answerList;
 
     const utm = pageTags();
@@ -338,40 +342,67 @@ export function SignupForm({
         />
       ) : null}
 
-      {shownQuestions.map((q, qi) => (
-        <div key={q.question_value} className="space-y-1">
-          <label htmlFor={`${formId}-q${qi}`} className="block text-sm font-medium">
-            {questionLabels?.[qi]?.question || q.question_value}
-            {q.optional ? (
-              <span className="text-neutral-400"> {t("widget.signup.optional")}</span>
-            ) : null}
-          </label>
-          {q.answer_value ? (
-            <select
-              id={`${formId}-q${qi}`}
-              required={!q.optional}
-              value={answers[q.question_value] ?? ""}
-              onChange={(e) => setAnswers((a) => ({ ...a, [q.question_value]: e.target.value }))}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-            >
-              <option value="">{t("widget.signup.selectPlaceholder")}</option>
-              {q.answer_value.map((opt, oi) => (
-                <option key={opt} value={opt}>{questionLabels?.[qi]?.answers?.[oi] || opt}</option>
-              ))}
-            </select>
-          ) : (
-            <input
-              id={`${formId}-q${qi}`}
-              required={!q.optional}
-              value={answers[q.question_value] ?? ""}
-              onChange={(e) => setAnswers((a) => ({ ...a, [q.question_value]: e.target.value }))}
-              className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-            />
-          )}
-        </div>
-      ))}
+      {shownQuestions.map((q, qi) =>
+        q.several && q.answer_value ? (
+          <fieldset key={qi} className="space-y-1">
+            <legend className="text-sm font-medium">
+              {questionLabels?.[qi]?.question || q.question_value}
+              {q.optional ? <span className="text-neutral-400"> {t("widget.signup.optional")}</span> : null}
+            </legend>
+            <p id={`${formId}-q${qi}-hint`} className="text-xs text-neutral-500">
+              {t("widget.signup.pickSeveral")}
+            </p>
+            {q.answer_value.map((opt, oi) => (
+              <label key={opt} className="flex items-start gap-2 text-sm">
+                <input
+                  id={`${formId}-q${qi}-${oi}`}
+                  type="checkbox"
+                  aria-describedby={`${formId}-q${qi}-hint`}
+                  checked={answers[qi]?.includes(opt) ?? false}
+                  onChange={(e) =>
+                    setAnswers((a) => ({ ...a, [qi]: q.answer_value!.filter((o) => (o === opt ? e.target.checked : a[qi]?.includes(o))) }))
+                  }
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-neutral-300"
+                />
+                <span>{questionLabels?.[qi]?.answers?.[oi] || opt}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <div key={qi} className="space-y-1">
+            <label htmlFor={`${formId}-q${qi}`} className="block text-sm font-medium">
+              {questionLabels?.[qi]?.question || q.question_value}
+              {q.optional ? (
+                <span className="text-neutral-400"> {t("widget.signup.optional")}</span>
+              ) : null}
+            </label>
+            {q.answer_value ? (
+              <select
+                id={`${formId}-q${qi}`}
+                required={!q.optional}
+                value={answers[qi]?.[0] ?? ""}
+                onChange={(e) => setAnswers((a) => ({ ...a, [qi]: [e.target.value] }))}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+              >
+                <option value="">{t("widget.signup.selectPlaceholder")}</option>
+                {q.answer_value.map((opt, oi) => (
+                  <option key={opt} value={opt}>{questionLabels?.[qi]?.answers?.[oi] || opt}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id={`${formId}-q${qi}`}
+                required={!q.optional}
+                value={answers[qi]?.[0] ?? ""}
+                onChange={(e) => setAnswers((a) => ({ ...a, [qi]: [e.target.value] }))}
+                className="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+              />
+            )}
+          </div>
+        ),
+      )}
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
 
       {consent?.offers ? <OffersBox words={consent.offers.words} checked={offers} onChange={setOffers} /> : null}
 

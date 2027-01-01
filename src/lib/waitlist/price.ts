@@ -1,4 +1,4 @@
-import { currencyDigits } from "@/lib/types/recordField";
+import { currencyDigits, minorToAmount } from "@/lib/types/recordField";
 import { QUESTION_LIMITS } from "@/lib/types/campaign";
 
 /**
@@ -103,4 +103,27 @@ export function amountTyped(text: string, currency: string): number | null {
   } else if (!/^\d+$/.test(whole) && !["."," ", ",", "'"].some((m) => grouped(whole, m))) return null;
   const minor = Number(whole.replace(/\D/g, "")) * 10 ** digits + Number(part.padEnd(digits, "0") || 0);
   return Number.isSafeInteger(minor) && minor <= QUESTION_LIMITS.amount ? minor : null;
+}
+
+/** An amount as it goes back in the box it was typed in: "12", "7.50". */
+export function amountText(minor: number, currency: string): string {
+  return minor % 10 ** currencyDigits(currency) === 0 ? String(minor / 10 ** currencyDigits(currency)) : minorToAmount(minor, currency);
+}
+
+/**
+ * What a line about price says something costs in a currency, in minor units: "£12 a box" is 1200 in
+ * GBP. Only when it leads with one amount in that currency and names no other number, so "Free, with £5
+ * parking" and "£12, or £20 for two" say nothing here.
+ */
+export function priceIn(text: string | null | undefined, currency: string): number | null {
+  const sign = priceLabel(0, currency).replace(/[\d.,\s]/g, "");
+  const marks = [sign, currency].map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const number = "\\d[\\d.,]*";
+  const lead = new RegExp(`^\\s*(?:(?:${marks})\\s*(${number})|(${number})\\s*(?:${marks}))(?![\\p{L}\\d])([^\\d]*)$`, "iu").exec(text ?? "");
+  return lead ? amountTyped((lead[1] ?? lead[2]!).replace(/[.,]+$/, ""), currency) : null;
+}
+
+/** The currency a new price question starts in: the one the idea's own price is in, else the first offered. */
+export function startCurrency(price: string | null | undefined): string {
+  return PRICE_CURRENCIES.find(([code]) => priceIn(price, code) !== null)?.[0] ?? PRICE_CURRENCIES[0]![0];
 }

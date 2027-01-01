@@ -67,6 +67,19 @@ describe("formSettings", () => {
     expect(s.messages["widget.signup.join"]).toBe("Join");
   });
 
+  it("says which question takes several answers and each one's id, never what a question used to say", async () => {
+    const questions = [
+      { id: "q_aaaaaaaa", question_value: "Which treats?", answer_value: ["Chews", "Bones"], optional: true, ask: "several" as const, was: ["Secret old words"] },
+      { id: "q_bbbbbbbb", question_value: "What would you pay?", answer_value: ["£8", "£12"], optional: true, ask: "price" as const, currency: "GBP", amounts: [800, 1200] },
+    ];
+    const s = await formSettings(ctx, campaign({ questions }), null, { acceptLanguage: "fr", test: false, localTest: false, db: world() });
+    expect(s.questions).toEqual([
+      { question: "Which treats?", options: ["Chews", "Bones"], optional: true, id: "q_aaaaaaaa", several: true },
+      { question: "What would you pay?", options: ["£8", "£12"], optional: true, id: "q_bbbbbbbb" },
+    ]);
+    expect(s.messages["widget.signup.pickSeveral"]).toBeTruthy();
+  });
+
   it("carries nothing private: no sign-up, address or setting a visitor can't see", async () => {
     const s = await formSettings(ctx, campaign(), null, { test: false, localTest: false, db: world() });
     const text = JSON.stringify(s);

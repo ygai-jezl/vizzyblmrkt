@@ -32,9 +32,10 @@ export RESEND_API_KEY=""
 # list, which the server turns into "true" values when it starts (src/instrumentation.ts,
 # ADR-0047). Connected-product lifecycle (§11) and the API for connected products, and
 # email and password sign-in: with no email provider (above) the confirmation code is
-# written to the server's log, which this script reads.
-export SWITCHES_ON="LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED"
-unset LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED
+# written to the server's log, which this script reads. Ideas, for a sign-up question that takes
+# several answers and one that asks for a price.
+export SWITCHES_ON="LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED LAUNCH_IDEAS_ENABLED IDEA_OFFER_ENABLED IDEA_SIGNALS_ENABLED"
+unset LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED LAUNCH_IDEAS_ENABLED IDEA_OFFER_ENABLED IDEA_SIGNALS_ENABLED
 # Test-mode ceiling, and throwaway keys: emulator-only values, never used anywhere
 # else. Requests the platform sends to a product are signed with an ephemeral key
 # here (no Cloud KMS against the emulator); CONNECT_ISSUER is where its public keys
@@ -57,7 +58,7 @@ done
 
 fail=0
 echo "--- switches: SWITCHES_ON turned into switches when the server started ---"
-grep -F "[switches] 4 on from SWITCHES_ON" "$SERVER_LOG" && echo "switches turned on ✓" || { echo "BUG: the server did not turn on the switches SWITCHES_ON lists"; fail=1; }
+grep -F "[switches] 7 on from SWITCHES_ON" "$SERVER_LOG" && echo "switches turned on ✓" || { echo "BUG: the server did not turn on the switches SWITCHES_ON lists"; fail=1; }
 echo "--- seed ---"
 curl -s -X POST "$BASE/api/dev/seed"; echo
 
@@ -318,7 +319,11 @@ cat > /tmp/campaign_put.json <<'JSON'
   "hideCounts": false,
   "removeWidgetHeaders": false,
   "requiredContactDetail": "EMAIL",
-  "questions": [{ "question_value": "What will you use Acme for?", "optional": true, "answer_value": null }],
+  "questions": [
+    { "question_value": "What will you use Acme for?", "optional": true, "answer_value": null },
+    { "question_value": "Which treats would you buy?", "optional": true, "answer_value": ["Biscuits", "Chews", "Bones"], "ask": "several" },
+    { "question_value": "What would you pay for a box?", "optional": true, "answer_value": null, "ask": "price", "currency": "GBP", "amounts": [800, 1250] }
+  ],
   "twitterMessage": "I just joined the Acme waitlist!",
   "sendEmailCongratulationsOnReferral": true,
   "leaderboardLength": 5,
@@ -351,6 +356,27 @@ echo "HTTP $code"; cat /tmp/put.json; echo
 echo "--- campaign update persisted: admin settings page shows new name ---"
 code=$(curl -s -b /tmp/cj.txt -o /tmp/settings.html -w "%{http_code}" "$BASE/admin/settings/beta-launch")
 echo "HTTP $code"; { [ "$code" = "200" ] && grep -q "Acme Beta (Updated)" /tmp/settings.html; } && echo "persisted ✓" || fail=1
+
+echo "--- sign up with several answers and a price (expect both ticks kept, and the price as an amount) ---"
+curl -s -o /tmp/asked.json -w "signup HTTP %{http_code}\n" -X POST "$BASE/api/waitlist/beta-launch/signup" -H 'content-type: application/json' \
+  -d '{"email":"asked-smoke@test.com","answers":[{"question_value":"Which treats would you buy?","answer_value":"Biscuits"},{"question_value":"Which treats would you buy?","answer_value":"Bones"},{"question_value":"What would you pay for a box?","answer_value":"£12.50"}]}'
+QID="sig_$(printf 'beta-launch\nasked-smoke@test.com' | shasum -a 256 | cut -c1-40)"
+curl -s -H "Authorization: Bearer owner" -o /tmp/asked_doc.json \
+  "http://${FIRESTORE_EMULATOR_HOST}/v1/projects/${GOOGLE_CLOUD_PROJECT}/databases/(default)/documents/signups/${QID}"
+node -e '
+  const rows = (require("/tmp/asked_doc.json").fields?.answers?.arrayValue?.values ?? []).map((v) => v.mapValue.fields);
+  const of = (q) => rows.filter((r) => r.question_value.stringValue === q);
+  const ticks = of("Which treats would you buy?").map((r) => r.answer_value.stringValue).join();
+  const price = of("What would you pay for a box?")[0];
+  console.log("ticks=" + ticks + " price=" + price?.amount?.integerValue + " " + price?.currency?.stringValue);
+  if (ticks !== "Biscuits,Bones" || price?.amount?.integerValue !== "1250" || price?.currency?.stringValue !== "GBP" || !rows.every((r) => r.question_id?.stringValue)) process.exit(1);
+  console.log("answers kept ✓");
+' || { echo "BUG: the answers were not kept as asked"; head -c 600 /tmp/asked_doc.json; echo; fail=1; }
+
+echo "--- a price that is not one of those offered is refused (expect 400) ---"
+code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE/api/waitlist/beta-launch/signup" -H 'content-type: application/json' \
+  -d '{"email":"asked-smoke2@test.com","answers":[{"question_value":"What would you pay for a box?","answer_value":"£1"}]}')
+echo "HTTP $code"; [ "$code" = "400" ] || fail=1
 
 echo "--- admin: settings list renders (expect 'Campaign settings') ---"
 code=$(curl -s -b /tmp/cj.txt -o /tmp/settings_list.html -w "%{http_code}" "$BASE/admin/settings")

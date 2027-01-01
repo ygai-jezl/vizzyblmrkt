@@ -77,6 +77,26 @@ describe("which languages a launch page gets", () => {
   });
 });
 
+describe("a question about price", () => {
+  const priced = { ...CAMPAIGN, questions: [{ question_value: "What is your role?", optional: false, answer_value: ["£8", "£12"], ask: "price", currency: "GBP", amounts: [800, 1200] }] } as Campaign;
+
+  it("has its words translated and its prices left alone", () => {
+    expect(launchWordsOf(priced).questions).toEqual([{ question: "What is your role?", answers: null }]);
+  });
+
+  it("drops the old choices' words when approved words are still shown for it", async () => {
+    on();
+    const db = world();
+    await queueLaunchTranslations(A, { campaign: CAMPAIGN, nowMs: NOW }, fdb(db));
+    await runTranslations({ deadlineMs: NOW + 95_000 }, { db: fdb(db), now: () => NOW, translateLaunch: french, log: () => {} });
+    const fr = ((await launchTranslationsView(A, "camp1", fdb(db))).body as LaunchTranslationsView).versions[0]!;
+    await launchTranslationsAction(A, "camp1", { action: "approve", id: fr.id, rev: fr.rev }, fdb(db));
+    expect((await approvedLaunchWords(A, CAMPAIGN, null, "fr", fdb(db)))?.questions).toEqual([{ question: "Quel est votre rôle ?", answers: ["Fondateur", "Marketeur"] }]);
+    const shown = await approvedLaunchWords(A, priced, null, "fr", fdb(db));
+    for (const q of shown?.questions ?? []) expect(q.answers).toBeNull();
+  });
+});
+
 describe("a launch page's words", () => {
   it("are queued on save, made by the lane, approved, and then shown", async () => {
     on();

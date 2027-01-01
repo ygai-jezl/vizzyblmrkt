@@ -39,6 +39,8 @@ export const SITES_READ_WORDS = {
   linesUse: "The founder's own words. Give the price as it's written, and say no more about a claim than its proof does.",
   notProvenUse: "Nothing proves these yet. Never say one or hint at it, in any language. The idea's own name can stay as it is.",
   notChecked: "Nobody has looked at these lines for claims that need proof, such as organic, since they last changed. Ask the person to press Check them now on the idea's Overview before you publish one.",
+  askPrice: "One of these prices: the most they would pay. Show them as they are, in every language.",
+  askSeveral: "As many of these as they like. Send an answer for each one.",
   noPageKey: "This idea has no page key yet. get_page_kit makes one with the kit.",
   noOrigins: "No site is verified for this brand yet. A person adds one on the idea's Page & widget tab, and the waitlist takes sign ups only there.",
 } as const;

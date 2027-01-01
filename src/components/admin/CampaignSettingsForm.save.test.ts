@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultCampaignSettings } from "@/lib/admin/campaignSettings";
+import { defaultCampaignSettings, type CampaignSettings } from "@/lib/admin/campaignSettings";
 
 // Save changes stays at the foot of the window on an idea's Settings, so it can be pressed from
 // anywhere on the form. What it answers has to be there too, not at the form's end.
@@ -17,11 +17,11 @@ afterEach(async () => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
-async function open() {
+async function open(more: { asksMore?: boolean; price?: string } = {}, questions: CampaignSettings["questions"] = []) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () =>
-    root!.render(createElement(CampaignSettingsForm, { campaignId: "biscuits", initial: { ...defaultCampaignSettings(), waitlistName: "Dog biscuits" }, senderConfig: {} as never, ownWords: { audience: null, unread: false, mapOn: true, voice: true } })),
+    root!.render(createElement(CampaignSettingsForm, { campaignId: "biscuits", initial: { ...defaultCampaignSettings(), waitlistName: "Dog biscuits", questions }, senderConfig: {} as never, ownWords: { audience: null, unread: false, mapOn: true, voice: true }, ...more })),
   );
 }
 const bar = () => host.querySelector(".sticky.bottom-0")!;
@@ -78,5 +78,50 @@ describe("a save that is turned down", () => {
     await save();
     expect(why()).toBeNull();
     expect(bar().textContent).toContain("Saved.");
+  });
+});
+
+describe("how a sign-up question is answered", () => {
+  const PRICE = { id: "q_aaaaaaaa", question_value: "What would you pay for a box?", optional: true, answer_value: ["£8", "£12"], ask: "price" as const, currency: "GBP", amounts: [800, 1200] };
+  const pick = (el: HTMLSelectElement | HTMLTextAreaElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    });
+  const labelled = <E extends Element>(text: string) => {
+    const label = [...host.querySelectorAll("label")].filter((l) => l.textContent === text).at(-1);
+    return label ? (host.querySelector(`[id="${label.htmlFor}"]`) as unknown as E) : null;
+  };
+  const add = () => act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "+ Add question")!.click());
+
+  it("asks for a price in the idea's own currency, and sends its amounts", async () => {
+    let put: { questions: unknown[] } | null = null;
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      put = JSON.parse(String(init?.body)) as { questions: unknown[] };
+      return Response.json({});
+    });
+    await open({ asksMore: true, price: "€12 a box" });
+    await add();
+    await type(host.querySelector<HTMLInputElement>('input[placeholder="Question text"]')!, "What would you pay?");
+    await pick(labelled<HTMLSelectElement>("How they answer")!, "price");
+    expect(labelled<HTMLSelectElement>("Currency")!.value).toBe("EUR");
+    await pick(labelled<HTMLTextAreaElement>("Prices (one per line)")!, "8\ntwelve");
+    await save();
+    expect(put).toBeNull();
+    expect(why()?.textContent).toContain("“twelve” isn't a price we can read.");
+    await pick(labelled<HTMLTextAreaElement>("Prices (one per line)")!, "8\n12.50");
+    await save();
+    expect(put!.questions).toEqual([{ question_value: "What would you pay?", optional: true, answer_value: null, ask: "price", currency: "EUR", amounts: [800, 1250] }]);
+  });
+
+  it("is as it was while the switch is off, and a price already asked keeps its own editor", async () => {
+    await open();
+    await add();
+    expect(labelled("How they answer")).toBeNull();
+    expect(host.textContent).toContain("Multiple choice");
+    await act(async () => root?.unmount());
+    await open({}, [PRICE]);
+    expect(host.textContent).not.toContain("Multiple choice");
+    expect(labelled<HTMLTextAreaElement>("Prices (one per line)")!.value).toBe("8\n12");
   });
 });

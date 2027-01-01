@@ -50,6 +50,8 @@
   "widget.signup.phone": "Telefonnummer",
   "widget.signup.optional": "(optional)",
   "widget.signup.selectPlaceholder": "Auswählen…",
+  "widget.signup.pickSeveral": "Wähle alles Zutreffende aus.",
+  "widget.signup.pickOne": "Wähle mindestens eine Antwort aus: {question}",
   "widget.signup.verify.title": "Fast geschafft — sieh in dein Postfach 📧",
   "widget.signup.verify.body": "Wir haben dir einen Bestätigungslink geschickt, um deinen Platz zu sichern. Dein Platz wird erst gezählt, wenn du ihn bestätigst.",
   "widget.signup.joinCta": "Warteliste beitreten",

@@ -321,7 +321,12 @@ const getWaitlist = sitesTool({
       open: !isClosed(c),
       asks: c.requiredContactDetail,
       names: c.usesFirstnameLastname,
-      questions: c.questions.map((q) => ({ question: q.question_value, options: q.answer_value ?? null, optional: q.optional })),
+      questions: c.questions.map((q) => ({
+        question: q.question_value,
+        options: q.answer_value ?? null,
+        optional: q.optional,
+        ...(q.ask && q.answer_value ? { answeredWith: q.ask === "price" ? W.askPrice : W.askSeveral } : {}),
+      })),
       leaderboard: c.usesLeaderboard,
       pageKey: key ? key.keyId : null,
       ...(key ? {} : { noPageKey: W.noPageKey }),

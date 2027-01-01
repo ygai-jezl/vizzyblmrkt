@@ -50,6 +50,8 @@
   "widget.signup.phone": "電話番号",
   "widget.signup.optional": "（任意）",
   "widget.signup.selectPlaceholder": "選択してください…",
+  "widget.signup.pickSeveral": "当てはまるものをすべて選んでください。",
+  "widget.signup.pickOne": "1つ以上選んでください：{question}",
   "widget.signup.verify.title": "あと一歩です — メールをご確認ください 📧",
   "widget.signup.verify.body": "登録を確定するための確認リンクを送信しました。確認が完了するまで、順位は確定されません。",
   "widget.signup.joinCta": "ウェイティングリストに登録する",

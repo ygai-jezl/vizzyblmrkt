@@ -4,6 +4,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { isClosed } from "@/lib/waitlist/closed";
+import { formQuestions } from "@/lib/waitlist/questions";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 import { getMessage, getWidgetMessages } from "@/lib/i18n/messages";
 import { localeInfo, resolveVisitorLocale, supportedLocalesFor } from "@/lib/i18n/locale";
@@ -27,7 +28,15 @@ export const FormSettingsSchema = z.object({
   count: z.number().int().nullable().describe("People on the list, or null when the launch hides counts."),
   contact: z.enum(["EMAIL", "PHONE", "BOTH", "EITHER"]).describe("What the form asks for."),
   names: z.boolean().describe("First and last name too."),
-  questions: z.array(z.object({ question: z.string(), options: z.array(z.string()).nullable(), optional: z.boolean() })),
+  questions: z.array(
+    z.object({
+      question: z.string(),
+      options: z.array(z.string()).nullable(),
+      optional: z.boolean(),
+      id: z.string().optional().describe("Sent back with an answer as question_id, so the question can be reworded meanwhile."),
+      several: z.literal(true).optional().describe("People may pick several options: send an answer for each."),
+    }),
+  ),
   joinLabel: z.string().nullable().describe("The launch's own button label, else null for the language's."),
   leaderboard: z.boolean(),
   consent: z
@@ -78,7 +87,13 @@ export async function formSettings(
     count,
     contact: campaign.requiredContactDetail,
     names: campaign.usesFirstnameLastname,
-    questions: campaign.questions.map((q) => ({ question: q.question_value, options: q.answer_value ?? null, optional: Boolean(q.optional) })),
+    questions: formQuestions(campaign.questions).map((q) => ({
+      question: q.question_value,
+      options: q.answer_value ?? null,
+      optional: Boolean(q.optional),
+      ...(q.id ? { id: q.id } : {}),
+      ...(q.several ? { several: q.several } : {}),
+    })),
     joinLabel: campaign.configurationStyleJson.joinButtonLabel?.trim() || null,
     leaderboard: campaign.usesLeaderboard,
     consent: formConsent(shown, getMessage(locale, "email.footer.privacy")) ?? null,

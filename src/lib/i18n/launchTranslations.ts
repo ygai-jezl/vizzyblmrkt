@@ -32,7 +32,8 @@ export function launchWordsOf(c: Pick<Campaign, "waitlistName" | "configurationS
     statusDescription: c.configurationStyleJson?.statusDescription?.trim() || null,
     joinButtonLabel: c.configurationStyleJson?.joinButtonLabel?.trim() || null,
     introLine: c.aiConversation?.introLine?.trim() || null,
-    questions: (c.questions ?? []).map((q) => ({ question: q.question_value, answers: q.answer_value ?? null })),
+    // A price is the same price in every language, so its labels are never sent to be translated.
+    questions: (c.questions ?? []).map((q) => ({ question: q.question_value, answers: q.ask === "price" ? null : (q.answer_value ?? null) })),
   };
 }
 
@@ -168,7 +169,9 @@ export async function approvedLaunchWords(ctx: TenantContext, campaign: Campaign
   if (!isPageLanguagesEnabled()) return null;
   const doc = await forTenant(ctx, db).translations.getById(launchTranslationIdOf(campaign.id, lang)).catch(() => null);
   if (!doc || !isLaunchCopyTranslation(doc) || !doc.approved || doc.approved.from !== launchBaseOf(campaign, tenant)) return null;
-  return doc.approved.fields;
+  // Words approved before a question asked for a price named its old choices, never its prices.
+  const { fields } = doc.approved;
+  return { ...fields, questions: fields.questions.map((q, i) => (campaign.questions?.[i]?.ask === "price" ? { ...q, answers: null } : q)) };
 }
 
 /** Each language with approved words for this launch (for its page's language tags). */

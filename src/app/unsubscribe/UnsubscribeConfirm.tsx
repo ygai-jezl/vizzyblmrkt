@@ -54,7 +54,7 @@ export function UnsubscribeConfirm({
     return (
       <p className="text-sm text-neutral-600 dark:text-neutral-300">
         You&rsquo;ve been unsubscribed{email ? ` — ${email}` : ""}. You won&rsquo;t receive any more
-        marketing emails from {brand}.
+        {categoryLabel ? ` ${categoryLabel.toLowerCase()} or` : ""} marketing emails from {brand}.
       </p>
     );
   }
@@ -69,7 +69,8 @@ export function UnsubscribeConfirm({
       ) : (
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
           {email ? <span className="font-medium">{email}</span> : "This address"} is subscribed to
-          {categoryLabel ? ` ${categoryLabel.toLowerCase()} and other` : ""} marketing emails from {brand}.
+          {/* A product's getting started emails aren't marketing (ADR-0069), so with a kind named it says only emails. */}
+          {categoryLabel ? ` ${categoryLabel.toLowerCase()} and other emails` : " marketing emails"} from {brand}.
         </p>
       )}
       <div className="flex flex-wrap gap-2">

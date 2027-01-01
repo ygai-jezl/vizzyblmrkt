@@ -106,9 +106,9 @@ export default function Base44Docs() {
         answer it has.
       </P>
       <P>
-        If the app never asks, leave both out. People still get the welcome and the getting started emails, which need no yes. Marketing
-        does, such as offers, news and the journeys that follow getting started. To send people that, ask with a box where they sign up,
-        unticked to start with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first
+        If the app never asks, leave both out. People still get the welcome and the getting started emails, which need no yes.
+        Marketing needs one, such as offers, news and the journeys that follow getting started. To send people marketing, ask with a box
+        where they sign up, unticked to start with. Base44&apos;s own login page can&apos;t be changed, so an app that uses it asks once, on the first
         screen after someone signs in.
       </P>
       <P>

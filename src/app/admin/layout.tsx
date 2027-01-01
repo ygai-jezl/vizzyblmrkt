@@ -66,6 +66,7 @@ import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, 
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -329,6 +330,7 @@ export default async function AdminLayout({
               workShipPath={isWorkShipPathEnabled()}
               workRules={isWorkRulesEnabled()}
               skillsWriters={isBrandSkillsWritersEnabled()}
+              carousels={isCarouselsEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}
               brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}

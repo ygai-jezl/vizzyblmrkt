@@ -18,6 +18,7 @@ vi.mock("@/lib/admin/brandLogos", () => logos);
 const files = vi.hoisted(() => ({ readBrandLogo: vi.fn() }));
 vi.mock("@/lib/tenant/brandLogo", () => files);
 const { loadSlideBrand, slideAccent } = await import("./brand");
+const { madeUpNote } = await import("./layout");
 const { DrawingBusyError, inTurn } = await import("./draw/queue");
 
 const ctx = { tenantId: "ten_A", region: "us" as const, source: "system" as const };
@@ -27,10 +28,12 @@ const bundledFont = (name: string) => readFileSync(join(process.cwd(), "public/e
 const upload = (more: Partial<BrandFont>): BrandFont => ({ id: "f", tenantId: "ten_A", family: "Lora", filename: "a.woff", mimeType: "font/woff", title: "Lora", byteSize: 1, weight: 700, italic: false, inspectedAt: "t", createdAt: "t", ...more });
 /** A shape with so many corners. */
 const shape = (corners: number) => outline(Array.from({ length: corners }, (_, i) => [i < corners / 2 ? 0 : 1000, i, true]));
+/** What says that a slide's data is made up, and its capitals but for the Turkish İ. */
+const note = (language: string) => madeUpNote(language) + madeUpNote(language).toUpperCase();
 /** What the layout can write by itself in English. */
-const OWN = "SWIPE →0123456789/.,*";
+const OWN = `SWIPE →0123456789/.,*${note("en")}`;
 /** A font whose every letter is so many thousandths of the size wide. */
-const wide = (advance: number, characters: string, corners = 4) => fontFile("TrueType", [...characters].map((character) => ({ character, advance, outline: shape(corners) })));
+const wide = (advance: number, characters: string, corners = 4) => fontFile("TrueType", [...new Set(characters)].map((character) => ({ character, advance, outline: shape(corners) })));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -67,12 +70,14 @@ describe("the fonts slides are set in", () => {
   it("keep a very ornate one for headlines, and set small words in the next", async () => {
     google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 700) : null));
     const chalk = tenant(styles({ title: "Chalk", body: "Chalk" }));
-    const { fonts } = await loadSlideBrand(ctx, chalk, ["Bake"]);
-    const plain = (await loadSlideBrand(ctx, null, ["Bake"])).fonts.body;
+    const { fonts, trouble } = await loadSlideBrand(ctx, chalk, ["Bake"]);
+    const { trouble: none, fonts: { body: plain } } = await loadSlideBrand(ctx, null, ["Bake"]);
+    expect([trouble, none]).toEqual([["small_words"], []]);
     expect([fonts.headline.width("Bake", 100), fonts.body.width("Bake", 100)]).toEqual([240, plain.width("Bake", 100)]);
     // One with four hundred corners a letter does for both.
     google.googleFontTtf.mockImplementation(async (family) => (family === "Chalk" ? wide(600, `${OWN}BAKEbake`, 400) : null));
-    expect((await loadSlideBrand(ctx, chalk, ["Bake"])).fonts.body.width("Bake", 100)).toBe(240);
+    const both = await loadSlideBrand(ctx, chalk, ["Bake"]);
+    expect([both.fonts.body.width("Bake", 100), both.trouble]).toEqual([240, []]);
   });
 
   it("are the ones YouGrow ships when the brand has none, or its file can't be drawn with", async () => {
@@ -103,7 +108,7 @@ describe("the fonts slides are set in", () => {
     google.googleFontTtf.mockClear();
     const { fonts } = await loadSlideBrand(ctx, acme, ["Bake it", "Łódź"]);
     expect(google.googleFontTtf.mock.calls.filter(([family]) => family === "Inter").map(([, weight]) => weight).sort()).toEqual([400, 400, 700, 700, 700, 700]);
-    expect([fonts.body.width("Bake", 100), fonts.body.width("Łódź", 100)]).toEqual([240, 360]);
+    expect([fonts.body.width("Bake", 100), fonts.body.width("Łódź", 100)]).toEqual([240, 330]); // the d is its own
     expect(fonts.headline.missing("Bake Łódź 日")).toEqual(["日"]);
     // The brand's own name is on every slide.
     google.googleFontTtf.mockClear();
@@ -119,7 +124,7 @@ describe("the fonts slides are set in", () => {
     }
   });
 
-  it("have the capitals of the brand's own language, and what a cover says in it", async () => {
+  it("have the capitals of the brand's own language, and what the layout says in it", async () => {
     vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
     const lacked = async (defaultLocale: string, own: string) => {
       google.googleFontTtf.mockClear();
@@ -129,10 +134,11 @@ describe("the fonts slides are set in", () => {
     };
     const english = `${OWN}BAKTbakeit`;
     expect(await lacked("en-GB", english)).toEqual(["en", false]);
-    expect(await lacked("tr", `${english}YDR`)).toEqual(["tr", true]); // a Turkish i is İ in capitals
-    expect(await lacked("tr", `${english}YDRİ`)).toEqual(["tr", false]);
-    expect(await lacked("de", english)).toEqual(["de", true]); // WISCHEN
-    expect(await lacked("de", `${english}CHN`)).toEqual(["de", false]);
+    expect(await lacked("tr", `${english}YDR${note("tr")}`)).toEqual(["tr", true]); // a Turkish i is İ in capitals
+    expect(await lacked("tr", `${english}YDR${note("tr")}İ`)).toEqual(["tr", false]);
+    expect(await lacked("de", `${english}${note("de")}`)).toEqual(["de", true]); // WISCHEN
+    expect(await lacked("de", `${english}CHN`)).toEqual(["de", true]); // Erfundene Daten
+    expect(await lacked("de", `${english}CHN${note("de")}`)).toEqual(["de", false]);
   });
 });
 
@@ -150,28 +156,37 @@ describe("the colours and the logo slides use", () => {
 
   it("make the logo ready for each ground", async () => {
     const black = await sharp({ create: { width: 200, height: 80, channels: 4, background: "#000000" } }).extend({ top: 9, bottom: 9, left: 9, right: 9, background: "#00000000" }).png().toBuffer();
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "black.png" });
     files.readBrandLogo.mockResolvedValue({ bytes: black, contentType: "image/png" });
     const brand = await loadSlideBrand(ctx, tenant({ brandKit: { palette } }), ["Hi"]);
-    expect(files.readBrandLogo).toHaveBeenCalledWith("ten_A", "logo.png");
+    expect(files.readBrandLogo).toHaveBeenCalledWith("ten_A", "black.png");
+    expect(brand.trouble).toEqual([]);
     const middle = async (image: Uint8Array) => [...(await sharp(image).extract({ left: 50, top: 40, width: 1, height: 1 }).raw().toBuffer())];
     expect(await middle(brand.logos.dark!.image)).toEqual([255, 255, 255, 255]);
     expect(await middle(brand.logos.light!.image)).toEqual([0, 0, 0, 255]);
+
+    // The next slide has it without reading it again. Another brand's file of the same name is another logo.
+    await loadSlideBrand(ctx, tenant(), ["Hi"]);
+    expect(files.readBrandLogo).toHaveBeenCalledTimes(1);
+    await loadSlideBrand({ ...ctx, tenantId: "ten_B" }, tenant(), ["Hi"]);
+    expect(files.readBrandLogo).toHaveBeenLastCalledWith("ten_B", "black.png");
   });
 
   it("do without the logo when Brand keeps it off social pictures, or it can't be read", async () => {
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "unread.png" });
     files.readBrandLogo.mockResolvedValue(null);
-    expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
+    for (let i = 0; i < 2; i++) expect(await loadSlideBrand(ctx, tenant(), ["Hi"])).toMatchObject({ logos: { dark: null, light: null }, trouble: ["logo"] });
+    // It may be back the next time.
+    expect(files.readBrandLogo).toHaveBeenCalledTimes(2);
     logos.getPrimaryLogo.mockRejectedValueOnce(new Error("offline"));
     expect((await loadSlideBrand(ctx, tenant(), ["Hi"])).logos).toEqual({ dark: null, light: null });
     files.readBrandLogo.mockClear();
-    await loadSlideBrand(ctx, tenant({ imageStyle: { logoOnSocial: false } }), ["Hi"]);
+    expect((await loadSlideBrand(ctx, tenant({ imageStyle: { logoOnSocial: false } }), ["Hi"])).trouble).toEqual([]);
     expect(files.readBrandLogo).not.toHaveBeenCalled();
   });
 
   it("say they are busy when too many are waiting, and never leave the logo out for it", async () => {
-    logos.getPrimaryLogo.mockResolvedValue({ filename: "logo.png" });
+    logos.getPrimaryLogo.mockResolvedValue({ filename: "broken.png" });
     files.readBrandLogo.mockResolvedValue({ bytes: Buffer.from("not a picture"), contentType: "image/png" });
     const turns = Array.from({ length: 40 }, () => inTurn(() => new Promise((done) => setTimeout(done, 1))));
     await expect(loadSlideBrand(ctx, tenant(), ["Hi"])).rejects.toBeInstanceOf(DrawingBusyError);

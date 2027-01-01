@@ -3,6 +3,7 @@ import { forTenant, deleteOwnerKnowledge } from "@/lib/tenant";
 import { removeWorkspacePages } from "@/lib/content/blog/pageActions";
 import { forgetWorkspaceArticles } from "@/lib/brandFigures/articles";
 import { forgetWorkspaceExamples } from "@/lib/content/create/approvedExamples";
+import { forgetWorkspaceCarouselFiles } from "@/lib/carousel/keptFiles";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Workspace } from "@/lib/types/workspace";
 
@@ -83,7 +84,10 @@ export async function deleteWorkspace(
   // 6. The workspace doc.
   await forTenant(ctx).workspaces.delete(workspaceId);
 
-  // 7. What Google showed for its articles (none unless RULE_RESULTS_KEPT_ENABLED kept any), last:
+  // 7. The files made of its posts' carousels (CAROUSELS_ENABLED).
+  await forgetWorkspaceCarouselFiles(ctx, workspaceId);
+
+  // 8. What Google showed for its articles (none unless RULE_RESULTS_KEPT_ENABLED kept any), last:
   // the daily look adds none once the workspace is gone (articleResults.ts).
   await forTenant(ctx).articleResults.deleteWhere([["workspaceId", "==", workspaceId]]).catch(() => 0);
   return true;

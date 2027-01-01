@@ -1,5 +1,6 @@
 import type { SlideFont } from "./draw/fonts";
 import type { Slide } from "./draw/paint";
+import { lineOf } from "./draw/wordShapes";
 
 /**
  * The document a carousel is posted as: a PDF with one picture a page. Each slide's words lie
@@ -29,10 +30,8 @@ export interface PdfPage {
 export function linesOn(slide: Slide, fonts: Record<string, SlideFont>, alt?: string): PageLine[] {
   const lines = slide.marks.flatMap((mark): PageLine[] => {
     if (mark.kind !== "words") return [];
-    const text = mark.pieces.map((piece) => piece.text).join("");
-    const width = fonts[mark.font]!.width(text, mark.size, mark.tracking);
-    const x = mark.anchor === "end" ? mark.x - width : mark.anchor === "middle" ? mark.x - width / 2 : mark.x;
-    return [{ text, x, baseline: mark.baseline, size: mark.size, width }];
+    const { x, width } = lineOf(mark, fonts);
+    return [{ text: mark.pieces.map((piece) => piece.text).join(""), x, baseline: mark.baseline, size: mark.size, width }];
   });
   const shown = slide.marks.find((mark) => mark.kind === "picture" && mark.cut);
   if (alt && shown?.kind === "picture") lines.push({ text: alt.replace(/\s+/g, " "), x: shown.x, baseline: shown.y + 40, size: 20, width: Math.min(shown.width, slide.width - shown.x) });

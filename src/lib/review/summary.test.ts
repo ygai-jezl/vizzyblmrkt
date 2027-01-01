@@ -201,6 +201,13 @@ describe("content plans from Vizzy (nav v2 phase 4)", () => {
     expect(agentContentPlanItem(ws, plan({ graph: { nodes: [{ id: "hub", type: "hub", status: "approved" }], edges: [] } }))).toBeNull();
     expect(agentContentPlanItem(ws, plan({ status: "scheduled" }))).toBeNull();
   });
+
+  it("calls a LinkedIn post on its own that, with nothing after it to continue to", () => {
+    const post = (hub: object, ...more: object[]) => agentContentPlanItem(ws, plan({ topology: { hubChannel: "linkedin" }, graph: { nodes: [{ id: "hub", type: "hub", channel: "linkedin", ...hub }, ...more], edges: [] } }))?.detail;
+    expect(post({ status: "generated", body: "x" })).toBe("The Weekly Plate · LinkedIn post drafted by Vizzy · not approved yet");
+    expect(post({ status: "empty", body: "" })).toBe("The Weekly Plate · LinkedIn post drafted by Vizzy · not written yet");
+    expect(post({ status: "generated", body: "x" }, { id: "p1", type: "spoke", status: "generated", body: "y" })).toContain("content plan drafted by Vizzy");
+  });
 });
 
 describe("brand map suggestions in Review", () => {

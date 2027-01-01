@@ -147,6 +147,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "site_hosting",
   "whats_new",
   "brand_skills",
+  "carousels",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -185,7 +186,7 @@ export const PLANS: readonly Plan[] = [
     // Talk with Vizzy is in every plan (src/lib/plans/brandAccess.ts). With AI credits on, Free keeps
     // the sign-up voice chat and AI lines, and leaves out company lookups and learning an app again
     // from its repo, each more than Free's month of credits (decision 34, a provisional pick).
-    features: ["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines", "brand_skills"],
+    features: ["onboarding_voice", "waitlist_voice", "lifecycle_ai_lines", "brand_skills", "carousels"],
     // Lists: 3 in use per brand (piece E, decision 8): archived lists don't count, and a brand over it keeps every list working.
     allowances: { brands: 1, users: 2, liveIdeas: 1, people: 1_000, emailsPerMonth: 1_000, aiCreditsPerMonth: 50, lists: 3 },
     perUser: [],
@@ -202,7 +203,7 @@ export const PLANS: readonly Plan[] = [
     pricePerUserMonthUsd: 9,
     hosted: true,
     // Voice chat insights (ADR-0032): held for granted brands on the hosted copy until AI credits are charged.
-    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights", "work_keys_write", "whats_new", "brand_skills"],
+    features: ["edit_vizzy", "brand_search", "onboarding_voice", "company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice", "voice_insights", "work_keys_write", "whats_new", "brand_skills", "carousels"],
     allowances: { brands: 3, users: null, liveIdeas: 5, people: 10_000, emailsPerMonth: 5_000, aiCreditsPerMonth: 250, lists: null },
     perUser: ["aiCreditsPerMonth"],
     monthlyCaps: { web_searches: 1_500 },
@@ -268,6 +269,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   site_hosting: "Hosting pages you built",
   whats_new: "What's new drafts",
   brand_skills: "Brand skills",
+  carousels: "LinkedIn carousels",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

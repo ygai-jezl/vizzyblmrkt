@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Picture } from "./crop";
 import { openFont, type SlideFont } from "./draw/fonts";
 import { paintSlide, type Mark } from "./draw/paint";
-import { layOut, type LaidOut, type Logo, type SlideBrand } from "./layout";
+import { layOut, MADE_UP, SWIPE, type LaidOut, type Logo, type SlideBrand } from "./layout";
 import { lookFor } from "./look";
 import { CAROUSEL_LIMITS, SLIDE_SIZE, SlideSchema } from "./types";
 import { MARGIN } from "./typeset";
@@ -138,6 +138,29 @@ describe("nothing on a slide is cut off or runs into something else, whatever it
   it.each(cases)("%s, %s", (_name, _words, brand, wording) => {
     const wrong = Object.entries(slides(wording)).flatMap(([kind, slide]) => wrongWith(lay(slide, brand), brand).map((what) => `${kind}: ${what}`));
     expect(wrong.slice(0, 10)).toEqual([]);
+  });
+});
+
+describe("a slide somebody is still writing", () => {
+  it.each([
+    { kind: "cover", headline: "" },
+    { kind: "screens", headline: "Two lists" },
+    { kind: "phone", headline: "" },
+    { kind: "numbers", title: "", figures: [{ value: "", label: "" }], chart: { title: "", bars: [] } },
+    { kind: "numbers", title: "", figures: [{ value: "", label: "" }, { value: "4", label: "" }], chart: { title: "", bars: [{ label: "", value: 0 }] } },
+    { kind: "words", headline: "", points: ["", "One"] },
+    { kind: "close", headline: "", more: { title: "" } },
+  ])("is drawn as far as it goes: %j", async (slide) => {
+    const laid = lay(slide);
+    expect([laid.missing, laid.gone]).toEqual([[], []]);
+    const numbers = laid.slide.marks.flatMap((mark) => Object.values(mark)).filter((value) => typeof value === "number");
+    expect(numbers.filter((value) => !Number.isFinite(value))).toEqual([]);
+    expect((await sharp(await paintSlide(laid.slide, acme.fonts, 0.5)).metadata()).width).toBe(W / 2);
+  });
+
+  it("keeps no room for a chart with no bars yet", () => {
+    const numbers = { kind: "numbers", title: "Day 1", figures: [{ value: "436", label: "Loaves" }] };
+    expect(lay({ ...numbers, chart: { title: "A month", bars: [] } })).toEqual(lay(numbers));
   });
 });
 
@@ -332,6 +355,23 @@ describe("a slide's pictures", () => {
     expect(screen(all("phone")).y + screen(all("phone")).height).toBeGreaterThan(H);
     const short = screen({ picture: "phone", area: { x: 0, y: 0, width: 1170, height: 900 } });
     expect(short.y + short.height).toBeCloseTo(H);
+  });
+
+  it("says its data is made up when a picture's is, in the brand's language, unless somebody said it in their own words", () => {
+    const shot = new Map([...pictures, ["laptop", { ...picture(2880, 1800), madeUp: true }]]);
+    const saidOn = (slide: object, language = "en", from = shot) => said(layOut(SlideSchema.parse({ id: "s", ...words, ...slide }), { number: 2, of: 7 }, { ...acme, language }, from));
+    for (const slide of [{ kind: "screens", cuts: [cut(1400, 800)] }, { kind: "cover", cut: cut(1400, 800) }, { kind: "phone", cut: cut(1400, 800) }]) {
+      expect(saidOn(slide)).toContain("Made-up data");
+      expect(saidOn(slide, "fr")).toContain("Données fictives");
+      expect(saidOn(slide, "sw")).toContain("Made-up data");
+      const own = saidOn({ ...slide, note: "Acme is made up." });
+      expect([own.includes("Acme is made up."), own.includes("Made-up data")]).toEqual([true, false]);
+      expect(saidOn(slide, "en", pictures)).not.toContain("Made-up data");
+    }
+    // Only for a picture the slide shows.
+    expect(saidOn({ kind: "screens", cuts: [all("phone")] })).not.toContain("Made-up data");
+    expect(saidOn({ kind: "screens" })).not.toContain("Made-up data");
+    expect(Object.keys(MADE_UP).sort()).toEqual(Object.keys(SWIPE).sort());
   });
 
   it("says which pictures are gone, and gives the words the slide when none is left", () => {

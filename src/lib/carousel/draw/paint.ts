@@ -1,6 +1,7 @@
 import sharp, { type OverlayOptions } from "sharp";
 import type { SlideFont } from "./fonts";
 import { openImage } from "./images";
+import { wordShapes } from "./wordShapes";
 
 /**
  * Draws one slide from a list of marks whose places are already worked out. sharp paints all of
@@ -55,18 +56,17 @@ interface Picture {
   shadow?: number;
   /** Fades out towards the bottom. */
   fade?: boolean;
+  /** Names and other private things on it, painted over for good. Where they are on the slide. */
+  covers?: { x: number; y: number; width: number; height: number; color: string }[];
   /** The sides where it meets the slide's edge: square there, as if it went on behind it. */
   runsOff?: { right: boolean; bottom: boolean };
 }
-
-/** The most a slide's words may take, written out as shapes. The fullest slide takes about 600,000 characters, and 2 million with a headline that looks like chalk. */
-const MAX_SHAPES = 8_000_000;
 
 /** The slide as a PNG, at twice its size unless `scale` says otherwise. */
 export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>, scale = 2): Promise<Buffer> {
   const layers: OverlayOptions[] = [];
   let shapes: string[] = slide.dots ? [dots(slide, slide.dots)] : [];
-  let written = 0;
+  const shapesOf = wordShapes(fonts);
   const finishShapes = () => {
     if (shapes.length) layers.push({ input: svg(slide, scale, shapes.join("")), left: 0, top: 0 });
     shapes = [];
@@ -83,11 +83,7 @@ export async function paintSlide(slide: Slide, fonts: Record<string, SlideFont>,
       shapes.push(ringLine(mark));
     } else if (mark.kind === "box") shapes.push(box(mark));
     else if (mark.kind === "bar") shapes.push(bar(mark));
-    else if (mark.kind === "words") {
-      const line = words(mark, fonts);
-      if ((written += line.length) > MAX_SHAPES) throw new Error("This slide's letters are too detailed to draw.");
-      shapes.push(line);
-    }
+    else if (mark.kind === "words") shapes.push(...shapesOf(mark).map(({ color: c, d }) => `<path fill="${color(c)}" d="${d}"/>`));
   }
   finishShapes();
   return sharp(await ground(slide, scale)).composite(layers).removeAlpha().png({ compressionLevel: 6 }).toBuffer();
@@ -202,19 +198,6 @@ async function ringGlow(m: Ring, slide: Slide, scale: number): Promise<OverlayOp
   return { input: await soft(slide, scale, body, area), left: Math.round(x * scale), top: Math.round(y * scale) };
 }
 
-function words(m: Extract<Mark, { kind: "words" }>, fonts: Record<string, SlideFont>): string {
-  const font = fonts[m.font];
-  if (!font) throw new Error(`This slide has no ${m.font} font.`);
-  const texts = m.pieces.map((p) => p.text);
-  // Piece by piece, as they are drawn: an accent at the start of one can't join the letter before it.
-  const missing = [...new Set(texts.flatMap((text) => font.missing(text)))];
-  if (missing.length) throw new Error(`The ${m.font} font can't draw ${missing.join(" ")}`);
-  const width = font.width(texts.join(""), m.size, m.tracking);
-  const x = m.anchor === "end" ? m.x - width : m.anchor === "middle" ? m.x - width / 2 : m.x;
-  const paths = font.paths(texts, m.size, x, m.baseline, m.tracking);
-  return paths.map((d, i) => `<path fill="${color(m.pieces[i]!.color)}" d="${d}"/>`).join("");
-}
-
 async function picture(m: Picture, slide: Slide, scale: number): Promise<OverlayOptions | null> {
   const px = (n: number) => Math.round(n * scale);
   const [left, top, full] = [px(m.x), px(m.y), { width: px(m.width), height: px(m.height) }];
@@ -229,11 +212,14 @@ async function picture(m: Picture, slide: Slide, scale: number): Promise<Overlay
   const mask =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${from.left} ${from.top} ${width} ${height}">${m.fade ? fade : ""}` +
     `<rect width="${full.width + (m.runsOff?.right ? round : 0)}" height="${full.height + (m.runsOff?.bottom ? round : 0)}" rx="${round}" fill="${m.fade ? "url(#fade)" : "#fff"}"/></svg>`;
+  const covers =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${(left + from.left) / scale} ${(top + from.top) / scale} ${width / scale} ${height / scale}">` +
+    `${(m.covers ?? []).map((c) => `<rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="3" fill="${color(c.color)}"/>`).join("")}</svg>`;
   const whole = await openImage(m.image);
   const input = await (m.cut ? whole.extract(m.cut) : whole)
     .resize(full.width, full.height, { fit: "fill" })
     .extract({ ...from, width, height })
-    .composite([{ input: Buffer.from(mask), blend: "dest-in" }])
+    .composite([...(m.covers ? [{ input: Buffer.from(covers) }] : []), { input: Buffer.from(mask), blend: "dest-in" as const }])
     .png({ compressionLevel: 1 })
     .toBuffer();
   return { input, left: left + from.left, top: top + from.top };

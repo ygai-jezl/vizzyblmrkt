@@ -30,6 +30,11 @@ import { isSitesHostingEnabled } from "@/lib/sites/flags";
  * read, but a copy can still keep it for granted brands with GRANTED_ONLY_FEATURES.
  */
 /**
+ * `carousels` (LinkedIn carousels, Work task 90) is in every plan too, for the same reason: a copy
+ * can open them to granted brands first. Drawing one runs no model; what Vizzy writes for one is
+ * counted in AI credits, as her other drafts are.
+ */
+/**
  * `work_keys_write` (Work keys that write back, K's Work slice question 2) is in every plan but
  * Free: on Free a Work key reads only. It runs no model, so it is held back by tier, not by cost,
  * and it is checked live on every write.
@@ -61,6 +66,7 @@ export const METERED_FEATURES = [
   "site_hosting",
   "whats_new",
   "brand_skills",
+  "carousels",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -128,6 +134,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   site_hosting: ["SITES_HOSTING_ENABLED"],
   whats_new: ["NEWSLETTER_WHATS_NEW_ENABLED"],
   brand_skills: ["BRAND_SKILLS_ENABLED"],
+  carousels: ["CAROUSELS_ENABLED"],
 };
 
 /**

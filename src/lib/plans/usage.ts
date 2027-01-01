@@ -46,6 +46,7 @@ import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isWorkKeysEnabled } from "@/lib/work/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
 
 /**
  * Talk with Vizzy by voice is in every plan, but only offered where ONBOARDING_VOICE_ENABLED is on:
@@ -57,7 +58,8 @@ const VOICE_RESOURCE: ResourceId = "voice_seconds";
 
 /**
  * A metered feature Plan and usage lists: Work keys that write back only where Work keys are on,
- * Brand skills only where they are (BRAND_SKILLS_ENABLED),
+ * Brand skills only where they are (BRAND_SKILLS_ENABLED), LinkedIn carousels only where they are
+ * (CAROUSELS_ENABLED),
  * Publishers only where they are (PUBLISHERS_ENABLED), Publisher articles only where they are
  * (PUBLISHER_ARTICLES_ENABLED), and voice as above.
  */
@@ -65,6 +67,7 @@ const featureShown = (f: MeteredFeature) =>
   (f !== "onboarding_voice" || voiceShown(0)) &&
   (f !== "work_keys_write" || isWorkKeysEnabled()) &&
   (f !== "brand_skills" || isBrandSkillsEnabled()) &&
+  (f !== "carousels" || isCarouselsEnabled()) &&
   (f !== "publishers" || isPublishersEnabled()) &&
   (f !== "publisher_articles" || isPublisherArticlesEnabled());
 

@@ -293,6 +293,41 @@ describe("content_plan canvas kind", () => {
     expect(await draft()).not.toHaveProperty("suggested");
   });
 
+  describe("a LinkedIn post on its own (CAROUSELS_ENABLED)", () => {
+    const own = { name: "Why our ovens open at 4am", strategy: { objective: "brand_visibility" }, scope: { spark: "Good bread can't be hurried." }, knowledge: {}, topology: { hubChannel: "linkedin", spokeChannels: [] } };
+    const laid = vi.fn(async () => ({ ok: true as const, graph: { nodes: [{ ...node("hub", "hub", 0), channel: "linkedin", role: "LinkedIn post" }], edges: [] } as ContentGraph }));
+    const draft = (db: FakeFirestore, over: Partial<ContentPlanDeps> = {}) =>
+      authorContentPlanDraft({ ctx, input: { scope: { workspaceId: "ws1" }, intake: own }, made: LOOPS_OFF, brief: "" }, { ...deps(db), architect: laid, ...over });
+
+    it("is drafted and written, and says so with nothing left to do but read it", async () => {
+      vi.stubEnv("CAROUSELS_ENABLED", "true");
+      const db = world();
+      const r = await draft(db);
+      if (!r.ok) throw new Error("expected a draft");
+      expect(r.summary).toBe("Drafted “Why our ovens open at 4am” in The Weekly Plate: one LinkedIn post, written. Read it on the canvas and approve it there. Nothing is scheduled.");
+      expect(r.card).toMatchObject({ stats: [{ value: 1 }, { value: 1 }, { value: 0 }] });
+      expect(plans(db)[0]).toMatchObject({ topology: { hubChannel: "linkedin", spokeChannels: [] }, graph: { nodes: [{ body: "Copy for hub", status: "generated" }] } });
+    });
+
+    it("says it still needs writing when the writer didn't answer", async () => {
+      vi.stubEnv("CAROUSELS_ENABLED", "true");
+      const r = await draft(world(), { budgetMs: 0 });
+      if (!r.ok) throw new Error("expected a draft");
+      expect(r.summary).toBe("Drafted “Why our ovens open at 4am” in The Weekly Plate: one LinkedIn post, which still needs writing. Open it and press Generate the post. Nothing is scheduled.");
+    });
+
+    it("is refused in words Vizzy can act on where it isn't open, and nothing is made", async () => {
+      const db = world();
+      expect(await draft(db)).toMatchObject({ ok: false, status: 422, error: "invalid_intake" });
+      vi.stubEnv("CAROUSELS_ENABLED", "true");
+      vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+      __resetRateLimitState();
+      const r = await draft(db);
+      expect(r).toMatchObject({ ok: false, status: 422, error: "invalid_intake", issues: [expect.stringContaining("isn't open to this brand yet")] });
+      expect(plans(db)).toEqual([]);
+    });
+  });
+
   it("is rate-limited per tenant", async () => {
     const db = world();
     const go = () => authorContentPlanDraft({ ctx, input: { scope: { workspaceId: "ws1" }, intake }, made: LOOPS_OFF, brief: "" }, deps(db));

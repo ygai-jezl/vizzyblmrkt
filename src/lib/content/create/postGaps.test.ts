@@ -32,6 +32,15 @@ describe("a post written before its hub has an address", () => {
     expect(tokenRule({ hubUrl: null, subscriberCount: null }, false)).toBe("Leave no {{tokens}} in the copy.");
   });
 
+  it("never speaks of a hub to a post that stands on its own", () => {
+    // Its link has no hub to be set on, so what went is a detail like any other.
+    expect(withoutBlanks("Bake it. Read on at {{hub_url}}.", {}, true)).toEqual({ body: "Bake it.", gaps: ["post_detail_left_out"] });
+    expect(withoutBlanks("Bake it. Join {{ subscriber_count }} bakers at {{HubUrl}}.", {}, true).gaps).toEqual(["post_detail_left_out"]);
+    expect(withoutBlanks("Bake it.", {}, true)).toEqual({ body: "Bake it.", gaps: [] });
+    expect(tokenRule({ hubUrl: null, subscriberCount: null }, false, true)).toBe("Leave no {{tokens}} in the copy.");
+    expect(tokenRule({ hubUrl: "https://acme.example.com/guide" }, false, true)).toContain("{{hub_url}} (the link this post is for)");
+  });
+
   it("says it on the canvas in plain words, short on the card and whole in the panel", () => {
     const node = { body: "Bake it.", warnings: ["post_link_left_out", "exceeds_x_length"] };
     expect(warningTexts(node)).toEqual([POST_GAP_WORDS.post_link_left_out, "exceeds_x_length"]);

@@ -1,5 +1,5 @@
 import type { Mark } from "./draw/paint";
-import { SLIDE_SIZE, type Area, type Cut } from "./types";
+import { SLIDE_SIZE, type Area, type Cover, type Cut } from "./types";
 
 /**
  * One part of a picture on a slide: how large it comes out, and the ring round the thing to look
@@ -15,7 +15,36 @@ export interface Picture {
   height: number;
   /** How many of its pixels across make one of the page's: 2 for a picture of most laptops and phones. */
   density: number;
+  /** Nothing said how sharp its screen was, so `density` comes from its size alone. */
+  guessed?: boolean;
+  /** What it shows, in the brand's words. */
+  shows?: string;
+  /** Its names and numbers are made up. */
+  madeUp?: boolean;
+  /** What no slide may show of it. */
+  covers?: readonly Area[];
 }
+
+/** When nothing says how sharp a picture's screen was, its size has to tell: a phone's is about 390 across, whatever its pixels, and a computer's about 1,440. */
+export function densityOf({ width, height }: { width: number; height: number }): number {
+  const phone = width <= 1440 && height > width * 1.7 && height < width * 2.4;
+  return Math.max(1, Math.round(width / (phone ? 390 : 1440)));
+}
+
+/** Opens one of the brand's pictures by its id. Null when it's gone. */
+export type OpenPicture = (id: string) => Promise<Picture | null>;
+
+/** The same pictures with what the carousel covers on them. Whoever lays a slide out opens its pictures this way, so nothing covered is ever drawn. */
+export const openCovered =
+  (open: OpenPicture, { covers = [] }: { covers?: readonly Cover[] }): OpenPicture =>
+  async (id) => {
+    const picture = await open(id);
+    return picture && { ...picture, covers: covers.filter((cover) => cover.picture === id) };
+  };
+
+/** What a slide's pictures show: what its author wrote, else what Brand says about each of them. */
+export const altOf = (slide: { alt?: string }, pictures: ReadonlyMap<string, Picture>): string =>
+  slide.alt || [...pictures.values()].flatMap(({ shows }) => (shows ? [shows.replace(/[.\s]*$/, ".")] : [])).join(" ");
 
 /** A cut kept inside its picture. */
 export interface OpenCut {
@@ -41,6 +70,8 @@ export interface PlacedCut {
 const PAD = 8;
 /** The nearest a ring comes to the edge of the slide. */
 const CLEAR = 24;
+/** What a covered name looks like: a plain grey that reads as left out on purpose, on a light screen and a dark one. */
+const COVER = "#a9afbb";
 
 const overlap = (a: Area, b: Area): Area | null => {
   const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
@@ -81,11 +112,18 @@ export function placeCut(cut: OpenCut, x: number, y: number, zoom: number, look:
   }
   const width = part.width * scale;
   const height = (part.height - from) * scale;
+  const shown = { ...part, y: part.y + from, height: part.height - from };
+  // Larger all round, because a picture made larger or smaller blurs, and what's under a cover would show along its edge.
+  const more = 2 * scale + 2;
+  const covers = (picture.covers ?? []).flatMap((cover) => {
+    const seen = overlap(cover, shown);
+    return seen ? [{ x: x + (seen.x - shown.x) * scale - more, y: y + (seen.y - shown.y) * scale - more, width: seen.width * scale + 2 * more, height: seen.height * scale + 2 * more, color: COVER }] : [];
+  });
   return {
     picture: {
       kind: "picture",
       image: picture.image,
-      cut: { left: part.x, top: part.y + from, width: part.width, height: part.height - from },
+      cut: { left: shown.x, top: shown.y, width: shown.width, height: shown.height },
       x,
       y,
       width,
@@ -93,6 +131,7 @@ export function placeCut(cut: OpenCut, x: number, y: number, zoom: number, look:
       radius: look.radius,
       ...(look.shadow ? { shadow: look.shadow } : {}),
       ...(cut.fade ? { fade: true } : {}),
+      ...(covers.length ? { covers } : {}),
       // Square where it meets the edge of the slide, as if it went on behind it.
       ...(x + width >= W - 1 || y + height >= H - 1 ? { runsOff: { right: x + width >= W - 1, bottom: y + height >= H - 1 } } : {}),
     },

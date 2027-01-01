@@ -26,7 +26,7 @@ export const METER_FILES: ReadonlySet<string> = new Set(["src/lib/plans/meter.ts
  */
 export const ROUTED_CALLS: Readonly<Record<string, { why: string; reaches: Partial<Record<ResourcePurpose, readonly string[]>> }>> = {
   "src/lib/content/create/generateNode.ts": {
-    why: "writingPurposeOf picks the purpose from the node type, or blog_write when the CITABLE writer runs.",
+    why: "writingPurposeOf picks the purpose from the node type: blog_write when the CITABLE writer runs, and content_write for a LinkedIn post that takes the hub's place.",
     reaches: { blog_write: [], content_write: [], content_email: [], content_hub: [] },
   },
   "src/lib/content/blog/research.ts": {

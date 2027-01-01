@@ -226,6 +226,61 @@ describe("generateNode", () => {
     expect(mocked.mock.lastCall![1]).not.toHaveProperty("thinkingBudget");
   });
 
+  describe("a LinkedIn post that stands on its own (CAROUSELS_ENABLED)", () => {
+    const own = (over: Partial<ContentNode> = {}) => node({ id: "hub", type: "hub", channel: "linkedin", role: "LinkedIn post", brief: "", ...over });
+    const postPlan = (n: ContentNode, strategy?: Partial<ContentPlan["strategy"]>): ContentPlan => ({ ...plan([n], strategy), topology: { hubChannel: "linkedin", spokeChannels: [] } });
+    const write = async (n: ContentNode, body = "We open the ovens at 4am.", over: Partial<GenerateNodeInput> = {}, strategy?: Partial<ContentPlan["strategy"]>) => {
+      mocked.mockResolvedValue(JSON.stringify({ body }));
+      const patch = await generateNode({ ctx, workspaceId: "ws1", plan: postPlan(n, strategy), node: n, ...over }, noRag);
+      return { patch, prompt: String(mocked.mock.lastCall![0]), options: mocked.mock.lastCall![1] };
+    };
+
+    it("is written, thought about and counted as a post, not as a newsletter", async () => {
+      const { patch, prompt, options } = await write(own());
+      expect(patch).toMatchObject({ body: "We open the ovens at 4am.", status: "generated", format: "linkedin-post", warnings: [] });
+      expect(patch.madeBy).toMatchObject({ purpose: "content_write", promptId: "content.fill" });
+      expect(vi.mocked(aiUsage).mock.lastCall![1]).toBe("content_write");
+      expect(options).toMatchObject({ thinkingBudget: POST_THINKING_BUDGET });
+      expect(prompt).toContain("There is no hub. This post stands on its own");
+      // It has no hub to be missing an address, so it is never told to leave a link to one out.
+      expect(prompt).not.toContain("no web address yet");
+      expect(prompt).toContain("Leave no {{tokens}} in the copy.");
+    });
+
+    it("written again, is never told to sum up the words it had", async () => {
+      const { prompt } = await write(own({ body: "The words it had before." }));
+      expect(prompt).not.toContain("The words it had before.");
+      expect(prompt).not.toContain("the hub is not written yet");
+    });
+
+    it("gives the link a person asked for, and says plainly when a line had to go", async () => {
+      const linked = await write(own(), "See the ovens at {{hub_url}}.", {}, { hubUrl: "https://acme.example.com/ovens" });
+      expect(linked.patch).toMatchObject({ body: "See the ovens at https://acme.example.com/ovens.", warnings: [] });
+      expect(linked.prompt).toContain("{{hub_url}} (the link this post is for)");
+      const { patch } = await write(own(), "We open the ovens at 4am. See them at {{hub_url}}.");
+      expect(patch).toMatchObject({ body: "We open the ovens at 4am.", warnings: ["post_detail_left_out"] });
+    });
+
+    it("fills a template with the post's own rules", async () => {
+      const { patch, prompt } = await write(own({ templateId: "t1" }), "Filled in.", { skeletonBody: "{{hook}}\n\n{{lesson}}" });
+      expect(prompt).toContain("{{hook}}");
+      expect(patch.madeBy).toMatchObject({ purpose: "content_write", promptId: "content.fill" });
+    });
+
+    it("moved to a newsletter by a person, is written as one", async () => {
+      const { patch } = await write(own({ channel: "newsletter" }), "A whole issue.");
+      expect(patch.madeBy).toMatchObject({ purpose: "content_hub", promptId: "content.hub_draft" });
+    });
+
+    it("leaves a newsletter's hub that someone moved to LinkedIn as it was", async () => {
+      mocked.mockResolvedValue(JSON.stringify({ body: "A long piece." }));
+      const n = own();
+      const patch = await generateNode({ ctx, workspaceId: "ws1", plan: plan([n]), node: n }, noRag);
+      expect(patch.madeBy).toMatchObject({ purpose: "content_hub", promptId: "content.hub_draft" });
+      expect(mocked.mock.lastCall![1]).not.toHaveProperty("thinkingBudget");
+    });
+  });
+
   it("blocks a spoke until the hub is written", async () => {
     const hub = node({ id: "hub", type: "hub", body: "" });
     const spoke = node({ id: "sp", type: "spoke", channel: "x", role: "Spoke: x" });
@@ -704,6 +759,7 @@ describe("generateNode: what a node's writing is counted as", () => {
   it("names one purpose for each kind of node", () => {
     expect(writingPurposeOf("hub", true)).toBe("blog_write");
     expect(writingPurposeOf("hub", false)).toBe("content_hub");
+    expect(writingPurposeOf("hub", false, true)).toBe("content_write");
     expect(writingPurposeOf("email", false)).toBe("content_email");
     for (const type of ["spoke", "promo_pre", "promo_post"] as const) expect(writingPurposeOf(type, false)).toBe("content_write");
   });

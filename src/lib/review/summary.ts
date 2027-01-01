@@ -106,6 +106,7 @@ import { ROOM_QUESTIONS_REVIEW_WORDS } from "@/lib/raise/room/chat/words";
 import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
+import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
 
 /**
  * Review (nav v2 phase 2): every decision waiting on a person, in one place,
@@ -568,12 +569,13 @@ export function agentInviteWaveItem(
   };
 }
 
-/** A content plan Vizzy drafted that nobody has approved any of yet (nav v2 phase 4). */
+/** A content plan Vizzy drafted that nobody has approved any of yet (nav v2 phase 4). One that is a LinkedIn post on its own is called that, and has nothing after it to continue to. */
 export function agentContentPlanItem(
   workspace: { id: string; name: string },
-  plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy"> & Partial<Pick<ContentPlan, "autopilot">>,
+  plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy"> & Partial<Pick<ContentPlan, "autopilot" | "topology">>,
 ): ReviewItem | null {
   if (!planListed(plan)) return null;
+  const ownPost = isPostPlan(plan) && (plan.graph?.nodes?.length ?? 0) <= 1;
   const hubWritten = plan.graph?.nodes?.some((n) => n.type === "hub" && n.status === "generated");
   const unwritten = unwrittenPosts(plan);
   const failed = unwritten === 1 ? " · 1 post wasn't written: open it and press Generate" : unwritten ? ` · ${unwritten} posts weren't written: open it and press Generate on each` : "";
@@ -581,7 +583,9 @@ export function agentContentPlanItem(
     id: REVIEW_IDS.contentPlan(workspace.id, plan.id),
     kind: "agent_draft",
     title: `“${plan.name}”`,
-    detail: `${workspace.name} · content plan drafted by Vizzy${failed}${hubWritten ? " · approve the hub to continue" : ""}`,
+    detail: ownPost
+      ? `${workspace.name} · ${OWN_POST} drafted by Vizzy${hubWritten ? " · not approved yet" : " · not written yet"}`
+      : `${workspace.name} · content plan drafted by Vizzy${failed}${hubWritten ? " · approve the hub to continue" : ""}`,
     href: `/admin/workspace/${workspace.id}/create/${plan.id}`,
     action: "Open",
   };

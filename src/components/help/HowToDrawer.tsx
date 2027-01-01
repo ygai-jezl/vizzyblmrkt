@@ -97,6 +97,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>, phoneLayout 
     workShipPath: shell?.workShipPath ?? false,
     workRules: shell?.workRules ?? false,
     skillsWriters: shell?.skillsWriters ?? false,
+    carousels: shell?.carousels ?? false,
     workSessionLearning: shell?.workSessionLearning ?? false,
     brandFigures: shell?.brandFigures ?? false,
     sitesKeys: shell?.sitesKeys ?? false,

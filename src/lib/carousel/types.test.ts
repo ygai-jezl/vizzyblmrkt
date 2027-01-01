@@ -32,26 +32,28 @@ describe("a carousel as data", () => {
     expect(["cover", "words", "numbers", "close"].map((kind) => shown({ kind }))).toEqual([0, 0, 0, 0]);
   });
 
+  it("takes a slide somebody is still writing, and has no words for what is empty", () => {
+    expect(words({ kind: "screens", headline: "" })).toEqual([]);
+    expect(words({ kind: "phone", headline: " " })).toEqual([]);
+    expect(words({ kind: "numbers", title: "", figures: [{ value: "", label: "" }], chart: { title: "", bars: [{ label: "", value: 0 }] } })).toEqual(["0"]);
+  });
+
   it("refuses what no slide can show", () => {
     const ok = (slide: object) => SlideSchema.safeParse({ id: "s", ...slide }).success;
     expect(ok({ kind: "screens", headline: "Hi", cuts: [cut] })).toBe(true);
-    expect(ok({ kind: "screens", headline: "Hi", cuts: [] })).toBe(false);
     expect(ok({ kind: "screens", headline: "Hi", cuts: [cut, cut, cut, cut] })).toBe(false);
-    expect(ok({ kind: "phone", headline: "Hi" })).toBe(false);
     expect(ok({ kind: "phone", headline: "Hi", cut: { ...cut, area: { ...cut.area, width: 0 } } })).toBe(false);
     expect(ok({ kind: "phone", headline: "Hi", cut: { ...cut, area: { ...cut.area, x: -1 } } })).toBe(false);
-    expect(ok({ kind: "words", headline: "  " })).toBe(false);
     expect(ok({ kind: "words", headline: "x".repeat(L.headline + 1) })).toBe(false);
     const chart = (values: number[]) => ({ kind: "numbers", title: "Hi", chart: { title: "Hi", bars: values.map((value) => ({ label: "Jan", value })) } });
     expect(ok(chart([1, 2]))).toBe(true);
-    expect([ok(chart([1])), ok(chart([1, -2])), ok(chart([1, Infinity]))]).toEqual([false, false, false]);
+    expect([ok(chart([1, -2])), ok(chart([1, Infinity]))]).toEqual([false, false]);
     expect(ok({ kind: "poster", headline: "Hi" })).toBe(false);
   });
 
   it("keeps a carousel within what LinkedIn takes", () => {
     const of = (more: object) => CarouselSchema.safeParse({ version: 1, title: "Hi", slides: [{ id: "a", kind: "words", headline: "Hi" }], ...more }).success;
     expect(of({})).toBe(true);
-    expect(of({ slides: [] })).toBe(false);
     const twice = [1, 2].map(() => ({ id: "a", kind: "words", headline: "Hi" }));
     expect(of({ slides: twice })).toBe(false);
     expect(of({ slides: [twice[0], { ...twice[1], id: "b" }] })).toBe(true);

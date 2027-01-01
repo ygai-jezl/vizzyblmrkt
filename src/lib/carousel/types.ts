@@ -5,6 +5,9 @@ import { ChartPointSchema } from "@/lib/types/imageStyle";
  * A LinkedIn carousel as data: what each slide says and which part of which picture it shows, never
  * where things go or what they look like. layout.ts works that out from these words and the brand,
  * so changing a word can't leave a slide broken, and an agent reads the same words a person does.
+ *
+ * A slide may be unfinished: its words can be empty and its picture not chosen yet, so nothing
+ * somebody has typed is ever refused.
  */
 
 /** 4 by 5: the tallest a post shows whole in the feed. */
@@ -18,6 +21,8 @@ export const CAROUSEL_LIMITS = {
   corner: 40,
   alt: 500,
   cuts: 3,
+  /** Names and other private things covered, on all of a carousel's pictures together. */
+  covers: 120,
   points: 5,
   point: 140,
   /** A number slide's title: one big word or number. */
@@ -35,7 +40,7 @@ export const CAROUSEL_LIMITS = {
 } as const;
 const L = CAROUSEL_LIMITS;
 
-const words = (max: number) => z.string().trim().min(1).max(max);
+const words = (max: number) => z.string().trim().max(max);
 
 /** A part of a picture, in the picture's own pixels, the right way up. */
 export const AreaSchema = z.object({
@@ -59,6 +64,10 @@ export const CutSchema = z.object({
   side: z.enum(["left", "right"]).optional(),
 });
 export type Cut = z.infer<typeof CutSchema>;
+
+/** A part of a picture that no slide may show, such as somebody's name. */
+export const CoverSchema = AreaSchema.extend({ picture: CutSchema.shape.picture });
+export type Cover = z.infer<typeof CoverSchema>;
 
 /** One big number. */
 export const FigureSchema = z.object({
@@ -93,9 +102,9 @@ export const SlideSchema = z.discriminatedUnion("kind", [
   /** The hook. Its picture runs off the slide, so there is more to see. */
   z.object({ kind: z.literal("cover"), ...base, headline, line: line.optional(), note, cut: CutSchema.optional() }),
   /** One to three parts of the brand's pictures, one under the other. */
-  z.object({ kind: z.literal("screens"), ...base, headline, line: line.optional(), note, cuts: z.array(CutSchema).min(1).max(L.cuts) }),
+  z.object({ kind: z.literal("screens"), ...base, headline, line: line.optional(), note, cuts: z.array(CutSchema).max(L.cuts).default([]) }),
   /** One picture inside a phone. */
-  z.object({ kind: z.literal("phone"), ...base, headline, line: line.optional(), note, cut: CutSchema }),
+  z.object({ kind: z.literal("phone"), ...base, headline, line: line.optional(), note, cut: CutSchema.optional() }),
   /** Up to four big numbers and a bar chart: either, or both. */
   z.object({
     kind: z.literal("numbers"),
@@ -107,7 +116,7 @@ export const SlideSchema = z.discriminatedUnion("kind", [
       .object({
         title: words(L.label),
         /** `partial` marks one still being counted, such as this month. */
-        bars: z.array(ChartPointSchema.extend({ label: words(L.bar), value: z.number().finite().min(0), partial: z.boolean().optional() })).min(2).max(L.bars),
+        bars: z.array(ChartPointSchema.extend({ label: words(L.bar), value: z.number().finite().min(0), partial: z.boolean().optional() })).max(L.bars),
         source: z.string().trim().max(L.source).optional(),
       })
       .optional(),
@@ -136,15 +145,46 @@ export const CarouselSchema = z.object({
   version: z.number().int().min(1),
   /** The document's name on LinkedIn. */
   title: words(L.title),
+  /** None: somebody took them all away, and its post has no carousel (carouselOf). The version stays, so an older copy can't come back over it. */
   slides: z
     .array(SlideSchema)
-    .min(1)
     .max(L.slides)
     .refine((slides) => new Set(slides.map((slide) => slide.id)).size === slides.length, "Each slide needs an id of its own"),
+  /** What is covered on its pictures. Kept here and not on a slide, so another slide with the same picture can't show it. */
+  covers: z.array(CoverSchema).max(L.covers).optional(),
   /** Posted under the carousel, where its links go. */
   firstComment: z.string().trim().max(L.comment).optional(),
 });
 export type Carousel = z.infer<typeof CarouselSchema>;
+
+/** What a carousel is posted and downloaded as, by the names its files have in the workspace's private storage. */
+export const CarouselFilesSchema = z.object({
+  /** Everything they show, as one short code. The same code, and they are still right. */
+  key: z.string().max(64),
+  pdf: z.string().max(100),
+  /** Each slide in order: a PNG, or a JPEG when its photos make the PNG too large to keep. */
+  slides: z.array(z.string().max(100)).max(L.slides),
+});
+export type CarouselFiles = z.infer<typeof CarouselFilesSchema>;
+
+/** What somebody changes of a carousel. Its version is the server's. */
+export const CarouselWordsSchema = CarouselSchema.omit({ version: true });
+export type CarouselWords = z.infer<typeof CarouselWordsSchema>;
+
+/** The carousel a post has, if it has one. Moved to another channel it has none, until it comes back to LinkedIn. */
+export const carouselOf = (post: { channel: string; carousel?: Carousel | null }): Carousel | null => (post.channel === "linkedin" && post.carousel?.slides.length ? post.carousel : null);
+
+type Approval = { status: string; channel: string; carousel?: Carousel | null };
+/**
+ * An approval by somebody who hasn't seen the post's slides as they are kept, so it still needs one:
+ * its canvas was opened before they changed, or the post comes back to LinkedIn with them. On any
+ * other channel they don't show, and nothing goes out with them.
+ */
+export function approvesOtherSlides(sent: Approval, stored: Approval): boolean {
+  if (sent.status !== "approved" || sent.channel !== "linkedin") return false;
+  if (stored.channel !== "linkedin") return Boolean(stored.carousel?.slides.length);
+  return stored.status !== "approved" && (sent.carousel?.version ?? 0) !== (stored.carousel?.version ?? 0);
+}
 
 /** A headline without the stars that mark its accent. */
 export const plainHeadline = (text: string) => text.replace(/\*([^*]+)\*/g, "$1");
@@ -177,5 +217,5 @@ export function wordsOn(slide: CarouselSlide): string[] {
         return [plainHeadline(slide.headline), slide.line, slide.note];
     }
   })();
-  return [slide.corner, ...said, slide.alt].flatMap((text) => (text ? [text.replace(/\s+/g, " ").trim()] : []));
+  return [slide.corner, ...said, slide.alt].map((text) => (text ?? "").replace(/\s+/g, " ").trim()).filter(Boolean);
 }

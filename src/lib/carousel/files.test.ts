@@ -19,7 +19,7 @@ vi.mock("@/lib/workspace/assetStore", () => ({
 }));
 const { openFont } = await import("./draw/fonts");
 const { DrawingBusyError, inTurn } = await import("./draw/queue");
-const { deleteCarouselFiles, drawSlide, makeCarouselFiles } = await import("./files");
+const { drawSlide, makeCarouselFiles, PicturesGoneError } = await import("./files");
 const { lookFor } = await import("./look");
 const { CarouselSchema } = await import("./types");
 
@@ -40,6 +40,8 @@ const carousel = CarouselSchema.parse({
     { id: "b", kind: "screens", headline: "Then bake", cuts: [{ picture: "gone", area: { x: 0, y: 0, width: 9, height: 9 } }], alt: "The oven" },
   ],
 });
+/** One whose slides all show what they should. */
+const whole = { ...carousel, slides: [carousel.slides[0]!, CarouselSchema.parse({ version: 1, title: "", slides: [{ id: "b", kind: "close", headline: "Come by" }] }).slides[0]!] };
 const nothing = async () => null;
 const where = { ctx: { tenantId: "ten_A", region: "us" as const, source: "system" as const }, workspaceId: "ws1" };
 
@@ -61,8 +63,8 @@ describe("a carousel's files", () => {
   });
 
   it("keeps a PNG of every slide and one PDF of them all, in the brand's workspace", async () => {
-    const files = await makeCarouselFiles(where, carousel, brand, nothing);
-    expect(files).toEqual({ version: 4, pdf: "carousel.pdf", slides: ["1.png", "2.png"] });
+    const files = await makeCarouselFiles(where, whole, brand, nothing);
+    expect(files).toEqual({ pdf: "carousel.pdf", slides: ["1.png", "2.png"] });
     expect(store.storeWorkspaceImage.mock.calls.map(([tenant, workspace, , type]) => [tenant, workspace, type])).toEqual([["ten_A", "ws1", "image/png"], ["ten_A", "ws1", "image/png"]]);
     const [tenant, workspace, pdf] = store.storeWorkspacePdf.mock.calls[0]!;
     expect([tenant, workspace, pdf.toString("latin1").match(/\/Type \/Page\b/g)!.length]).toEqual(["ten_A", "ws1", 2]);
@@ -77,6 +79,48 @@ describe("a carousel's files", () => {
     const title = Array.from("How we bake", (c) => c.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase()).join("");
     expect([pdf.includes(`/Title <FEFF${title}>`), pdf.includes("/Lang (fr)")]).toEqual([true, true]);
     expect((await drawSlide(carousel, 1, brand, plain)).page.lines.at(-1)!.text).toBe("The oven");
+  });
+
+  it("goes by what Brand says its pictures show when the slide doesn't say", async () => {
+    const cut = (picture: string) => ({ picture, area: { x: 0, y: 0, width: 9, height: 9 } });
+    const shows: Record<string, string> = { one: "The oven, at dawn.", two: "", three: "Two loaves" };
+    const last = async (more: object) => {
+      const slides = [{ id: "a", kind: "screens", headline: "Hi", cuts: [cut("one"), cut("two"), cut("three")], ...more }];
+      return (await drawSlide(CarouselSchema.parse({ version: 1, title: "Hi", slides }), 0, brand, async (id) => ({ ...(await plain()), shows: shows[id] }))).page.lines.at(-1)!.text;
+    };
+    expect(await last({})).toBe("The oven, at dawn. Two loaves.");
+    expect(await last({ alt: "Our bakery" })).toBe("Our bakery");
+    expect(await last({ cuts: [cut("two")] })).toBe("Hi");
+  });
+
+  it("shows nothing of what's covered, on any slide with that picture, in the picture and the PDF's page", async () => {
+    // Bright green stands for a name. It fills the middle of a grey picture.
+    const name = { left: 120, top: 60, width: 160, height: 40 };
+    const image = new Uint8Array(
+      await sharp({ create: { width: 400, height: 160, channels: 3, background: "#808080" } })
+        .composite([{ input: { create: { width: name.width, height: name.height, channels: 3, background: "#00ff00" } }, left: name.left, top: name.top }])
+        .png()
+        .toBuffer(),
+    );
+    const open = async () => ({ image, width: 400, height: 160, density: 1 });
+    const area = { x: 0, y: 0, width: 400, height: 160 };
+    const slides = [
+      { id: "a", kind: "cover", headline: "Hi", cut: { picture: "people", area } },
+      { id: "b", kind: "screens", headline: "Hi", cuts: [{ picture: "people", area: { ...area, x: 130, width: 200 }, fade: true }] },
+      { id: "c", kind: "phone", headline: "Hi", cut: { picture: "people", area: { ...area, x: 100, width: 100 } } },
+    ];
+    const green = async (file: Buffer | Uint8Array) => {
+      const { data, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      let n = 0;
+      for (let i = 0; i < data.length; i += info.channels) if (data[i + 1]! > data[i]! + 40 && data[i + 1]! > data[i + 2]! + 40) n++;
+      return n;
+    };
+    const covers = [{ picture: "people", x: name.left, y: name.top, width: name.width, height: name.height }];
+    for (const index of [0, 1, 2]) {
+      const [bare, covered] = await Promise.all([[], covers].map((c) => drawSlide(CarouselSchema.parse({ version: 1, title: "Hi", slides, covers: c }), index, brand, open)));
+      expect(await green(bare!.png)).toBeGreaterThan(1000);
+      expect([await green(covered!.png), await green(covered!.page.jpeg.data)]).toEqual([0, 0]);
+    }
   });
 
   it("opens a slide's own pictures, each once, and only when its turn comes", async () => {
@@ -119,8 +163,14 @@ describe("a carousel's files", () => {
   it("keeps nothing when it can't keep everything", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     store.storeWorkspacePdf.mockResolvedValueOnce({ ok: false, reason: "store_failed" });
-    expect(await makeCarouselFiles(where, carousel, brand, nothing)).toBeNull();
+    expect(await makeCarouselFiles(where, whole, brand, nothing)).toBeNull();
     expect(store.deleteWorkspaceAsset.mock.calls.map(([, , name]) => name)).toEqual(["1.png", "2.png"]);
+  });
+
+  it("keeps nothing that lacks a picture, and says which slide it is", async () => {
+    await expect(makeCarouselFiles(where, carousel, brand, nothing)).rejects.toMatchObject({ slides: [2] });
+    await expect(makeCarouselFiles(where, carousel, brand, nothing)).rejects.toBeInstanceOf(PicturesGoneError);
+    expect([store.deleteWorkspaceAsset.mock.calls.length, store.storeWorkspacePdf.mock.calls.length]).toEqual([2, 0]);
   });
 
   it("keeps nothing and says it is busy when too many slides are waiting", async () => {
@@ -129,12 +179,7 @@ describe("a carousel's files", () => {
       for (let i = 0; i < 40; i++) void inTurn(() => new Promise((done) => setTimeout(done, 1)));
       return { ok: true, filename: "1.png" };
     });
-    await expect(makeCarouselFiles(where, carousel, brand, nothing)).rejects.toBeInstanceOf(DrawingBusyError);
+    await expect(makeCarouselFiles(where, whole, brand, nothing)).rejects.toBeInstanceOf(DrawingBusyError);
     expect(store.deleteWorkspaceAsset.mock.calls).toEqual([["ten_A", "ws1", "1.png"]]);
-  });
-
-  it("deletes them all together", async () => {
-    await deleteCarouselFiles(where.ctx, "ws1", { version: 1, pdf: "a.pdf", slides: ["1.png", "2.png"] });
-    expect(store.deleteWorkspaceAsset.mock.calls.map(([, , name]) => name)).toEqual(["a.pdf", "1.png", "2.png"]);
   });
 });

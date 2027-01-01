@@ -50,6 +50,8 @@ import { ideaWord } from "@/lib/nav/terms";
 import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
+import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { OWN_POST } from "@/lib/content/create/ownPost";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
 /** The reasons the Refresh clock may ask about, in its own words: "losing clicks, old figures, a competitor's new points and a newer source". */
@@ -68,6 +70,8 @@ const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).t
  * offered as look soon and what that changes.
  * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people
  * in, and where the box is while a brand picks its one number (BRAND_RESULT_ENABLED, `brandResult`).
+ * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says that a LinkedIn post can stand on
+ * its own, and points to Make a carousel.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -80,6 +84,7 @@ export default function WriteAndScheduleHelp({
   refreshReasons = isRefreshReasonLearningEnabled(),
   linkTags = isLinkTagsEnabled(),
   brandResult = isBrandResultEnabled(),
+  carousels = isCarouselsEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -174,6 +179,12 @@ export default function WriteAndScheduleHelp({
           says so.
         </li>
       </Steps>
+      {carousels ? (
+        <P>
+          To write one post with nothing round it, pick <strong>{OWN_POST}</strong> as the <strong>Hub channel</strong>. Any LinkedIn post can
+          have slides too: see <Open href="/help/make-a-carousel">Make a carousel</Open>.
+        </P>
+      ) : null}
       {isOneNewsletterEnabled() ? (
         <P>
           Newsletter issues are written in <Open href="/help/write-and-schedule#your-newsletter">your newsletter</Open>. In any other

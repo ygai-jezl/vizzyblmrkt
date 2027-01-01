@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openCut, placeCut, type Picture } from "./crop";
+import { densityOf, openCovered, openCut, placeCut, type Picture } from "./crop";
 import { SLIDE_SIZE, type Area } from "./types";
 
 const area = (x: number, y: number, width: number, height: number): Area => ({ x, y, width, height });
@@ -19,6 +19,39 @@ describe("the part of a picture a slide shows", () => {
     expect(cut.ring).toEqual(area(2600, 1750, 100, 50));
     expect(open(area(0, 0, 100, 100), area(500, 500, 50, 50)).ring).toBeNull();
     expect(openCut({ picture: "p", area: area(3000, 0, 100, 100) }, screen)).toBeNull();
+  });
+});
+
+describe("what's covered on a picture", () => {
+  const names = [area(600, 700, 200, 30), area(1400, 800, 400, 60), area(0, 0, 50, 50)];
+  const covered: Picture = { ...screen, covers: names };
+
+  it("is drawn where it is on the slide, a little larger all round, and only what shows of it", () => {
+    const { covers } = placeCut(open(area(578, 686, 916, 144), undefined, covered), 72, 800, 2, look).picture;
+    expect(covers).toEqual([
+      { x: 72 + 22 - 4, y: 800 + 14 - 4, width: 208, height: 38, color: expect.stringMatching(/^#[0-9a-f]{6}$/) },
+      { x: 72 + 822 - 4, y: 800 + 114 - 4, width: 94 + 8, height: 30 + 8, color: expect.any(String) },
+    ]);
+  });
+
+  it("moves with the picture when a ring makes it start lower down", () => {
+    const [part, ring, name] = [area(0, 0, 1000, 1800), area(100, 1500, 200, 100), area(100, 1540, 100, 40)];
+    const placed = placeCut(open(part, ring, { ...screen, covers: [name] }), 72, 700, 1.8, look);
+    const scale = placed.picture.width / 1000;
+    const more = 2 * scale + 2;
+    expect(placed.picture.covers![0]!.y + more).toBeCloseTo(placed.ring!.y + 8 + 40 * scale, 6);
+    expect(placed.picture.covers![0]!.x + more).toBeCloseTo(placed.ring!.x + 8, 6);
+  });
+
+  it("isn't there when nothing is", () => {
+    for (const picture of [screen, { ...screen, covers: [] }, { ...screen, covers: [area(2000, 0, 10, 10)] }]) expect(placeCut(open(area(0, 0, 100, 100), undefined, picture), 0, 0, 1, look).picture).not.toHaveProperty("covers");
+  });
+
+  it("goes by the picture, whichever slide shows it, and lets a missing one stay missing", async () => {
+    const pictures: Record<string, Picture> = { one: screen, two: covered };
+    const from = openCovered(async (id) => pictures[id] ?? null, { covers: [{ picture: "one", ...names[0]! }, { picture: "one", ...names[1]! }, { picture: "gone", ...names[2]! }] });
+    expect((await from("one"))!.covers).toMatchObject(names.slice(0, 2));
+    expect([(await from("two"))!.covers, await from("gone"), (await openCovered(async () => screen, {})("one"))!.covers]).toEqual([[], null, []]);
   });
 });
 
@@ -72,4 +105,23 @@ describe("a part in its place", () => {
     }
     expect(rings).toBe(720);
   });
+});
+
+describe("how sharp a picture's screen was", () => {
+  it.each([
+    ["a laptop at twice its size", 2880, 1800, 2],
+    ["another", 3024, 1964, 2],
+    ["one larger", 3456, 2234, 2],
+    ["a plain screen", 1920, 1080, 1],
+    ["a small part of one", 600, 300, 1],
+    ["one taken four times as sharp", 5760, 3600, 4],
+    ["a long page at twice its size", 2880, 9000, 2],
+    ["a long page on a plain screen", 1280, 6000, 1],
+    ["a tall part of one", 2000, 4000, 1],
+    ["a phone", 1170, 2532, 3],
+    ["another phone", 1080, 2400, 3],
+    ["an older phone", 750, 1334, 2],
+    ["a photo", 4032, 3024, 3],
+    ["next to nothing", 2, 2, 1],
+  ])("is told by its size: %s", (_, width, height, density) => expect(densityOf({ width, height })).toBe(density));
 });

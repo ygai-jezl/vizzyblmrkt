@@ -19,8 +19,10 @@ const creative = vi.hoisted(() => ({
   generateSocialPostImage: vi.fn(async (_input: Record<string, unknown>) => ({ imageAssetRef: "img.png", imagePrompt: "p", source: "agent3" })),
 }));
 vi.mock("@/lib/agents/creative", () => creative);
-const brandAssets = vi.hoisted(() => ({ countBrandAssetsUpTo: vi.fn(async () => 0) }));
+const brandAssets = vi.hoisted(() => ({ listBrandAssets: vi.fn(async (): Promise<object[]> => []) }));
 vi.mock("@/lib/admin/brandAssets", () => brandAssets);
+const carousels = vi.hoisted(() => ({ mayMakeCarousels: vi.fn(async () => false) }));
+vi.mock("@/lib/carousel/access", () => carousels);
 const render = vi.hoisted(() => ({
   renderStyleImage: vi.fn(async (_r: Record<string, unknown>) => ({ png: Buffer.from("png"), width: 1080, height: 1080 }) as { png: Buffer; width: number; height: number } | null),
   templateFor: (id: string) => (["product_noir", "headline_card", "data_story", "type_poster", "split_card", "line_art"].includes(id) ? id : null),
@@ -153,10 +155,28 @@ describe("POST post-image", () => {
 
     const without = await POST(req({ brief: "A desk", aspect: "1:1", styleId: "product_noir", withoutScreenshot: true }), params);
     expect(without.status).toBe(200);
-    brandAssets.countBrandAssetsUpTo.mockResolvedValueOnce(2);
+    brandAssets.listBrandAssets.mockResolvedValueOnce([{ id: "a" }, { id: "b" }]);
     expect((await POST(req({ brief: "A desk", aspect: "1:1", styleId: "product_noir" }), params)).status).toBe(200);
     // A model style never asks.
     expect((await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d" }), params)).status).toBe(200);
+  });
+
+  it("asks again when every screenshot is private, and says how one can be used", async () => {
+    const make = async () => {
+      const res = await POST(req({ brief: "A desk", aspect: "1:1", styleId: "product_noir" }), params);
+      return [res.status, ((await res.json()) as { message?: string }).message] as const;
+    };
+    brandAssets.listBrandAssets.mockResolvedValue([{ id: "a", private: true }, { id: "b", private: true, inImages: false }]);
+    // Nobody in this brand can tick anything, so it isn't told to.
+    expect(await make()).toEqual([409, "Product noir is built from screens of your product. Add one or two screenshots, or make it without one."]);
+    carousels.mayMakeCarousels.mockResolvedValueOnce(true);
+    expect(await make()).toEqual([409, expect.stringContaining('tick "Images such as Product noir may show it" on one')]);
+    brandAssets.listBrandAssets.mockResolvedValue([{ id: "a", private: true }, { id: "b", private: true, inImages: true }]);
+    expect((await make())[0]).toBe(200);
+    // When they can't be read, it isn't held up.
+    brandAssets.listBrandAssets.mockRejectedValue(new Error("index building"));
+    expect((await make())[0]).toBe(200);
+    brandAssets.listBrandAssets.mockResolvedValue([]);
   });
 
   it("refuses a style id that's too long", async () => {

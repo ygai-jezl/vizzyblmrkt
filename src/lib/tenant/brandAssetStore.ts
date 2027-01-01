@@ -9,7 +9,7 @@ import {
   isAllowedScreenshotType,
   sniffImageMime,
 } from "@/lib/workspace/assetStore";
-import type { BrandAssetKind } from "@/lib/types/brandAsset";
+import type { BrandAsset, BrandAssetKind } from "@/lib/types/brandAsset";
 
 /**
  * Private storage for tenant BRAND ASSETS — ICONS + GRAPHICS (Brand Kit → Icons / Graphics),
@@ -23,6 +23,10 @@ import type { BrandAssetKind } from "@/lib/types/brandAsset";
  * Email header images live here too (`brand/{tenantId}/headers/{file}`); their upload route
  * narrows them to PNG/JPEG before storing. So do idea page pictures (`brand/{tenantId}/pages/{file}`),
  * stored without their metadata by the page picture routes.
+ *
+ * A private screenshot has a folder of its own, `brand/{tenantId}/private-screenshots/{file}`. The
+ * public address builds its key from a kind of asset and there is no kind by that name, so it can't
+ * reach one, whoever has the file's name.
  *
  * NOT the same as `src/lib/tenant/brandAsset.ts` (the brand-guideline PDF store).
  */
@@ -43,13 +47,15 @@ export const MAX_ASSET_BYTES = MAX_SCREENSHOT_BYTES;
 /** A stored asset filename: `<uuid>.<ext>` — reuse the anchored screenshot regex (no `/`/`..`). */
 export const ASSET_FILENAME = SCREENSHOT_FILENAME;
 
-/** The GCS sub-prefix per category (`icons/`, `graphics/`, `headers/`, `pages/`), pluralised for readability. */
-function segmentFor(category: BrandAssetKind): string {
-  return `${category}s`;
-}
+/** Which folder a file is in: its kind's, or the one for private screenshots. */
+export type AssetFolder = BrandAssetKind | "private-screenshot";
 
-function keyFor(tenantId: string, category: BrandAssetKind, filename: string): string {
-  return `brand/${tenantId}/${segmentFor(category)}/${filename}`;
+/** Where an asset's file is. Only a screenshot can be private. */
+export const folderOf = ({ category, private: hidden }: Pick<BrandAsset, "category" | "private">): AssetFolder => (hidden ? "private-screenshot" : category);
+
+/** The GCS key, with the folder's name in the plural (`icons/`, `graphics/`, `headers/`, `pages/`) for readability. */
+function keyFor(tenantId: string, folder: AssetFolder, filename: string): string {
+  return `brand/${tenantId}/${folder}s/${filename}`;
 }
 
 export type StoreAssetResult =
@@ -58,7 +64,7 @@ export type StoreAssetResult =
 
 export async function storeBrandAsset(
   tenantId: string,
-  category: BrandAssetKind,
+  folder: AssetFolder,
   bytes: Buffer,
   mimeType: string,
 ): Promise<StoreAssetResult> {
@@ -72,11 +78,11 @@ export async function storeBrandAsset(
   try {
     const file = getStorage(adminApp())
       .bucket(bucketName)
-      .file(keyFor(tenantId, category, filename));
+      .file(keyFor(tenantId, folder, filename));
     await file.save(bytes, {
       contentType: sniffed,
       resumable: false,
-      metadata: { cacheControl: "public, max-age=31536000, immutable" },
+      metadata: { cacheControl: folder === "private-screenshot" ? "private, max-age=3600" : "public, max-age=31536000, immutable" },
     });
     return { ok: true, filename, mimeType: sniffed };
   } catch (err) {
@@ -92,7 +98,7 @@ export interface BrandAssetBytes {
 
 export async function readBrandAsset(
   tenantId: string,
-  category: BrandAssetKind,
+  folder: AssetFolder,
   filename: string,
 ): Promise<BrandAssetBytes | null> {
   if (!ASSET_FILENAME.test(filename)) return null;
@@ -101,7 +107,7 @@ export async function readBrandAsset(
   try {
     const file = getStorage(adminApp())
       .bucket(bucketName)
-      .file(keyFor(tenantId, category, filename));
+      .file(keyFor(tenantId, folder, filename));
     const [bytes] = await file.download();
     const ext = filename.split(".").pop()?.toLowerCase() ?? "";
     return { bytes, contentType: IMAGE_MIME_BY_EXT[ext] ?? "application/octet-stream" };
@@ -116,25 +122,25 @@ export async function readBrandAsset(
  * copy behind. A file already gone counts as gone, and so does a name nothing could be stored or
  * served under; only a delete that fails is false.
  */
-export async function removeBrandAssetBytes(tenantId: string, category: BrandAssetKind, filename: string): Promise<boolean> {
+export async function removeBrandAssetBytes(tenantId: string, folder: AssetFolder, filename: string): Promise<boolean> {
   if (!ASSET_FILENAME.test(filename)) return true;
   const bucketName = process.env.EMAIL_ASSET_BUCKET;
   if (!bucketName) return true;
   try {
     await getStorage(adminApp())
       .bucket(bucketName)
-      .file(keyFor(tenantId, category, filename))
+      .file(keyFor(tenantId, folder, filename))
       .delete({ ignoreNotFound: true });
     return true;
   } catch (err) {
-    console.error(`[brand-assets] ${category} delete failed`, err);
+    console.error(`[brand-assets] ${folder} delete failed`, err);
     return false;
   }
 }
 
 export async function deleteBrandAssetBytes(
   tenantId: string,
-  category: BrandAssetKind,
+  folder: AssetFolder,
   filename: string,
 ): Promise<void> {
   if (!ASSET_FILENAME.test(filename)) return;
@@ -143,7 +149,7 @@ export async function deleteBrandAssetBytes(
   try {
     await getStorage(adminApp())
       .bucket(bucketName)
-      .file(keyFor(tenantId, category, filename))
+      .file(keyFor(tenantId, folder, filename))
       .delete();
   } catch {
     /* best-effort */

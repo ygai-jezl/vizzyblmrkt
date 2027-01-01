@@ -31,6 +31,7 @@ import { sanitizeEbookHtmlCapped, reconcileChapterImages } from "@/lib/content/c
 import { nodeStampsAfter } from "@/lib/loops/made";
 import type { Made } from "@/lib/types/loopStamp";
 import { withNotForPiece, type PieceSkills } from "@/lib/types/brandSkill";
+import { approvesOtherSlides, CarouselSchema, type Carousel, type CarouselFiles, type CarouselWords } from "@/lib/carousel/types";
 
 /**
  * Tenant-layer access for a workspace's Content OS subcollections:
@@ -391,7 +392,7 @@ export async function createContentPlan(
     ...input,
     // A new plan's nodes have made nothing yet: only updateContentPlanNode stamps a node. The plan
     // keeps no stamp of its own (learning loops step 5): it gathers pieces, which keep theirs.
-    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map((n) => withoutSkills(withoutStamps(n))) } } : {}),
+    ...(input.graph ? { graph: { ...input.graph, nodes: input.graph.nodes.map((n) => withoutCarousel(withoutSkills(withoutStamps(n)))) } } : {}),
     id,
     tenantId: ctx.tenantId,
     workspaceId,
@@ -491,9 +492,10 @@ export async function getContentPlan(
  * a worker-written `posted`/`failed` (or a schedule's `scheduledAt`) to a stale value. So when a
  * `graph` is provided we re-read the current doc and overlay each existing node's distribution
  * fields (matched by id) onto the incoming graph before writing — making updateContentPlanNode the
- * single writer of those fields. Vizzy's draft (`aiDraft`) and the node's stamps (`made`,
- * `imageMade`, learning loops step 5) are server-owned the same way: a Save keeps the stored ones
- * and can never set, change or clear them. */
+ * single writer of those fields. Vizzy's draft (`aiDraft`), the node's stamps (`made`,
+ * `imageMade`, learning loops step 5) and its `carousel` with its files are server-owned the same way:
+ * a Save keeps the stored ones and can never set, change or clear them. Only a post that isn't stored
+ * any more comes back with the slides it's sent with. The files of a post it takes away are deleted. */
 export async function updateContentPlan(
   ctx: TenantContext,
   workspaceId: string,
@@ -523,7 +525,7 @@ export async function updateContentPlan(
   // read and the write can't be lost (and neither can this write clobber it) — the read+merge+write
   // is atomic, mirroring updateContentPlanNode.
   const incoming = patch.graph;
-  await database.runTransaction(async (tx) => {
+  const saved = await database.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
     const owned = current?.success
@@ -538,6 +540,8 @@ export async function updateContentPlan(
                   aiDraft: n.aiDraft ?? null,
                   ...(n.clippingsReadAt ? { clippingsReadAt: n.clippingsReadAt } : {}),
                   ...(n.skills ? { skills: n.skills } : {}),
+                  ...(n.carousel ? { carousel: n.carousel } : {}),
+                  ...(n.carouselFiles ? { carouselFiles: n.carouselFiles } : {}),
                   live: n.blog?.live,
                   hero: n.blog?.hero,
                   dates: n.blog?.dates,
@@ -548,6 +552,7 @@ export async function updateContentPlan(
                   fromOutline: n.blog?.fromOutline,
                   ownFigures: n.blog?.ownFigures,
                   status: n.status,
+                  channel: n.channel,
                   body: n.body,
                   made: n.made,
                   imageMade: n.imageMade,
@@ -563,6 +568,8 @@ export async function updateContentPlan(
             aiDraft: ContentNode["aiDraft"];
             clippingsReadAt?: string;
             skills?: PieceSkills;
+            carousel?: Carousel;
+            carouselFiles?: CarouselFiles;
             live: BlogArticleLive | null | undefined;
             hero: BlogHero | undefined;
             dates: BlogArticleDates | undefined;
@@ -573,6 +580,7 @@ export async function updateContentPlan(
             fromOutline: BlogArticleMeta["fromOutline"];
             ownFigures: BlogArticleMeta["ownFigures"];
             status: ContentNode["status"];
+            channel: ContentNode["channel"];
             body: string;
             made: ContentNode["made"];
             imageMade: ContentNode["imageMade"];
@@ -584,15 +592,21 @@ export async function updateContentPlan(
         const keep = owned.get(n.id);
         // Vizzy's draft and the node's stamps are only ever the stored ones: a Save can't set,
         // change or clear them (learning loops step 5: a Save can't forge or clear a stamp).
-        if (!keep) return withoutSkills(withoutStamps(withoutAiDraft(n)));
-        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, body, made, imageMade, ...distribution } = keep;
-        const merged = withoutStamps(withoutAiDraft({ ...withoutSkills(n), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}) }));
+        // A post somebody else took off the canvas comes back with its slides. Their files went with it.
+        if (!keep) return withoutCarouselFiles(withoutSkills(withoutStamps(withoutAiDraft(n))));
+        const { live, hero, dates, freshness, theirFigures, theirPoints, pressPoints, fromOutline, ownFigures, aiDraft, status, channel, body, made, imageMade, ...distribution } = keep;
+        const merged = withoutStamps(withoutAiDraft({ ...withoutCarousel(withoutSkills(n)), ...distribution, ...(keepsLiveApproval(n, { live, status, body }) ? { status } : {}), ...(approvesOtherSlides(n, { status, channel, carousel: keep.carousel }) ? { status: status === "approved" ? ("generated" as const) : status } : {}) }));
         const stamped = { ...merged, ...(made ? { made } : {}), ...(imageMade ? { imageMade } : {}) };
         return withStoredTheirFigures(withStoredBlog(aiDraft ? { ...stamped, aiDraft } : stamped, { live, hero, dates, freshness }), { theirFigures, theirPoints, pressPoints, fromOutline, ownFigures });
       }),
     };
     tx.update(ref, { ...fields, ...strategy, graph, updatedAt: new Date().toISOString() });
+    return { before: current?.data ?? null, after: { graph } };
   });
+  if (saved.before?.graph.nodes.some((n) => n.carouselFiles)) {
+    const { forgetCarouselFiles } = await import("@/lib/carousel/keptFiles");
+    await forgetCarouselFiles(ctx, { workspaceId, before: saved.before, after: saved.after });
+  }
 }
 
 /**
@@ -637,6 +651,23 @@ function withoutStamps<N extends { made?: unknown; imageMade?: unknown }>(node: 
 function withoutSkills<N extends { skills?: unknown }>(node: N): N {
   if (!("skills" in node)) return node;
   const { skills: _drop, ...rest } = node;
+  void _drop;
+  return rest as N;
+}
+
+/** The node without its `carousel` and the files made of it (written only by saveCarousel and keepCarouselFiles, never by a create, nor by a Save of a post that is stored). */
+function withoutCarousel<N extends { carousel?: unknown; carouselFiles?: unknown }>(node: N): N {
+  if (!("carousel" in node) && !("carouselFiles" in node)) return node;
+  const { carousel: _drop, carouselFiles: _files, ...rest } = node;
+  void _drop;
+  void _files;
+  return rest as N;
+}
+
+/** The node with its slides, and without the files made of them. */
+function withoutCarouselFiles<N extends { carouselFiles?: unknown }>(node: N): N {
+  if (!("carouselFiles" in node)) return node;
+  const { carouselFiles: _drop, ...rest } = node;
   void _drop;
   return rest as N;
 }
@@ -904,6 +935,81 @@ export async function setNotForPiece(ctx: TenantContext, piece: { workspaceId: s
     if (!nodes.some((n) => n.id === piece.nodeId)) return false;
     tx.update(ref, { "graph.nodes": nodes.map((n) => (n.id === piece.nodeId ? { ...n, skills: withNotForPiece(n.skills, skillId) } : n)), updatedAt: new Date().toISOString() });
     return true;
+  });
+}
+
+export type CarouselSaved =
+  /** `old`: the files that showed it as it was, for the caller to delete. */
+  | { ok: true; plan: ContentPlan; carousel: Carousel; old?: CarouselFiles }
+  | { ok: false; error: "not_found" | "not_linkedin" | "too_big" }
+  /** Somebody saved it since, or took it away: theirs. */
+  | { ok: false; error: "changed"; carousel: Carousel | null };
+
+/**
+ * Keeps a LinkedIn post's carousel (CAROUSELS_ENABLED, Work task 90). `base` is the version somebody
+ * changed, 0 for a first one. When another is stored by now, somebody else saved in between: nothing
+ * is written, and theirs comes back. In a transaction, like every node write. The post was approved
+ * with the carousel as it was, so a change takes the approval back, as changed words do, and its
+ * files go: they show it as it was.
+ */
+export async function saveCarousel(
+  ctx: TenantContext,
+  post: { workspaceId: string; planId: string; nodeId: string },
+  words: CarouselWords,
+  base: number,
+  db?: FirestoreLike,
+): Promise<CarouselSaved> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${post.workspaceId}/${CONTENT_PLANS}`).doc(post.planId);
+  return database.runTransaction(async (tx): Promise<CarouselSaved> => {
+    const snap = await tx.get(ref);
+    const parsed = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    if (!parsed?.success || parsed.data.tenantId !== ctx.tenantId || parsed.data.workspaceId !== post.workspaceId) return { ok: false, error: "not_found" };
+    const plan = parsed.data;
+    const node = plan.graph.nodes.find((n) => n.id === post.nodeId);
+    if (!node) return { ok: false, error: "not_found" };
+    if (node.channel !== "linkedin") return { ok: false, error: "not_linkedin" };
+    const stored = node.carousel ?? null;
+    const carousel = CarouselSchema.parse({ ...words, version: base + 1 });
+    // The same already: nothing was changed, or this save got in before and only its answer was lost.
+    if (stored && JSON.stringify({ ...carousel, version: stored.version }) === JSON.stringify(stored)) return { ok: true, plan, carousel: stored };
+    if ((stored?.version ?? 0) !== base) return { ok: false, error: "changed", carousel: stored };
+    const old = node.carouselFiles ?? undefined;
+    const nodes = plan.graph.nodes.map((n) => (n === node ? { ...withoutCarousel(n), carousel, status: n.status === "approved" ? ("generated" as const) : n.status } : n));
+    const updatedAt = new Date().toISOString();
+    const next = { ...plan, graph: { ...plan.graph, nodes }, updatedAt };
+    if (Buffer.byteLength(JSON.stringify(next), "utf8") > PLAN_BYTES) return { ok: false, error: "too_big" };
+    tx.update(ref, { "graph.nodes": nodes, updatedAt });
+    return { ok: true, plan: next, carousel, ...(old ? { old } : {}) };
+  });
+}
+/** A carousel that would make its plan bigger than this is refused (Firestore's limit is 1 MiB, with every number and field name at its own size). */
+const PLAN_BYTES = 800_000;
+
+/**
+ * Keeps the files made of a post's carousel beside it. `version` is the one they show. Null when it
+ * has changed since, so they aren't kept. `spare` are the ones nobody needs now, for the caller to delete.
+ */
+export async function keepCarouselFiles(
+  ctx: TenantContext,
+  post: { workspaceId: string; planId: string; nodeId: string },
+  files: CarouselFiles,
+  version: number,
+  db?: FirestoreLike,
+): Promise<{ files: CarouselFiles; spare: CarouselFiles | null } | null> {
+  const database = db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);
+  const ref = database.collection(`workspaces/${post.workspaceId}/${CONTENT_PLANS}`).doc(post.planId);
+  return database.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const plan = snap.exists ? ContentPlanSchema.safeParse(snap.data()) : null;
+    const node = plan?.success && plan.data.tenantId === ctx.tenantId ? plan.data.graph.nodes.find((n) => n.id === post.nodeId) : undefined;
+    if (!plan?.data || node?.carousel?.version !== version) return null;
+    const kept = node.carouselFiles ?? null;
+    // The very same are there: somebody else's got in first, or these did and only the answer was lost.
+    if (kept?.key === files.key) return { files: kept, spare: kept.pdf === files.pdf ? null : files };
+    // Not an edit: the plan keeps the time of its last one.
+    tx.update(ref, { "graph.nodes": plan.data.graph.nodes.map((n) => (n === node ? { ...n, carouselFiles: files } : n)) });
+    return { files, spare: kept };
   });
 }
 

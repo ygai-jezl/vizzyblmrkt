@@ -68,6 +68,7 @@ import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writi
 import { withoutBlankLinks } from "@/lib/newsletter/blankLinks";
 import type { PostGap } from "./postGapWords";
 import { tokenRule, withoutBlanks } from "./postGaps";
+import { isOwnPost } from "./ownPost";
 import type { IssueGap } from "@/lib/newsletter/gaps";
 
 /**
@@ -84,6 +85,8 @@ import type { IssueGap } from "@/lib/newsletter/gaps";
  *  - promo → content.fill (compose) → channel-native CTA driving to {{hub_url}}.
  *  - spoke → content.fill (compose) atomizing the hub for that channel; the channel-
  *            native FORMAT comes from the Transformation Matrix (transformFor).
+ *  - a LinkedIn post on its own (ownPost.ts) → content.fill too, told that no hub stands
+ *            behind it. It takes the hub's place in its workflow and is written as a post.
  *
  * One Gemini call per node (keeps each request well under the platform's response
  * window). {{hub_url}}/{{subscriber_count}} are substituted DETERMINISTICALLY from
@@ -92,6 +95,9 @@ import type { IssueGap } from "@/lib/newsletter/gaps";
 
 const HUB_EXCERPT_CHARS = 6000;
 const MAX_BODY_CHARS = 20000;
+/** Said where the hub's copy goes, for a post that stands on its own. */
+const NO_HUB =
+  "(There is no hub. This post stands on its own: write it from the brief, the angle and the reference material, and never say that it sums up or leads to another piece.)";
 /**
  * How long the model may think before it writes a post, a teaser or a promo, in tokens. Uncapped,
  * one took over a minute, longer than the autopilot gives it. A hub of another kind (a newsletter)
@@ -263,14 +269,15 @@ function nodeWarnings(node: ContentNode, body: string, applied: Record<string, s
 /**
  * What a node's writing is counted as on the usage meter: a CITABLE blog hub is a blog article,
  * any other hub (a newsletter, an eBook hub, a blog hub from a template) is hub content, an email
- * node is a workflow email, and spokes and promos are posts.
+ * node is a workflow email, and spokes, promos and a post on its own (`ownPost`) are posts.
  */
 export function writingPurposeOf(
   type: ContentNode["type"],
   citableBlog: boolean,
+  ownPost = false,
 ): ResourcePurpose<"model_tokens"> {
   if (citableBlog) return "blog_write";
-  if (type === "hub") return "content_hub";
+  if (type === "hub" && !ownPost) return "content_hub";
   if (type === "email") return "content_email";
   return "content_write";
 }
@@ -319,6 +326,8 @@ export async function generateNode(
     };
   }
 
+  // A LinkedIn post that stands on its own takes the hub's place, and is written as a post.
+  const ownPost = isOwnPost(plan, node);
   // A blog hub written to the CITABLE structure (flag off, or a chosen template skeleton,
   // = the generic hub draft below, unchanged).
   const citableBlog =
@@ -327,7 +336,8 @@ export async function generateNode(
   // press says is written from only with PUBLISHER_SOURCES_ENABLED and for a brand with publisher articles.
   const brief = citableBlog ? await briefWithPress(ctx, await refreshAnswers(ctx, briefOf(plan), {}, `${workspaceId}/${plan.id}`)) : briefOf(plan);
   const started = Date.now();
-  const metered = aiUsage(ctx, writingPurposeOf(node.type, citableBlog));
+  const purpose = writingPurposeOf(node.type, citableBlog, ownPost);
+  const metered = aiUsage(ctx, purpose);
   const counted = input.skills ? countingTokens(metered) : null;
   const usage = counted?.usage ?? metered;
 
@@ -465,7 +475,7 @@ export async function generateNode(
       ...followedSkills(),
       madeBy: {
         ...(inputsPack ? { pack: inputsPack } : {}),
-        purpose: writingPurposeOf(node.type, citableBlog),
+        purpose,
         promptId: drafted.promptId ?? "content.blog_draft",
         repaired: Boolean(drafted.repaired),
         sources: sourcesOf({
@@ -583,7 +593,7 @@ export async function generateNode(
       previewText: bake(drafted.previewText),
       subjectVariants: drafted.subjectVariants.map((v) => bake(v)),
       madeBy: {
-        purpose: writingPurposeOf(node.type, citableBlog),
+        purpose,
         promptId: "content.email_fill",
         sources: sourcesOf({ brand_voice: input.brandVoice ?? "", audience: input.audience ?? "", knowledge: rag?.chunks ?? [], proof: assets, ideas: ideas ?? [], exemplars: exemplarsBlock, brand_skill: skillsUsed }),
         ...followed,
@@ -623,6 +633,8 @@ export async function generateNode(
 
   const skeleton = input.skeletonBody?.trim() ? input.skeletonBody.trim().slice(0, 8000) : "";
   const useSkeleton = Boolean(skeleton);
+  // A hub that is a whole piece, which a post on its own isn't.
+  const wholeHub = node.type === "hub" && !ownPost;
 
   // An issue's clippings, for the writer: its own prompt has a place for them, a template's reads them as evidence.
   const clippings = input.issue?.clippings ?? "";
@@ -643,7 +655,7 @@ export async function generateNode(
       userProfile: audienceSection(input.audience),
       task,
     });
-  } else if (node.type === "hub" && !useSkeleton) {
+  } else if (wholeHub && !useSkeleton) {
     const task = renderPrompt("content.hub_draft", {
       channel: node.channel,
       channel_blueprint: channelBlueprint(node.channel),
@@ -661,9 +673,11 @@ export async function generateNode(
       task,
     });
   } else {
-    const hubExcerpt = hubNode?.body
-      ? hubNode.body.slice(0, HUB_EXCERPT_CHARS)
-      : "(the hub is not written yet — tease from the brief)";
+    const hubExcerpt = ownPost
+      ? NO_HUB
+      : hubNode?.body
+        ? hubNode.body.slice(0, HUB_EXCERPT_CHARS)
+        : "(the hub is not written yet — tease from the brief)";
     // Spokes reuse the Transformation Matrix hint for channel-native shaping.
     const blueprint =
       node.type === "spoke"
@@ -692,7 +706,7 @@ export async function generateNode(
       knowledge_context: knowledgeContext,
       proof_assets: [proofBlock, clippings].filter(Boolean).join("\n\n"),
       brand_skills: skillsBlock(useSkeleton ? SHAPE_SETTLED.template : ""),
-      token_rule: tokenRule(dynamic, node.type !== "hub"),
+      token_rule: tokenRule(dynamic, node.type !== "hub", ownPost),
       // Directive first (abstract rules), then trending (topicality), then instance exemplars,
       // then how this person edits Vizzy's posts (after everything about the brand).
       exemplars: [patternsBlock, trendingBlock, exemplarsBlock, postPreferencesSection(input.editPreferences ?? [])]
@@ -708,7 +722,7 @@ export async function generateNode(
   }
 
   const written = await inBrandLanguage(prompt, usage);
-  const thinking = node.type === "hub" ? {} : { thinkingBudget: POST_THINKING_BUDGET };
+  const thinking = wholeHub ? {} : { thinkingBudget: POST_THINKING_BUDGET };
   const raw = input.deadlineMs
     ? await generateTextWithDeadline(written, { timeoutMs: Math.max(1_000, input.deadlineMs - Date.now() - 3_000), ...thinking, usage })
     : await generateText(written, { ...thinking, usage });
@@ -724,13 +738,13 @@ export async function generateNode(
   const issueLink = input.issue ? withoutBlankLinks(drafted, values) : null;
   const linked: { body: string; gaps: Array<IssueGap | PostGap> } = issueLink
     ? { body: issueLink.body, gaps: issueLink.leftOut ? ["link_left_out"] : [] }
-    : withoutBlanks(drafted, values);
+    : withoutBlanks(drafted, values, ownPost);
   if (!linked.body) {
     return { body: "", placeholderValues: {}, status: "error", warnings: ["generation_failed"], format };
   }
   const { body, applied } = bakeDynamic(linked.body, dynamic);
   const warnings: string[] = [...new Set([...nodeWarnings(node, body, applied, Boolean(dynamic.hubUrl)), ...linked.gaps, ...unread])];
-  const hubDraft = node.type === "hub" && !useSkeleton;
+  const hubDraft = wholeHub && !useSkeleton;
   return {
     body,
     placeholderValues: applied,
@@ -739,7 +753,7 @@ export async function generateNode(
     format,
     ...followedSkills(),
     madeBy: {
-      purpose: writingPurposeOf(node.type, citableBlog),
+      purpose,
       promptId: !hubDraft ? "content.fill" : input.issue ? "content.newsletter_opening" : "content.hub_draft",
       sources: sourcesOf({
         brand_voice: input.brandVoice ?? "",

@@ -4,7 +4,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import { getPrimaryLogo } from "@/lib/admin/brandLogos";
 import { readBrandLogo } from "@/lib/tenant/brandLogo";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
-import { readBrandAsset } from "@/lib/tenant/brandAssetStore";
+import { mayBeInImages } from "@/lib/types/brandAsset";
+import { folderOf, readBrandAsset } from "@/lib/tenant/brandAssetStore";
 import { readImageSize } from "@/lib/email/imageSize";
 import { renderPng, RENDER_SIZES, type RenderSize } from "./render";
 import { bundledFontPlan, fontsForRender, type FontPlan } from "./renderFonts";
@@ -109,12 +110,12 @@ async function logoFor(ctx: TenantContext): Promise<TemplateImage | null> {
   }
 }
 
-/** The newest screenshot in Brand › Screenshots. */
+/** The newest screenshot in Brand › Screenshots that an image may show. */
 async function screenshotFor(ctx: TenantContext): Promise<TemplateImage | null> {
   try {
-    const [newest] = await listBrandAssets(ctx, "screenshot");
+    const newest = (await listBrandAssets(ctx, "screenshot")).find(mayBeInImages);
     if (!newest) return null;
-    const file = await readBrandAsset(ctx.tenantId, "screenshot", newest.filename);
+    const file = await readBrandAsset(ctx.tenantId, folderOf(newest), newest.filename);
     return file ? asTemplateImage(file.bytes, file.contentType) : null;
   } catch {
     return null;

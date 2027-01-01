@@ -223,6 +223,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "gcs:workspace/{tenantId}/{workspaceId}/{file}": FILES,
   "gcs:brand/{tenantId}/{file}": FILES,
   "gcs:brand/{tenantId}/{category}/{file}": FILES,
+  "gcs:brand/{tenantId}/private-screenshots/{file}": FILES,
   "gcs:brand/{tenantId}/logos/{file}": FILES,
   "gcs:brand/{tenantId}/fonts/{file}": FILES,
   "gcs:brand/{tenantId}/skills/{skillId}/{file}": FILES,

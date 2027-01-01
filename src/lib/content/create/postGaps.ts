@@ -11,12 +11,16 @@ import type { PostGap } from "./postGapWords";
 
 const isAddress = (token: string) => token === "hub_url" || token === "HubUrl";
 
-/** The copy without the sentences it has no value for, and which kind of thing went. */
-export function withoutBlanks(drafted: string, values: Record<string, string>): { body: string; gaps: PostGap[] } {
+/**
+ * The copy without the sentences it has no value for, and which kind of thing went. A post that stands
+ * on its own (`own`) has no hub whose address could be set, so a link it lost is a detail like any other.
+ */
+export function withoutBlanks(drafted: string, values: Record<string, string>, own = false): { body: string; gaps: PostGap[] } {
   const missing = unfilledTokens(drafted, values);
   const { body, leftOut } = withoutBlankLinks(drafted, values);
   // Nothing went: the copy stays as it was written, to the letter, bar a heading's own blank.
   if (!leftOut) return { body: missing.length ? body : drafted, gaps: [] };
+  if (own) return { body, gaps: ["post_detail_left_out"] };
   const gaps: PostGap[] = [];
   // With no token to blame, it was a link with nothing in it.
   if (!missing.length || missing.some(isAddress)) gaps.push("post_link_left_out");
@@ -27,11 +31,12 @@ export function withoutBlanks(drafted: string, values: Record<string, string>): 
 /**
  * What the writer may leave to be filled in: only what this workflow knows. A post (`post`) whose hub
  * has no address yet is told so, so it plans an ending without the link instead of losing one. A hub
- * made from a template shares the prompt, and may link to other pages, so it isn't.
+ * made from a template shares the prompt, and may link to other pages, so it isn't. A post that stands
+ * on its own (`own`) isn't either: its link, when a person gave one, is the page the post is for.
  */
-export function tokenRule(dynamic: { hubUrl?: string | null; subscriberCount?: number | null }, post: boolean): string {
+export function tokenRule(dynamic: { hubUrl?: string | null; subscriberCount?: number | null }, post: boolean, own = false): string {
   const known = [
-    ...(dynamic.hubUrl ? ["{{hub_url}} (the hub's link)"] : []),
+    ...(dynamic.hubUrl ? [`{{hub_url}} (${own ? "the link this post is for" : "the hub's link"})`] : []),
     ...(dynamic.subscriberCount != null ? ["{{subscriber_count}} (audience size)"] : []),
   ];
   const tokens = known.length

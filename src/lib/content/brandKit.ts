@@ -1,4 +1,4 @@
-import type { BrandAssetKind } from "@/lib/types/brandAsset";
+import type { BrandAsset, BrandAssetKind } from "@/lib/types/brandAsset";
 
 /**
  * Route constants and public URLs for Brand (the Brand Kit: images, logos, colours, fonts,
@@ -98,6 +98,14 @@ export function brandAssetPublicUrl(
   filename: string,
 ): string {
   return `/api/brand-asset/${encodeURIComponent(category)}/${encodeURIComponent(tenantId)}/${encodeURIComponent(filename)}`;
+}
+
+/** The signed in address of any brand asset, by its id: only the brand's own people can open it. */
+export const brandAssetFileUrl = (id: string): string => `/api/admin/brand-kit/assets/${encodeURIComponent(id)}/file`;
+
+/** Where the app shows an asset from: the signed in address when only the brand's own people may see it, else the public one. */
+export function brandAssetUrl(asset: Pick<BrandAsset, "id" | "tenantId" | "category" | "filename" | "private">): string {
+  return asset.private ? brandAssetFileUrl(asset.id) : brandAssetPublicUrl(asset.tenantId, asset.category, asset.filename);
 }
 
 /**

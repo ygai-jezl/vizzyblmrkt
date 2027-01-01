@@ -22,6 +22,7 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { getBrandNewsletter } from "@/lib/tenant/newsletter";
 import type { CreateNewsletterView } from "@/lib/newsletter/createHub";
 import type { TenantContext } from "@/lib/tenant/types";
+import { mayMakeCarousels } from "@/lib/carousel/access";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,7 @@ export default async function CreatePage({
   const ws = await forTenant(ctx).workspaces.getById(workspaceId);
   if (!ws) notFound();
 
-  const [plans, sources, map, newsletter, figures] = await Promise.all([
+  const [plans, sources, map, newsletter, figures, ownPosts] = await Promise.all([
     listContentPlans(ctx, workspaceId),
     forTenant(ctx).ingestionTickets.find({
       where: [
@@ -66,6 +67,8 @@ export default async function CreatePage({
     isOneNewsletterEnabled() ? newsletterView(ctx, workspaceId) : null,
     // Your figures: the Proof box points to where a product's own numbers are approved.
     figuresHref(ctx).catch(() => null),
+    // A LinkedIn post that stands on its own, for a brand that may make carousels (CAROUSELS_ENABLED).
+    mayMakeCarousels(ctx),
   ]);
   sources.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   // "Write this next": the wizard starts from the map question, while it is still on the map.
@@ -100,6 +103,7 @@ export default async function CreatePage({
       suggestAngle={isSuggestAngleEnabled()}
       newsletter={newsletter}
       figuresHref={figures}
+      ownPosts={ownPosts}
     />
   );
 }

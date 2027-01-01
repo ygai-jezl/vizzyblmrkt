@@ -16,23 +16,46 @@ export class DrawingBusyError extends Error {
   }
 }
 
-let waiting = 0;
-let last: Promise<unknown> = Promise.resolve();
+/** A line of its own: whatever joins it runs once everything that joined before it is done. */
+function line() {
+  let waiting = 0;
+  let last: Promise<unknown> = Promise.resolve();
+  return async function inTurn<T>(run: () => Promise<T>): Promise<T> {
+    if (waiting >= MOST_WAITING) throw new DrawingBusyError();
+    waiting++;
+    const before = last;
+    let done = () => {};
+    last = new Promise<void>((resolve) => (done = resolve));
+    await before;
+    const late = setTimeout(done, LONGEST_TURN_MS);
+    try {
+      return await run();
+    } finally {
+      clearTimeout(late);
+      waiting--;
+      done();
+    }
+  };
+}
 
-/** Runs `draw` once every slide asked for before it is done. */
-export async function inTurn<T>(draw: () => Promise<T>): Promise<T> {
-  if (waiting >= MOST_WAITING) throw new DrawingBusyError();
-  waiting++;
-  const before = last;
-  let done = () => {};
-  last = new Promise<void>((resolve) => (done = resolve));
-  await before;
-  const late = setTimeout(done, LONGEST_TURN_MS);
-  try {
-    return await draw();
-  } finally {
-    clearTimeout(late);
-    waiting--;
-    done();
-  }
+/** Painting a slide, or opening a picture or a logo. */
+export const inTurn = line();
+/** Laying out a carousel's slides, to look at them. It paints nothing, so it never waits for files being made. */
+export const lookInTurn = line();
+
+/** Runs at most `most` of one brand's at a time, so that one brand can't take every place in the line. */
+export function perBrand(most: number) {
+  const running = new Map<string, number>();
+  return async function ofBrand<T>(tenantId: string, run: () => Promise<T>): Promise<T> {
+    const now = running.get(tenantId) ?? 0;
+    if (now >= most) throw new DrawingBusyError();
+    running.set(tenantId, now + 1);
+    try {
+      return await run();
+    } finally {
+      const left = running.get(tenantId)! - 1;
+      if (left) running.set(tenantId, left);
+      else running.delete(tenantId);
+    }
+  };
 }

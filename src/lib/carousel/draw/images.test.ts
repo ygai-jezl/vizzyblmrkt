@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { openImage } from "./images";
+import { densityIn, openImage } from "./images";
 
 const small = (channels: 3 | 4 = 3) => sharp({ create: { width: 64, height: 64, channels, background: { r: 200, g: 80, b: 40, alpha: 0.5 } } });
 type Size = [width: number, height: number];
@@ -107,5 +107,25 @@ describe("a picture somebody uploaded", () => {
     await expect(openImage(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`))).rejects.toThrow("isn't a picture");
     await expect(openImage(await small().tiff().toBuffer())).rejects.toThrow("isn't a picture");
     await expect(openImage(Buffer.from("just some words"))).rejects.toThrow();
+  });
+});
+
+describe("how sharp a screen was", () => {
+  const dots = async (density: number) => densityIn(await small().withMetadata({ density }).png().toBuffer());
+  it("is what a Mac's screenshot says, and not what any program writes", async () => {
+    expect([await dots(144), await dots(216)]).toEqual([2, 3]);
+    expect([await dots(72), await dots(96), await dots(300)]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("isn't known from a file that says nothing, or not in metres, or isn't a PNG", async () => {
+    const plain = await small().png().toBuffer();
+    const says = Buffer.alloc(9);
+    says.writeUInt32BE(5669, 0);
+    says.writeUInt32BE(5669, 4);
+    expect([densityIn(withPart(plain, "pHYs", says)), densityIn(plain)]).toEqual([undefined, undefined]);
+    says[8] = 1;
+    expect(densityIn(withPart(plain, "pHYs", says))).toBe(2);
+    expect(densityIn(await small().withMetadata({ density: 144 }).jpeg().toBuffer())).toBeUndefined();
+    expect(densityIn(withPart(plain, "pHYs", says).subarray(0, 40))).toBeUndefined();
   });
 });

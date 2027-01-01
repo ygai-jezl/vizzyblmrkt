@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DrawingBusyError, inTurn } from "./queue";
+import { DrawingBusyError, inTurn, lookInTurn, perBrand } from "./queue";
 
 /** A slide being drawn, that ends when the test says so. */
 function slide() {
@@ -57,4 +57,32 @@ describe("drawing slides in turn", () => {
     await Promise.all(all);
     await expect(inTurn(one.draw)).resolves.toBe("a slide");
   });
+});
+
+it("looks at slides one at a time too, and never behind one that's being painted", async () => {
+  const [painted, first, second] = [slide(), slide(), slide()];
+  const painting = inTurn(painted.draw);
+  const looks = [lookInTurn(first.draw), lookInTurn(second.draw)];
+  await soon();
+  expect([first, second].map((s) => s.draw.mock.calls.length)).toEqual([1, 0]);
+  first.end();
+  second.end();
+  await Promise.all(looks);
+  painted.end();
+  await painting;
+});
+
+it("lets one brand have only so many at a time, and leaves the others their place", async () => {
+  const ofBrand = perBrand(2);
+  const [a, b, c] = [slide(), slide(), slide()];
+  const two = [ofBrand("ten_A", a.draw), ofBrand("ten_A", b.draw)];
+  await expect(ofBrand("ten_A", c.draw)).rejects.toBeInstanceOf(DrawingBusyError);
+  expect(c.draw).not.toHaveBeenCalled();
+  c.end();
+  await expect(ofBrand("ten_B", c.draw)).resolves.toBe("a slide");
+  a.end(new Error("no font"));
+  await expect(two[0]).rejects.toThrow("no font");
+  await expect(ofBrand("ten_A", c.draw)).resolves.toBe("a slide");
+  b.end();
+  await two[1];
 });

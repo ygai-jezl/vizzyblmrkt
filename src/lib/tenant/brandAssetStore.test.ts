@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BrandAssetKindSchema } from "@/lib/types/brandAsset";
 
 // The store behind the public /api/brand-asset route: the key it builds and the filename check
 // (no `/`, no `..`, image extensions only) are what keep that route on its own tenant's assets.
@@ -18,7 +19,7 @@ vi.mock("firebase-admin/app", () => ({
 }));
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: gcs.bucket }) }));
 
-const { readBrandAsset, deleteBrandAssetBytes, removeBrandAssetBytes, storeBrandAsset } = await import("./brandAssetStore");
+const { readBrandAsset, deleteBrandAssetBytes, folderOf, removeBrandAssetBytes, storeBrandAsset } = await import("./brandAssetStore");
 
 const BUCKET = "example-email-assets";
 const FILE = "0f8fad5b-d9cb-469f-a165-70867728950e.png";
@@ -132,6 +133,14 @@ describe("storeBrandAsset", () => {
       resumable: false,
       metadata: { cacheControl: "public, max-age=31536000, immutable" },
     });
+  });
+
+  it("keeps a private screenshot in a folder no kind of asset has, and out of shared caches", async () => {
+    const res = await storeBrandAsset("ten_A", folderOf({ category: "screenshot", private: true }), PNG, "image/png");
+    const { filename } = res as { filename: string };
+    expect(gcs.file).toHaveBeenLastCalledWith(`brand/ten_A/private-screenshots/${filename}`);
+    expect(gcs.save.mock.lastCall![1]).toMatchObject({ metadata: { cacheControl: "private, max-age=3600" } });
+    expect(BrandAssetKindSchema.options.map((category) => folderOf({ category }))).toEqual(BrandAssetKindSchema.options);
   });
 
   it("saves an idea page picture under brand/{tenant}/pages/, the same way", async () => {

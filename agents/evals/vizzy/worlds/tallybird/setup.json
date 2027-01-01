@@ -457,6 +457,12 @@
             "url": "https://app.example.test/help/write-a-press-release"
           },
           {
+            "page": "show-vizzy-your-product",
+            "title": "Show Vizzy your product",
+            "summary": "Take pictures of your app or your site for your posts, and keep only the ones you want.",
+            "url": "https://app.example.test/help/show-vizzy-your-product"
+          },
+          {
             "page": "see-what-moved",
             "title": "See what moved",
             "summary": "Pick the one number you want more of, and see each week how it moved, what you sent and what came from it.",

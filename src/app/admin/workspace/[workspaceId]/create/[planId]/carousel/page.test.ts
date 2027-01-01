@@ -48,7 +48,13 @@ describe("the page a carousel is made on", () => {
     expect(rest).toEqual({
       workspaceId: "ws_1", planId: "plan_1", nodeId: "hub", saved: false, version: 0, approved: false, body: post.body,
       pictures: [{ id: "people", title: "The people", kind: "screenshot", shows: "Five new sign-ups", madeUp: true }, { id: "loaf", title: "The loaf", kind: "graphic" }],
+      show: null,
     });
+  });
+
+  it("offers to show Vizzy the product where the brand may", async () => {
+    vi.stubEnv("PRODUCT_SCREENS_ENABLED", "true");
+    expect((await open()).show).toMatchObject({ brandId: "ten_A", addon: null, links: false });
   });
 
   it("goes on from the one it has, and says whether the post is approved", async () => {

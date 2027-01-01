@@ -4,9 +4,11 @@ import { isEditModeEmailsEnabled } from "@/lib/content/editor/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesEditorEnabled, isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
 import { FORM_CODE_WORDS, FORM_LOOK_WORDS } from "@/lib/sites/words";
-import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { OFFER_COPY, OFFER_LINES } from "@/lib/ideas/offerWords";
-import { OFFER_LIMITS } from "@/lib/types/campaign";
+import { ANSWERS_WORDS, COUNT_WORDS, PROGRESS_WORDS, STEP_WORDS } from "@/lib/ideas/signalWords";
+import { OFFER_LIMITS, QUESTION_LIMITS } from "@/lib/types/campaign";
+import { QUESTION_COPY } from "@/lib/waitlist/questionWords";
 import { isNavV2Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { WHO_WORDS, ideaMessages } from "@/lib/ideas/words";
@@ -30,8 +32,9 @@ import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
  * on (`consentWording`, CONSENT_WORDING_ENABLED, F3) it says what the forms say under the button,
  * the offers box, and why confirming starts on in an EU brand. With an idea saying what it is on
  * (`ideaOffer`, IDEA_OFFER_ENABLED, Work task 87) New idea asks What are you making?, and #what-it-is
- * takes the place of Say who it's for. The switches are read on the server,
- * so the How to drawer passes them in.
+ * takes the place of Say who it's for. With what happens next counted (`ideaSignals`,
+ * IDEA_SIGNALS_ENABLED) #count says what each step counts and #questions how to ask a price. The
+ * switches are read on the server, so the How to drawer passes them in.
  */
 export default function LaunchAndWaitlistHelp({
   ideas = isIdeasEnabled(),
@@ -40,6 +43,7 @@ export default function LaunchAndWaitlistHelp({
   consentCheck = isConsentCheckEnabled(),
   consentWording = isConsentWordingEnabled(),
   ideaOffer = isIdeaOfferEnabled(),
+  ideaSignals = isIdeaSignalsEnabled(),
 }: HelpBodyProps = {}) {
   const live = consentRecord && consentCheck;
   const compare = ideas && isNavV2Enabled();
@@ -274,7 +278,14 @@ export default function LaunchAndWaitlistHelp({
             </li>
             <li>
               <strong>{OFFER_LINES.then}</strong>: up to {OFFER_LIMITS.steps} steps after the waitlist, such as Ordered, then Ordered again. Only
-              your team sees them. YouGrow doesn&apos;t count them for you yet.
+              your team sees them.{" "}
+              {ideaSignals ? (
+                <>
+                  <Open href="/help/launch-and-waitlist#count">Count what happens next</Open> shows what each one can count.
+                </>
+              ) : (
+                <>YouGrow doesn&apos;t count them for you yet.</>
+              )}
             </li>
           </UL>
           <H3>Words that need proof</H3>
@@ -307,6 +318,91 @@ export default function LaunchAndWaitlistHelp({
             </li>
             <li>Vizzy, when you ask about it in the chat.</li>
           </UL>
+        </>
+      ) : null}
+
+      {ideaSignals ? (
+        <>
+          <H2 id="count">Count what happens next</H2>
+          <P>
+            A waitlist says who is interested. Your steps say who went on to order, book or come back. Connect your shop or app
+            first: <Open href="/help/connect-your-product">Connect your product</Open> shows how. With nothing to connect, type
+            your counts in, as below.
+          </P>
+          <Steps>
+            <li>
+              On the Idea card, press <strong>Change the lines</strong>. Under <strong>{OFFER_LINES.then}</strong>, each step has{" "}
+              <strong>{STEP_WORDS.counts}</strong>.
+            </li>
+            <li>
+              Pick something your shop or app sends us, such as Biscuits ordered. Then pick <strong>{STEP_WORDS.once}</strong> or{" "}
+              <strong>{STEP_WORDS.twice}</strong>, which counts the people who came back.
+            </li>
+            <li>
+              With more than one step and a number in {OFFER_LINES.yes}, pick which one is your yes: <strong>{STEP_WORDS.isYes}</strong>.
+            </li>
+            <li>
+              Press <strong>Save the lines</strong>. The Overview then shows <strong>{PROGRESS_WORDS.title}</strong> in place of the
+              four boxes.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Each person counts once, by their email address, for what they did since you made the {w.one}. For{" "}
+              <strong>{STEP_WORDS.twice}</strong>, the latest time has to be since then, and earlier ones count too: the card says so
+              when there are any. Staff you left out and people who were deleted don&apos;t count.
+            </li>
+            <li>
+              Beside each step is the number from your waitlist, then how many more found you another way. Your yes counts everyone.
+              If somebody joined or ordered without an email address, we can&apos;t tell who is from your waitlist, so the step
+              counts everyone and says so.
+            </li>
+            <li>
+              For an app, Signed up and Activated count only the people you invited, also when one is your yes. Activated needs to know what
+              finishing onboarding is: add your app&apos;s onboarding steps in Products.
+            </li>
+            <li>
+              Did your shop or app start sending an action after you made the {w.one}? The card says from which day, as what people
+              did before that may be missing.
+            </li>
+            <li>
+              A step we can&apos;t count says <strong>{PROGRESS_WORDS.notCounted}</strong> and why. It never shows 0 for something we
+              don&apos;t know.
+            </li>
+            <li>
+              Two {w.many} that count the same action count the same people, and both say so. If they&apos;re different products, send
+              an action for each.
+            </li>
+          </UL>
+          <H3>{COUNT_WORDS.title}</H3>
+          <P>
+            Sold at a market, or took bookings by phone? On the Overview, press <strong>{COUNT_WORDS.add}</strong>, and say where or
+            what it was, how many, of what, and the day. It shows who typed it and when. These counts stay on their own, and are
+            never added to a step, a percentage or your yes. To fix one, press <strong>{COUNT_WORDS.remove}</strong> and type it
+            again.
+          </P>
+
+          <H2 id="questions">Ask people something as they join</H2>
+          <Steps>
+            <li>
+              Open your {w.one}, then the <strong>Settings</strong> tab. Under <strong>Questions</strong>, press{" "}
+              <strong>+ Add question</strong> and type it.
+            </li>
+            <li>
+              Under <strong>{QUESTION_COPY.how}</strong>, pick <strong>In their own words</strong>, <strong>Pick one</strong>,{" "}
+              <strong>Pick several</strong> or <strong>A price</strong>. For a price, pick the <strong>{QUESTION_COPY.currency}</strong>{" "}
+              and type up to {QUESTION_LIMITS.prices} prices, one per line. People pick the most they would pay.
+            </li>
+            <li>
+              Press <strong>Save changes</strong>.
+            </li>
+          </Steps>
+          <P>
+            The Overview adds the answers up under <strong>{ANSWERS_WORDS.title}</strong>: how many picked each one, and never who.
+            When {OFFER_LINES.price} is one price in the same currency, such as £12 a box, and within the prices you offer, it also says how many picked that or more. You can change a
+            question&apos;s words later, and the answers it has still count.
+          </P>
+          <P>{QUESTION_COPY.health}</P>
         </>
       ) : null}
 
@@ -510,9 +606,19 @@ export default function LaunchAndWaitlistHelp({
               Tick 2 to 4 {w.many}, then press <strong>Compare side by side</strong>.
             </li>
             <li>
-              Each {w.one} gets a column: its status, hypothesis and outcome, then <strong>Waitlisted</strong>,{" "}
-              <strong>Verified</strong>, <strong>Invited</strong>, <strong>Signed up</strong> and <strong>Activated</strong>.
-              Each bar is against that {w.own} own waitlist, and the line under it is the share of the step before.
+              {ideaSignals ? (
+                <>
+                  Each {w.one} gets a column: its status, hypothesis and outcome, <strong>Waitlisted</strong> and{" "}
+                  <strong>Verified</strong>, then its own steps, how close it is to its yes, and what it costs. Each bar is against
+                  that {w.own} own waitlist.
+                </>
+              ) : (
+                <>
+                  Each {w.one} gets a column: its status, hypothesis and outcome, then <strong>Waitlisted</strong>,{" "}
+                  <strong>Verified</strong>, <strong>Invited</strong>, <strong>Signed up</strong> and <strong>Activated</strong>. Each
+                  bar is against that {w.own} own waitlist, and the line under it is the share of the step before.
+                </>
+              )}
             </li>
           </Steps>
           <P>
@@ -699,6 +805,17 @@ export default function LaunchAndWaitlistHelp({
                 [OFFER_COPY.used, "Every admin of your brand shares the 30, and each save of new words uses one, as Vizzy looks for words that need proof. Past the 30 the lines still save, and the card says nobody has checked them."],
                 [OFFER_COPY.unchecked, "The lines or the name changed, and Vizzy hasn't looked at them since. Press Check them now on the Idea card. Until then, make sure yourself that you can prove what the lines say."],
                 [OFFER_COPY.proofBlank, "Type what proves the word, such as who certified you, then save the lines again."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(ideaSignals
+            ? ([
+                [PROGRESS_WORDS.notPicked, "Press Change the lines on the Idea card, and pick what the step counts."],
+                [STEP_WORDS.noProduct, "Press Open Products and connect it. Until then, type your counts in."],
+                [PROGRESS_WORDS.unread, "Nothing is lost. Reload the page in a minute."],
+                [messages.actionGone, "It stopped being sent, or the shop or app was disconnected, after you opened the page. Pick another one, then save the lines again."],
+                [messages.actionsUnread, "Nothing was saved. Press Save the lines again in a minute."],
+                [COUNT_WORDS.full, "Press Remove beside one you no longer need."],
+                [COUNT_WORDS.future, "Check the day, then press Save it again."],
               ] as Array<[string, string]>)
             : []),
         ]}

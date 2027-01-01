@@ -51,7 +51,7 @@ import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
-import { isIdeaOfferEnabled, isIdeaWordsEnabled, isIdeasEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled, isIdeasEnabled } from "@/lib/ideas/flags";
 import { WordsProvider } from "@/components/admin/nav/WordsProvider";
 import { isOnboardingEnabled, isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
@@ -348,6 +348,7 @@ export default async function AdminLayout({
               signupLinks={isSignupLinksEnabled()}
               ideaStart={isIdeaStartEnabled()}
               ideaOffer={isIdeaOfferEnabled()}
+              ideaSignals={isIdeaSignalsEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}

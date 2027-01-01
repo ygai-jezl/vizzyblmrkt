@@ -14,7 +14,7 @@ Spine step 1. A hypothesis, its site and its waitlist.
 
 ### Idea (`idea`)
 
-A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
+A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. With IDEA_SIGNALS_ENABLED each step can name what it counts (the people it invited into the app, or an action one of the brand's products sends), and `idea.counts` keeps up to 50 counts somebody typed in, with who (a user id) and when. Nothing counted is kept: how far people got is worked out as it is read (`src/lib/ideas/steps.ts`), from the sign-ups, the invites and the product's people. A question on its form keeps an id and its earlier words, so its answers still add up when somebody rewords it. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.
 
 - Status: built
 - Home: the brand's region
@@ -22,15 +22,15 @@ A business idea being tested: a hypothesis with its waitlist, its questions and 
 - Stores:
   - `campaigns`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Its launch page's words in other languages. Goes with its brand.
-- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_page` through launch_pages.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId, once handed off; `ontology_event` through subjectKey idea:<campaignId> (many)
+- Links: `signup` through signups.campaignId (many); `site_key` through launch_site_keys, by launch id; `page_key` through launch_page_keys, by launch id; `test_signup` through test_signups.campaignId (many); `launch_page` through launch_pages.campaignId (many); `launch_journey` through journeys.campaignId; `broadcast` through broadcasts.campaignId (many); `invite` through invites.campaignId (many); `knowledge` through campaigns/{campaignId}/knowledge_bases (many); `product` through idea.productConnectionId once handed off, and idea.offer.then[].counts.connectionId for what its steps count (many); `ontology_event` through subjectKey idea:<campaignId> (many)
 - Events: `record.field_changed`
 - States: `exploring`, `testing`, `validated`, `launched`, `parked`, `killed`
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
 - Export: none. The brand's own settings, with no one's personal data.
 - Search: none. Found by name on the Launches screen; what it sends is searched as broadcasts and journey emails. Its hypothesis and outcome are not searched and have no agent path until piece C puts ideas on the brand index.
-- Numbers: gap. People counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool.
-- Made by: `translation`, `confirm_by_region`, `idea_offer`, `idea_start_words` (see Learning)
+- Numbers: `ideaWaitlisted`, `ideaVerified`, `ideaInvited`, `stepPeople`, `stepFromWaitlist`, `yesWanted`, `answeredPeople`, `pickedPeople`, through `get_ideas`
+- Made by: `translation`, `confirm_by_region`, `idea_offer`, `idea_start_words`, `idea_yes_step` (see Learning)
 
 ### Site key (`site_key`)
 
@@ -194,7 +194,7 @@ An idea's page taken down by the people who run this copy after a report (SITES_
 
 ### Sign-up (`signup`)
 
-One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. With CONSENT_WORDING_ENABLED (piece F3) it keeps what they agreed to as version ids until they confirm, never the words: the words its form showed (`consentTextVersion`), the offers box's when ticked (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form named, as sent (`consentFormVersion`). An identity of a person.
+One person joining one launch's waitlist: their address or phone, answers (each with its question's id, and a price as an amount in its currency), referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. With CONSENT_WORDING_ENABLED (piece F3) it keeps what they agreed to as version ids until they confirm, never the words: the words its form showed (`consentTextVersion`), the offers box's when ticked (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form named, as sent (`consentFormVersion`). An identity of a person.
 
 - Status: built
 - Home: the brand's region
@@ -2665,8 +2665,6 @@ A key for the records API or the brand's MCP server, one per brand, read only un
 
 What the registry records as missing, by type. Each is a known gap, not a promise.
 
-- Idea (`idea`):
-  - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`); the funnel the compare screen shows for each idea has no agent tool
 - Test sign-up (`test_signup`):
   - Erase: a person's erase doesn't reach a test sign-up: it is gone a day after it was made, through the time to live on test_signups.ttlAt once infra/lifecycle/setup.sh's ttl step has run on each regional database, and reads treat it as gone after a day even before that
   - Export: a test sign-up is never exported: it lasts a day and is never a real sign-up
@@ -2920,11 +2918,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-175 kinds: 21 learn, 0 fleet only, 27 own, 43 gap and 84 none.
+176 kinds: 21 learn, 0 fleet only, 27 own, 43 gap and 85 none.
 
-227 call sites: 24 learn, 0 fleet only, 37 own, 56 gap and 110 none.
+228 call sites: 24 learn, 0 fleet only, 37 own, 56 gap and 111 none.
 
-Not learning: 166 of 227 call sites, under gap and none lines.
+Not learning: 167 of 228 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3335,6 +3333,8 @@ No line says this yet.
   - `src/lib/consent/confirmByRegion.ts`
 - `idea_audience` (rule, Who an idea is for until a person picks). Until a person picks who an idea is for, what we write uses the people on your brand map or its sentence about your brand, word for word, and nothing when neither is there, so there is no choice in it to learn.
   - `src/lib/ideas/audience.ts`
+- `idea_yes_step` (rule, Which step is an idea's yes). The first step after the waitlist is the yes until somebody picks another, which is the founder's own call about their idea and one tap to change, so results must not move it.
+  - `src/lib/ideas/stepCounts.ts`
 - `data_region` (rule, Where a founder's data is suggested to live). Where a founder's data is suggested to live is the region nearest their time zone, which they can change before they make their brand, so there is no taste or result in it to learn from.
   - `src/lib/signupLinks/region.ts`
 - `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea or its founder already said or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.

@@ -82,6 +82,8 @@ const resultWeeks = vi.hoisted(() => ({ RESULT_WEEKS_BUDGET_MS: 40_000, runResul
 vi.mock("@/lib/results/tick", () => (loaded.add("result-weeks"), resultWeeks));
 const workMoves = vi.hoisted(() => ({ finishWorkMoves: vi.fn(async (_opts: { deadlineMs: number }) => ({ brands: 0, tasks: 0, left: 0 })) }));
 vi.mock("@/lib/work/moves", () => (loaded.add("work-moves"), workMoves));
+const waitingScreens = vi.hoisted(() => ({ sweepWaitingScreens: vi.fn(async (_opts: { deadlineMs: number }) => 0) }));
+vi.mock("@/lib/tenant/waitingScreens", () => (loaded.add("waiting-screens"), waitingScreens));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
@@ -359,6 +361,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["ship-path", "@/lib/work/shipPath/run", shipPath],
     ["result-weeks", "@/lib/results/tick", resultWeeks],
     ["work-moves", "@/lib/work/moves", workMoves],
+    ["waiting-screens", "@/lib/tenant/waitingScreens", waitingScreens],
   ];
 
   /**
@@ -750,6 +753,48 @@ describe("each job's code loads only when its switch is on", () => {
       clock.mockRestore();
     }
     expect(workMoves.finishWorkMoves).toHaveBeenLastCalledWith({ deadlineMs: began + 105_000 });
+  });
+
+  it("deletes the pictures nobody kept about hourly, with every switch off, and never on an admin's own call", async () => {
+    const TICK_MS = 120_000;
+    const from = Math.ceil(Date.now() / (30 * TICK_MS)) * 30 * TICK_MS;
+    const post = await freshRoute();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const ticks = async () => {
+        const ran: number[] = [];
+        for (let tick = 0; tick < 60; tick++) {
+          vi.setSystemTime(from + tick * TICK_MS);
+          waitingScreens.sweepWaitingScreens.mockClear();
+          expect((await post(machine())).status).toBe(200);
+          if (waitingScreens.sweepWaitingScreens.mock.calls.length) ran.push(tick);
+        }
+        return ran;
+      };
+      // A copy with nowhere to keep files has none of them.
+      expect(await ticks()).toEqual([]);
+      expect([...loaded]).toEqual([]);
+      vi.stubEnv("EMAIL_ASSET_BUCKET", "example-assets");
+      expect(await ticks()).toEqual([17, 47]);
+      expect([...loaded]).toEqual(["waiting-screens"]);
+
+      vi.setSystemTime(from + 17 * TICK_MS);
+      waitingScreens.sweepWaitingScreens.mockResolvedValueOnce(3);
+      expect(await (await post(machine())).json()).toEqual({ ok: true, mode: "all_tenants", waitingScreens: 3 });
+      expect(waitingScreens.sweepWaitingScreens).toHaveBeenLastCalledWith({ deadlineMs: from + 17 * TICK_MS + 15_000 });
+      waitingScreens.sweepWaitingScreens.mockRejectedValueOnce(new Error("boom"));
+      expect((await post(machine())).status).toBe(200);
+      expect(warn.mock.calls.map(([line]) => String(line))).toContain("[waiting-screens] tick failed: boom");
+
+      waitingScreens.sweepWaitingScreens.mockClear();
+      session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+      expect((await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+      expect(waitingScreens.sweepWaitingScreens).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("loads only the connected data lane with only CONNECTORS_ENABLED on", async () => {

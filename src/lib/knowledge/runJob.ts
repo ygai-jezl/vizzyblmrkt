@@ -162,3 +162,26 @@ export async function triggerProductMapJob(vars: ProductMapJobVars, runner?: Job
   await c.runJob(buildProductMapRunRequest(vars));
 }
 
+// ---- A picture of a public page (same Job image, JOB_KIND=screens) -------------------
+
+export interface ScreensJobVars {
+  /** The page, whatever it is: the Job opens public https pages only. */
+  url: string;
+  /** A one-time address for each file it puts away. The Job is told nothing about whose they are. */
+  putAt: Record<"computer" | "phone" | "result", string>;
+}
+
+/** Build the runJob request for a page's pictures (pure, unit-tested). */
+export function buildScreensRunRequest({ url, putAt }: ScreensJobVars): ReturnType<typeof buildRunJobRequest> {
+  const env = [
+    { name: "JOB_KIND", value: "screens" },
+    { name: "PAGE_URL", value: url },
+    { name: "PUT_AT", value: JSON.stringify(putAt) },
+  ];
+  return { name: ingestionJobResourceName(), overrides: { containerOverrides: [{ env }] } };
+}
+
+export async function triggerScreensJob(vars: ScreensJobVars, runner?: JobRunner): Promise<void> {
+  const c = runner ?? ((await client()) as unknown as JobRunner);
+  await c.runJob(buildScreensRunRequest(vars));
+}

@@ -5,6 +5,7 @@ import {
   ingestionJobResourceName,
   isIngestionJobConfigured,
   triggerIngestionJob,
+  triggerScreensJob,
   type IngestionJobVars,
 } from "./runJob";
 
@@ -151,6 +152,23 @@ describe("triggerIngestionJob", () => {
     await triggerIngestionJob(vars, { runJob });
     expect(runJob).toHaveBeenCalledTimes(1);
     expect(runJob.mock.calls[0]![0].name).toContain("/jobs/knowledge-scraper");
+  });
+});
+
+describe("a picture of a public page", () => {
+  it("goes to the same job as its own kind of run, told the page and where to put each file", async () => {
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "example-project");
+    vi.stubEnv("KNOWLEDGE_JOB_NAME", "knowledge-scraper");
+    const run = vi.fn(async () => undefined);
+    const putAt = { computer: "https://storage.googleapis.com/1", phone: "https://storage.googleapis.com/2", result: "https://storage.googleapis.com/3" };
+    await triggerScreensJob({ url: "https://stillpoint.example/", putAt }, { runJob: run });
+    const [[{ name, overrides }]] = run.mock.calls as unknown as [[{ name: string; overrides: { containerOverrides: { env: object[] }[] } }]];
+    expect(name).toBe("projects/example-project/locations/us-central1/jobs/knowledge-scraper");
+    expect(overrides.containerOverrides[0]!.env).toEqual([
+      { name: "JOB_KIND", value: "screens" },
+      { name: "PAGE_URL", value: "https://stillpoint.example/" },
+      { name: "PUT_AT", value: JSON.stringify(putAt) },
+    ]);
   });
 });
 

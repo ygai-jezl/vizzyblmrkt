@@ -24,7 +24,7 @@ export interface ShowOptions {
 export async function showOptions(ctx: Pick<TenantContext, "tenantId">): Promise<ShowOptions | null> {
   if (!(await mayShowProduct(ctx))) return null;
   const brand = await getTenantById(ctx.tenantId).catch(() => null);
-  return { brand: brand?.name ?? "", addon: addonId(), links: canOpenLinks() };
+  return { brand: brand?.tenantName ?? "", addon: addonId(), links: canOpenLinks() };
 }
 
 /** A page's pictures are taken by the knowledge worker and wait in the files bucket. */

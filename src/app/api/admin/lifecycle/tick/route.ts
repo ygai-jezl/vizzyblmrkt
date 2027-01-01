@@ -27,6 +27,7 @@ import { isBqAnonymiseDeletedEnabled } from "@/lib/analytics/flags";
 import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "@/lib/work/flags";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { isBrandResultEnabled } from "@/lib/results/flags";
+import { isScreensTick } from "@/lib/productScreens/sweepTick";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,6 +112,10 @@ export const dynamic = "force-dynamic";
  * every tick, within its own 20 seconds: one query, which nearly always finds no brand
  * (src/lib/work/moves.ts).
  *
+ * Pictures of public pages that nobody kept (PRODUCT_SCREENS_ENABLED, Work task 90) are deleted once
+ * they are a day old, about hourly, at a tick of its own (every 30th, at offset 17). Whether the switch
+ * is on or not, so turning it off leaves none behind: with none there, it is one look in the files bucket.
+ *
  * Anonymising deleted rows in the BigQuery mirror (BQ_ANONYMISE_DELETED_ENABLED, ADR-0036) runs in
  * two windows a day, 03:00 to 05:00 and 15:00 to 17:00 UTC, judged by when the tick started. It
  * starts with the tick, beside the journeys, because it only submits BigQuery jobs and waits for
@@ -171,6 +176,8 @@ const DELIVERY_BUDGET_MS = 15_000;
 const SHIP_PATH_BUDGET_MS = 30_000;
 /** What a brand's move left behind (PLANS_ENABLED): nearly always one query. */
 const WORK_MOVES_BUDGET_MS = 20_000;
+/** Pictures of public pages nobody kept: one look in the files bucket, and a delete for each. */
+const WAITING_SCREENS_BUDGET_MS = 15_000;
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -202,8 +209,9 @@ export async function POST(req: Request) {
   const shipPath = isWorkShipPathEnabled();
   const resultWeeks = isBrandResultEnabled();
   const workMoves = isPlansEnabled();
+  const waitingScreens = Boolean(process.env.EMAIL_ASSET_BUCKET) && isScreensTick(started);
   const journeys = product || waitlist || people;
-  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery || shipPath || resultWeeks || workMoves))) {
+  if (!journeys && !(machine && (competitors || publishers || search || signals || autopilot || liveWatch || pageChecks || connectors || freshness || refresh || authCleanup || loops || fieldErase || agentRecord || raiseFollowups || translations || strategyMonth || voiceInsights || bqAnonymise || delivery || shipPath || resultWeeks || workMoves || waitingScreens))) {
     return machine
       ? NextResponse.json({ ok: true, skipped: "lifecycle_disabled" })
       : NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -458,6 +466,16 @@ export async function POST(req: Request) {
             return null;
           })
         : Promise.resolve(null);
+      const waitingScreensRun = waitingScreens
+        ? timedTickJob("waiting-screens", async () => {
+            const deadlineMs = Math.min(started + SCHEDULER_LIMIT_MS, Date.now() + WAITING_SCREENS_BUDGET_MS);
+            const { sweepWaitingScreens } = await import("@/lib/tenant/waitingScreens");
+            return sweepWaitingScreens({ deadlineMs });
+          }).catch((err: unknown) => {
+            console.warn(`[waiting-screens] tick failed: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
+            return 0;
+          })
+        : Promise.resolve(0);
       if (competitors) {
         // The checks, the article reads, the strategy check and the publishers run side by side, each within its own budget.
         const [checks, reads, strategy, publisherRun] = await Promise.all([
@@ -534,6 +552,7 @@ export async function POST(req: Request) {
       const shipPathResult = await shipPathRun;
       const resultWeeksResult = await resultWeeksRun;
       const workMovesResult = await workMovesRun;
+      const waitingScreensResult = await waitingScreensRun;
       return NextResponse.json({
         ok: true,
         mode: "all_tenants",
@@ -566,6 +585,7 @@ export async function POST(req: Request) {
         ...(shipPathResult && !shipPathResult.skipped ? { shipPath: { regions: shipPathResult.regions, repos: shipPathResult.repos, tasks: shipPathResult.tasks, failed: shipPathResult.failedReads, left: shipPathResult.left } } : {}),
         ...(resultWeeksResult?.brands ? { resultWeeks: resultWeeksResult } : {}),
         ...(workMovesResult?.brands ? { workMoves: workMovesResult } : {}),
+        ...(waitingScreensResult ? { waitingScreens: waitingScreensResult } : {}),
         ...(bqAnonymiseResult ? { bqAnonymise: { window: bqAnonymiseResult.window, docs: bqAnonymiseResult.docs, rows: bqAnonymiseResult.rows, left: bqAnonymiseResult.left } } : {}),
       });
     } finally {

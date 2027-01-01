@@ -70,7 +70,7 @@ describe("the list of what goes with a brand", () => {
   });
 
   it("knows its folders in the files bucket, and only its own", () => {
-    expect(foldersOf("ten_acme").sort()).toEqual(["brand/ten_acme/", "ten_acme/", "workspace/ten_acme/"]);
+    expect(foldersOf("ten_acme").sort()).toEqual(["brand/ten_acme/", "ten_acme/", "waiting-screens/ten_acme/", "workspace/ten_acme/"]);
   });
 
   it("names what a place holds as the data map does", () => {

@@ -10,6 +10,9 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
   Never import the app (`@/lib/*`).
 - It is the one place outside `src/lib/tenant` that uses `firebase-admin` directly. It has no
   tenant context, so it stamps `tenantId` on every write itself. Keep it that way.
+- `JOB_KIND` says which of three jobs a run is (`src/index.ts`): none is the knowledge read, `product_map`
+  reads a product's code, and `screens` takes pictures of one public page (`src/screens.ts`). A
+  `screens` run opens no database: it is told a page and one-time addresses to put its files at.
 - Keep it in step with the app, and change both sides together:
   - `src/config.ts` and `src/embed.ts` copy `src/lib/tenant/region.ts` and
     `src/lib/agents/embeddings.ts` in the app.
@@ -17,6 +20,8 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
     `listKnowledgePages` reads in `src/lib/tenant/knowledge.ts`.
   - The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) match
     `UsageMeterDoc` in `src/lib/types/usageMeter.ts`.
+  - The sizes of a page's pictures, and how sharp they are (`src/screens.ts`), match `SCREEN_DENSITY` in
+    `src/lib/tenant/waitingScreens.ts`; `src/lib/productScreens/worker.sync.test.ts` compares them.
   - Which addresses are private (`src/ssrf.ts`) is a copy of `src/lib/security/ssrf.ts`;
     `src/lib/security/ssrf.sync.test.ts` in the app compares them.
 - Every fetch goes through the SSRF guard in `src/ssrf.ts`. Don't bypass it, and re-check each
@@ -29,7 +34,7 @@ Firestore database. `README.md` in this folder has the detail. The root `AGENTS.
 ```bash
 npm ci              # its locked dependencies; adding one is ask first
 npm run typecheck
-npm test            # Vitest: chunker, config, embed, pages, git token and web guard tests
+npm test            # Vitest: chunker, config, embed, pages, screens, git token and web guard tests
 npm run build
 ```
 

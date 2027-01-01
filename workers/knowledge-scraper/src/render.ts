@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions } from "playwright";
 import { openGate, type Gate } from "./gate";
 import { isHostPublic } from "./ssrf";
 import { scraperUserAgent } from "./config";
@@ -22,8 +22,8 @@ import { scraperUserAgent } from "./config";
 
 // Asset types that never contribute text — block them (SSRF surface + load speed).
 const BLOCKED_TYPES = new Set(["image", "media", "font", "stylesheet"]);
-const NAV_TIMEOUT_MS = 20_000;
-const IDLE_TIMEOUT_MS = 8_000;
+export const NAV_TIMEOUT_MS = 20_000;
+export const IDLE_TIMEOUT_MS = 8_000;
 const HYDRATE_SETTLE_MS = 600;
 /** Reading the page back waits for its scripts, and one that never stops would hold it for good. */
 const READ_TIMEOUT_MS = 10_000;
@@ -77,21 +77,15 @@ export async function closeBrowser(): Promise<void> {
 }
 
 /**
- * Render `url` with a headless browser (executes JS) and return the fully-rendered
- * HTML, or null on timeout/failure. The caller has already SSRF-screened `url`; this
- * additionally screens everything the page goes on to ask for.
+ * A browser window of its own for one page, which screens everything the page goes on to ask for.
+ * Throws when there is no browser.
  */
-export async function renderPage(url: string): Promise<string | null> {
-  let context;
-  try {
-    const { browser } = await getBrowser();
-    context = await browser.newContext({ userAgent: scraperUserAgent(), javaScriptEnabled: true });
-  } catch {
-    return null; // browser failed to launch (e.g. missing chromium) — degrade to static
-  }
+export async function openWindow(options: BrowserContextOptions = {}, leftOut: ReadonlySet<string> = BLOCKED_TYPES): Promise<BrowserContext> {
+  const { browser } = await getBrowser();
+  const context = await browser.newContext({ userAgent: scraperUserAgent(), javaScriptEnabled: true, ...options });
   await context.route("**/*", async (route) => {
     const req = route.request();
-    if (BLOCKED_TYPES.has(req.resourceType())) return route.abort();
+    if (leftOut.has(req.resourceType())) return route.abort();
     try {
       const u = new URL(req.url());
       if (u.protocol !== "https:") return route.abort();
@@ -101,6 +95,21 @@ export async function renderPage(url: string): Promise<string | null> {
       return route.abort();
     }
   });
+  return context;
+}
+
+/**
+ * Render `url` with a headless browser (executes JS) and return the fully-rendered
+ * HTML, or null on timeout/failure. The caller has already SSRF-screened `url`; this
+ * additionally screens everything the page goes on to ask for.
+ */
+export async function renderPage(url: string): Promise<string | null> {
+  let context;
+  try {
+    context = await openWindow();
+  } catch {
+    return null; // browser failed to launch (e.g. missing chromium) — degrade to static
+  }
   const page = await context.newPage();
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });

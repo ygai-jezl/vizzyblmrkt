@@ -45,6 +45,16 @@ with per-execution env overrides), it:
    meter as Search vectors (`src/embedUsage.ts`). A failed write never fails the
    ingest.
 
+### Pictures of a public page
+
+With `JOB_KIND=screens` a run does none of the above. It opens one public page (`PAGE_URL`) at a
+computer's size and a phone's, and puts the two pictures, and a few words about them, at the one-time
+addresses in `PUT_AT` (`src/screens.ts`). It is not told whose they are, opens no database and needs no
+access to the files bucket, so its service account needs no new role. The page goes through the same gate
+as every other, over https to public hosts only. It presses nothing: a cookie notice is hidden, never
+answered. `/api/admin/screens` in the app starts it ("Paste a link", `PRODUCT_SCREENS_ENABLED`), and its
+pictures are deleted after a day if nobody keeps them.
+
 ## Keep in sync with the app
 
 The region maps (`src/config.ts`) and the embedding request (`src/embed.ts`)
@@ -54,7 +64,8 @@ record's must match what `listKnowledgePages` reads in `src/lib/tenant/knowledge
 The usage meter writes (`src/embedUsage.ts`, `src/productMap/usage.ts`) must match
 `UsageMeterDoc` in `src/lib/types/usageMeter.ts`. Which addresses are private
 (`src/ssrf.ts`) is a copy of the functions in `src/lib/security/ssrf.ts`, and a test in
-the app compares the two.
+the app compares the two. So does one for the sizes of a page's pictures (`src/screens.ts`,
+`src/lib/tenant/waitingScreens.ts`).
 If you change one, change the other.
 
 ## Limitations (documented, not silent)

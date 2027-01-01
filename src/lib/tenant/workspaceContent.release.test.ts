@@ -19,7 +19,8 @@ const at = { workspaceId: "ws_1", planId: "plan_1" };
 const brand = { company: "Wrenfold Cycles", language: "en" };
 const clock = (day: string) => ({ now: () => new Date(`${day}T09:00:00.000Z`) });
 
-const words = releaseWordsOf(wrenfold());
+/** Without the list of numbers to look at, which then stays as it is. */
+const words: ReleaseWords = { ...releaseWordsOf(wrenfold()), unsure: undefined };
 const withQuote = (over: Partial<Extract<ReleaseWords["blocks"][number], { kind: "quote" }>>): ReleaseWords => ({ ...words, blocks: [{ ...(words.blocks[0] as Extract<ReleaseWords["blocks"][number], { kind: "quote" }>), ...over }] });
 
 let db: FakeFirestore;
@@ -262,8 +263,11 @@ describe("a number nobody gave", () => {
     await save({ ...words, opening: "From Monday, a repair van stops in villages that have no bike shop." }, 2);
     await save(words, 3);
     expect(unsure()).toEqual(["12", "35"]);
-    await save({ ...words, sure: ["35"] }, 4);
+    await save({ ...words, unsure: ["12"] }, 4);
     expect(unsure()).toEqual(["12"]);
+    // Undo takes that back too.
+    await save({ ...words, unsure: ["12", "35"] }, 5);
+    expect([unsure(), piece().release!.version]).toEqual([["12", "35"], 6]);
   });
 
   it("can be settled after an approval, which stands only while no word changes", async () => {
@@ -272,7 +276,7 @@ describe("a number nobody gave", () => {
       await save(words, 0);
       await byAi({ ...words, place: "Ashby" }, 1, ["35"]);
       await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
-      await saveRelease(member, at, { ...words, place: "Ashby", sure: ["35"], ...also }, 2, { ...brand, company }, { byPerson: true }, db);
+      await saveRelease(member, at, { ...words, place: "Ashby", unsure: [], ...also }, 2, { ...brand, company }, { byPerson: true }, db);
       const { status, release } = piece();
       return [status, release!.approved?.by, release!.unsure, release!.version];
     };
@@ -282,14 +286,12 @@ describe("a number nobody gave", () => {
     expect(await settled({}, "Wrenfold")).toEqual(["generated", undefined, [], 3]);
   });
 
-  it("is never the AI's or Vizzy's to settle, or a person's to add", async () => {
+  it("is never the AI's or Vizzy's to settle", async () => {
     await byAi(words, 0, ["35"]);
-    await saveRelease(vizzy, at, { ...words, headline: "Shorter", sure: ["35"] }, 1, brand, { byPerson: true }, db);
+    await saveRelease(vizzy, at, { ...words, headline: "Shorter", unsure: [] }, 1, brand, { byPerson: true }, db);
     expect(unsure()).toEqual(["35"]);
-    await byAi({ ...words, sure: ["35"] }, 2, ["35"]);
-    expect(unsure()).toEqual(["35"]);
-    await save({ ...words, unsure: ["12"] } as ReleaseWords, 3);
-    expect(unsure()).toEqual(["35"]);
+    await byAi({ ...words, unsure: [] }, 2, ["35"]);
+    expect([unsure(), piece().release!.version]).toEqual([["35"], 3]);
   });
 
   it("doesn't keep Approve off: a person may know better", async () => {

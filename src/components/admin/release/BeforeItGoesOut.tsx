@@ -5,28 +5,39 @@ import { Section } from "@/components/admin/connect/ui";
 import type { ReleaseCheck } from "@/lib/pressReleases/checks";
 import type { Missing } from "@/lib/pressReleases/missing";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
+import { AT, goTo, useGoOn } from "./keyboard";
 import { fieldId } from "./ReleaseFields";
 
 const LINK = "text-left underline decoration-neutral-400 underline-offset-2 hover:decoration-current";
 
 /** What a release still needs, which keeps Approve off, then what is worth a look, then what is fine. */
 export function BeforeItGoesOut({ missing, checks, disabled, onRight }: { missing: readonly Missing[]; checks: readonly ReleaseCheck[]; disabled: boolean; /** Somebody looked at this number, and it is right. */ onRight: (number: string) => void }) {
+  const goOn = useGoOn();
   const look = checks.filter((c) => !c.ok);
+  const rightId = (number: string) => `release-right-${number}`;
+  /** Its line goes, so the keyboard goes to the next one to settle. */
+  function right(number: string): void {
+    const at = look.flatMap((c) => c.number ?? []);
+    const next = at[at.indexOf(number) + 1] ?? at.find((n) => n !== number);
+    goOn(...(next ? [rightId(next)] : []), AT.checks);
+    onRight(number);
+  }
   return (
     <Section title={W.checks}>
-      <ul className="space-y-2.5 text-sm">
+      <ul id={AT.checks} tabIndex={-1} aria-label={W.checks} className="space-y-2.5 text-sm outline-none">
         {missing.map((m, i) => (
           <Line key={`${fieldId(m)}.${i}`} of={CircleDashed} state={W.toDo} tone="text-amber-600 dark:text-amber-400">
-            <button type="button" className={LINK} onClick={() => document.getElementById(fieldId(m))?.focus()}>
+            <button type="button" className={LINK} onClick={() => goTo(fieldId(m))}>
               {m.say}
             </button>
           </Line>
         ))}
-        {look.map((c) => (
-          <Line key={c.say} of={Eye} state={W.look} tone="text-amber-600 dark:text-amber-400">
+        {/* By its place: two of them can say the same. */}
+        {look.map((c, i) => (
+          <Line key={i} of={Eye} state={W.look} tone="text-amber-600 dark:text-amber-400">
             {c.say}{" "}
             {c.number ? (
-              <button type="button" disabled={disabled} className={`${LINK} font-medium disabled:opacity-50`} onClick={() => onRight(c.number!)}>
+              <button id={rightId(c.number)} type="button" disabled={disabled} className={`${LINK} font-medium disabled:opacity-50`} onClick={() => right(c.number!)}>
                 {W.right}
               </button>
             ) : null}
@@ -34,8 +45,8 @@ export function BeforeItGoesOut({ missing, checks, disabled, onRight }: { missin
         ))}
         {checks
           .filter((c) => c.ok)
-          .map((c) => (
-            <Line key={c.say} of={Check} state={W.fine} tone="text-green-600 dark:text-green-400">
+          .map((c, i) => (
+            <Line key={i} of={Check} state={W.fine} tone="text-green-600 dark:text-green-400">
               {c.say}
             </Line>
           ))}

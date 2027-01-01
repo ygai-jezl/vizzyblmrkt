@@ -1165,8 +1165,8 @@ export async function keepReleaseNews(ctx: TenantContext, at: ReleasePlace, news
  *
  * A quote's tick says that the person agreed to these very words. Only somebody signed in can give
  * one (`byPerson`), and the server notes who and when. It stays while the words, the person and what
- * they do stay: the AI and Vizzy can keep one, and never make one. A number nobody gave is the other way round: only
- * an AI's save lists one (`unsure`), and only a person can say it is right. One an AI wrote whole
+ * they do stay: the AI and Vizzy can keep one, and never make one. A number nobody gave is the other way round: an
+ * AI's save lists it (`unsure`), and only a person can say it is right, or take that back. One an AI wrote whole
  * (`drafted`) says on its piece what made its words, as every piece does.
  */
 export async function saveRelease(
@@ -1195,7 +1195,7 @@ export async function saveRelease(
         ...words,
         blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: agreed(b) } : b)),
         // One taken out of the words stays on the list, as Undo can bring it back. The checks say only the ones that are there.
-        unsure: opts.byPerson ? (stored?.unsure ?? []).filter((n) => !(somebody && words.sure.includes(n))) : opts.unsure,
+        unsure: opts.byPerson ? ((somebody && words.unsure) || (stored?.unsure ?? [])) : opts.unsure,
         version: base + 1,
         // It stays in the language it was started in, whatever the brand's is by now, until it is written anew.
         language: drafted ? brand.language : (stored?.language ?? brand.language),

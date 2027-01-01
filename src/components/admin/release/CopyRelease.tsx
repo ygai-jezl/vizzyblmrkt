@@ -5,7 +5,7 @@ import { Copy } from "lucide-react";
 import { Dialog } from "@/components/admin/carousel/Dialog";
 import { Choice } from "@/components/admin/carousel/fields";
 import { Banner, Button, inputClass } from "@/components/admin/connect/ui";
-import { contactLine, COPY_KINDS, copyOf, type CopyKind } from "@/lib/pressReleases/copy";
+import { contactLine, COPY_KINDS, copyOf, directionOf, type CopyKind } from "@/lib/pressReleases/copy";
 import type { Release } from "@/lib/pressReleases/types";
 import { RELEASE_COPY_WORDS as W } from "@/lib/pressReleases/words";
 import type { PressContact } from "@/lib/types/pressDetails";
@@ -27,7 +27,7 @@ export function CopyRelease({ release, contact, onClose }: { release: Release; c
       <div className="space-y-3">
         <Choice label={W.as} options={COPY_KINDS.map((id) => ({ id, name: W.kinds[id].name }))} value={kind} onChange={(id) => (setKind(id), setSaid(null))} />
         <p className="text-xs text-neutral-500">{W.kinds[kind].hint}</p>
-        <textarea readOnly rows={12} aria-label={W.preview} value={copy} className={`${inputClass} ${kind === "text" ? "" : "font-mono text-xs"}`} />
+        <textarea readOnly rows={12} aria-label={W.preview} dir={kind === "html" ? "ltr" : directionOf(release.language)} value={copy} className={`${inputClass} ${kind === "text" ? "" : "font-mono text-xs"}`} />
         <p className="text-sm">{contact ? W.withContact(contactLine(contact)) : W.noContact}</p>
         {release.approved ? null : <Banner tone="info">{W.notApproved}</Banner>}
         <div className="flex flex-wrap items-center gap-3">

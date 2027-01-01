@@ -5,7 +5,7 @@ import { wrenfold } from "./testing/wrenfold";
 
 describe("a press release's parts", () => {
   it("may all be empty, so nothing somebody has typed is ever refused", () => {
-    expect(ReleaseWordsSchema.parse({})).toEqual({ headline: "", place: "", date: "", opening: "", blocks: [], about: "", sure: [] });
+    expect(ReleaseWordsSchema.parse({})).toEqual({ headline: "", place: "", date: "", opening: "", blocks: [], about: "" });
     expect(ReleaseWordsSchema.parse({ blocks: [{ kind: "quote", id: "a" }, { kind: "words", id: "b" }] }).blocks).toEqual([
       { kind: "quote", id: "a", words: "", person: "", role: "", agreed: false },
       { kind: "words", id: "b", text: "" },
@@ -20,7 +20,7 @@ describe("a press release's parts", () => {
 
   it("take no approval, tick, version or list of numbers from whoever sends them", () => {
     const sent = ReleaseWordsSchema.parse({ ...releaseWordsOf(wrenfold()), version: 9, approved: { by: "me", at: "now" }, language: "fr", company: "Mine" });
-    expect(Object.keys(sent).sort()).toEqual(["about", "blocks", "date", "headline", "opening", "place", "sure"]);
+    expect(Object.keys(sent).sort()).toEqual(["about", "blocks", "date", "headline", "opening", "place", "unsure"]);
     expect(ReleaseWordsSchema.safeParse({ blocks: [{ kind: "quote", id: "a", agreed: { by: "me", at: "now" } }] }).success).toBe(false);
   });
 

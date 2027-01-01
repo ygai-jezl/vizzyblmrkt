@@ -129,14 +129,20 @@ describe("its row in the list", () => {
       topology: { hubChannel: PRESS_RELEASE_CHANNEL, spokeChannels: [] },
       graph: { nodes: nodes.map((n, i) => ({ id: `n${i}`, channel: PRESS_RELEASE_CHANNEL, body: "", ...n })), edges: [] },
     }) as unknown as ContentPlan;
-  const rowOf = async (p: ContentPlan) => {
-    await act(async () => root.render(createElement(CreatePanel, { key: p.id, workspaceId: "ws_1", initialPlans: [p], topics: [], initialSources: [] })));
+  const rowOf = async (p: ContentPlan, key = p.id) => {
+    await act(async () => root.render(createElement(CreatePanel, { key, workspaceId: "ws_1", initialPlans: [p], topics: [], initialSources: [] })));
     return [...container.querySelectorAll("li .text-xs")].map((e) => e.textContent);
   };
 
   it("opens the page it is written on", async () => {
     await rowOf(plan([{ type: "hub", status: "empty" }]));
     expect(container.querySelector("li a")!.getAttribute("href")).toBe("/admin/workspace/ws_1/create/plan_1_empty_ready/release");
+  });
+
+  it("is the newest one when the page is asked for again, as it is once a release is approved", async () => {
+    // The same list on the same page, given newer plans.
+    expect(await rowOf(plan([{ type: "hub", status: "generated" }]), "list")).toEqual(["Press release", "not approved yet"]);
+    expect(await rowOf(plan([{ type: "hub", status: "approved" }]), "list")).toEqual(["Press release", "approved"]);
   });
 
   it("says what it is and where it stands, not how many spokes it has, nor that it is ready", async () => {

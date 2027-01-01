@@ -43,7 +43,8 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
       <H2 id="start">Start one</H2>
       <Steps>
         <li>
-          Open your programme, then <strong>Drafts</strong>, and press <strong>+ New workflow</strong>. Give it a name your team will know.
+          Open your programme, then <strong>Drafts</strong>. If the wizard isn&apos;t open, press <strong>+ New workflow</strong>. Give it a name your
+          team will know.
         </li>
         <li>
           Under <strong>Scope</strong>, type your news in the <strong>Spark</strong> box. One line will do for now.
@@ -75,8 +76,11 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
 
       <H2 id="finish">Finish it</H2>
       <P>
-        Your release saves by itself as you type, and <strong>{W.undo}</strong> takes back any change, one the AI made too. What YouGrow
-        doesn&apos;t know, it leaves as a gap in square brackets, such as <strong>{RELEASE_GAPS.web}</strong>. Beside your words,{" "}
+        You see the release as a journalist will read it. Click any words to change them where they stand: the headline, the day, a paragraph, a
+        quote or the name under it. It saves by itself as you type, and <strong>{W.undo}</strong> takes back any change, one the AI made too.
+      </P>
+      <P>
+        What YouGrow doesn&apos;t know, it leaves as a gap in square brackets, such as <strong>{RELEASE_GAPS.web}</strong>. Beside your words,{" "}
         <strong>{W.checks}</strong> keeps the list:
       </P>
       <Pairs
@@ -177,7 +181,8 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
       <Messages
         rows={[
           [W.notWritten, `The AI took too long, or gave nothing that could be used. Your news is kept. Press ${W.write} or ${W.again} once more.`],
-          [W.noAnswer, "The connection dropped while it was writing. Reload the page: if the words are there, it worked."],
+          [W.noAnswer, `The connection dropped before YouGrow could say how it went. Press ${W.lookAgain}. If it worked, the page shows it, and ${W.undo} still brings back the words you had.`],
+          [W.leaveWriting, `Stay until it is done. Then ${W.undo} can bring back the words you had.`],
           [W.changed, "Pick one. Undo brings the other back if you picked theirs."],
           [W.noRoom, "Make it shorter. Journalists read the first paragraph, and seldom more than a page."],
           [CHECK.contact, `Ask an admin to fill in ${W.contact}, under your words.`],

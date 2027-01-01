@@ -33,7 +33,7 @@ const L = RELEASE_LIMITS;
 
 const words = (max: number) => z.string().trim().max(max).default("");
 const id = z.string().min(1).max(40);
-const numbers = z.array(z.string().min(1).max(40)).max(L.unsure).default([]);
+const numbers = z.array(z.string().min(1).max(40)).max(L.unsure);
 
 /** Who said that the person quoted agreed to the words, and when. */
 const AgreedSchema = z.object({ by: z.string().max(128).nullable(), at: z.string().max(40) });
@@ -71,7 +71,7 @@ export const ReleaseSchema = z.object({
     .default([])
     .refine(apart, OWN_ID),
   /** Numbers an AI wrote that nobody gave it, until somebody says they are right. The ones its words no longer say are still here, and checks.ts leaves those out. */
-  unsure: numbers,
+  unsure: numbers.default([]),
   /** The admin who approved exactly these words, and when. Any change takes it off. */
   approved: AgreedSchema.nullable().default(null),
 });
@@ -84,7 +84,7 @@ export type ReleaseQuote = Extract<ReleaseBlock, { kind: "quote" }>;
 export const isSameQuote = (a: Pick<ReleaseQuote, "words" | "person" | "role">, b: Pick<ReleaseQuote, "words" | "person" | "role">): boolean =>
   (["words", "person", "role"] as const).every((part) => a[part].trim() === b[part].trim());
 
-/** What somebody changes of a release. Who approved it, who ticked a quote, which numbers to look at and its version are the server's to say. */
+/** What somebody changes of a release. Who approved it, who ticked a quote and its version are the server's to say. */
 export const ReleaseWordsSchema = z.object({
   ...parts,
   blocks: z
@@ -92,20 +92,20 @@ export const ReleaseWordsSchema = z.object({
     .max(L.blocks)
     .default([])
     .refine(apart, OWN_ID),
-  /** Numbers on its `unsure` list that they have looked at, and that are right. */
-  sure: numbers,
+  /** Its `unsure` list, without the numbers they have said are right. Left out, the list stays as it is. */
+  unsure: numbers.optional(),
 });
 export type ReleaseWords = z.infer<typeof ReleaseWordsSchema>;
 
 /** What is sent to save a release as it stands. */
-export const releaseWordsOf = ({ headline, place, date, opening, blocks, about }: Release): ReleaseWords => ({
+export const releaseWordsOf = ({ headline, place, date, opening, blocks, about, unsure }: Release): ReleaseWords => ({
   headline,
   place,
   date,
   opening,
   blocks: blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: Boolean(b.agreed) } : b)),
   about,
-  sure: [],
+  unsure,
 });
 
 /** Whether anything has been written in it. Its About is there from the start, so it doesn't count. */

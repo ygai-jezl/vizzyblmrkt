@@ -38,7 +38,6 @@ describe("a release the AI wrote from what it was given", () => {
           { kind: "quote", id: expect.stringMatching(/./), words: QUOTE.text, person: "Ida Marsh", role: "founder", agreed: false },
         ],
         about: ANSWER.about,
-        sure: [],
       },
       unsure: [],
     });

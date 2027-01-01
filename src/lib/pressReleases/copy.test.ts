@@ -53,6 +53,10 @@ describe("an approved release, copied", () => {
 
   it("says its headings in the language it is written in", () => {
     expect(copyOf(wrenfold({ ...approved, language: "de" }), contact, "html")).toMatch(/<h2>Über Wrenfold Cycles<\/h2>[\s\S]*<h2>Pressekontakt<\/h2>/);
+    // Where it is pasted can't tell which way Arabic is read.
+    const arabic = copyOf(wrenfold({ ...approved, language: "ar" }), contact, "html");
+    expect(arabic.match(/<(h1|h2|p|blockquote)\b[^>]*>/g)!.every((tag) => tag.endsWith(' dir="rtl">'))).toBe(true);
+    expect(copyOf(wrenfold({ ...approved, language: "de" }), contact, "html")).not.toContain("dir=");
   });
 });
 

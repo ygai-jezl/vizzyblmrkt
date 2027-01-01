@@ -38,7 +38,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function CreatePanel({
   workspaceId,
-  initialPlans,
+  initialPlans: plans,
   topics,
   initialSources,
   subjects = [],
@@ -93,7 +93,6 @@ export function CreatePanel({
   releases?: boolean;
 }) {
   const router = useRouter();
-  const [plans] = useState<ContentPlan[]>(initialPlans);
   // Article freshness (BLOG_FRESHNESS_ENABLED): a pill on live articles, and a filter for the due ones.
   const freshnessOf = (p: ContentPlan) => p.graph.nodes.find((n) => n.type === "hub" && n.channel === "blog")?.blog?.freshness;
   const freshnessOn = isBlogFreshnessUiEnabled();
@@ -102,7 +101,7 @@ export function CreatePanel({
   const shown = onlyDue ? plans.filter((p) => freshnessOf(p)?.state === "due") : plans;
   // This programme is the brand's newsletter: Drafts is its Issues tab (Work task 57).
   const inNewsletter = newsletter?.here ? newsletter.newsletter : null;
-  const [showWizard, setShowWizard] = useState((initialPlans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
+  const [showWizard, setShowWizard] = useState((plans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
 
   function onCreated(plan: ContentPlan) {
     // eBook plans open the authoring studio first, and a press release its own page; everything

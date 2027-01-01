@@ -42,8 +42,14 @@ export function withoutOldTicks(mine: ReleaseWords, was: Release, theirs: Releas
   return withBlocks(mine, (all) => all.map((b) => (b.kind === "quote" && b.agreed && agreedIn(was, b) && !agreedIn(theirs, b) ? { ...b, agreed: false } : b)));
 }
 
-/** What the words say, as they would be kept: no space round them, and nothing of what somebody has looked at. */
-const said = (words: ReleaseWords): string => JSON.stringify({ ...ReleaseWordsSchema.parse(words), sure: [] });
+/** Somebody's words as they would be kept, with no space round any of them. Ones that can't be kept come back as they are. */
+function tidy(words: ReleaseWords): ReleaseWords {
+  const read = ReleaseWordsSchema.safeParse(words);
+  return read.success ? read.data : words;
+}
+
+/** What the words say. Which numbers are still to look at is no part of that. */
+const said = (words: ReleaseWords): string => JSON.stringify({ ...tidy(words), unsure: null });
 
 /** Whether somebody's words are what is kept. */
 export const isKept = (words: ReleaseWords, kept: Release): boolean => said(words) === said(releaseWordsOf(kept));
@@ -52,13 +58,14 @@ export const isKept = (words: ReleaseWords, kept: Release): boolean => said(word
  * The release as it is on the page, to check and copy: what is kept of it, with the words as
  * somebody has changed them since. An approval is for the kept words alone.
  */
-export function asItStands(kept: Release, { sure, blocks, ...parts }: ReleaseWords): Release {
+export function asItStands(kept: Release, words: ReleaseWords): Release {
+  const { unsure = kept.unsure, blocks, ...parts } = tidy(words);
   const was = new Map(kept.blocks.flatMap((b) => (b.kind === "quote" && b.agreed ? [[b.id, b.agreed] as const] : [])));
   return {
     ...kept,
     ...parts,
     blocks: blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: b.agreed ? (was.get(b.id) ?? { by: null, at: "" }) : null } : b)),
-    unsure: kept.unsure.filter((n) => !sure.includes(n)),
-    approved: isKept({ ...parts, blocks, sure }, kept) ? kept.approved : null,
+    unsure,
+    approved: isKept(words, kept) ? kept.approved : null,
   };
 }

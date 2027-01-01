@@ -1,4 +1,5 @@
 import { escapeHtml } from "@/lib/content/blog/markdown";
+import { localeInfo } from "@/lib/i18n/locale";
 import { getMessage } from "@/lib/i18n/messages";
 import type { PressContact } from "@/lib/types/pressDetails";
 import { eachLink } from "./links";
@@ -59,10 +60,15 @@ const asHtml = (part: ReleasePart): string => {
   }
 };
 
-const AS: Record<CopyKind, (parts: ReleasePart[]) => string> = {
+/** Which way a release's language is written. */
+export const directionOf = (language: string) => localeInfo(language).dir;
+/** What a copy is pasted into can't tell which way it is written, so each block says it where that isn't left to right. Only our own tags are in there. */
+const turned = (copy: string, language: string) => (directionOf(language) === "rtl" ? copy.replace(/<(h1|h2|p|blockquote)>/g, '<$1 dir="rtl">') : copy);
+
+const AS: Record<CopyKind, (parts: ReleasePart[], language: string) => string> = {
   text: (parts) => parts.map(asText).join("\n\n"),
   markdown: (parts) => markdownOf(parts, { suggested: SUGGESTED_QUOTE }),
-  html: (parts) => parts.map(asHtml).join("\n"),
+  html: (parts, language) => turned(parts.map(asHtml).join("\n"), language),
 };
 
-export const copyOf = (release: Release, contact: PressContact | null, kind: CopyKind): string => AS[kind](partsToCopy(release, contact));
+export const copyOf = (release: Release, contact: PressContact | null, kind: CopyKind): string => AS[kind](partsToCopy(release, contact), release.language);

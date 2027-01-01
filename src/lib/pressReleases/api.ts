@@ -8,7 +8,7 @@ import { indexPlanAfterSave } from "@/lib/search/writeThrough";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { approveRelease, getContentPlan, keepReleaseNews, saveRelease, type ReleaseApproved, type ReleasePlace } from "@/lib/tenant/workspaceContent";
-import type { ContentPlan } from "@/lib/types/contentPlan";
+import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 import { PressContactSchema } from "@/lib/types/pressDetails";
 import type { Workspace } from "@/lib/types/workspace";
 import { mayWriteReleases } from "./access";
@@ -18,7 +18,7 @@ import { fillRelease, REFUSED_STATUS } from "./fill";
 import { isPressReleasesEnabled } from "./flags";
 import { isRelease } from "./kind";
 import { releaseDraft } from "./text";
-import { RELEASE_LIMITS, ReleaseWordsSchema } from "./types";
+import { RELEASE_LIMITS, ReleaseWordsSchema, type Release } from "./types";
 
 /**
  * The APIs behind a press release's page (PRESS_RELEASES_ENABLED): origin, switch, sign in, plan,
@@ -62,7 +62,7 @@ function refuseSave({ ok: _no, error, ...more }: Extract<ReleaseApproved, { ok: 
   return refuse(error, REFUSED_STATUS[error], more);
 }
 
-/** The release as its page opens it: as it is stored, or one nobody has saved yet. */
+/** The release as it is stored, or one nobody has saved yet, with what it was last written from. Its page looks here when no answer came to a press. */
 export async function readFromRequest(req: Request, params: ReleaseParams): Promise<Response> {
   const g = await gate(req, params);
   if (!g.ok) return g.response;
@@ -71,10 +71,13 @@ export async function readFromRequest(req: Request, params: ReleaseParams): Prom
   const node = plan.graph.nodes.find((n) => isRelease(plan, n));
   if (!node) return refuse("not_a_release", 409);
   if (node.body && !node.release) return refuse("unreadable", 409);
-  if (node.release) return answer({ release: node.release });
+  if (node.release) return answer(written(node.release, node));
   const [tenant, about] = await Promise.all([getTenantById(g.ctx.tenantId), pressAbout(g.ctx)]);
   return answer({ release: newRelease(releaseBrand(tenant), about) });
 }
+
+/** A release, which of the brand's skills its last draft followed, and what couldn't be read for it. */
+const written = (release: Release, { warnings, skills }: ContentNode) => ({ release, warnings, skills: skills ?? null });
 
 const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), release: ReleaseWordsSchema });
 
@@ -109,10 +112,10 @@ export async function writeFromRequest(req: Request, params: ReleaseParams): Pro
   if (!sent.success) return refuseInput(sent.error);
   const kept = await keepReleaseNews(g.ctx, g.at, sent.data.news, sent.data.base);
   if (!kept.ok) return refuseSave(kept);
-  const written = await fillRelease(g.ctx, { workspace: g.workspace, plan: kept.plan, node: kept.node });
-  if (!written.ok) return refuse(written.error, written.status, written.release ? { release: written.release } : {});
-  indexPlanAfterSave(g.ctx, written.plan);
-  return answer({ release: written.release, warnings: written.node.warnings, skills: written.node.skills ?? null });
+  const done = await fillRelease(g.ctx, { workspace: g.workspace, plan: kept.plan, node: kept.node });
+  if (!done.ok) return refuse(done.error, done.status, done.release ? { release: done.release } : {});
+  indexPlanAfterSave(g.ctx, done.plan);
+  return answer(written(done.release, done.node));
 }
 
 /** The workflow with the release as an AI's draft of it is kept, so that only what somebody changed in the writing counts as a change. */

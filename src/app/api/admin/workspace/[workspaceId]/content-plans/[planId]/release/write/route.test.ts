@@ -5,6 +5,7 @@ import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { seedBrand } from "@/lib/newsletter/testing/seed";
 import { releaseGraph } from "@/lib/pressReleases/kind";
 import { releaseWordsOf } from "@/lib/pressReleases/types";
+import { PieceSkillsSchema } from "@/lib/types/brandSkill";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
 
 const store = vi.hoisted(() => ({ db: null as unknown }));
@@ -18,7 +19,7 @@ vi.mock("@/lib/agents/gemini", async (importOriginal) => ({ ...(await importOrig
 vi.mock("@/lib/agents/knowledgeRetrieval", async (importOriginal) => ({ ...(await importOriginal<object>()), retrieveSemanticKnowledgeContext: vi.fn(async () => null) }));
 
 const { POST } = await import("./route");
-const { PUT } = await import("../route");
+const { GET, PUT } = await import("../route");
 const { POST: APPROVE } = await import("../approve/route");
 
 /** Having the AI write a press release, over the API. Only the AI is stood in for. Wrenfold Cycles, its van and its people are made up. */
@@ -73,6 +74,16 @@ describe("writing a press release over the API", () => {
     expect(stored()).toMatchObject({ scope: { spark: NEWS }, status: "ready" });
     expect(release()).toMatchObject({ version: 1, approved: null });
     expect(search.indexPlanAfterSave).toHaveBeenCalledOnce();
+  });
+
+  it("gives a page that lost the answer all of it, when it looks again", async () => {
+    const answer = await said(await write());
+    expect(await said(await GET(new Request(url), at()))).toEqual(answer);
+    // What the draft followed, and what couldn't be read for it, are kept beside it on the piece.
+    const plan = stored();
+    const skills = PieceSkillsSchema.parse({ used: [{ skillId: "skl_voice", name: "Our voice", version: 2 }] });
+    db.seed(PATH, "plan_1", { ...plan, graph: { ...plan.graph, nodes: [{ ...plan.graph.nodes[0]!, warnings: ["ideas_unread"], skills }] } });
+    expect(await said(await GET(new Request(url), at()))).toMatchObject([200, { release: { version: 1 }, warnings: ["ideas_unread"], skills }]);
   });
 
   it("keeps what they typed even when the AI gives nothing", async () => {

@@ -3,6 +3,7 @@
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { RELEASE_LIMITS as L } from "@/lib/pressReleases/types";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
+import { AT } from "./keyboard";
 
 /** What the release is about, which the AI writes from. Written again, it says what stays. */
 export function News({ value, again, writing, disabled, onChange, onWrite, onByHand }: { value: string; /** There are words already. */ again: boolean; writing: boolean; disabled: boolean; onChange: (value: string) => void; onWrite: () => void; onByHand: () => void }) {
@@ -15,7 +16,7 @@ export function News({ value, again, writing, disabled, onChange, onWrite, onByH
         <span className="block text-xs text-neutral-500">{again ? W.againHint : W.newsHint}</span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button tone={again ? "secondary" : "primary"} disabled={disabled || !value.trim()} onClick={onWrite}>
+        <Button id={AT.write} tone={again ? "secondary" : "primary"} disabled={disabled || !value.trim()} onClick={onWrite}>
           {again ? W.again : W.write}
         </Button>
         {again ? null : (

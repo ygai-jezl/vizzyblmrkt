@@ -6,12 +6,13 @@ import { Copy, Redo2, Undo2 } from "lucide-react";
 import { Badge, Button } from "@/components/admin/connect/ui";
 import { IconButton, Notice } from "@/components/admin/saving/parts";
 import { useUndoKeys } from "@/components/admin/saving/undoKeys";
-import { useVersionSaver, type Saved } from "@/components/admin/saving/versionSaver";
+import { useAskToStay, useVersionSaver, type Saved } from "@/components/admin/saving/versionSaver";
 import { DraftSkills } from "@/components/admin/workspace/create/DraftSkills";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
-import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo } from "@/components/sites/editor/undo";
+import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, type History } from "@/components/sites/editor/undo";
 import { checksOn } from "@/lib/pressReleases/checks";
-import { asItStands, isKept } from "@/lib/pressReleases/edit";
+import { asItStands, isKept, withoutOldTicks } from "@/lib/pressReleases/edit";
+import { PRESS_RELEASE } from "@/lib/pressReleases/kind";
 import { whatIsMissing } from "@/lib/pressReleases/missing";
 import { hasWords, releaseWordsOf, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
 import { RELEASE_COPY_WORDS, RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
@@ -19,9 +20,10 @@ import type { PieceSkills } from "@/lib/types/brandSkill";
 import type { PressContact } from "@/lib/types/pressDetails";
 import { BeforeItGoesOut } from "./BeforeItGoesOut";
 import { CopyRelease } from "./CopyRelease";
+import { AT, useGoOn } from "./keyboard";
 import { News } from "./News";
 import { PressContactBox } from "./PressContactBox";
-import { ReleaseFields, type Change } from "./ReleaseFields";
+import { fieldId, ReleaseFields, type Change } from "./ReleaseFields";
 import { ReleaseHead } from "./ReleaseHead";
 
 /** What's wrong with the last save, by the server's name for it. Anything else is worth trying again. */
@@ -36,11 +38,19 @@ interface Answer {
   warnings?: string[];
   skills?: PieceSkills | null;
 }
+/** What the release's API says. Empty when no answer came. */
+async function answerTo(url: string, method: "GET" | "POST", body?: object): Promise<Answer> {
+  const res = await fetch(url, { method, cache: "no-store", ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
+  return ((await res?.json().catch(() => null)) as Answer | null) ?? {};
+}
+
+const everyStep = ({ past, present, future, ...rest }: History<ReleaseWords>, make: (words: ReleaseWords) => ReleaseWords): History<ReleaseWords> => ({ ...rest, past: past.map(make), present: make(present), future: future.map(make) });
 
 /**
- * A press release, to write, check, approve and copy. It saves itself, and Undo takes back any
- * change made here, one the AI made too. What is missing, and what to look at, comes from the
- * words on the page as they are typed. Only an admin gets Approve, and the server says so too.
+ * A press release, to write, check, approve and copy. It is changed where it is read, it saves
+ * itself, and Undo takes back any change made here, one the AI made too. What is missing, and what
+ * to look at, comes from the words on the page as they are typed. Only an admin gets Approve, and
+ * the server says so too.
  */
 export function ReleaseEditor({
   workspaceId,
@@ -75,30 +85,40 @@ export function ReleaseEditor({
   ideasUnread: boolean;
 }) {
   const api = `/api/admin/workspace/${workspaceId}/content-plans/${planId}/release`;
-  /** What the server keeps: its version, who approved it, who agreed to what, and the numbers to look at. */
+  /** What the server keeps: its version, who approved it and who agreed to what. */
   const [kept, setKept] = useState(start);
   const [history, setHistory] = useState(() => startHistory(releaseWordsOf(start)));
-  // The latest, for two changes in one go.
+  // The latest of both, for two changes in one go and for what goes on once an answer comes.
   const latest = useRef(history);
+  const lastKept = useRef(start);
   const words = history.present;
   const router = useRouter();
   // The drafts list was made before this release changed, and Back would show it as it was.
-  const { saving, saver } = useVersionSaver(RELEASE, api, start.version, () => router.refresh(), setKept);
+  const { saving, saver } = useVersionSaver(RELEASE, api, start.version, () => router.refresh(), keep);
 
   const [open, setOpen] = useState(hasWords(start));
   const [news, setNews] = useState(told);
   const [contact, setContact] = useState(named);
   const [skills, setSkills] = useState(used);
   const [unread, setUnread] = useState(ideasUnread);
-  const [busy, setBusy] = useState<"write" | "approve" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"write" | "approve" | "look" | null>(null);
+  /** What went wrong with a press. `look`: no answer came, so they can look again at what came of it. */
+  const [problem, setProblem] = useState<{ say: string; look?: () => void } | null>(null);
   /** What to say when the words on screen came from elsewhere, until they're changed here. */
   const [came, setCame] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
+  const goOn = useGoOn(busy !== null);
 
   const release = asItStands(kept, words);
   const missing = whatIsMissing(release);
+  // What the AI writes goes over these words, and nobody who has left by then can take it back.
+  const over = busy === "write" && hasWords(release);
+  useAskToStay(over, over ? W.leaveWriting : null);
 
+  function keep(now: Release): void {
+    lastKept.current = now;
+    setKept(now);
+  }
   function show(next: typeof history): void {
     latest.current = next;
     setHistory(next);
@@ -119,63 +139,95 @@ export function ReleaseEditor({
     show(next);
     saver.edited(next.present);
   }
+  /** What is kept is theirs now. A tick they have taken away since is gone from mine, and from every step Undo goes back to. */
+  function goOnFrom(theirs: Release): void {
+    const was = lastKept.current;
+    keep(theirs);
+    show(everyStep(latest.current, (mine) => withoutOldTicks(mine, was, theirs)));
+  }
   /** The server's own, as a step that Undo takes back. */
-  function adopt(theirs: Release): void {
-    setKept(theirs);
+  function adopt(theirs: Release, say: string): void {
+    goOnFrom(theirs);
     show(adoptFromServer(latest.current, releaseWordsOf(theirs), Date.now(), () => false));
     setOpen(true);
+    setCame(say);
+  }
+  /** One the AI or Vizzy wrote, with what it was written from. */
+  function adoptWritten(theirs: Release, from: { skills?: PieceSkills | null; ideasUnread: boolean }, say: string): void {
+    adopt(theirs, say);
+    setSkills(from.skills ?? null);
+    setUnread(from.ideasUnread);
   }
   /** Somebody else saved in between: go on from theirs, or put mine over it. */
   function keepMine(mine: boolean): void {
     const { theirs } = saving;
+    goOn(AT.words);
     saver.chosen();
-    if (mine || !theirs) return saver.edited(latest.current.present);
-    adopt(theirs);
-    setCame(W.tookTheirs);
+    if (theirs && !mine) return adopt(theirs, W.tookTheirs);
+    if (theirs) goOnFrom(theirs);
+    saver.edited(latest.current.present);
   }
   // The shell asks for this page again when Vizzy saves. With something here not saved yet, saving that finds Vizzy's, and the person says which one to keep.
   useEffect(() => {
-    if (busy || !saver.adopt(start.version)) return;
-    adopt(start);
-    setSkills(used);
-    setUnread(ideasUnread);
-    setCame(W.newest);
+    if (!busy && saver.adopt(start.version)) adoptWritten(start, { skills: used, ideasUnread }, W.newest);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer version, or the end of a press, can change the answer.
   }, [start, busy]);
 
-  /** Sends one press, over what is saved, and answers with what came back. Null when there is nothing to go on with. */
-  async function press(what: "write" | "approve", body: (version: number) => object, notDone: Record<string, string>): Promise<Answer | null> {
+  /** Sends one press, over what is saved. No `release` in what comes back: no answer did. Null: there is nothing to go on with, and the page says why. */
+  async function press(what: "write" | "approve", body: (version: number) => object, notDone: string): Promise<Answer | null> {
     setBusy(what);
     setProblem(null);
     const last = await saver.now();
     // What stopped the save is said already.
     if (last.status !== "saved") return setBusy(null), null;
-    const res = await fetch(`${api}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body(last.version)) }).catch(() => null);
-    const out = ((await res?.json().catch(() => null)) ?? {}) as Answer;
+    const out = await answerTo(`${api}/${what}`, "POST", body(last.version));
     setBusy(null);
-    if (res?.ok && out.release) return out;
+    if (!out.error) return out;
     if (out.error === "changed" && out.release) saver.somebodyElse(out.release);
-    else setProblem(NOT_SAVED[out.error ?? ""] ?? notDone[out.error ?? "no_answer"] ?? notDone.other!);
+    else setProblem({ say: NOT_SAVED[out.error] ?? notDone });
     return null;
   }
+  const writtenFrom = ({ skills: followed, warnings }: Answer) => ({ skills: followed, ideasUnread: Boolean(warnings?.includes("ideas_unread")) });
   async function write(): Promise<void> {
-    const out = await press("write", (base) => ({ base, news: news.trim() }), { no_answer: W.noAnswer, other: W.notWritten });
+    goOn(...(open ? [] : [AT.words]), AT.write);
+    const out = await press("write", (base) => ({ base, news: news.trim() }), W.notWritten);
     if (!out) return;
-    adopt(out.release!);
-    saver.took(out.release!.version);
-    setSkills(out.skills ?? null);
-    setUnread(Boolean(out.warnings?.includes("ideas_unread")));
+    if (!out.release) return look();
+    saver.took(out.release.version);
+    adoptWritten(out.release, writtenFrom(out), W.written);
   }
   async function approve(approved: boolean): Promise<void> {
-    const out = await press("approve", (version) => ({ version, approved }), { other: W.notApproved });
-    if (out) setKept(out.release!);
+    goOn(AT.takeBack, AT.approve);
+    const out = await press("approve", (version) => ({ version, approved }), W.notApproved);
+    if (!out) return;
+    if (!out.release) return look({ approved });
+    approvedOrNot(out.release);
+  }
+  function approvedOrNot(now: Release): void {
+    keep(now);
+    // Review, its count and the drafts list were made before this.
+    router.refresh();
+  }
+  /** No answer came to a press, so only the server knows what came of it. `approved`: what an admin pressed. */
+  async function look({ approved, again = false }: { approved?: boolean; again?: boolean } = {}): Promise<void> {
+    if (again) goOn(AT.look, AT.words);
+    setBusy("look");
+    const out = await answerTo(api, "GET");
+    setBusy(null);
+    const now = out.release;
+    if (now && saver.adopt(now.version)) return adoptWritten(now, writtenFrom(out), W.newest);
+    if (now && approved !== undefined) {
+      approvedOrNot(now);
+      return setProblem(Boolean(now.approved) === approved ? null : { say: W.notApproved });
+    }
+    setProblem({ say: NOT_SAVED[out.error ?? ""] ?? (now && again ? W.notYet : W.noAnswer), look: () => void look({ approved, again: true }) });
   }
 
   const root = useRef<HTMLDivElement>(null);
   useUndoKeys(root, step);
 
   const again = (
-    <News value={news} again={open} writing={busy === "write"} disabled={busy !== null} onChange={setNews} onWrite={() => void write()} onByHand={() => setOpen(true)} />
+    <News value={news} again={open} writing={busy === "write"} disabled={busy !== null} onChange={setNews} onWrite={() => void write()} onByHand={() => (goOn(fieldId({ part: "headline" })), setOpen(true))} />
   );
   return (
     <div ref={root} className="space-y-4">
@@ -197,13 +249,13 @@ export function ReleaseEditor({
               <span className="flex items-center gap-2 py-1.5">
                 <Badge tone="green">{W.approved}</Badge>
                 {admin ? (
-                  <button type="button" disabled={busy !== null} className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-800 disabled:opacity-50 dark:hover:text-neutral-200" onClick={() => void approve(false)}>
+                  <button id={AT.takeBack} type="button" disabled={busy !== null} className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-800 disabled:opacity-50 dark:hover:text-neutral-200" onClick={() => void approve(false)}>
                     {W.takeBack}
                   </button>
                 ) : null}
               </span>
             ) : admin ? (
-              <Button tone="primary" disabled={busy !== null || missing.length > 0} title={missing.length ? W.approveWait : undefined} onClick={() => void approve(true)}>
+              <Button id={AT.approve} tone="primary" disabled={busy !== null || missing.length > 0} title={missing.length ? W.approveWait : undefined} onClick={() => void approve(true)}>
                 {W.approve}
               </Button>
             ) : (
@@ -220,10 +272,16 @@ export function ReleaseEditor({
         </Notice>
       ) : saving.status === "failed" ? (
         <Notice tone="err" text={NOT_SAVED[saving.why ?? ""] ?? W.notSaved}>
-          <Button onClick={() => void saver.now()}>{W.tryAgain}</Button>
+          <Button onClick={() => (goOn(AT.words), void saver.now())}>{W.tryAgain}</Button>
         </Notice>
       ) : problem ? (
-        <Notice tone="err" text={problem} />
+        <Notice tone="err" text={problem.say}>
+          {problem.look ? (
+            <Button id={AT.look} disabled={busy !== null} onClick={problem.look}>
+              {W.lookAgain}
+            </Button>
+          ) : null}
+        </Notice>
       ) : came ? (
         <Notice tone="info" text={came} />
       ) : release.approved ? (
@@ -232,10 +290,11 @@ export function ReleaseEditor({
 
       {open ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="space-y-5 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+          <div id={AT.words} tabIndex={-1} role="group" aria-label={PRESS_RELEASE} className="space-y-4 rounded-lg border border-neutral-200 p-4 outline-none dark:border-neutral-800">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{W.inPlace}</p>
             {/* While the AI writes or an admin approves, the words stay as they were sent. */}
             <fieldset disabled={busy !== null} className="min-w-0">
-              <ReleaseFields release={release} words={words} change={change} />
+              <ReleaseFields release={release} words={words} still={busy !== null} change={change} />
             </fieldset>
             <PressContactBox contact={contact} admin={admin} onChange={setContact} />
           </div>
@@ -244,7 +303,7 @@ export function ReleaseEditor({
               missing={missing}
               checks={checksOn(release, { contact: contact !== null, today })}
               disabled={busy !== null}
-              onRight={(number) => change((now) => ({ ...now, sure: [...now.sure, number] }))}
+              onRight={(number) => change((now) => ({ ...now, unsure: now.unsure?.filter((n) => n !== number) }))}
             />
             {again}
             {unread ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.ideasUnread}</p> : null}

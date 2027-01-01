@@ -22,8 +22,10 @@ describe("what a release still needs", () => {
   it("is a quote with no words, nobody who said it, or nobody's yes", () => {
     const with_ = (over: object) => whatIsMissing(wrenfold({ blocks: [{ ...quote!, ...over } as never, paragraph!] }));
     expect(with_({ words: "", agreed: null })).toEqual([{ part: "block", id: "q1", say: "Write this quote, or take it out." }]);
-    expect(with_({ person: "", agreed: null })).toEqual([{ part: "block", id: "q1", say: "Add who said this." }]);
-    expect(with_({ agreed: null })).toEqual([{ part: "block", id: "q1", say: "Ida Marsh hasn't agreed to this quote yet." }]);
+    expect(with_({ person: "", agreed: null })).toEqual([{ part: "block", id: "q1", in: "person", say: "Add who said this." }]);
+    expect(with_({ agreed: null })).toEqual([{ part: "block", id: "q1", in: "agreed", say: "Ida Marsh hasn't agreed to this quote yet." }]);
+    expect(with_({ words: "It costs [Add the price].", role: "[Add what]", agreed: null }).map((m) => m.in)).toEqual([undefined, "role"]);
+    expect(with_({ person: "[Add a name]", agreed: null }).map((m) => m.in)).toEqual(["person"]);
     // What they do isn't needed.
     expect(with_({ role: "" })).toEqual([]);
   });

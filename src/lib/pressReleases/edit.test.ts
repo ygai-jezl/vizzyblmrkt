@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addBlock, asItStands, changeBlock, emptyBlock, isKept, moveBlock, removeBlock, withoutOldTicks, type WordsQuote } from "./edit";
+import { whatIsMissing } from "./missing";
 import { wrenfold } from "./testing/wrenfold";
 import { RELEASE_LIMITS, releaseWordsOf, type Release, type ReleaseWords } from "./types";
 
@@ -62,13 +63,24 @@ describe("the release as it is on the page", () => {
   const kept = wrenfold({ approved, unsure: ["12", "35"] });
 
   it("is what is kept, until somebody changes it", () => {
-    expect(asItStands(kept, words)).toEqual(kept);
-    expect(isKept({ ...words, headline: `${words.headline} `, sure: ["12"] }, kept)).toBe(true);
+    expect(asItStands(kept, releaseWordsOf(kept))).toEqual(kept);
+    expect(isKept({ ...words, headline: `${words.headline} `, unsure: ["12"] }, kept)).toBe(true);
     expect(isKept({ ...words, headline: "Shorter" }, kept)).toBe(false);
   });
+  it("has no space round its words, as it will be kept, so one space alone is nothing", () => {
+    const typed = changeBlock(changeBlock({ ...words, place: " Hexley ", opening: " " }, "q1", { person: " " }), "w1", { text: "Soon.\n" });
+    const release = asItStands(kept, typed);
+    expect(release).toMatchObject({ place: "Hexley", opening: "", blocks: [{ person: "" }, { text: "Soon." }] });
+    expect(whatIsMissing(release).map((m) => m.say)).toEqual(["Write the first paragraph.", "Add who said this."]);
+  });
+  it("is there all the same with more in it than can be kept", () => {
+    const long = "x".repeat(RELEASE_LIMITS.place + 1);
+    expect(asItStands(kept, { ...words, place: long })).toMatchObject({ place: long, approved: null });
+  });
   it("isn't approved with one word changed, and is with only a number looked at", () => {
-    expect(asItStands(kept, { ...words, headline: "Shorter" })).toMatchObject({ headline: "Shorter", approved: null, unsure: ["12", "35"] });
-    expect(asItStands(kept, { ...words, sure: ["12"] })).toMatchObject({ approved, unsure: ["35"] });
+    expect(asItStands(kept, { ...releaseWordsOf(kept), headline: "Shorter" })).toMatchObject({ headline: "Shorter", approved: null, unsure: ["12", "35"] });
+    expect(asItStands(kept, { ...words, unsure: ["35"] })).toMatchObject({ approved, unsure: ["35"] });
+    expect(asItStands(kept, { ...words, unsure: undefined })).toMatchObject({ approved, unsure: ["12", "35"] });
   });
   it("has a new tick as agreed before it is saved", () => {
     const suggested = wrenfold({ blocks: [{ ...kept.blocks[0]!, agreed: null } as never] });

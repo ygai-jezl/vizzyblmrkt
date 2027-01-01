@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newRelease } from "./brand";
 import { wrenfold } from "./testing/wrenfold";
-import { dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown } from "./text";
+import { around, dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown } from "./text";
 
 const [quote] = wrenfold().blocks;
 const unticked = (over: object = {}) => wrenfold({ blocks: [{ ...quote!, agreed: null, ...over } as never] });
@@ -52,9 +52,29 @@ describe("how a release reads", () => {
   });
 
   it("lets nothing typed become a heading, a list or code", () => {
-    const typed = ["2027. The year", "# One", "- Two", "> Three", "---", "<script>alert(1)</script>", "#1 in Hexley", "-5 degrees"];
-    const shown = releaseMarkdown(wrenfold({ blocks: typed.map((text, i) => ({ kind: "words" as const, id: `w${i}`, text })) })).split("\n\n").slice(2, 10);
-    expect(shown).toEqual(["2027\\. The year", "\\# One", "\\- Two", "\\> Three", "\\---", "\\<script>alert(1)\\</script>", "#1 in Hexley", "-5 degrees"]);
+    const typed = ["2027. The year", "1) One", "# One", "- Two", "> Three", "---", "<script>alert(1)</script>", "#1 in Hexley", "-5 degrees"];
+    const shown = releaseMarkdown(wrenfold({ blocks: typed.map((text, i) => ({ kind: "words" as const, id: `w${i}`, text })) })).split("\n\n").slice(2, 11);
+    expect(shown).toEqual(["2027\\. The year", "1\\) One", "\\# One", "\\- Two", "\\> Three", "\\---", "\\<script>alert(1)\\</script>", "#1 in Hexley", "-5 degrees"]);
+  });
+
+  it("shows a star, a low line or a code mark as it was typed, and never touches an address", () => {
+    const line = (text: string) => releaseMarkdown(wrenfold({ blocks: [{ kind: "words", id: "w", text }] })).split("\n\n")[2];
+    expect(line("From £35*. *Parts cost extra.")).toBe("From £35\\*. *Parts cost extra.");
+    expect(line("It is on C:\\_old")).toBe("It is on C:\\\\_old");
+    expect(line("A _very_ good `day`, 5 * 3, snake_case, AT&T and &copy;")).toBe("A _very\\_ good \\`day\\`, 5 * 3, snake_case, AT&T and \\&copy;");
+    expect(line("See https://wrenfold.example/a_b_ or [our *van*](https://wrenfold.example/c_d_).")).toBe("See https://wrenfold.example/a_b\\_ or [our *van\\*](https://wrenfold.example/c_d_).");
+    expect([line("[Wrenfold](wrenfold.example)"), line("[1]: a note")]).toEqual(["[Wrenfold\\](wrenfold.example)", "\\[1]: a note"]);
+    expect(releaseMarkdown(wrenfold({ headline: "Why C #" }))).toMatch(/^# Why C \\#\n/);
+  });
+
+  it("can be drawn part by part, with the same words round the brand's in every language", () => {
+    expect(around("en", "release.said")).toEqual(["", "person", ", ", "role", ""]);
+    expect(around("ja", "release.said")).toEqual(["", "role", " ", "person", ""]);
+    expect(around("de", "release.quote")).toEqual(["„", "words", "“"]);
+    for (const language of ["en", "fr", "ja", "ar", "pl"]) {
+      const parts: Record<string, string> = { place: "HEXLEY", date: dayWords("2027-02-03", language) };
+      expect(around(language, "release.lead").map((piece, i) => (i % 2 ? parts[piece] : piece)).join("")).toBe(leadOf({ place: "Hexley", date: "2027-02-03", language }));
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import { Button, Field, inputClass } from "@/components/admin/connect/ui";
 import { contactLine } from "@/lib/pressReleases/copy";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import { PRESS_CONTACT_LIMITS as L, PressContactSchema, type PressContact } from "@/lib/types/pressDetails";
+import { AT, useGoOn } from "./keyboard";
 
 const NOBODY: PressContact = { name: "", email: "", phone: "" };
 
@@ -16,8 +17,10 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
   const [draft, setDraft] = useState<PressContact | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const goOn = useGoOn(busy);
 
   async function send(method: "PUT" | "DELETE", body?: { contact: PressContact }): Promise<void> {
+    goOn(AT.contact, AT.contactSave, AT.words);
     setBusy(true);
     setProblem(null);
     const res = await fetch("/api/admin/press-details", { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
@@ -33,14 +36,14 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
   }
   const field = (part: keyof PressContact, label: string, type: "text" | "email" | "tel") => (
     <Field label={label}>
-      <input type={type} value={draft?.[part] ?? ""} maxLength={L[part]} className={inputClass} onChange={(e) => setDraft({ ...(draft ?? NOBODY), [part]: e.target.value })} />
+      <input type={type} value={draft?.[part] ?? ""} maxLength={L[part]} disabled={busy} autoFocus={part === "name"} className={`${inputClass} disabled:opacity-60`} onChange={(e) => setDraft({ ...(draft ?? NOBODY), [part]: e.target.value })} />
     </Field>
   );
 
   return (
     // Kept apart from the words, so Undo in its fields is their own.
     <section aria-label={W.contact} data-own-undo className="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
-      <h3 className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{W.contact}</h3>
+      <h3 className="text-xs text-neutral-600 dark:text-neutral-400">{W.contact}</h3>
       {draft ? (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -49,18 +52,18 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
             {field("phone", W.contactPhone, "tel")}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={save}>
+            <Button id={AT.contactSave} disabled={busy} onClick={save}>
               {W.contactSave}
             </Button>
-            <Button disabled={busy} onClick={() => (setDraft(null), setProblem(null))}>
+            <Button disabled={busy} onClick={() => (goOn(AT.contact), setDraft(null), setProblem(null))}>
               {W.contactCancel}
             </Button>
           </div>
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-          <span>{contact ? contactLine(contact) : W.contactNone}</span>
-          {admin && canChange ? <Button onClick={() => setDraft(contact ?? NOBODY)}>{contact ? W.contactChange : W.contactAdd}</Button> : null}
+          <span className="text-base sm:text-[15px]">{contact ? contactLine(contact) : W.contactNone}</span>
+          {admin && canChange ? <Button id={AT.contact} onClick={() => setDraft(contact ?? NOBODY)}>{contact ? W.contactChange : W.contactAdd}</Button> : null}
           {admin && contact ? (
             <Button disabled={busy} onClick={() => void send("DELETE")}>
               {W.contactRemove}

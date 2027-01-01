@@ -13,6 +13,8 @@ export interface Missing {
   part: "headline" | "place" | "date" | "opening" | "about" | "block";
   /** The block it is about, by its id. */
   id?: string;
+  /** Where in a quote, when it isn't its words. */
+  in?: "person" | "role" | "agreed";
   say: string;
 }
 
@@ -24,15 +26,15 @@ export function whatIsMissing(release: Release): Missing[] {
   needs("date", release.date, SAY.date);
   needs("opening", release.opening, SAY.opening);
   for (const block of release.blocks) {
-    const about = (say: string) => out.push({ part: "block", id: block.id, say });
-    if (block.kind === "words") gapsIn(block.text).forEach((gap) => about(SAY.fill(gap)));
+    const about = (say: string, where?: Missing["in"]) => out.push({ part: "block", id: block.id, ...(where ? { in: where } : {}), say });
+    const fill = (words: string, where?: Missing["in"]) => gapsIn(words).map((gap) => about(SAY.fill(gap), where)).length;
+    if (block.kind === "words") fill(block.text);
     else if (!block.words) about(SAY.quote);
     else {
-      const gaps = [block.words, block.person, block.role].flatMap(gapsIn);
-      gaps.forEach((gap) => about(SAY.fill(gap)));
-      if (!block.person) about(SAY.person);
+      const gaps = fill(block.words) + fill(block.person, "person") + fill(block.role, "role");
+      if (!block.person) about(SAY.person, "person");
       // With a gap in it, there is nothing yet for anybody to agree to.
-      else if (!gaps.length && !block.agreed) about(SAY.agreed(block.person));
+      else if (!gaps && !block.agreed) about(SAY.agreed(block.person), "agreed");
     }
   }
   gapsIn(release.about).forEach((gap) => out.push({ part: "about", say: SAY.fill(gap) }));

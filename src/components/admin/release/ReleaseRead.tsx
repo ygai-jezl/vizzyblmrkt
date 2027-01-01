@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Copy } from "lucide-react";
 import { Banner, Button } from "@/components/admin/connect/ui";
-import { copyOf } from "@/lib/pressReleases/copy";
+import { copyOf, directionOf } from "@/lib/pressReleases/copy";
 import { hasWords, type Release } from "@/lib/pressReleases/types";
 import { RELEASE_COPY_WORDS, RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import type { PressContact } from "@/lib/types/pressDetails";
@@ -33,7 +33,7 @@ export function ReleaseRead({ workspaceId, name, release, body, contact: named, 
       <Banner tone="info">{release ? W.off : W.unreadable}</Banner>
       <div className="max-w-3xl space-y-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         {text ? (
-          <div lang={release?.language} className="whitespace-pre-wrap text-sm">
+          <div lang={release?.language} dir={release ? directionOf(release.language) : "auto"} className="whitespace-pre-wrap text-sm">
             {text}
           </div>
         ) : null}

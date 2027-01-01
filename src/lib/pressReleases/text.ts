@@ -1,4 +1,5 @@
 import { getMessage } from "@/lib/i18n/messages";
+import { eachLink } from "./links";
 import { hasWords, type Release } from "./types";
 import { RELEASE_MISSING_WORDS as MISSING, SUGGESTED_QUOTE } from "./words";
 
@@ -16,10 +17,16 @@ export type ReleasePart =
   | { kind: "quote"; words: string; said: string; agreed: boolean }
   | { kind: "heading"; text: string };
 
-/** Where a part is missing, what it needs: "[Add the date]". */
-const gap = (part: "headline" | "place" | "date" | "opening" | "quote" | "person") => `[${MISSING[part].slice(0, -1)}]`;
+/** What stands where a part is missing, and says what it needs: "[Add the date]". */
+export const gapFor = (part: "headline" | "place" | "date" | "opening" | "quote" | "person") => `[${MISSING[part].slice(0, -1)}]`;
 
-/** A box's paragraphs. A new line always starts one. */
+/**
+ * A line of a release that has words of its own round the brand's, for a page that draws each part
+ * by itself: “Ida Marsh, founder” is ["", "person", ", ", "role", ""]. Every second one names a part.
+ */
+export const around = (language: string, line: "release.lead" | "release.quote" | "release.said"): string[] => getMessage(language, line).split(/\{(\w+)\}/);
+
+/** A field's paragraphs. A new line always starts one. */
 const paragraphs = (text: string) => text.split("\n").map((p) => p.trim()).filter(Boolean);
 
 /** British dates for English, as everywhere in YouGrow, unless the release is in American English. */
@@ -31,7 +38,7 @@ export const dayWords = (day: string, language: string): string =>
 
 /** What opens the first line: "HEXLEY, 3 February 2027." */
 export const leadOf = ({ place, date, language }: Pick<Release, "place" | "date" | "language">): string =>
-  getMessage(language, "release.lead", { place: place ? place.toLocaleUpperCase(language) : gap("place"), date: date ? dayWords(date, language) : gap("date") });
+  getMessage(language, "release.lead", { place: place ? place.toLocaleUpperCase(language) : gapFor("place"), date: date ? dayWords(date, language) : gapFor("date") });
 
 const MARKS = /["“”„«»「」]/g;
 /** Somebody's own quote marks around the whole quote come off: the release puts in its language's. */
@@ -40,27 +47,33 @@ export const unmarked = (words: string) => (/^["“„«「]/.test(words) && /["
 export function partsOf(release: Release): ReleasePart[] {
   const { language } = release;
   const paragraph = (text: string): ReleasePart => ({ kind: "paragraph", text });
-  const [first = gap("opening"), ...more] = paragraphs(release.opening);
+  const [first = gapFor("opening"), ...more] = paragraphs(release.opening);
   return [
-    { kind: "headline", text: release.headline || gap("headline") },
+    { kind: "headline", text: release.headline || gapFor("headline") },
     { kind: "opening", lead: leadOf(release), text: first },
     ...more.map(paragraph),
     ...release.blocks.flatMap((b): ReleasePart[] => {
       if (b.kind === "words") return paragraphs(b.text).map(paragraph);
-      const person = b.person || gap("person");
-      const words = unmarked(paragraphs(b.words).join(" ")) || gap("quote");
+      const person = b.person || gapFor("person");
+      const words = unmarked(paragraphs(b.words).join(" ")) || gapFor("quote");
       return [{ kind: "quote", words: getMessage(language, "release.quote", { words }), said: b.role ? getMessage(language, "release.said", { person, role: b.role }) : person, agreed: Boolean(b.agreed) }];
     }),
     ...(release.about ? [{ kind: "heading" as const, text: getMessage(language, "release.about", { name: release.company }) }, ...paragraphs(release.about).map(paragraph)] : []),
   ];
 }
 
-/** Typed words as Markdown shows them exactly: nothing in them may start a heading, a list or a quote, or be read as HTML. */
+/** A backslash before what Markdown would take for a mark of its own: one that opens anything, and the one that would end what a star, a tilde or a low line begins. */
+const shown = (words: string) => words.replace(/[\\`<]|(?<!\s)[*~]|(?<!\s)_(?![\p{L}\p{N}])|&(?=#?\w+;)|\](?=\()/gu, "\\$&");
+/** Words as Markdown shows them exactly. An address stays as it is, or it would lead somewhere else. */
+const inLine = (text: string) => eachLink(text, (on, to) => (on === to ? to : `[${shown(on)}](${to})`), shown);
+
+/** A whole line of them: nothing in it may start a heading, a list, a quote or a note of a link either. */
 const exactly = (text: string) =>
-  text
-    .replace(/</g, "\\<")
+  inLine(text)
     .replace(/^(\d{1,9})([.)])(?=\s|$)/, "$1\\$2")
-    .replace(/^(?=>|(?:#{1,6}|[-+*])(?:\s|$)|(?:[-*_]\s*){3,}$)/, "\\");
+    .replace(/^(?=>|(?:#{1,6}|[-+*])(?:\s|$)|(?:[-*_]\s*){3,}$|\[[^\]]+\]:)/, "\\");
+/** A heading may not end in one of its own marks, which Markdown would leave out. */
+const heading = (text: string) => exactly(text).replace(/(?<=\s)#+$/, "\\$&");
 
 interface MarkdownAs {
   /** What goes over each quote nobody has agreed to. */
@@ -77,11 +90,11 @@ export function markdownOf(parts: readonly ReleasePart[], { suggested, lead = tr
     .map((part) => {
       switch (part.kind) {
         case "headline":
-          return `# ${exactly(part.text)}`;
+          return `# ${heading(part.text)}`;
         case "heading":
-          return `## ${exactly(part.text)}`;
+          return `## ${heading(part.text)}`;
         case "opening":
-          return lead ? `${exactly(part.lead)} ${part.text.replace(/</g, "\\<")}` : exactly(part.text);
+          return lead ? `${exactly(part.lead)} ${inLine(part.text)}` : exactly(part.text);
         case "quote":
           return [...(suggested && !part.agreed ? [suggested, ""] : []), `> ${exactly(part.words)}`, ">", `> ${exactly(part.said)}`].join("\n");
         default:

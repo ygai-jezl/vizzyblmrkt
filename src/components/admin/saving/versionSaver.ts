@@ -175,26 +175,31 @@ export function useVersionSaver<Words, Kept extends { version: number }>(saved: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` is the one this page opened with.
   }, [saver]);
 
-  useEffect(() => {
-    if (!saving.atRisk) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [saving.atRisk]);
-
   // Going to another page of the app doesn't unload this one. A save on its way still arrives then, and these two wouldn't.
   // The last answer counts, also while somebody types on after a save that failed.
   const stuck = saving.status === "conflict" || saving.why !== undefined;
+  useAskToStay(saving.atRisk, stuck ? saved.leave : null);
+
+  return { saving, saver };
+}
+
+/** Asks before somebody leaves: for another site, or this page again, in the browser's own words, and for another page of the app in ours. */
+export function useAskToStay(unloading: boolean, going: string | null): void {
   useEffect(() => {
-    if (!stuck) return;
+    if (!unloading) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unloading]);
+
+  useEffect(() => {
+    if (!going) return;
     const ask = (e: MouseEvent) => {
-      if (!leaves(e, location.href) || window.confirm(saved.leave)) return;
+      if (!leaves(e, location.href) || window.confirm(going)) return;
       e.preventDefault();
       e.stopPropagation();
     };
     document.addEventListener("click", ask, true);
     return () => document.removeEventListener("click", ask, true);
-  }, [stuck, saved.leave]);
-
-  return { saving, saver };
+  }, [going]);
 }

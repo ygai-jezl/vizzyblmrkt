@@ -24,6 +24,7 @@
     "switches:pack": "node scripts/config/pack-switches.mjs",
     "agents:check": "node scripts/agents-check.mjs",
     "plugin:pack": "node scripts/plugin-pack.mjs",
+    "addon:build": "node scripts/build-addon.mjs",
     "eval:vizzy": "tsx scripts/eval-vizzy.ts",
     "ontology:doc": "tsx scripts/ontology-doc.ts",
     "sites:kit": "tsx scripts/sites-kit.ts",

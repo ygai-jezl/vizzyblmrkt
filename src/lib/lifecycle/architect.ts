@@ -79,7 +79,7 @@ export function architectAfter(journey: Pick<LifecycleJourney, "id" | "name" | "
 
 /** What each template email is for (the copywriter's brief). */
 const PURPOSES: Record<string, string> = {
-  w: "Welcome them warmly, show where they are with setup (the checklist) and point them at the next step. A service email: helpful, no selling.",
+  w: "Welcome them warmly, show where they are with setup (the checklist) and point them at the next step.",
   r1: "Nudge them towards the ONE next onboarding step and why it's worth doing now, using the product's insight.",
   r2: "Show their progress so far and encourage them to finish the last step.",
   q: "Ask, as a plain personal note, what's blocking them. Invite a one-number reply: 1 Not sure where to start, 2 Waiting on a colleague, 3 Not the right time, 4 Something didn't work.",
@@ -191,7 +191,13 @@ type Generate = (prompt: string) => Promise<string | null>;
 /** Which of the brand's skills each email follows, asked for all of them at once (BRAND_SKILLS_WRITERS_ENABLED). Null with the switch off. */
 export type AskJourneySkills = (asks: readonly SkillAsk[]) => Promise<ReadonlyMap<string, SkillsForPiece> | null>;
 
-const purposeOf = (item: Pick<PoolItem, "id" | "label">): string => PURPOSES[item.id] ?? item.label;
+/** A service email goes to people who never said yes to marketing, so its copy may only help. */
+const SERVICE_RULE = "A service email: it helps them use what they signed up for. No selling, no offers, no upgrades.";
+
+const purposeOf = (item: Pick<PoolItem, "id" | "label" | "messageClass">): string => {
+  const purpose = PURPOSES[item.id] ?? item.label;
+  return item.messageClass === "service" ? `${purpose.replace(/[.\s]+$/, "")}. ${SERVICE_RULE}` : purpose;
+};
 
 async function writeItem(
   item: PoolItem,

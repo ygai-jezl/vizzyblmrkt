@@ -128,7 +128,7 @@ export function releaseFromAnswer(raw: unknown, m: ReleaseMaterial): WrittenRele
   const { stored } = m;
   const agreed = agreedIn(stored);
   const given = [m.news, standing(m)].join("\n");
-  const hold = holdTo({ company: m.company, given, said: [m.own, m.facts, m.about, seenTo(stored)].join("\n"), agreed });
+  const hold = holdTo({ language: m.language, company: m.company, given, said: [m.own, m.facts, m.about, seenTo(stored)].join("\n"), agreed });
 
   const headline = hold.headline(read.data.headline);
   const opening = hold.told(read.data.opening, L.opening);

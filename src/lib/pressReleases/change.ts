@@ -98,6 +98,7 @@ export function releaseFromEdits(raw: unknown, m: ChangeMaterial): ChangedReleas
   /** Vizzy wrote the change down, so nobody is known to have said what it quotes, or to have given its numbers. */
   const told = [m.own, facts].join("\n");
   const hold = holdTo({
+    language: stored.language,
     company: m.company,
     given: [asked, facts, standing].join("\n"),
     people: [asked, facts, stored.about, ...quoted].join("\n"),

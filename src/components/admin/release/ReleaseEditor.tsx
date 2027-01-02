@@ -166,16 +166,19 @@ export function ReleaseEditor({
     keep(theirs);
     show(everyStep(latest.current, (mine) => withoutOldTicks(mine, was, theirs)));
   }
-  /** Whether anything is written here, as it is on screen this moment, or was typed. An About was there from the start, so it only counts once somebody has changed it. */
-  function hasMine(): boolean {
-    const { past, present } = latest.current;
-    return hasWords(asItStands(lastKept.current, present)) || past.some((was) => typedIn(was) !== typedIn(present));
+  /** The steps here with anything written in them, or typed. An About was there from the start, so it only counts once somebody has changed it. */
+  function mySteps(): ReleaseWords[] {
+    const steps = [...latest.current.past, latest.current.present];
+    const atFirst = typedIn(steps[0]!);
+    return steps.filter((step) => hasWords(asItStands(lastKept.current, step)) || typedIn(step) !== atFirst);
   }
-  /** The server's own, as a step that Undo takes back. With nothing written here there is nothing to go back to. */
+  const hasMine = () => mySteps().length > 0;
+  /** The server's own, as a step that Undo takes back: to what was written here, and never to an empty page, which would be saved in place of theirs. */
   function adopt(theirs: Release, say: string): void {
-    const had = hasMine();
     goOnFrom(theirs);
-    show(had ? adoptFromServer(latest.current, releaseWordsOf(theirs), Date.now(), isSame) : startHistory(releaseWordsOf(theirs)));
+    const mine = mySteps();
+    const present = mine.pop();
+    show(present ? adoptFromServer({ ...latest.current, past: mine, present }, releaseWordsOf(theirs), Date.now(), isSame) : startHistory(releaseWordsOf(theirs)));
     setOpen(true);
     setCame(say);
   }

@@ -82,6 +82,9 @@ describe("somebody it quotes", () => {
     // The company's own words in the news are given, and so is a name in marks.
     expect(says("They call it “the bike shop that comes to you”.", { news: `${NEWS} We call it "the bike shop that comes to you".` })).toBe("They call it “the bike shop that comes to you”.");
     expect(says("The van is called “Gert”.", { news: `${NEWS} The van is called Gert.` })).toBe("The van is called “Gert”.");
+    // In English a title shows by its capitals. In German every noun has one.
+    const [news, book] = [`${NEWS} She wrote The Long Way to Hexley.`, "In “The Long Way to Hexley”, Ida Marsh tells how it began."];
+    expect([says(book, { news }), says(book, { news, language: "de" })]).toEqual([book, `${book}${GAP}`]);
     // When Vizzy wrote the news down, nobody is known to have said what it quotes.
     expect(says(put, { news: `${NEWS} ${put}` })).toBe(put);
     expect(says(put, { news: `${NEWS} ${put}`, own: "" })).toBe(put + GAP);

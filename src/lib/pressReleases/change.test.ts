@@ -132,6 +132,9 @@ describe("what a change is held to", () => {
     // Vizzy wrote the change down, and may have written the news down too.
     expect(says(ride, { change: `Say that ${ride}` }).text).toBe(ride + GAP);
     expect([says(ride, { news: `${NEWS} ${ride}` }).text, says(ride, { news: `${NEWS} ${ride}`, own: "" }).text]).toEqual([ride, ride + GAP]);
+    // In English a title shows by its capitals. In German every noun has one.
+    const [news, book] = [`${NEWS} She wrote The Long Way to Hexley.`, "In “The Long Way to Hexley”, Ida Marsh tells how it began."];
+    expect(["en", "de"].map((language) => says(book, { news, stored: stored({ language }) }).text)).toEqual([book, book + GAP]);
     // Nell Quill hasn't agreed to her quote. Ida Marsh has agreed to hers.
     expect(says("Nell Quill said “I drive it every day.”").text).toBe(`Nell Quill said “I drive it every day.”${GAP}`);
     expect(says("“So we're coming to them”, said Ida Marsh.").text).toBe("“So we're coming to them”, said Ida Marsh.");

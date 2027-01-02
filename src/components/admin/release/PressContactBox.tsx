@@ -52,7 +52,8 @@ export function PressContactBox({
     setProblem(null);
     const res = await fetch(`/api/admin/press-details?workspace=${encodeURIComponent(workspaceId)}`, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
     setBusy(false);
-    if (!res?.ok) return setProblem(res?.status === 404 ? W.contactNotYours : W.contactNotSaved);
+    // In another brand now, they may be no admin there.
+    if (!res?.ok) return setProblem(res?.status === 404 || res?.status === 403 ? W.contactNotYours : W.contactNotSaved);
     setDraft(null);
     onChange(body?.contact ?? null);
   }

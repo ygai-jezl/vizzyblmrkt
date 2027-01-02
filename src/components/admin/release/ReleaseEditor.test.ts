@@ -927,6 +927,25 @@ describe("two people at once", () => {
     expect(stored().release).toMatchObject({ version: 3, headline: "Mine" });
   });
 
+  it("go back with Undo to what was typed here, and never to an empty page in place of theirs", async () => {
+    seed();
+    await reopen();
+    await press(W.byHand);
+    await type(W.headline, "Mine");
+    await wait();
+    await byIda("Ida's", 1);
+    await type(W.headline, "");
+    await wait();
+    await press(W.useTheirs);
+    expect([said(W.headline), text().includes(W.tookTheirs)]).toEqual(["Ida's", true]);
+    await press(W.undo);
+    await wait();
+    expect([stored().release!.headline, button(W.undo)!.disabled]).toEqual(["Mine", true]);
+    await press(W.redo);
+    await wait();
+    expect(stored().release).toMatchObject({ version: 4, headline: "Ida's", opening: wrenfold().opening });
+  });
+
   it("never take an approval off that nobody here has seen", async () => {
     const [approved, isApproved] = [() => approveRelease(admin, at, { version: 1, approved: true }, {}, db), () => Boolean(button(W.takeBack))];
     for (const choose of [W.useTheirs, W.keepMine]) {
@@ -1220,11 +1239,11 @@ describe("the press contact", () => {
     expect(document.querySelector<HTMLTextAreaElement>("textarea[readonly]")!.value).not.toContain("Nell");
   });
 
-  it("is never changed in another brand, which they have gone to in another tab since", async () => {
+  it.each([["an admin", admin], ["a member", member]])("is never changed in another brand, which they have gone to in another tab since, as %s there", async (_role, who) => {
     keep();
     seed(wrenfold());
     await open();
-    as({ ...admin, tenantId: "ten_other" });
+    as({ ...who, tenantId: "ten_other" });
     await press(W.contactRemove);
     expect(text()).toContain(W.contactNotYours);
     await press(W.contactChange);

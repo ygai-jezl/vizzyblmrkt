@@ -284,7 +284,7 @@ function fromEvent(e: StoredEvent, names: Names, launchesJoined: ReadonlySet<str
         ...base,
         kind: "created",
         text: "Added by hand",
-        // Added at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED): where the firm came from.
+        // Added at a firm a tool found or a list named (RAISE_FOUND_FIRMS_ENABLED, RAISE_BRIEF_ENABLED): where the firm came from.
         detail: by ? `By ${by}${via === "palette" ? ", from ⌘K" : via === "vizzy" ? ", from Vizzy's draft" : ""}${source ? atFirmFound(source) : ""}` : null,
       };
     }

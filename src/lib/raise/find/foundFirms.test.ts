@@ -484,6 +484,29 @@ describe("someone already in People", () => {
     expect(person(sam)).not.toHaveProperty("companyId");
   });
 
+  it("who has moved here is no longer at the company they are still linked to, as their Firm says", async () => {
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    const [teal, moss] = [seedFirm(db, "teal.example", "Teal Ventures"), seedFirm(db, "moss.example", "Moss Partners")];
+    const id = await board.add({ email: "jo@moss.example", first: "Jo", stage: "contacted", firm: "Teal Ventures" });
+    await link(id, moss);
+    expect(await addAtFirm(ADMIN, jo(teal, { reach: "jo@moss.example" }), deps())).toMatchObject({ ok: true, value: { outcome: "here", stage: "Contacted" } });
+    // Their link stays, and only the name they had none of is filled.
+    expect(person(id)).toMatchObject({ companyId: moss, lastName: "Example", fields: { [board.ids.firm]: "Teal Ventures" } });
+    const sam = await board.add({ email: "sam@moss.example", first: "Sam", firm: "Teal Ventures" });
+    await link(sam, moss);
+    expect(await addAtFirm(ADMIN, { companyId: teal, personId: sam }, deps())).toMatchObject({ ok: true, value: { outcome: "placed", stage: "Research" } });
+    // A Firm that could be either, or names a third, moves nobody.
+    // Nor does one only like this firm's name, as the page looks for the whole of it.
+    for (const [i, named] of ["-", "Larch Capital", "Teal"].entries()) {
+      const other = await board.add({ email: `r${i}@moss.example`, first: "Ana", firm: named });
+      await link(other, moss);
+      expect(await addAtFirm(ADMIN, { companyId: teal, personId: other }, deps()), named).toMatchObject({ ok: false, error: "elsewhere" });
+    }
+    // As today while the page is off.
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "false");
+    expect(await addAtFirm(ADMIN, { companyId: teal, personId: sam }, deps())).toMatchObject({ ok: false, error: "elsewhere" });
+  });
+
   it("whose Firm is this one's name another way is linked to it, and keeps it as it was written", async () => {
     const firm = seedFirm(db, "asbergvc.example", "Åsberg & Søn Ventures");
     for (const [i, named] of ["Asberg & Son", "The Åsberg & Søn Ventures LLP", "Asberg and Son VC", "AsbergVC", "-", "N/A"].entries()) {
@@ -570,5 +593,44 @@ describe("readReach", () => {
 
   it("never takes a page on another site for an address", () => {
     for (const v of ["https://social.example/@jo.example", "social.example/@jo@social.example", "https://jo@teal.example", "jo@teal.example?x=1", "sam@teal.example,jo@teal.example", "Jo„jo@teal.example“"]) expect(readReach(v), v).toEqual({ error: "bad_reach" });
+  });
+});
+
+describe("a firm on the brand's own lists (RAISE_BRIEF_ENABLED)", () => {
+  const pasted = (over: Record<string, unknown> = {}) => seedFirm(db, "harbour-row.example", "Harbour Row Capital", { addedBy: { kind: "member", id: "u_admin", at: "2026-12-20T09:00:00.000Z", via: "paste", source: "An event list" }, investor: true, ...over });
+  beforeEach(() => {
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    // As production has it: no tool, and no list of firms found.
+    for (const k of ["RAISE_FOUND_FIRMS_ENABLED", "CONNECTOR_INVESTORS_ENABLED"]) vi.stubEnv(k, "false");
+  });
+
+  it("takes a person too, who keeps where the firm came from", async () => {
+    const firm = pasted();
+    const id = byProfile("jo-example");
+    expect(await addAtFirm(ADMIN, jo(firm), deps())).toEqual({ ok: true, status: 201, value: { outcome: "added", person: { id, name: "Jo Example" }, stage: "Research", intro: true } });
+    expect(person(id)).toMatchObject({ companyId: firm, reach: "no", addedBy: { via: "form", source: "An event list" }, fields: { [board.ids.stage]: board.stage("research"), [board.ids.firm]: "Harbour Row Capital" } });
+    expect(person(id)).not.toHaveProperty("consent");
+  });
+
+  it("takes one on a list pasted before investors were marked, and at a company marked as one that came another way", async () => {
+    expect(await addAtFirm(ADMIN, jo(pasted({ investor: undefined })), deps())).toMatchObject({ ok: true, status: 201 });
+    const firm = seedFirm(db, "fennel-street.example", "Fennel Street Angels", { addedBy: undefined, investor: true });
+    expect(await addAtFirm(ADMIN, jo(firm, { firstName: "Sam", reach: "sam@fennel-street.example" }), deps())).toMatchObject({ ok: true, status: 201 });
+    // Nothing says where the firm came from, and their first intro still tells them where their details did.
+    const sam = personIdOf("ten_a", "sam@fennel-street.example");
+    expect(person(sam)?.addedBy).toMatchObject({ via: "form", source: "your list of investors" });
+    expect(await introContext(ADMIN, sam, { db, granted: async () => true })).toMatchObject({ fromPaste: true });
+  });
+
+  it("is the only other company that does: never one that came another way, or another brand's", async () => {
+    const customer = seedFirm(db, "a-customer.example", "A Customer", { addedBy: undefined });
+    const theirs = seedFirm(db, "theirs.example", "Theirs", { investor: true }, "ten_b");
+    for (const id of [customer, theirs, deterministicCompanyId("ten_a", "nobody.example")]) expect(await addAtFirm(ADMIN, jo(id), deps())).toMatchObject({ ok: false, status: 404, error: "firm_gone" });
+    expect(db.dump("contacts")).toEqual([]);
+  });
+
+  it("takes nobody with the switch off, as before", async () => {
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "false");
+    expect(await addAtFirm(ADMIN, jo(pasted()), deps())).toMatchObject({ ok: false, status: 404, error: "firm_gone" });
   });
 });

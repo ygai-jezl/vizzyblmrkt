@@ -1078,7 +1078,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "company",
     name: "Company",
     description:
-      "A business people work at, or a firm an admin added from a pasted list or picked from a connected tool's search for investors, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from, and one from a tool's search who added it, the tool and the day (`addedBy`): for 30 days after that the investor board names it while nobody there is on the board, worked out each time and kept nowhere (RAISE_FOUND_FIRMS_ENABLED).",
+      "A business people work at, or a firm an admin added from a pasted list or picked from a connected tool's search for investors, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from, and one from a tool's search who added it, the tool and the day (`addedBy`): for 30 days after that the investor board names it while nobody there is on the board, worked out each time and kept nowhere (RAISE_FOUND_FIRMS_ENABLED). One on a list pasted from the investor board or Find investors is marked as an investor (`investor`), and Find investors works out which of them fit what the brand is raising each time it opens (RAISE_BRIEF_ENABLED).",
     place: "customers",
     status: "built",
     madeBy: ["enrichment", "paste_columns"],
@@ -2623,6 +2623,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       control("tenants", CONTROL, "`billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it"),
       control("tenants", CONTROL, "`raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id"),
+      control("tenants", CONTROL, "`raiseBrief` is what the brand is raising, as an admin last saved it on Find investors: the round, the amount, what it does, its country and whether it is still an idea, with when and their user id (RAISE_BRIEF_ENABLED); a setting, so it stays until it is saved again"),
       control("tenants", CONTROL, "`ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased"),
       control("tenants", CONTROL, "`linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id"),
       control("tenants", "src/lib/tenant/signupBrand.ts", "makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, when its owner agreed to which text of the Terms and Privacy Policy, and the sentence they typed about what they are making until their first idea's page has it"),

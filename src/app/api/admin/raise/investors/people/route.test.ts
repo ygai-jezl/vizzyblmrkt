@@ -58,6 +58,20 @@ describe("the gate", () => {
   });
 });
 
+describe("the gate with What you're raising on", () => {
+  it("adds a person where no tool is switched on, and still gives no list of the firms one found", async () => {
+    for (const k of ["RAISE_FOUND_FIRMS_ENABLED", "CONNECTOR_INVESTORS_ENABLED"]) vi.stubEnv(k, "false");
+    expect((await post(jo())).status).toBe(404);
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect((await get()).status).toBe(404);
+    expect((await post(jo(), { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    session.getAdminContext.mockResolvedValue({ ...ADMIN, userId: "u_member", role: "member" });
+    expect((await post(jo())).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(ADMIN);
+    expect((await post(jo())).status).toBe(201);
+  });
+});
+
 describe("a person at a firm", () => {
   it("is added, and the firm leaves the list", async () => {
     const list = await get();

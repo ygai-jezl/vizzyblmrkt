@@ -1,3 +1,4 @@
+import { dayInEnglish, MONEY_LOCALE, moneyInEnglish, MONTHS } from "./english";
 import { LABEL_WORDS, PERIOD_WORDS, SECTION_LABEL, STUDIO_WORDS } from "./words";
 import type { Currency, DeckWords, MetricBlock, Slide } from "./types";
 import {
@@ -169,11 +170,6 @@ export function clock(seconds: number): string {
 
 // ----- Numbers ---------------------------------------------------------------------------------
 
-/** The sign before an amount: dollars other than US ones say whose they are. */
-const SIGN: Record<Currency, string> = { GBP: "£", USD: "$", EUR: "€", CAD: "C$", AUD: "A$", NZD: "NZ$", INR: "₹", SGD: "S$" };
-/** Where an amount's digits group: rupees in lakhs and crores (₹12,34,567), the rest in thousands. */
-const MONEY_LOCALE: Partial<Record<Currency, string>> = { INR: "en-IN" };
-
 /** A figure with no sign; given an amount's currency, grouped as that currency's figures are (a rupee chart's axis). */
 export function formatNumber(n: number, currency?: Currency, lang?: string): string {
   if (!isEnglishDeck(lang)) return numberInLanguage(n, lang!);
@@ -186,13 +182,7 @@ export function formatNumber(n: number, currency?: Currency, lang?: string): str
  * gives them, never more than the currency has; for pounds, dollars and euros exactly as before.
  */
 export function formatMoney(n: number, currency: Currency = "GBP", lang?: string): string {
-  if (!isEnglishDeck(lang)) return moneyInLanguage(n, currency, lang!);
-  const locale = MONEY_LOCALE[currency] ?? "en-GB";
-  const own = new Intl.NumberFormat(locale, { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const digits = Math.min(own, Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2);
-  const parts = new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: digits, minimumFractionDigits: 0 }).formatToParts(Math.abs(n));
-  const figure = parts.filter((p) => p.type === "integer" || p.type === "group" || p.type === "decimal" || p.type === "fraction").map((p) => p.value).join("");
-  return `${n < 0 ? "-" : ""}${SIGN[currency]}${figure}`;
+  return isEnglishDeck(lang) ? moneyInEnglish(n, currency) : moneyInLanguage(n, currency, lang!);
 }
 
 /**
@@ -232,15 +222,9 @@ function valueInLanguage(value: number, b: Pick<MetricBlock, "unit" | "currency"
   return per ? `${out}/${per}` : out;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 /** "26 Nov", or "26 Nov 2025" outside the year of `now` (UTC). */
 export function dayWords(iso: string, now: Date = new Date(), lang?: string): string {
-  if (!isEnglishDeck(lang)) return dayInLanguage(iso, lang!, now);
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-  return d.getUTCFullYear() === now.getUTCFullYear() ? base : `${base} ${d.getUTCFullYear()}`;
+  return isEnglishDeck(lang) ? dayInEnglish(iso, now) : dayInLanguage(iso, lang!, now);
 }
 
 /** "12 weeks to 26 Nov"; in another language, the span then the day: "12 semaines, 26 nov.". */

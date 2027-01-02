@@ -84,7 +84,8 @@ import {
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
-import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
+import { atStage, BRIEF_FROM, BRIEF_MESSAGES, BRIEF_WORDS, inPeople, searchWith, silentLine } from "@/lib/raise/brief/words";
+import { elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, NEXT_LINE, NEXT_LINE_HERE, nobodyLine, placedLine, startLine, worksThere } from "@/lib/raise/find/words";
 import { INTRO_WORDS, PRIVACY_LINE, SAID_MESSAGES } from "@/lib/raise/said/words";
 import { BOARD_WORDS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
@@ -3286,6 +3287,44 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
 
     expect(drawerBodyProps({ foundFirms: true } as never).foundFirms).toBe(true);
     expect(drawerBodyProps(null as never).foundFirms).toBe(false);
+  });
+
+  it("says how Find investors' own page works only while that is on, with or without a tool, quoting it", () => {
+    const all: HelpBodyProps = { raiseFollowUps: true, paste: true, findInvestors: false, foundFirms: false, raiseBrief: true };
+    const page = (p: HelpBodyProps, slug = SLUG) => docToMarkdown(HELP_BODIES[slug]!({ ...all, ...p }), "https://app.example.com");
+    const ids = (p: HelpBodyProps) => elements(HELP_BODIES[SLUG]!({ ...all, ...p })).filter((e) => e.type === H2).map((e) => String(e.props.id));
+    const on = page({});
+    expect(ids({})).toEqual(["set-up", "board", "find-investors", "a-person-at-each-firm", "passed", "follow-ups", "vizzy", "check", "messages"]);
+    for (const w of [FIND_WORDS.button, BRIEF_WORDS.raising, BRIEF_WORDS.lists, BRIEF_WORDS.addPerson, BRIEF_WORDS.nobodyOnly, FIND_WORDS.draftIntro, FIND_WORDS.lookOnLinkedIn, FIND_WORDS.addToBoard]) expect(on).toContain(`**${w}**`);
+    for (const w of [BRIEF_FROM.round, BRIEF_WORDS.nobodyThere, inPeople(["Jo Example"], 0), atStage("Jo Example", "Shortlist"), silentLine(24, false), silentLine(24, true), "None of your 24 firms fit all of this. Without Home, 6 do.", FIND_MESSAGES.bad_reach, BRIEF_MESSAGES.firms_not_loaded]) expect(on).toContain(`"${w}"`);
+    // No tool is switched on, so nothing speaks of one's search, nor of the list it has while this is off.
+    for (const w of [FIND_WORDS.connect, FIND_WORDS.search, FIND_WORDS.profile, FIND_WORDS.addPeople]) expect(on).not.toContain(`**${w}**`);
+    expect(on).not.toMatch(/still need a person|firms added from a search|after you added it|Fund Finder/);
+    // Its form doesn't say where they start, as the list on the board does.
+    expect(on).not.toContain(startLine("Research"));
+    expect(on).toContain(`${BRIEF_WORDS.needsSite}`);
+
+    // With one, its search is a way to add more, in a section of its own.
+    const tool = page({ findInvestors: true, foundFirms: true });
+    expect(ids({ findInvestors: true })).toEqual(["set-up", "board", "find-investors", "search-with-a-tool", "a-person-at-each-firm", "passed", "follow-ups", "vizzy", "check", "messages"]);
+    expect(tool).toContain(`press the button with the tool's name, such as **${searchWith(["Fund Finder"])}**.`);
+    expect(tool).toContain(`They start from ${BRIEF_WORDS.raising}`);
+    expect(tool).toContain("Which firms still need a person?");
+    expect(tool).toContain(`An admin adds each person in ${FIND_WORDS.button}.`);
+    // The last screen after its firms are added has a sentence of its own here, as this page links to no profile.
+    expect(tool).toContain(`"${NEXT_LINE_HERE}"`);
+    expect(tool).not.toContain(NEXT_LINE);
+
+    for (const p of [{ raiseBrief: false }, { paste: false }]) expect(page(p)).not.toContain(BRIEF_WORDS.raising);
+    // The other two pages say so, and Paste a list links here.
+    expect(elements(HELP_BODIES["paste-a-list"]!(all)).map((e) => e.props.href)).toContain(`/help/${SLUG}#find-investors`);
+    expect(page({}, "paste-a-list")).toContain("kept as investors");
+    expect(page({ raiseBrief: false }, "paste-a-list")).not.toContain("kept as investors");
+    expect(page({}, "investor-intros")).toContain("and for anyone you added at a firm in Find investors.");
+    for (const line of [on, tool, page({}, "paste-a-list"), page({}, "investor-intros")].flatMap((t) => t.split("\n"))) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+
+    expect(drawerBodyProps({ raiseBrief: true } as never).raiseBrief).toBe(true);
+    expect(drawerBodyProps(null as never).raiseBrief).toBe(false);
   });
 
   it("says what happens to an intro when its deck's numbers change, on both pages, only while that is on", () => {

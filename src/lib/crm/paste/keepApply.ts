@@ -25,6 +25,7 @@ import { fitsField, madeSince, missingOptions, partsOf, placesApart, storedValue
 import { KeepProposalSchema, type KeepStoredRow } from "./keepBatch";
 import { cardVia, followInPastedLists } from "./review";
 import { boardFillOf, boardValues } from "./board";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { movePersonRoom } from "@/lib/raise/room/follow";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
@@ -62,6 +63,8 @@ export interface KeepAddCounts {
   notKept: number;
   /** Put them on the board: how many people now start at that stage. */
   board?: { added: number; stage: string };
+  /** A list of investors: how many firms already in Companies are marked as one now. */
+  investors?: number;
   /** Of `notKept`: firms' values for a column moved to a People field, with no one at the firm on the list. */
   noOneAtFirm?: number;
 }
@@ -355,6 +358,14 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     await repo.companies.update(firm.id, { name, searchTokens: buildSearchTokens([name, ...(firm.searchTokens ?? [])]), updatedAt: nowIso });
     return 1;
   }
+  // A list of investors (RAISE_BRIEF_ENABLED): every firm on it is marked as one, those already here too.
+  const investors = isRaiseBriefEnabled() ? parsed.data.investors : undefined;
+  let marked = 0;
+  async function markInvestor(firm: Company | null): Promise<void> {
+    if (!investors || !firm || firm.investor) return;
+    await repo.companies.update(firm.id, { investor: true, updatedAt: nowIso });
+    marked += 1;
+  }
   const addedBy: ContactAddedBy = { kind: "member", id: userId, at: nowIso, via, source };
   const counts = { added: { people: 0, companies: 0 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 };
   const filled = { people: 0, companies: 0, values: 0 };
@@ -379,6 +390,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       mine = !!wrote?.written.length;
     }
     if (existing && !mine) {
+      await markInvestor(existing);
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
       counts.already.companies += 1;
       recordIds.company.add(companyId);
@@ -404,13 +416,16 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         contactCount: 0,
         searchTokens: buildSearchTokens([r.name, r.domain]),
         addedBy,
+        ...(investors ? { investor: true as const } : {}),
         createdAt: nowIso,
         updatedAt: nowIso,
       };
       try {
         await repo.companies.create(companyId, company);
       } catch (err) {
-        if (await repo.companies.getById(companyId)) {
+        const now = await repo.companies.getById(companyId);
+        if (now) {
+          await markInvestor(now);
           counts.already.companies += 1;
           recordIds.company.add(companyId);
           return;
@@ -431,6 +446,8 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
       if (!set?.ok || dropped) counts.fieldsNotSaved += 1;
     } else if (dropped) counts.fieldsNotSaved += 1;
   });
+
+  await inOrder(investors ?? [], 4, async (id) => markInvestor(await repo.companies.getById(id)));
 
   const personRows = rows.map((r, i) => ({ r, i })).filter((x): x is { r: Extract<KeepStoredRow, { kind: "person" }>; i: number } => x.r.kind === "person");
   // Put them on the board (RAISE_REASONS_ENABLED): the Stage option as the fields are now. Taken out
@@ -627,6 +644,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     notKept,
     ...(lonely ? { noOneAtFirm: lonely } : {}),
     ...(board ? { board: { added: onBoard, stage: board.stageLabel } } : {}),
+    ...(marked ? { investors: marked } : {}),
   };
   await closeBatch(
     ctx,
@@ -647,6 +665,7 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
         notKept,
         ...(list ? { list } : {}),
         ...(board ? { board: { added: onBoard } } : {}),
+        ...(marked ? { investors: marked } : {}),
       },
     },
     deps.db,

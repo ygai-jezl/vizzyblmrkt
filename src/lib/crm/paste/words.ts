@@ -203,9 +203,9 @@ export const PASTE_REVIEW = {
   action: "Open",
 } as const;
 
-/** A waiting list's Review detail: "10 people and 3 companies. Where it's from: <source>. It goes after 7 days." */
-export function reviewDetail(c: { people: number; companies: number }, source: string): string {
-  const words = batchCountWords(c);
+/** A waiting list's Review detail: "10 people and 3 companies. Where it's from: <source>. It goes after 7 days." `investors`: firms here already, when they are all it is about. */
+export function reviewDetail(c: { people: number; companies: number; investors?: number }, source: string): string {
+  const words = c.investors && !c.people && !c.companies ? `${plural(c.investors, "firm", "firms")} already in Companies, to show in Find investors` : batchCountWords(c);
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}. Where it's from: ${source}. It goes after 7 days.`;
 }
 
@@ -426,9 +426,16 @@ export function keepAddWords(fields: number, people: number, companies: number, 
   const last = parts.pop()!;
   return `Add ${parts.length ? `${parts.join(", ")} and ${last}` : last}`;
 }
+/** A list of investors (RAISE_BRIEF_ENABLED): the firms on it that are in Companies already show in Find investors once it is added. */
+export const investorsHereWords = (n: number) => `${plural(n, "firm", "firms")} already in Companies will show in Find investors too.`;
+/** The sheet's button when that is all it does. */
+export const showInvestorsWords = (n: number) => `Show ${n === 1 ? "it" : "them"} in Find investors`;
+/** And after it. */
+export const investorsShownWords = (n: number) => `${plural(n, "firm", "firms")} already in Companies now ${n === 1 ? "shows" : "show"} in Find investors.`;
 /** After a keep-all add: fields made, values filled, people joined. */
-export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number; noOneAtFirm?: number; board?: { added: number; stage: string } }): string[] {
+export function keepAddedLines(k: { fieldsMade: number; optionsAdded: number; filled: { values: number }; joined: number; keptApart?: number; notKept?: number; noOneAtFirm?: number; board?: { added: number; stage: string }; investors?: number }): string[] {
   return [
+    k.investors ? investorsShownWords(k.investors) : null,
     k.board?.added ? boardAddedLine(k.board.added, k.board.stage) : null,
     k.fieldsMade ? `Made ${plural(k.fieldsMade, "field", "fields")}, as one change in Settings › History.` : null,
     k.optionsAdded ? `Added ${plural(k.optionsAdded, "option", "options")} to fields you have.` : null,
@@ -488,6 +495,7 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   peopleFieldWords("Total Number of Investments"),
   noOneAtFirmWords(1),
   noOneAtFirmWords(3),
+  ...[1, 12].flatMap((n) => [investorsHereWords(n), showInvestorsWords(n), investorsShownWords(n), reviewDetail({ people: 0, companies: 0, investors: n }, "An event list")]),
   widerWords(61, 1, [2, 3, 4, 5]),
   budgetWords("company", 12, 100, 4),
   manyNewWords(7),

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Redo2, Undo2 } from "lucide-react";
 import { Badge, Button } from "@/components/admin/connect/ui";
+import { useAskToStay } from "@/components/admin/saving/leaving";
 import { IconButton, Notice } from "@/components/admin/saving/parts";
 import { useUndoKeys } from "@/components/admin/saving/undoKeys";
-import { useAskToStay, useVersionSaver, type Saved } from "@/components/admin/saving/versionSaver";
+import { useVersionSaver, type Saved } from "@/components/admin/saving/versionSaver";
 import { DraftSkills } from "@/components/admin/workspace/create/DraftSkills";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, type History } from "@/components/sites/editor/undo";
@@ -22,7 +23,7 @@ import { BeforeItGoesOut } from "./BeforeItGoesOut";
 import { CopyRelease } from "./CopyRelease";
 import { AT, useGoOn } from "./keyboard";
 import { News } from "./News";
-import { PressContactBox } from "./PressContactBox";
+import { PressContactBox, usePressContact } from "./PressContactBox";
 import { fieldId, ReleaseFields, type Change } from "./ReleaseFields";
 import { ReleaseHead } from "./ReleaseHead";
 
@@ -112,7 +113,7 @@ export function ReleaseEditor({
   const [from, setFrom] = useState<From>({ news: told, skills: used, ideasUnread });
   /** The news in its box. It is kept once something is written from it. */
   const [news, setNews] = useState(told);
-  const [contact, setContact] = useState(named);
+  const [contact, setContact] = usePressContact(named);
   const [busy, setBusy] = useState<"write" | "approve" | "look" | null>(null);
   /** What went wrong with a press. `look`: no answer came, so they can look again at what came of it. */
   const [problem, setProblem] = useState<{ say: string; look?: () => void } | null>(null);
@@ -162,8 +163,11 @@ export function ReleaseEditor({
     keep(theirs);
     show(everyStep(latest.current, (mine) => withoutOldTicks(mine, was, theirs)));
   }
-  /** Whether anything is written here, as it is on screen this moment. */
-  const hasMine = () => hasWords(asItStands(lastKept.current, latest.current.present));
+  /** Whether anything is written here, as it is on screen this moment. An About was there from the start, so it only counts once somebody has changed it. */
+  function hasMine(): boolean {
+    const { past, present } = latest.current;
+    return hasWords(asItStands(lastKept.current, present)) || past.some(({ about }) => about !== present.about);
+  }
   /** The server's own, as a step that Undo takes back. With nothing written here there is nothing to go back to. */
   function adopt(theirs: Release, say: string): void {
     const had = hasMine();
@@ -193,6 +197,11 @@ export function ReleaseEditor({
     if (!busy && saver.adopt(start.version)) adoptNewest(start);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer version, or the end of a press or a choice, can change the answer.
   }, [start, busy, saving.status]);
+  // An approval is no newer version. One given or taken back elsewhere comes with the page too. With something here not saved yet, saving that finds it.
+  useEffect(() => {
+    if (saving.status === "saved" && start.version === saving.version && start.approved?.at !== lastKept.current.approved?.at) approvedOrNot(start);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a page asked for again brings one. After a press here, the page from before it is the older one.
+  }, [start]);
 
   /** What it was last written from is this now. News typed here since stays in its box. */
   function wroteFrom(now: From): void {
@@ -239,10 +248,16 @@ export function ReleaseEditor({
     const out = await press("approve", (version) => ({ version, approved }), W.notApproved);
     if (!out) return;
     if (!out.release) return look({ approved });
-    approvedOrNot(out.release);
+    pressed(out.release);
   }
+  /** What was said about the release before is over. */
   function approvedOrNot(now: Release): void {
     keep(now);
+    setCame(null);
+    setProblem(null);
+  }
+  function pressed(now: Release): void {
+    approvedOrNot(now);
     // Review and the drafts list were made before this.
     router.refresh();
   }
@@ -255,7 +270,7 @@ export function ReleaseEditor({
     const now = out.release;
     if (now && saver.adopt(now.version)) return adoptNewest(now), wroteFrom(fromOf(out));
     if (now && approved !== undefined) {
-      approvedOrNot(now);
+      pressed(now);
       return setProblem(Boolean(now.approved) === approved ? null : { say: W.notApproved });
     }
     setProblem({ say: NOT_SAVED[out.error ?? ""] ?? (now && again ? W.notYet : W.noAnswer), look: () => void look({ approved, again: true }) });

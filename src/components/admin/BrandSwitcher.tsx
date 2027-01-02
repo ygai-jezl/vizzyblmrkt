@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
 import { BrandFavicon } from "./BrandFavicon";
+import { mayLeave } from "./saving/leaving";
 
 export interface BrandOption {
   tenantId: string;
@@ -65,6 +66,7 @@ export function BrandSwitcher({
       setIsOpen(false); // already active → no-op
       return;
     }
+    if (!mayLeave("/admin")) return setIsOpen(false);
     setSwitching(true);
     setError(null);
     try {
@@ -96,7 +98,7 @@ export function BrandSwitcher({
   function handleAddBrand() {
     setIsOpen(false);
     onAdd?.();
-    router.push("/admin/brands/new");
+    if (mayLeave("/admin/brands/new")) router.push("/admin/brands/new");
   }
 
   return (

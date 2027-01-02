@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AUTOSAVE_DELAY_MS, canSendNow, isSettled, mayLoseChanges, settledNow, shouldSave, startSave, stepSave, type SaveEvent, type SaveStatus } from "@/components/sites/editor/autosave";
+import { useAskToStay } from "./leaving";
 
 /**
  * Saving something with a version as somebody changes it, such as a carousel or a press release: a
@@ -146,14 +147,6 @@ export function versionSaver<Words, Kept extends { version: number }>({ name, is
   };
 }
 
-/** Whether a click follows a link that leaves this page in this tab. */
-export function leaves(e: Pick<MouseEvent, "target" | "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">, here: string): boolean {
-  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
-  const link = (e.target as Element | null)?.closest?.<HTMLAnchorElement>("a[href]");
-  if (!link || link.hasAttribute("download") || !["", "_self"].includes(link.target)) return false;
-  return link.href.split("#")[0] !== here.split("#")[0];
-}
-
 /**
  * The saver for one page, which also saves when the person leaves, and asks them to stay while a
  * change could be lost. `onLeft`: they have gone to another page, and something was saved here.
@@ -187,26 +180,4 @@ export function useVersionSaver<Words, Kept extends { version: number }>(saved: 
   useAskToStay(saving.atRisk, stuck ? saved.leave : null);
 
   return { saving, saver };
-}
-
-/** Asks before somebody leaves: for another site, or this page again, in the browser's own words, and for another page of the app in ours. */
-export function useAskToStay(unloading: boolean, going: string | null): void {
-  useEffect(() => {
-    if (!unloading) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [unloading]);
-
-  useEffect(() => {
-    if (!going) return;
-    const ask = (e: MouseEvent) => {
-      if (!leaves(e, location.href) || window.confirm(going)) return;
-      e.preventDefault();
-      // A page can have two reasons to ask, and one no is enough.
-      e.stopImmediatePropagation();
-    };
-    document.addEventListener("click", ask, true);
-    return () => document.removeEventListener("click", ask, true);
-  }, [going]);
 }

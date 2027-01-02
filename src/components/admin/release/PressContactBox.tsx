@@ -1,13 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Field, inputClass } from "@/components/admin/connect/ui";
+import { useAskToStay } from "@/components/admin/saving/leaving";
 import { contactLine } from "@/lib/pressReleases/copy";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import { PRESS_CONTACT_LIMITS as L, PressContactSchema, type PressContact } from "@/lib/types/pressDetails";
 import { AT, useGoOn } from "./keyboard";
 
 const NOBODY: PressContact = { name: "", email: "", phone: "" };
+const PARTS = ["name", "email", "phone"] as const;
+
+/** The press contact as its page has it, and how a change here is told. The page is asked for again then, so that Back never brings back somebody who was taken out. */
+export function usePressContact(named: PressContact | null): [contact: PressContact | null, changed: (contact: PressContact | null) => void] {
+  const router = useRouter();
+  const [contact, setContact] = useState(named);
+  useEffect(() => setContact(named), [named]);
+  return [contact, (now) => (setContact(now), router.refresh())];
+}
 
 /**
  * Who the press can reach. It is kept once for the brand and never in a release, so changing it here
@@ -18,6 +29,8 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const goOn = useGoOn(busy);
+  const unsaved = draft !== null && PARTS.some((part) => draft[part].trim() !== (contact ?? NOBODY)[part]);
+  useAskToStay(unsaved, unsaved ? W.leaveContact : null);
 
   async function send(method: "PUT" | "DELETE", body?: { contact: PressContact }): Promise<void> {
     goOn(AT.contact, AT.contactSave, AT.contactIs);

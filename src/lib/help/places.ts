@@ -46,8 +46,6 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/workspace\/[^/]+\/curate(\/idea-board)?\/?$/, "/help/write-and-schedule#scrapbook"],
   // A post's carousel opens only while CAROUSELS_ENABLED (a server switch) is on, when its page is served.
   [/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/carousel/, "/help/make-a-carousel"],
-  // A press release has a page to open only once one was made, and PRESS_RELEASES_ENABLED (a server switch) was on for that.
-  [/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/release/, "/help/write-a-press-release"],
   [/^\/admin\/workspace\/[^/]+\/(create|templatize|curate)/, "/help/write-and-schedule#write"],
   [/^\/admin\/workspace\/[^/]+/, "/help/write-and-schedule"],
   [/^\/admin\/workspace/, "/help/programmes-and-knowledge#start"],
@@ -125,19 +123,26 @@ const BRANDS_RULES: Array<[RegExp, string]> = [[/^\/admin\/account\/organisation
  */
 const RESULT_RULES: Array<[RegExp, string]> = [[/^\/admin\/analytics\/?$/, "/help/see-what-moved"]];
 
-export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands"; brandResult?: boolean } = {}): string {
+/**
+ * While press releases are on (from the server: isPressReleasesEnabled()), a release's page opens
+ * their guide. One written before they went off still opens, to be read, and nothing serves the guide then.
+ */
+const RELEASE_RULES: Array<[RegExp, string]> = [[/^\/admin\/workspace\/[^/]+\/create\/[^/]+\/release/, "/help/write-a-press-release"]];
+
+export function helpFor(pathname: string, opts: { people?: boolean; organisation?: "brands"; brandResult?: boolean; pressReleases?: boolean } = {}): string {
   const rules = [
     ...LIST_RULES,
     ...(opts.people ? PEOPLE_RULES : []),
     ...(opts.organisation === "brands" ? BRANDS_RULES : []),
     ...(opts.brandResult ? RESULT_RULES : []),
+    ...(opts.pressReleases ? RELEASE_RULES : []),
     ...RULES,
   ];
   return rules.find(([re]) => re.test(pathname))?.[1] ?? "/help";
 }
 
 /** Every help address the app links to from a page, for the tests. */
-export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES, ...RESULT_RULES].map(([, to]) => to))];
+export const HELP_PLACES: string[] = [...new Set([...LIST_RULES, ...RULES, ...PEOPLE_RULES, ...BRANDS_RULES, ...RESULT_RULES, ...RELEASE_RULES].map(([, to]) => to))];
 
 /** "/help/email-sending#domain" → { slug: "email-sending", anchor: "domain" }; "/help" → slug "". */
 export function parseHelpPath(path: string): { slug: string; anchor: string | null } | null {

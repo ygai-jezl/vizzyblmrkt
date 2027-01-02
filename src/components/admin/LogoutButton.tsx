@@ -5,6 +5,7 @@ import { signOut } from "firebase/auth";
 import { LogOut } from "lucide-react";
 import { getClientAuth } from "@/lib/auth/firebaseClient";
 import { safeNextPath } from "@/lib/auth/clientSession";
+import { mayLeave } from "./saving/leaving";
 
 /** Where sign out goes: /login, with ?next= only for a path safeNextPath accepts. */
 export function loginPath(next?: string): string {
@@ -24,6 +25,7 @@ function useSignOutTo(next: string | undefined, keepBrand: boolean): () => Promi
   const router = useRouter();
   const login = loginPath(next);
   return async function logout() {
+    if (!mayLeave(login)) return;
     await fetch(signOutUrl({ keepBrand }), { method: "DELETE" });
     try {
       await signOut(getClientAuth());

@@ -142,6 +142,7 @@ export const RELEASE_PAGE_WORDS = {
   contactNeeds: "Give a name, and an email address or a phone number.",
   contactEmailWrong: "Check the email address.",
   contactNotSaved: "Couldn't save that. Try again.",
+  leaveContact: "The press contact you typed isn't saved. Leave without it?",
 
   checks: "Before it goes out",
   toDo: "To do",
@@ -158,6 +159,7 @@ export const RELEASE_PAGE_WORDS = {
   notApproved: "Couldn't save that. Try again.",
 
   off: "Press releases aren't on for this brand, so this one can't be changed. You can still copy it.",
+  offEmpty: "Press releases aren't on for this brand, so nobody can write this one.",
   unreadable: "This release was written in a newer version of YouGrow, so here you can only read it.",
 } as const;
 

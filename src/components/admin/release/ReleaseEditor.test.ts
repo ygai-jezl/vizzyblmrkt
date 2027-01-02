@@ -29,6 +29,8 @@ const approve = await import("@/app/api/admin/workspace/[workspaceId]/content-pl
 const write = await import("@/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/release/write/route");
 const details = await import("@/app/api/admin/press-details/route");
 const { approveRelease, keepReleaseNews, saveRelease } = await import("@/lib/tenant/workspaceContent");
+const { savePressContact } = await import("@/lib/pressReleases/details");
+const { mayLeave } = await import("@/components/admin/saving/leaving");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const admin = { tenantId: "ten_wrenfold", region: "us" as const, source: "idtoken" as const, userId: "usr_admin", role: "admin" as const };
@@ -455,6 +457,19 @@ describe("words changed where they are read", () => {
   });
 });
 
+describe("words dragged with the mouse", () => {
+  it("stay where they are, as some browsers take them out of where they came from", async () => {
+    seed(wrenfold());
+    await open();
+    const drag = (kind: string) => {
+      const e = new Event(kind, { bubbles: true, cancelable: true });
+      field(W.opening).dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([drag("dragstart"), drag("drop")]).toEqual([true, true]);
+  });
+});
+
 describe("the keyboard, after a press", () => {
   const all = { unsure: ["12", "35"] };
   beforeEach(async () => {
@@ -694,6 +709,24 @@ describe("a press that another release came before", () => {
     expect(stored().release).toMatchObject({ version: 3, headline: wrenfold().headline });
   });
 
+  it.each([
+    ["wasn't saved yet", W.useTheirs, W.tookTheirs, 0],
+    ["was, and theirs went over it", W.again, W.changedFirst, 1],
+  ])("has an About somebody typed first for Undo, when it %s", async (_when, pressed, says, base) => {
+    const about = W.about("Wrenfold Cycles");
+    await open();
+    await press(W.byHand);
+    await type(about, "We mend bikes in Hexley.");
+    if (base) await wait();
+    await byIda("Ida's", base);
+    if (!base) await wait();
+    expect([text().includes(W.changed), button(W.keepMine)]).toEqual([!base, undefined]);
+    await press(pressed);
+    expect([said(about), text().includes(says), model.mock.calls.length]).toEqual([wrenfold().about, true, 0]);
+    await press(W.undo);
+    expect(said(about)).toBe("We mend bikes in Hexley.");
+  });
+
   it("leaves an approval that came while the AI was writing, and says so", async () => {
     seed(wrenfold());
     await open();
@@ -783,6 +816,45 @@ describe("leaving", () => {
     await type(W.headline, "Mine");
     await wait();
     expect([text().includes(W.changed), await go(), confirm.mock.calls.length]).toEqual([true, false, 2]);
+  });
+
+  it("asks the same by Back, and before something without a link takes them elsewhere, such as ⌘K", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    vi.stubGlobal("scrollTo", vi.fn());
+    const back = () => {
+      history.pushState(null, "", "/before");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+      return location.pathname === "/before";
+    };
+    history.replaceState(null, "", "/release");
+    await open();
+    await type(W.news, "My news.");
+    expect([back(), mayLeave("/admin"), confirm.mock.calls]).toEqual([false, false, [[W.leaveNews], [W.leaveNews]]]);
+    expect(said(W.news)).toBe("My news.");
+    await press(W.write);
+    expect([mayLeave("/admin"), back(), confirm.mock.calls.length]).toEqual([true, true, 2]);
+  });
+
+  it("asks about a press contact that was typed and never saved", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    seed(wrenfold());
+    await open();
+    await press(W.contactAdd);
+    expect([unload(), mayLeave("/admin")]).toEqual([true, true]);
+    await type(W.contactName, "Nell Quill");
+    expect([unload(), mayLeave("/admin"), confirm.mock.calls]).toEqual([false, false, [[W.leaveContact]]]);
+    await type(W.contactName, " ");
+    expect([unload(), mayLeave("/admin")]).toEqual([true, true]);
+    await type(W.contactName, "Nell Quill");
+    await type(W.contactPhone, "01632 960145");
+    await press(W.contactSave);
+    expect([unload(), mayLeave("/admin")]).toEqual([true, true]);
+    await press(W.contactChange);
+    expect([unload(), mayLeave("/admin")]).toEqual([true, true]);
+    await type(W.contactPhone, "01632 960146");
+    expect(unload()).toBe(false);
+    await press(W.contactCancel);
+    expect([unload(), mayLeave("/admin"), confirm.mock.calls.length]).toEqual([true, true, 1]);
   });
 
   it("has the lists made again once it is approved, as no save did that", async () => {
@@ -943,6 +1015,61 @@ describe("two people at once", () => {
   });
 });
 
+describe("an approval given or taken back elsewhere", () => {
+  const isApproved = () => [Boolean(button(W.takeBack)), text().includes(W.approvedNote)];
+  const byNell = (approved: boolean) => approveRelease({ ...admin, userId: "usr_nell" }, at, { version: stored().release!.version, approved }, {}, db);
+  beforeEach(async () => {
+    seed(wrenfold());
+    await open();
+  });
+
+  it("is on the page once that is asked for again, and the next change goes over nothing", async () => {
+    for (const approved of [true, false, true]) {
+      await byNell(approved);
+      await open();
+      expect(isApproved()).toEqual([approved, approved]);
+    }
+    await type(W.headline, "Mine");
+    await wait();
+    expect([isApproved(), text().includes(W.approvedWhile), stored().release]).toEqual([[false, false], false, expect.objectContaining({ version: 2, headline: "Mine", approved: null })]);
+  });
+
+  it("is asked about when it comes while something here isn't saved yet", async () => {
+    await type(W.headline, "Mine");
+    await byNell(true);
+    await open();
+    expect([said(W.headline), isApproved()]).toEqual(["Mine", [false, false]]);
+    await wait();
+    expect([text().includes(W.approvedWhile), stored().release]).toEqual([true, expect.objectContaining({ version: 1, headline: wrenfold().headline, approved: expect.anything() })]);
+  });
+
+  it("never comes back with a page that is older than what was saved here", async () => {
+    await byNell(true);
+    const before = await ReleasePage({ params: Promise.resolve(at) });
+    await act(async () => root.render(before));
+    await type(W.headline, "Mine");
+    await wait();
+    await act(async () => root.render(await ReleasePage({ params: Promise.resolve(at) })));
+    await act(async () => root.render({ ...before }));
+    await press(W.undo);
+    expect([said(W.headline), isApproved()]).toEqual([wrenfold().headline, [false, false]]);
+  });
+
+  it("ends what was said about the release before, as one given here does", async () => {
+    await saveRelease({ ...admin, source: "agent" }, at, { ...releaseWordsOf(wrenfold()), headline: "Vizzy's" }, 1, BRAND, { unsure: [], approved: null }, db);
+    await open();
+    expect(text()).toContain(W.newest);
+    await press(W.approve);
+    expect([isApproved(), text().includes(W.newest)]).toEqual([[true, true], false]);
+    instead = (call) => (call === "POST release/approve" ? Response.json({ error: "down" }, { status: 502 }) : null);
+    await press(W.takeBack);
+    expect(text()).toContain(W.notApproved);
+    await byNell(false);
+    await open();
+    expect([isApproved(), text().includes(W.notApproved)]).toEqual([[false, false], false]);
+  });
+});
+
 describe("a change Vizzy made in the chat beside the page", () => {
   /** Vizzy's save, and the page asked for again, as the chat does once its card comes. */
   const byVizzy = async (headline: string) => {
@@ -1029,9 +1156,27 @@ describe("the press contact", () => {
     expect(db.raw("press_details", "prd_ten_wrenfold")).toMatchObject({ contact: { ...contact, phone: "" } });
     expect(text()).toContain("Nell Quill, press@wrenfold.example");
     expect(JSON.stringify(db.raw(PATH, "plan_1"))).not.toContain("Nell");
+    nav.refresh.mockClear();
     await press(W.contactRemove);
     expect(db.raw("press_details", "prd_ten_wrenfold")).toMatchObject({ contact: null });
     expect(text()).toContain(W.contactNone);
+    // Back would show this page as it was made, with them on it.
+    expect(nav.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("is who the page says it is, once that is asked for again: nobody, after somebody else took them out", async () => {
+    keep();
+    seed(wrenfold());
+    await open();
+    await press(W.contactChange);
+    await type(W.contactName, "Nell Quill-Ashby");
+    await savePressContact(admin, null, db);
+    await open();
+    expect(said(W.contactName)).toBe("Nell Quill-Ashby");
+    await press(W.contactCancel);
+    expect([text().includes("Nell"), text().includes(W.contactNone)]).toEqual([false, true]);
+    await press(RELEASE_COPY_WORDS.open);
+    expect(document.querySelector<HTMLTextAreaElement>("textarea[readonly]")!.value).not.toContain("Nell");
   });
 
   it("takes nothing more while it is being saved, and keeps what was typed when it couldn't be", async () => {
@@ -1073,5 +1218,13 @@ describe("the press contact", () => {
     expect(db.raw("press_details", "prd_ten_wrenfold")).toMatchObject({ contact: null });
     // It says that it is done, where the keyboard is.
     expect([text().includes("Nell"), document.activeElement!.textContent, button(W.contactRemove)]).toEqual([false, W.contactNone, undefined]);
+    await open();
+    expect([text().includes(W.contactNone), document.activeElement!.textContent]).toEqual([true, W.contactNone]);
+  });
+
+  it("is not shown where nobody was ever named, and a release nobody wrote isn't said to be there to copy", async () => {
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "false");
+    await open();
+    expect([text().includes(W.offEmpty), text().includes(W.off), button(RELEASE_COPY_WORDS.open), text().includes(W.contactNone)]).toEqual([true, false, undefined, false]);
   });
 });

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AsksFirst } from "@/components/admin/saving/AsksFirst";
 import { GoogleAnalytics } from "@/components/marketing/GoogleAnalytics";
 import { siteMetadataBase } from "@/lib/site/flags";
 import { DEFAULT_DESCRIPTION } from "@/lib/site/metadata";
@@ -19,6 +20,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="antialiased">
         {children}
+        <AsksFirst />
         <GoogleAnalytics />
       </body>
     </html>

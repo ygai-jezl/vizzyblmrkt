@@ -27,8 +27,11 @@ describe("the press release help switch", () => {
   });
 
   it("opens from a release's own page, and the rest of Create keeps its own", () => {
-    expect(helpFor("/admin/workspace/ws_1/create/plan_1/release")).toBe("/help/write-a-press-release");
-    expect(helpFor("/admin/workspace/ws_1/create")).toBe("/help/write-and-schedule#write");
+    const on = { pressReleases: true };
+    expect(helpFor("/admin/workspace/ws_1/create/plan_1/release", on)).toBe("/help/write-a-press-release");
+    expect(helpFor("/admin/workspace/ws_1/create", on)).toBe("/help/write-and-schedule#write");
+    // One can still be read with press releases off, when nothing serves their guide.
+    expect(helpFor("/admin/workspace/ws_1/create/plan_1/release")).toBe("/help/write-and-schedule#write");
   });
 
   it("names every button and list the screens show", () => {

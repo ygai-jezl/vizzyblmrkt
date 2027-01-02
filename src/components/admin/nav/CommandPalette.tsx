@@ -28,6 +28,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { mayLeave } from "@/components/admin/saving/leaving";
 import { openHowTo } from "@/components/help/openHowTo";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { shownHelpPages } from "@/lib/help/pages";
@@ -217,7 +218,7 @@ export function CommandPalette({
   };
   const go = (href: string) => {
     close();
-    router.push(href);
+    if (mayLeave(href)) router.push(href);
   };
 
   return (

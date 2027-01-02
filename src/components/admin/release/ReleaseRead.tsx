@@ -8,7 +8,7 @@ import { hasWords, type Release } from "@/lib/pressReleases/types";
 import { RELEASE_COPY_WORDS, RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import type { PressContact } from "@/lib/types/pressDetails";
 import { CopyRelease } from "./CopyRelease";
-import { PressContactBox } from "./PressContactBox";
+import { PressContactBox, usePressContact } from "./PressContactBox";
 import { ReleaseHead } from "./ReleaseHead";
 
 /**
@@ -16,7 +16,9 @@ import { ReleaseHead } from "./ReleaseHead";
  * read. What somebody wrote is still theirs to read and copy, and the press contact can be taken out.
  */
 export function ReleaseRead({ workspaceId, name, release, body, contact: named, admin }: { workspaceId: string; name: string; /** Null: its parts can't be read, so `body` is all there is. */ release: Release | null; body: string; contact: PressContact | null; admin: boolean }) {
-  const [contact, setContact] = useState(named);
+  const [contact, setContact] = usePressContact(named);
+  // Once they are taken out, their box says so.
+  const [had] = useState(named !== null);
   const [copying, setCopying] = useState(false);
   const canCopy = Boolean(release && hasWords(release));
   const text = release ? (canCopy ? copyOf(release, contact, "text") : "") : body;
@@ -30,15 +32,14 @@ export function ReleaseRead({ workspaceId, name, release, body, contact: named, 
           </Button>
         ) : null}
       </ReleaseHead>
-      <Banner tone="info">{release ? W.off : W.unreadable}</Banner>
+      <Banner tone="info">{!release ? W.unreadable : canCopy ? W.off : W.offEmpty}</Banner>
       <div className="max-w-3xl space-y-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         {text ? (
           <div lang={release?.language} dir={release ? directionOf(release.language) : "auto"} className="whitespace-pre-wrap text-sm">
             {text}
           </div>
         ) : null}
-        {/* Once they are taken out, it says so. */}
-        {named && admin ? <PressContactBox contact={contact} admin canChange={false} onChange={setContact} /> : null}
+        {(had || contact) && admin ? <PressContactBox contact={contact} admin canChange={false} onChange={setContact} /> : null}
       </div>
       {copying && release ? <CopyRelease release={release} contact={contact} onClose={() => setCopying(false)} /> : null}
     </div>

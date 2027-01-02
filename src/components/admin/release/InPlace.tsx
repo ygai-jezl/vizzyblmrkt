@@ -138,6 +138,8 @@ export function InPlace({
         onInput={(e) => take((e.nativeEvent as InputEvent).isComposing)}
         onCompositionEnd={() => take()}
         onPaste={paste}
+        // Safari takes words out of where they are dragged from, and the news box loses them too.
+        onDragStart={(e) => e.preventDefault()}
         onDrop={(e) => e.preventDefault()}
         onBlur={() => setFull(false)}
         onKeyDown={(e) => {

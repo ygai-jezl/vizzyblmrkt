@@ -90,17 +90,21 @@
   // The end of a phone number can be a possible date, so it isn't one after:
   const AREA = [
     `(?<![#\\d])\\d{3,}${SPACE}{1,3}`, // 0470 12.10.56
-    `[+]\\d[\\d()\\s${UNSEEN}]{0,12}(?:[-–—/.·][\\s${UNSEEN}]{0,3})?`, // +7 (4812) 12-10-56, +32 470 / 12.10.56
-    `(?<![(][1-9]\\d?)[)]${SPACE}{0,3}`, // (0470) 12.10.56, and not Jobs (12) 12/10/26
-    `[(]0\\d{1,5}[)]${SPACE}{0,3}[-–—/.·]${SPACE}{0,3}`, // (0470) / 12.10.56
-    `(?<!\\d)0\\d{2,4}${SPACE}{0,3}/${SPACE}{0,3}`, // 030 / 12.10.56
-    `(?<!\\d)0\\d{3,4}${SPACE}{0,3}[-–—.·]${SPACE}{0,3}`, // 0470 – 12.10.56, and not Room 012 – 12.10.26
+    `[+]\\d[\\d()\\s${UNSEEN}]{0,12}`, // +7 (4812) 12-10-56
+    `[)]${SPACE}{0,3}`, // (22) 12-10-56
   ].join("|");
-  const STARTS_SHORT = `${STARTS_DATE}(?<!${AREA})`;
+  // With a sign between them, only 12.10.56 and 12-10-56 are: INV-0045 · 15/12/26 is a number and a date.
+  const AREA_AND_SIGN = [
+    `[+]\\d[\\d()\\s${UNSEEN}]{0,12}[-–—/.·]${SPACE}{0,3}`, // +32 470 / 12.10.56
+    `[(]0\\d{1,5}[)]${SPACE}{0,3}[-–—/.·]${SPACE}{0,3}`, // (0470) / 12.10.56
+    `(?<![-#\\d])0\\d{2,4}${SPACE}{0,3}/${SPACE}{0,3}`, // 030 / 12.10.56
+    `(?<![-#\\d])0\\d{3,4}${SPACE}{0,3}[-–—.·]${SPACE}{0,3}`, // 0470 – 12.10.56, and not Room 012 – 12.10.26
+  ].join("|");
+  const STARTS_SHORT = `${STARTS_DATE}(?<!${AREA})(?!(?<=${AREA_AND_SIGN})\\d{1,2}[-.])`;
   const ENDS_DATE = `(?!${UNSEEN}*(?:\\d|[-/.]${UNSEEN}*\\d))`;
   const TO = `${SPACE}?[-–—]${SPACE}?`;
-  /** What can stand between two parts of one phone number. With a space around it, a dot in the middle or a long dash is between two things: 4.8 · 10234 ratings */
-  const PARTS = `(?:[-‑/.\\s${UNSEEN}]{0,3}|${UNSEEN}*[–—·•]${UNSEEN}*)`;
+  /** What can stand between two parts of one phone number. A dot in the middle or a long dash does only when it touches both, as in 4.8 · 10234 ratings it stands between two things. */
+  const PARTS = `(?:[-‑/.\\s${UNSEEN}]{0,3}|[–—·•])`;
   const ALONE = `(?<!\\d${PARTS})`;
   const ALONE_TOO = `(?<!(?:\\d${PARTS}|[)+](?:[-‑.]|${SPACE}{0,3})))`;
   const ENDS = `(?!${PARTS}\\d)`;
@@ -116,7 +120,7 @@
       `(?<!\\d${UNSEEN}*)\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?(?!${UNSEEN}*\\d)`, // 14:30:12
       `${ALONE}${HOUR}${TO}${HOUR}${ENDS}`, // 09.00-17.00
       `(?:${ALONE_TOO}|${ALONE}(?<=[+]${UNSEEN}*)(?=0\\.))(?!0\\d|\\d{3,4}\\.\\d{4}(?!\\d)|[2-9]\\d{2}\\.\\d{7}(?!\\d))\\d+\\.\\d+${ENDS}`, // 51.507351, and not 555.0134, 347.1234567 or +44.7700900123
-      `${ALONE_TOO}[1-9]\\d{0,3}\\.\\d{1,2}[–—][1-9]\\d{0,3}\\.\\d{1,2}${ENDS}`, // 10.25–12.75
+      `${ALONE_TOO}(?:0|[1-9]\\d{0,3})\\.\\d{1,3}[–—](?:0|[1-9]\\d{0,3})\\.\\d{1,3}${ENDS}`, // 10.25–12.75
       `${MONEY}${GAP}${AMOUNT}`, // £1 234 567
       `${ALONE}${AMOUNT}${GAP}${MONEY}(?!${GAP}\\d)`, // 1 234 567 kr
       `(?<!\\d[,'’\\s${UNSEEN}]{0,3})\\d{1,3}(?:[,'’\\u202f\\u2009]\\d{3})+(?:[.,]\\d+)?(?!${UNSEEN}*\\d)`, // 1,234,567
@@ -127,8 +131,8 @@
   /** Figures on a screen that could be a phone number too, and are taken for one right after the word. */
   const FIGURE = new RegExp(
     [
-      `${ALONE_TOO}[1-9]\\d{0,6}\\s?/\\s?[1-9]\\d{0,2}0{2,4}${ENDS}`, // 1500 / 10000
-      `${ALONE_TOO}(?<!\\d ?[–—] ?)[1-9]\\d{0,5}00${TO}[1-9]\\d{0,5}00${ENDS}(?! ?[–—] ?\\d)`, // 1000–5000
+      `${ALONE_TOO}[1-9]\\d{0,6}\\s?/\\s?(?:[1-9]\\d{0,3}00|[1-9]\\d{0,2}0{2,4})${ENDS}`, // 1500 / 10000
+      `${ALONE_TOO}(?<!\\d ?[–—] ?)[1-9]\\d{0,5}00${TO}[1-9]\\d{0,5}00${ENDS}(?! ?[–—] ?\\d{3})`, // 1000–5000
       `${ALONE_TOO}[1-9]\\d{3}\\.\\d{4}${ENDS}`, // 1234.5678
       `${ALONE_TOO}(?:[1-9]([.\\s])\\d{3}\\1\\d{3}|[1-9]\\d\\.\\d{3}\\.\\d{3})${ENDS}`, // 1.234.567
     ].join("|"),

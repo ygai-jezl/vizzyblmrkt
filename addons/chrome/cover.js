@@ -168,19 +168,26 @@
       if (!isCut) return true;
       for (const at of around(one)) {
         if (isWithin(mine, at)) return false;
-        if (isOnTop(at) || isLayer(at)) return true;
+        if (isOnTop(at) || isLayer(at, mine)) return true;
       }
       return false;
-    };
-    const isLayer = (at) => {
-      const s = styleOf(at);
-      if (s.position !== "static") return true;
-      if (s.zIndex !== "auto" && /flex|grid/.test(styleOf(parentOf(at) ?? at).display)) return true;
-      return ONE_BOX.test(s.display) && [s.transform, s.translate, s.scale].some((v) => v && v !== "none");
     };
     return [...over]
       .filter((one) => !isWithin(mine, one) && !isWithin(one, mine) && isSolid(one) && hides(one))
       .flatMap((one) => solidParts(one).filter((part) => points.every((point) => !isIn(point, part) || isOver(one, point))));
+  }
+  /** Whether an element is drawn whole, and after the words of a plain one it lies over. */
+  function isLayer(at, mine) {
+    const s = styleOf(at);
+    if (s.position !== "static") return true;
+    const holder = boxOf(parentOf(at));
+    if (holder && /flex|grid/.test(styleOf(holder).display)) {
+      if (s.zIndex !== "auto") return true;
+      // Two steps in one place: the later one is on top, unless they were given another order.
+      const where = mine.compareDocumentPosition(at);
+      if (where & Node.DOCUMENT_POSITION_FOLLOWING && !(where & Node.DOCUMENT_POSITION_DISCONNECTED) && [...holder.children].every((one) => styleOf(one).order === "0")) return true;
+    }
+    return ONE_BOX.test(s.display) && ([s.transform, s.translate, s.scale].some((v) => v && v !== "none") || s.isolation === "isolate" || /transform|opacity/.test(s.willChange) || /paint|layout|strict|content/.test(s.contain));
   }
   /** Where something solid is solid: its boxes, without their round corners, or those of a box that cuts it off. */
   function solidParts(el) {
@@ -281,7 +288,7 @@
   /** What something placed freely is placed by, when it isn't told to be by its position: any of these styles does it. */
   const holds = (el) => {
     const s = styleOf(el);
-    if (s.display === "inline") return s.filter !== "none" || s.backdropFilter !== "none";
+    if (s.display === "inline") return s.filter !== "none" || s.backdropFilter !== "none" || s.willChange.includes("filter");
     return s.display !== "contents" && ([s.transform, s.translate, s.scale, s.rotate, s.filter, s.backdropFilter, s.perspective].some((v) => v && v !== "none") || s.transformStyle !== "flat" || /transform|translate|scale|rotate|filter|perspective|contain/.test(s.willChange) || /paint|layout|strict|content/.test(s.contain));
   };
   function holderOf(el, position) {

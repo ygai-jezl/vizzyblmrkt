@@ -23,7 +23,8 @@ import { isPasteKeepAllEnabled } from "./flags";
 import { isKeepProposal, KeepBasisExtraSchema, keepViewOf, KeepProposalSchema, readKeep, type KeepProposal, type KeepView } from "./keepBatch";
 import type { MeaningDeps } from "./meaning";
 import { PasteExistingIds, PasteListTarget } from "./listTarget";
-import { boardFillOf, type PasteBoardTargetInput } from "./board";
+import { boardFillOf, isFundingStage, type PasteBoardTargetInput } from "./board";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 
 /**
@@ -132,6 +133,8 @@ export interface PasteBatchView {
   list?: { listId: string; stage: string | null; existing: number; name?: string; stageName?: string };
   /** Put them on the board (RAISE_REASONS_ENABLED): the Stage option everyone starts at, named as it is now. */
   board?: { stage: string; stageName?: string };
+  /** A list of investors (RAISE_BRIEF_ENABLED): how many firms already in Companies it marks as one. */
+  investors?: number;
   /** Paste keeps everything (PASTE_KEEP_ALL_ENABLED): where every column goes, and what it fills. */
   keep?: KeepView;
 }
@@ -255,6 +258,7 @@ function keepBatchViewOf(a: AgentAction, lists: { person: RecordField[]; company
     keep,
     ...(p.data.list ? { list: { listId: p.data.list.listId, stage: p.data.list.stage, existing: p.data.existing?.length ?? 0 } } : {}),
     ...(p.data.board ? { board: { stage: p.data.board.stage, ...withStageName(lists, p.data.board.stage) } } : {}),
+    ...(p.data.investors ? { investors: p.data.investors.length } : {}),
   };
 }
 
@@ -322,7 +326,7 @@ async function warningFor(ctx: TenantContext, people: number, usage?: UsageDeps)
  */
 export async function readPaste(
   ctx: TenantContext,
-  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null; board?: PasteBoardTargetInput | null },
+  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null; board?: PasteBoardTargetInput | null; /** Pasted from the investor board or Find investors. */ investors?: boolean },
   deps: PasteDeps = {},
 ): Promise<PasteReadResult> {
   const source = cleanSource(input.source);
@@ -344,7 +348,7 @@ export async function readPaste(
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };
     return { ok: false, error: parsed.error };
   }
-  return readSheet(ctx, { source, from: input.from, agent: input.from === "chat" ? "vizzy" : "paste", board: input.board }, parsed.sheet, deps, target);
+  return readSheet(ctx, { source, from: input.from, agent: input.from === "chat" ? "vizzy" : "paste", board: input.board, investors: input.investors }, parsed.sheet, deps, target);
 }
 
 /** A firm a connected tool found, for the card: its own domain, and a cell for each of the columns, empty where the tool gave nothing. */
@@ -398,6 +402,7 @@ interface SheetInput {
   from: PasteBasis["from"];
   agent: "paste" | "vizzy";
   board?: PasteBoardTargetInput | null;
+  investors?: boolean;
 }
 
 /** Read a sheet into one card: every row and column of it, whoever filled it. */
@@ -555,7 +560,9 @@ async function readPasteKeepAll(
   };
   // With a list: the rows already here with nothing new join it too, by record id only.
   const existing = target ? k.hereIds[target.object] : [];
-  if (!k.rows.length && !existing.length) {
+  // A list of investors (RAISE_BRIEF_ENABLED): every firm here already is marked as one, though the list can have nothing else new for it.
+  const investors = input.investors && isRaiseBriefEnabled() && !(board && isFundingStage(lists.person, board.stage)) ? k.unmarked : null;
+  if (!k.rows.length && !existing.length && !investors?.length) {
     return { ok: true, outcome: "nothing_to_add", skipped, counts: { read: basis.read, people: 0, companies: 0, left: leftOnly.length, already: k.already.people + k.already.companies } };
   }
   const proposal: KeepProposal = {
@@ -573,6 +580,7 @@ async function readPasteKeepAll(
     },
     ...(target ? { list: { listId: target.listId, stage: target.stage }, existing } : {}),
     ...(board ? { board: { stage: board.stage } } : {}),
+    ...(investors ? { investors } : {}),
   };
   if (!KeepProposalSchema.safeParse(proposal).success) return { ok: false, error: "too_large" };
   if (!fitsAgentAction(proposal, basis)) return { ok: false, error: "too_large" };

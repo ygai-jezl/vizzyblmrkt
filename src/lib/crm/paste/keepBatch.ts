@@ -4,6 +4,7 @@ import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { personIdOf } from "@/lib/audience/personSync";
 import { linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { linkedinHolders } from "@/lib/audience/linkedinHolders";
+import { isCompanyId } from "@/lib/audience/paths";
 import { matchReasonWords, optionOverlap, type MatchReason } from "@/lib/audience/fieldMatch";
 import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyReadsCompanyField, vizzyReadsField, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import type { Contact } from "@/lib/types/contact";
@@ -74,6 +75,8 @@ const RowSchema = z.discriminatedUnion("kind", [
   z.object({ row: z.number().int().min(2), kind: z.literal("company"), domain: z.string().min(1), name: z.string().nullable(), here: z.boolean() }),
 ]);
 
+const CompanyId = z.string().refine((id) => id.startsWith("co_") && isCompanyId(id));
+
 export const KeepProposalSchema = z.object({
   v: z.literal(3),
   source: z.string().min(1).max(PASTE_LIMITS.sourceChars),
@@ -96,6 +99,12 @@ export const KeepProposalSchema = z.object({
   existing: PasteExistingIds.optional(),
   /** Put them on the board (RAISE_REASONS_ENABLED): the Stage option every person on the card starts at. */
   board: PasteBoardTarget.optional(),
+  /**
+   * A list of investors (RAISE_BRIEF_ENABLED), pasted from the investor board or Find investors: every
+   * firm on the card is marked as one. These are the ones in Companies already that aren't yet, by
+   * record id only, whether or not the list has anything else new for them.
+   */
+  investors: z.array(CompanyId).max(PASTE_LIMITS.rows).optional(),
 });
 export type KeepProposal = z.infer<typeof KeepProposalSchema>;
 export type KeepStoredRow = KeepProposal["rows"][number];
@@ -321,6 +330,8 @@ export interface KeepRead {
   left: Array<{ row: number; reason: RowReason }>;
   /** The record ids of the rows already here with nothing new (they join a list the card names). */
   hereIds: Record<RecordFieldObject, string[]>;
+  /** Every firm on the list that is here already and isn't marked as an investor (RAISE_BRIEF_ENABLED). */
+  unmarked: string[];
   already: { people: number; companies: number };
   fills: { people: number; companies: number; values: number };
   cut: boolean;
@@ -447,11 +458,13 @@ export async function readKeep(
   const fills = { people: 0, companies: 0, values: 0 };
   const left: KeepRead["left"] = [...read.left];
   const hereIds: KeepRead["hereIds"] = { person: [], company: [] };
+  const unmarked = new Set<string>();
   let namesLeft = 0;
   read.rows.forEach((r: KeepRow, i) => {
     const held = here[i];
     const fold = r.kind === "person" && r.fold === true;
     let keep = true;
+    if (held && r.kind === "company" && !(held as Company).investor) unmarked.add(held.id);
     if (held) {
       const count = fillCount(r.cells, plan.items, (held as { fields?: Record<string, unknown> }).fields, r.kind);
       let n = count.n;
@@ -498,7 +511,7 @@ export async function readKeep(
     );
     for (const [id, v] of Object.entries(r.cells)) (cells[id] ??= {})[index] = v;
   });
-  return { plan, rows, cells, left, hereIds, already, fills, cut: read.cut, namesLeft, notes: notes.sort((a, b) => a.row - b.row) };
+  return { plan, rows, cells, left, hereIds, unmarked: [...unmarked], already, fills, cut: read.cut, namesLeft, notes: notes.sort((a, b) => a.row - b.row) };
 }
 
 /** A fresh lists' check of how many options an existing option field would gain (for the budget line). */

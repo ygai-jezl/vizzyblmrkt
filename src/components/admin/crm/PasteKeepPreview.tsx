@@ -11,6 +11,7 @@ import {
   createNewWords,
   fillsWords,
   fromReview,
+  investorsHereWords,
   keepAddWords,
   keepRowNoteLine,
   linkedinOnlyWords,
@@ -18,6 +19,7 @@ import {
   namesLeftWords,
   optionBudgetWords,
   overflowWords,
+  showInvestorsWords,
   timelineDetail,
   existingFieldWords,
   firmFieldWords,
@@ -76,6 +78,8 @@ export function PasteKeepPreview({
   // What the table below doesn't say: the standard columns, and one that is the firm's name as well as a field's.
   const standard = view.columns.read.filter((c) => !keep.items.some((i) => i.headers.includes(c.header) && c.as === (i.kind === "existing" ? (i.fieldLabel ?? i.label) : i.label)));
   const fills = fillsWords(keep.fills);
+  /** Nobody and nothing new on the card itself: only a list to join, or firms here already to show in Find investors. */
+  const nothingNew = !adds && !view.counts.people && !view.counts.companies && !keep.fills.values;
   const liOnly = linkedinOnlyWords(keep.linkedinOnly);
   // Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED): columns with no name, and rows wider than the header.
   const unnamed = keep.unnamed ?? [];
@@ -95,6 +99,7 @@ export function PasteKeepPreview({
           </p>
         ) : null}
         {view.board ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{boardJoinsLine(view.board.stageName)}</p> : null}
+        {view.investors ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{investorsHereWords(view.investors)}</p> : null}
       </div>
       {standard.length ? (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -337,9 +342,11 @@ export function PasteKeepPreview({
         <Button tone="primary" disabled={busy} onClick={() => onAdd(choices)}>
           {adding
             ? PASTE_WORDS.adding
-            : view.list && !adds && !view.counts.people && !view.counts.companies && !keep.fills.values
+            : view.list && nothingNew
               ? LIST_WORDS.addToNamed(view.list.name ?? "the list")
-              : keepAddWords(adds, view.counts.people, view.counts.companies, keep.fills.values)}
+              : view.investors && nothingNew
+                ? showInvestorsWords(view.investors)
+                : keepAddWords(adds, view.counts.people, view.counts.companies, keep.fills.values)}
         </Button>
         <Button disabled={busy} onClick={onDismiss}>
           {PASTE_WORDS.dismiss}

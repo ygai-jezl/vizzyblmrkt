@@ -10,10 +10,13 @@ import {
   cardStats,
   companyPastedLine,
   fromReview,
+  investorsHereWords,
+  keepAddedLines,
   pasteErrorText,
   personPastedLine,
   readSummary,
   reviewDetail,
+  showInvestorsWords,
   timelineDetail,
 } from "./words";
 
@@ -74,6 +77,16 @@ describe("paste words", () => {
     expect(companyPastedLine("26 Nov", "An event")).toBe("Added from a pasted list on 26 Nov. Where it's from: An event.");
     expect(alreadyAtAdd(1)).toBe("1 was already here, so it was left as it is.");
     expect(fromReview(1)).toBe("1 row was left out when the list was read.");
+  });
+
+  it("say what a list of investors does for firms already in Companies", () => {
+    expect([investorsHereWords(1), investorsHereWords(12)]).toEqual(["1 firm already in Companies will show in Find investors too.", "12 firms already in Companies will show in Find investors too."]);
+    expect([showInvestorsWords(1), showInvestorsWords(12)]).toEqual(["Show it in Find investors", "Show them in Find investors"]);
+    const none = { fieldsMade: 0, optionsAdded: 0, filled: { values: 0 }, joined: 0 };
+    expect([keepAddedLines({ ...none, investors: 1 }), keepAddedLines({ ...none, investors: 12 }), keepAddedLines(none)]).toEqual([["1 firm already in Companies now shows in Find investors."], ["12 firms already in Companies now show in Find investors."], []]);
+    // In Review, firms here already are said only when they are all it is about.
+    expect(reviewDetail({ people: 0, companies: 0, investors: 1 }, "An event")).toBe("1 firm already in Companies, to show in Find investors. Where it's from: An event. It goes after 7 days.");
+    expect(reviewDetail({ people: 0, companies: 3, investors: 12 }, "An event")).toBe("3 companies. Where it's from: An event. It goes after 7 days.");
   });
 
   it("fall back to a plain failure for an unknown code", () => {

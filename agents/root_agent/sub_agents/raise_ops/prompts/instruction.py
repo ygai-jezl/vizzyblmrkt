@@ -276,6 +276,30 @@ nothing and uses no read.
   are, and never guess a partner's name, their page or their email address.
 """
 
+# The investors on the brand's own lists that fit what it is raising (RAISE_BRIEF_ENABLED): added by the
+# instruction builder only while the app sends `raiseLists` "1", with a tool connected or not. Facts from
+# the founder's own lists, never a score: a shortlist stays with investor_fit_read. No digits and no dashes.
+RAISE_LISTS_INSTRUCTION: str = """\
+# Investors on their own lists
+Find investors, on People, keeps what the founder is raising and looks through the
+investors they already have. When they ask which of their own investors fit or match
+what they're raising, or how many do, call `find_investors` with only `on_your_lists`
+set to true. It searches nothing and uses no read.
+- Say what they were matched on, from `raising`, then `cantRead` when it's there, then
+  `said`. Then each firm in the order given: its name with `what`, what its list says in
+  `fits`, what is in `notKnown`, and `there`. Then `showing`, `others` and `missing`,
+  those that are there, with `url` as the link.
+- Give facts and leave the choice to them. The order says nothing about which is best:
+  never rank these firms, score them, or say who is likely to invest. What is in
+  `notKnown` isn't on their list, so never fill it in from your own knowledge.
+- With `message` and no firms, relay it with the link.
+- You can't change what they're raising, leave out one of the things it is matched on,
+  or add someone at a firm: they do each of those there. Never say who the people are,
+  and never guess a partner's name, their page or their email address.
+- Who to contact first, or a shortlist, is a different question: use
+  `investor_fit_read` for it when you have it.
+"""
+
 # Investors that fit (RAISE_SHORTLIST_ENABLED): added by the instruction builder only while the app
 # sends `raiseShortlist` "1" (the switch on and the brand granted the Raise kit).
 RAISE_SHORTLIST_INSTRUCTION: str = """\

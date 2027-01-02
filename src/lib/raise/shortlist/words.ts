@@ -18,6 +18,9 @@ export const FIT_NOTE =
   "`people` counts everyone on the board once: at a firm read, with no firm, or not read. `complete` is false only when the board had more people or firms than one read takes; `people.notRead` and `firmsNotRead` say how many. " +
   "`round` is the round the brand's investor decks are for, null when unknown.";
 
+/** After it, once the brand has saved what it is raising (RAISE_BRIEF_ENABLED). */
+export const FIT_RAISING_NOTE = " `raising` is what the brand saved that it is raising: the round, how much, what it does, its country and where it is. `round` is then that round.";
+
 /** A list card's line for people at the firms Vizzy shortlisted: their names, never a person's. */
 export function firmsLine(names: readonly string[], total: number): string {
   const shown = names.filter(Boolean).slice(0, 2);
@@ -52,6 +55,7 @@ export const SHORTLIST_WORDS = {
 export const ALL_SHORTLIST_STRINGS: string[] = [
   ...Object.values(ROUND_WORDS),
   FIT_NOTE,
+  FIT_RAISING_NOTE,
   firmsLine(["Meadow Seed Fund", "Harbour Health"], 6),
   firmsLine(["Meadow Seed Fund"], 1),
   firmsLine(["Meadow Seed Fund", "Harbour Health"], 3),

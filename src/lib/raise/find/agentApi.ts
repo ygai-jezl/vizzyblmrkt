@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { companyScrubber } from "@/lib/audience/agentCompanies";
+import { isVizzyCompanyTextEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { NO_AGENT_GRANT } from "@/lib/connectors/agentApi";
 import type { ConnectorActor } from "@/lib/connectors/grants";
@@ -10,9 +12,15 @@ import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { readPipeline } from "@/lib/raise/pipeline/board";
 import { BOARD_CAP } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
+import { vizzyReadsCompanyField, vizzyReadsField, type RecordField } from "@/lib/types/recordField";
+import { countryName } from "../brief/countries";
+import { isListsInChatEnabled, isRaiseBriefEnabled } from "../brief/flags";
+import { FILTERS, sortFirms } from "../brief/match";
+import type { Verdict } from "../brief/phrases";
+import { readInvestorFirms, type FirmLine } from "../brief/read";
+import { BRIEF_WORDS, cantRead, chipWords, filterLabel, firmLine, LISTS_AGENT, listLines, newestOnly, savedLine, someoneAt, thereCount } from "../brief/words";
 import { searchedTooMuch } from "./admin";
 import { BOARD_PATH, PICK_MAX, readFindState, reviewInvestors, searchInvestors, type FindAnswer, type FindAsk, type FindChoice, type FindDeps, type FindTool, type NotPickable } from "./find";
-import { isRaiseBriefEnabled } from "../brief/flags";
 import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "./flags";
 import { readFoundFirms } from "./foundFirms";
 import { withNobody } from "./onBoard";
@@ -30,13 +38,16 @@ import { CLOSED_MONTHS, cantFilterLine, closedOption, FIND_AGENT, FIND_WORDS, fi
  * - Vizzy never adds a firm: an admin adds the card.
  * - With `needsPerson` it searches nothing: it names the firms added from a search that have nobody on
  *   the board yet (RAISE_FOUND_FIRMS_ENABLED), never a person.
+ * - With `onYourLists` it searches nothing either: it reads the brand's own investors as Find investors'
+ *   page does (RAISE_BRIEF_ENABLED), from the fields Vizzy may read. Facts only, never a score.
  */
 
 export type ApiResult = { status: number; body: Record<string, unknown> };
+const UNAVAILABLE: ApiResult = { status: 503, body: { ok: false, error: "unavailable" } };
 
 export async function findAgentGate(req: Request, deps: Pick<FindDeps, "db"> = {}): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
   const no = (status: number, error: string, message?: string) => ({ ok: false as const, result: { status, body: { ok: false, error, ...(message ? { message } : {}) } } });
-  if (!isFindInvestorsEnabled() || !isVizzyRaiseEnabled()) return no(503, "unavailable");
+  if (!isVizzyRaiseEnabled() || !(isFindInvestorsEnabled() || isListsInChatEnabled())) return { ok: false, result: UNAVAILABLE };
   if (!isCanvasAuthConfigured()) return no(503, "canvas_auth_unconfigured");
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return no(401, "unauthorized");
@@ -60,6 +71,8 @@ export const FindAgentBody = z
     add: z.array(z.string().trim().min(3).max(300)).min(1).max(PICK_MAX).optional(),
     /** Only the firms that still need a person on the board: nothing else said counts, and nothing is searched. */
     needsPerson: z.literal(true).optional(),
+    /** Only the investors on the brand's own lists that fit what it is raising: likewise. */
+    onYourLists: z.literal(true).optional(),
   })
   .strict();
 type Asked = z.infer<typeof FindAgentBody>;
@@ -143,7 +156,7 @@ const NEEDS_SENT = 50;
 
 /** The firms with nobody on the board, as the board lists them: how many people there are in People already, never who. */
 async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResult> {
-  if (!isFoundFirmsEnabled()) return { status: 503, body: { ok: false, error: "unavailable" } };
+  if (!isFoundFirmsEnabled()) return UNAVAILABLE;
   const r = await readFoundFirms(ctx, deps);
   if (!r.show) return { status: 409, body: { ok: false, error: "no_board", message: FIND_AGENT.needsNoBoard } };
   // The board leaves out a firm that someone on it names, so the same is done here.
@@ -166,12 +179,70 @@ async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResul
   };
 }
 
-/** One search in words, or with `add` one card from the firms named; with `needsPerson`, the firms that wait for one. */
+/** The most of the brand's own investors named at once. */
+const OWN_SENT = 20;
+
+/** The brand's own investors that fit what it is raising: the page's list and its words, and never who the people are. */
+async function onYourLists(ctx: TenantContext, deps: FindDeps): Promise<ApiResult> {
+  if (!isListsInChatEnabled()) return UNAVAILABLE;
+  const [peopleText, companyText] = [isVizzyTextFieldsEnabled(), isVizzyCompanyTextEnabled()];
+  const reads = (f: RecordField) => vizzyReadsField(f, peopleText) || vizzyReadsCompanyField(f, companyText);
+  const lists = await readInvestorFirms(ctx, { db: deps.db, loadTenant: deps.tenant, reads });
+  if (!lists.show) return { status: 409, body: { ok: false, error: "no_board", message: LISTS_AGENT.noBoard } };
+  const { brief, hidden = [] } = lists;
+  const answer = (body: Record<string, unknown>): ApiResult => ({ status: 200, body: { ok: true, ...body, url: `${BOARD_PATH}&find=1` } });
+  if (!brief) return answer({ status: "save_first", message: LISTS_AGENT.saveFirst });
+  const country = countryName(brief.country) ?? brief.country;
+  const raising = savedLine(brief, country);
+  if (!lists.firms.length) return answer({ status: "no_investors", raising, message: LISTS_AGENT.none });
+
+  const sorted = sortFirms(lists.firms);
+  const { matches, shown, silent } = sorted;
+  const { said, rest } = listLines(sorted, brief, country, shown);
+  const firms = await Promise.all(
+    matches.slice(0, OWN_SENT).map(async (f) => {
+      // Its list's own words can name someone.
+      const clean = await companyScrubber(ctx, f.id, deps.db);
+      const beside = (verdict: Verdict) =>
+        Object.fromEntries(
+          FILTERS.flatMap((k) => {
+            const words = f.checks[k]?.verdict === verdict ? chipWords(k, f.checks[k], shown.includes(k)) : null;
+            return words ? [[filterLabel(k, brief, country), clean(words)]] : [];
+          }),
+        );
+      // Not known only where all it says was read: a field Vizzy can't read may say it.
+      const what = firmLine({ kind: f.kind, where: f.where, from: null, addedAt: null }, new Date());
+      return { name: f.name, ...(what ? { what: clean(what) } : {}), fits: beside("fits"), ...(f.hides ? {} : { notKnown: beside("unknown") }), there: thereAt(f) };
+    }),
+  );
+  const missing = [lists.complete ? "" : BRIEF_WORDS.partial, lists.total > lists.firms.length ? newestOnly(lists.total, lists.firms.length) : ""].filter(Boolean).join(" ");
+  return answer({
+    status: "your_lists",
+    raising,
+    ...(hidden.length ? { cantRead: cantRead(hidden, companyText && peopleText) } : {}),
+    // Never that a list doesn't say, when it may in a field Vizzy can't read.
+    ...(silent && hidden.length ? {} : { said }),
+    firms,
+    ...(matches.length > firms.length ? { showing: showingFirms(firms.length, matches.length) } : {}),
+    ...(rest ? { others: rest } : {}),
+    ...(missing ? { missing } : {}),
+  });
+}
+
+/** Whether there is someone to write to at a firm nobody has written to, and never who. */
+const thereAt = (f: FirmLine): string => {
+  if (f.person) return f.stage === null ? LISTS_AGENT.toWrite : someoneAt(f.stage);
+  return f.people.length ? thereCount(f.people.length + f.more) : BRIEF_WORDS.nobodyThere;
+};
+
+/** One search in words, or with `add` one card from the firms named; with `needsPerson`, the firms that wait for one; with `onYourLists`, the brand's own that fit. */
 export async function findAgentRun(ctx: TenantContext, raw: unknown, deps: FindDeps = {}): Promise<ApiResult> {
   const parsed = FindAgentBody.safeParse(raw);
   if (!parsed.success) return { status: 400, body: { ok: false, error: "invalid_input", issues: parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const said = parsed.data;
+  if (said.onYourLists) return onYourLists(ctx, deps);
   if (said.needsPerson) return needsPerson(ctx, deps);
+  if (!isFindInvestorsEnabled()) return UNAVAILABLE;
   const state = await readFindState(ctx, deps);
   if (state.show !== "button") return { status: 409, body: { ok: false, error: "none_connected", message: isRaiseBriefEnabled() ? FIND_AGENT.noneConnectedHere : FIND_AGENT.noneConnected } };
   const tools = said.tool ? state.tools.filter((t) => plain(t.name) === plain(said.tool!)) : state.tools;

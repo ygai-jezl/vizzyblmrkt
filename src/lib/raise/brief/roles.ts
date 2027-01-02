@@ -151,7 +151,7 @@ function both<K extends string>(a: Said<K>, b: Said<K>): Said<K> {
 const eitherIdea = (a: Verdict, b: Verdict): Verdict => (a === "fits" || b === "fits" ? "fits" : a === "out" || b === "out" ? "out" : "unknown");
 
 /** What a field holds in the list's own words, or null when it holds none, or only a dash or N/A. A multi select's choices are kept in the order the list has them. */
-function wordsOf(field: RecordField, value: FieldValue | null | undefined): string | null {
+export function wordsOf(field: RecordField, value: FieldValue | null | undefined): string | null {
   if (value === undefined || value === null || value === "") return null;
   const said = field.type === "multi_select" ? optionIdsOf(value).flatMap((id) => optionLabel(field, id) ?? []) : [valueText(field, value)];
   return said.filter((w) => !saysNothing(w)).join(", ") || null;

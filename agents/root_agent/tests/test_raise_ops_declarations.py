@@ -123,7 +123,7 @@ def test_each_tool_asks_for_what_it_needs():
     props, required = _params(FunctionTool(shortlist_propose)._get_declaration())
     assert set(props) == {"firm_ids", "list_name", "stage", "purpose"} and sorted(required) == ["firm_ids", "list_name"]
     props, required = _params(FunctionTool(find_investors)._get_declaration())
-    assert set(props) == {"stage", "sector", "place", "closed_within_months", "add", "tool", "needs_person"} and not required
+    assert set(props) == {"stage", "sector", "place", "closed_within_months", "add", "tool", "needs_person", "on_your_lists"} and not required
     props, required = _params(FunctionTool(get_room_questions)._get_declaration())
     assert set(props) == {"person_id", "question_id"} and not required
     props, required = _params(FunctionTool(get_raise_room)._get_declaration())

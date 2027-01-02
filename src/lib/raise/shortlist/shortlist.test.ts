@@ -15,13 +15,15 @@ import { closeListDraftWithShortlist, draftList, readListDraft } from "@/lib/lis
 import { createListRequest } from "@/lib/lists/adminApi";
 import { addFromCard, listReviewItems, proposeListEntries, readAddCard } from "@/lib/lists/proposals";
 import { resolveFirmPeople } from "@/lib/lists/sources";
+import { findSwitches } from "@/lib/raise/find/testing/world";
 import { boardWorld, type BoardWorld } from "@/lib/raise/pipeline/testing/world";
+import { setTenantRaiseBrief } from "@/lib/tenant/control";
 import { fitAgentGate, fitAgentRead } from "./agentApi";
 import { shortlistOnFor } from "./access";
 import { FIT_LIMITS, readInvestorFit } from "./fit";
 import { isRaiseShortlistEnabled } from "./flags";
 import { raiseShortlistForVizzy } from "./vizzy";
-import { ALL_SHORTLIST_STRINGS, firmsLine, SHORTLIST_STAGES, SHORTLIST_WORDS } from "./words";
+import { ALL_SHORTLIST_STRINGS, FIT_NOTE, FIT_RAISING_NOTE, firmsLine, SHORTLIST_STAGES, SHORTLIST_WORDS } from "./words";
 
 /**
  * Investors that fit (RAISE_SHORTLIST_ENABLED): Vizzy reads the board's firms with their fields and
@@ -225,6 +227,26 @@ describe("the fit read", () => {
     expect(r.complete).toBe(false);
     expect(r.firmsNotRead).toBe(COMPANY_SCAN + 2 + 3 - COMPANY_SCAN);
     expect(r.people.atFirms + r.people.noFirm + r.people.notRead).toBe(r.people.onBoard);
+  });
+
+  it("goes by what the brand saved that it is raising before its decks' round, on an investor board while that is on", async () => {
+    findSwitches((k, v) => vi.stubEnv(k, v));
+    const saved = async (to: FakeFirestore) => {
+      to.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.test", status: "active", region: "us", allowedOrigins: [], billingTier: "mvp_free", ownerId: "u_admin", createdAt: "2026-09-01T00:00:00.000Z", updatedAt: "2026-09-01T00:00:00.000Z" });
+      await setTenantRaiseBrief("ten_A", { round: "series_a", amount: 2_000_000, currency: "GBP", sectors: ["health"], country: "GB", stage: "running" }, "u_admin", to);
+      return to;
+    };
+    await saved(db);
+    const off = await fitAgentRead(ctx, null, { db });
+    expect(off.body).toMatchObject({ round: "Seed", note: FIT_NOTE });
+    expect(off.body).not.toHaveProperty("raising");
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect((await fitAgentRead(ctx, null, { db })).body).toMatchObject({ round: "Series A", raising: "Series A, £2,000,000 · Health · United Kingdom · up and running", note: FIT_NOTE + FIT_RAISING_NOTE });
+    // Loans and grants are another raise, so nothing saved for investors is said of it.
+    const funding = await saved(new FakeFirestore());
+    await boardWorld(funding, { ctx: admin, kit: "funding" });
+    expect(await readInvestorFit(ctx, {}, funding)).toMatchObject({ setUp: true, board: "Funding", round: null });
+    expect(await readInvestorFit(ctx, {}, funding)).not.toHaveProperty("raising");
   });
 
   it("says when there is no board", async () => {

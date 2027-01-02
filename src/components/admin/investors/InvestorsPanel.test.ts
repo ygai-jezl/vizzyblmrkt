@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { personHref } from "@/lib/audience/paths";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
+import { pickFrom, SHEET_WORDS } from "@/lib/crm/paste/sheetWords";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
 import type { Checks } from "@/lib/raise/brief/match";
 import { allWritten, atStage, BRIEF_FROM, BRIEF_MESSAGES, BRIEF_NEEDS, BRIEF_WORDS, GROUP_WORDS, matchLine, newestOnly, notOffered, seeAll, takeOff } from "@/lib/raise/brief/words";
@@ -17,6 +18,8 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { InvestorsPanel } = await import("./InvestorsPanel");
+// Loaded by the page only when it is needed: here already, so no test waits for it.
+await import("../connectors/DrivePicker");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BRIEF = "GET /api/admin/raise/investors/brief";
@@ -97,7 +100,7 @@ beforeEach(() => {
   calls = [];
   held = {};
   answers = { [BRIEF]: { body: about() }, [FIRMS]: { body: list([HARBOUR, FENNEL, TEAL, MOSS]) }, [FIND]: { body: { show: "nothing" } } };
-  props = { kit: true, programmes: true, canFind: true, linked: true, onPaste: vi.fn(), onFound: vi.fn(), addedFirms: [], opens: null, onOpened: vi.fn(), onBack: vi.fn() };
+  props = { kit: true, programmes: true, drives: [], canFind: true, linked: true, onPaste: vi.fn(), onSheet: vi.fn(), onFound: vi.fn(), addedFirms: [], opens: null, onOpened: vi.fn(), onBack: vi.fn() };
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     calls.push({ key, body: init.body ? JSON.parse(init.body as string) : null });
@@ -699,6 +702,94 @@ describe("a connected tool", () => {
     await show({ canFind: false });
     expect(asked(FIND)).toEqual([]);
     expect(names()).toHaveLength(2);
+  });
+});
+
+describe("a Google Sheet", () => {
+  const ALEX = { id: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" };
+  const SAM = { id: "dcn_bbbbbbbbbbbbbbbbbbbb", label: "sam@example.com" };
+  const picker = (id: string) => `POST /api/admin/connectors/connections/${id}/picker`;
+  /** Google's Picker, as its script leaves it on the page: which files it shows, and what someone picks in it. */
+  let shows: string[];
+  let pick: (docs: unknown[]) => Promise<void>;
+  beforeEach(() => {
+    shows = [];
+    const builder: Record<string, unknown> = { build: () => ({ setVisible: () => undefined }) };
+    for (const set of ["addView", "setOAuthToken", "setDeveloperKey", "setAppId", "enableFeature"]) builder[set] = () => builder;
+    builder.setCallback = (cb: (data: unknown) => void) => {
+      pick = (docs) => act(async () => cb({ action: "picked", docs }));
+      return builder;
+    };
+    vi.stubGlobal("google", {
+      picker: {
+        Action: { PICKED: "picked", CANCEL: "cancel" },
+        Response: { ACTION: "action", DOCUMENTS: "docs" },
+        Document: { ID: "id", NAME: "name", MIME_TYPE: "mimeType", URL: "url" },
+        Feature: { MULTISELECT_ENABLED: "multi" },
+        ViewId: { DOCS: "docs" },
+        DocsView: class {
+          setMimeTypes = (types: string) => shows.push(types);
+        },
+        PickerBuilder: class {
+          constructor() {
+            return builder;
+          }
+        },
+      },
+    });
+    for (const { id } of [ALEX, SAM]) answers[picker(id)] = { body: { accessToken: "made-up", apiKey: "made-up", appId: "1" } };
+  });
+  /** The button comes with Google's Picker, a moment after the page. */
+  const drawn = (name: string) => vi.waitFor(() => act(async () => expect(button(name)?.disabled).toBe(false)));
+
+  it("is one of the ways to add investors, for an admin who signed in to Google Drive", async () => {
+    firstVisit();
+    answers[FIND] = { body: tool("seed") };
+    await show({ drives: [ALEX] });
+    await drawn(SHEET_WORDS.pick);
+    expect([...card(BRIEF_WORDS.addFirst).querySelectorAll("li")].map((li) => text(li).trim())).toEqual([
+      `${PASTE_WORDS.button}${BRIEF_WORDS.pasteWay}`,
+      `${SHEET_WORDS.pick}${SHEET_WORDS.way}`,
+      `Search with Fund Finder${BRIEF_WORDS.toolWay}`,
+      `${PUBLIC_LIST.title}${BRIEF_WORDS.publicWay}`,
+    ]);
+    await draw({ drives: [] });
+    expect(text()).not.toContain(SHEET_WORDS.pick);
+  });
+
+  it("opens Google's Picker on their sheets, and reads the one they pick", async () => {
+    await show({ drives: [ALEX] });
+    await drawn(SHEET_WORDS.pick);
+    expect([...card(BRIEF_WORDS.moreWays).querySelectorAll("button, a")].map((b) => b.textContent)).toEqual([SHEET_WORDS.pick, PUBLIC_LIST.title, BRIEF_WORDS.programme]);
+    await press(SHEET_WORDS.pick);
+    expect(asked(picker(ALEX.id))).toHaveLength(1);
+    expect(shows).toEqual(["application/vnd.google-apps.spreadsheet"]);
+    // Closing it without one changes nothing.
+    await pick([]);
+    expect(props.onSheet).not.toHaveBeenCalled();
+    await pick([{ id: "1MadeUpInvestorSheet00", name: "Investors to ask", mimeType: "application/vnd.google-apps.spreadsheet", url: "" }]);
+    expect(vi.mocked(props.onSheet).mock.calls).toEqual([[{ connectionId: ALEX.id, fileId: "1MadeUpInvestorSheet00", name: "Investors to ask" }]]);
+  });
+
+  it("has a button for each Google account, by its address", async () => {
+    await show({ drives: [ALEX, SAM] });
+    await drawn(pickFrom(SAM.label));
+    expect(button(SHEET_WORDS.pick)).toBeUndefined();
+    await press(pickFrom(SAM.label));
+    await pick([{ id: "1MadeUpInvestorSheet00", name: "Investors to ask" }]);
+    expect(vi.mocked(props.onSheet).mock.calls).toEqual([[{ connectionId: SAM.id, fileId: "1MadeUpInvestorSheet00", name: "Investors to ask" }]]);
+  });
+
+  it("says why Google's Picker didn't open, until one does", async () => {
+    await show({ drives: [ALEX] });
+    await drawn(SHEET_WORDS.pick);
+    answers[picker(ALEX.id)] = { status: 409, body: { error: "signin_ended", message: "Google ended this sign in." } };
+    await press(SHEET_WORDS.pick);
+    expect(text(host.querySelector('[role="alert"]')!)).toBe("Google ended this sign in.");
+    answers[picker(ALEX.id)] = { body: { accessToken: "made-up", apiKey: "made-up", appId: "1" } };
+    await press(SHEET_WORDS.pick);
+    await pick([{ id: "1MadeUpInvestorSheet00", name: "Investors to ask" }]);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });
 

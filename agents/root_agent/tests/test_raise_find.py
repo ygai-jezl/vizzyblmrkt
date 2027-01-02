@@ -1,4 +1,5 @@
-"""Find investors in Raise Ops (ADR-0051): only while the app sends `raiseFind` "1".
+"""Find investors in Raise Ops (ADR-0051): only while the app sends `raiseFind` "1", and the brand's own
+investors that fit what it is raising only while it sends `raiseLists` "1" (RAISE_BRIEF_ENABLED).
 
 Every firm here is made up.
 """
@@ -11,14 +12,15 @@ import types
 
 import pytest
 
-from root_agent_pkg.context.brand_context import RAISE_FIND_BLOCK, RAISE_FIRMS_BLOCK, build_dynamic_instruction
+from root_agent_pkg.context.brand_context import RAISE_FIND_BLOCK, RAISE_FIRMS_BLOCK, RAISE_LISTS_BLOCK, build_dynamic_instruction
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
-from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, find_on, firms_on
-from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_FIND_INSTRUCTION, RAISE_FIRMS_INSTRUCTION, RAISE_OPS_INSTRUCTION
+from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, find_on, firms_on, lists_on
+from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_FIND_INSTRUCTION, RAISE_FIRMS_INSTRUCTION, RAISE_LISTS_INSTRUCTION, RAISE_OPS_INSTRUCTION
 from root_agent_pkg.sub_agents.raise_ops.tools import find_client as fc
 
 STATE = {"ctxToken": "tok", "raiseFind": "1"}
 FIRMS = {"ctxToken": "tok", "raiseFind": "", "raiseFirms": "1"}
+LISTS = {"ctxToken": "tok", "raiseFind": "", "raiseFirms": "", "raiseLists": "1"}
 
 
 def _ctx(state):
@@ -62,6 +64,32 @@ def test_the_firms_that_need_a_person_are_named_with_their_own_flag_and_no_tool_
     assert build_dynamic_instruction(_ctx(both)).replace(RAISE_FIRMS_BLOCK, "").split() == build_dynamic_instruction(_ctx(STATE)).split()
 
 
+def test_the_brands_own_investors_are_read_with_their_own_flag_and_no_tool_needed():
+    assert RAISE_LISTS_INSTRUCTION in build_raise_ops_instruction(_ctx(LISTS)) and lists_on(LISTS) and not find_on(LISTS)
+    assert RAISE_LISTS_BLOCK in build_dynamic_instruction(_ctx(LISTS)) and "raise_ops_agent" in RAISE_LISTS_BLOCK
+    everything = {**STATE, "raiseFirms": "1", "raiseShortlist": "1"}
+    for state in ({}, STATE, everything, {**everything, "raiseLists": ""}, {**everything, "raiseLists": 1}):
+        assert "on_your_lists" not in build_raise_ops_instruction(_ctx(state)) and not lists_on(state), state
+        assert RAISE_LISTS_BLOCK not in build_dynamic_instruction(_ctx(state)), state
+    # With it off the rest is as it was, word for word.
+    both = {**everything, "raiseLists": "1"}
+    assert build_raise_ops_instruction(_ctx(both)).replace(RAISE_LISTS_INSTRUCTION, "").split() == build_raise_ops_instruction(_ctx(everything)).split()
+    assert build_dynamic_instruction(_ctx(both)).replace(RAISE_LISTS_BLOCK, "").split() == build_dynamic_instruction(_ctx(everything)).split()
+
+
+def test_from_their_own_lists_it_gives_facts_and_never_who_is_best():
+    text = " ".join(RAISE_LISTS_INSTRUCTION.split())
+    for line in (
+        "It searches nothing and uses no read.",
+        "Give facts and leave the choice to them.",
+        "never rank these firms, score them, or say who is likely to invest",
+        "never fill it in from your own knowledge",
+        "Never say who the people are, and never guess a partner's name",
+        "a shortlist, is a different question: use `investor_fit_read`",
+    ):
+        assert line in text, line
+
+
 def test_it_searches_once_never_guesses_and_never_says_a_firm_was_added():
     text = " ".join(RAISE_FIND_INSTRUCTION.split())
     for line in (
@@ -77,7 +105,7 @@ def test_it_searches_once_never_guesses_and_never_says_a_firm_was_added():
     for line in ("It searches nothing and uses no read.", "with `showing` when it's there", "You can't add the person", "Never say who the people are, and never guess a partner's name"):
         assert line in firms, line
     # No digits (the test set's allow list) and no dashes as punctuation (house style).
-    for words in (RAISE_FIND_INSTRUCTION, RAISE_FIND_BLOCK, RAISE_FIRMS_INSTRUCTION, RAISE_FIRMS_BLOCK):
+    for words in (RAISE_FIND_INSTRUCTION, RAISE_FIND_BLOCK, RAISE_FIRMS_INSTRUCTION, RAISE_FIRMS_BLOCK, RAISE_LISTS_INSTRUCTION, RAISE_LISTS_BLOCK):
         assert re.search(r"\d", words) is None
         assert "\N{EM DASH}" not in words and "\N{EN DASH}" not in words and " - " not in words
 
@@ -103,6 +131,11 @@ def test_the_tool_calls_nothing_without_it(monkeypatch):
     assert rt.find_investors(types.SimpleNamespace(state=FIRMS), stage="seed", add=["larch-capital.example"], needs_person=True)["status"] == "needs_person"
     assert calls[1:] == [FIRMS]
     assert rt.find_investors(types.SimpleNamespace(state=FIRMS), stage="seed")["status"] == "unavailable"
+    monkeypatch.setattr(rt._find_client, "your_lists", lambda state: calls.append(state) or {"status": "your_lists"})
+    assert rt.find_investors(types.SimpleNamespace(state=FIRMS), on_your_lists=True) == {"status": "unavailable", "message": fc.LISTS_OFF}
+    assert rt.find_investors(types.SimpleNamespace(state=LISTS), stage="seed", add=["larch-capital.example"], on_your_lists=True)["status"] == "your_lists"
+    assert calls[2:] == [LISTS]
+    assert rt.find_investors(types.SimpleNamespace(state=LISTS), stage="seed")["status"] == "unavailable"
 
 
 def test_the_firms_that_need_a_person_are_relayed_as_the_app_gives_them(sent):
@@ -115,6 +148,20 @@ def test_the_firms_that_need_a_person_are_relayed_as_the_app_gives_them(sent):
     sent.answer.update(status=500, body={"ok": False, "error": "failed"})
     assert "look at the investor board" in fc.needs_person(FIRMS)["message"]
     assert fc.needs_person({})["status"] == "unavailable"
+
+
+def test_the_brands_own_investors_are_relayed_as_the_app_gives_them(sent):
+    body = {"status": "your_lists", "raising": "Seed, £500,000", "said": "1 matches", "firms": [{"name": "Larch Capital", "fits": {"Seed": "Seed"}}], "url": "/admin/crm?tab=investors&find=1"}
+    sent.answer["body"] = {"ok": True, **body}
+    assert fc.your_lists(LISTS) == body
+    assert sent.calls == [("POST", "https://app.example.test/api/agent/raise/investors", "tok", {"onYourLists": True})]
+    sent.answer["body"] = {"ok": True, "status": "save_first", "message": "Save it first.", "url": "/admin/crm?tab=investors&find=1"}
+    assert fc.your_lists(LISTS) == {"status": "save_first", "message": "Save it first.", "url": "/admin/crm?tab=investors&find=1"}
+    sent.answer.update(status=409, body={"ok": False, "error": "no_board", "message": "This brand has no investor board."})
+    assert fc.your_lists(LISTS) == {"status": "error", "code": "no_board", "message": "This brand has no investor board."}
+    sent.answer.update(status=500, body={"ok": False, "error": "failed"})
+    assert "Find investors on the board" in fc.your_lists(LISTS)["message"]
+    assert fc.your_lists({})["status"] == "unavailable"
 
 
 def test_a_search_sends_only_what_was_said(sent):

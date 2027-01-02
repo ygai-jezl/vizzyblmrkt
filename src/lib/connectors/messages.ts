@@ -75,6 +75,18 @@ export const CONNECTOR_ERRORS = {
 
 export type ConnectorErrorCode = keyof typeof CONNECTOR_ERRORS;
 
+/** Why the text of a file picked in Google's Picker can't be read, when that is about the Google account and not the file. */
+export const DRIVE_ACCOUNT_MESSAGES = {
+  not_signer: "Only the person who connected that Google account can pick files with it. Connect your own in Settings › Connections › Browse.",
+  drive_paused: "This Google account's connection is paused. Resume it in Settings › Connections › Connected, then try again.",
+  drive_disconnected: "That Google account is disconnected. Connect it again in Settings › Connections › Browse.",
+  drive_signin_ended: "Google ended this connection's sign in. Sign in again in Settings › Connections › Connected, then try again.",
+  drive_vault_unconfigured: CONNECTOR_ERRORS.vault_unconfigured,
+  drive_signin_unconfigured: CONNECTOR_ERRORS.signin_unconfigured,
+  drive_held: "Calls to Drive on this connection are paused for a while after some failed. They start again by themselves within an hour, so try again then.",
+  drive_later: "Drive can't be read just now: too many requests, or Google is slow to answer. Try again in a minute.",
+} as const;
+
 /** The refusal when the brand's people couldn't be looked up for a read about people: nothing about anyone is shown. */
 export const PEOPLE_UNAVAILABLE = "YouGrow couldn't check who is in this brand just now, so nothing was shown. Try again in a minute.";
 

@@ -14,9 +14,10 @@ import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled } from "@/lib/r
 import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES, ROOM_SHARED_PRESET } from "@/lib/raise/pipeline/presets";
 import { BOARD_WORDS, NOUNS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
-import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { isPickSheetEnabled, isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { ROUND_LABEL, SECTOR_LABEL } from "@/lib/raise/brief/labels";
 import { allWritten, atStage, BRIEF_FROM, BRIEF_MESSAGES, BRIEF_WORDS, GROUP_WORDS, inPeople, noneFit, searchWith, seeAll, silentLine, STAGE_LABEL } from "@/lib/raise/brief/words";
+import { SHEET_WORDS } from "@/lib/crm/paste/sheetWords";
 import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, NEXT_LINE_HERE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
 import { isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
@@ -30,7 +31,8 @@ import type { RaiseBriefAnswers } from "@/lib/types/raiseBrief";
  * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), Find
  * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
  * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). While RAISE_BRIEF_ENABLED is on
- * (`raiseBrief`) Find investors is a page of its own, with or without a tool. Whose intro says an old number shows
+ * (`raiseBrief`) Find investors is a page of its own, with or without a tool, and with Google Drive on too
+ * (`pickSheet`) it takes a Google Sheet. Whose intro says an old number shows
  * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`), and that a quiet one opens where a follow-up is
  * drafted while RAISE_FOLLOWUP_DRAFTS_ENABLED is (`followUpDrafts`). A brand's own Quiet after, and the
  * offer of a longer one, show while INVESTOR_QUIET_LEARNING_ENABLED is on (`quietAfter`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
@@ -52,7 +54,7 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), raiseBrief = isRaiseBriefEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled(), quietAfter = isInvestorQuietLearningEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), raiseBrief = isRaiseBriefEnabled(), pickSheet = isPickSheetEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled(), quietAfter = isInvestorQuietLearningEnabled() }: HelpBodyProps = {}) {
   // YouGrow's own number, and that an admin may have changed it while they can.
   const daysAgo = quietAfter ? `${QUIET_AFTER_DAYS} or more days ago, or as many as your ${QUIET_WORDS.label} says,` : `${QUIET_AFTER_DAYS} or more days ago`;
   // The firms picked become a Paste a list card, so finding them needs that on too.
@@ -251,8 +253,16 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               <strong>{BRIEF_WORDS.change}</strong> opens it again.
             </li>
             <li>
-              With no investors yet, add some: <strong>{PASTE_WORDS.button}</strong> takes a sheet of your own, and{" "}
-              <strong>{PUBLIC_LIST.title}</strong> names free directories to copy from. {BRIEF_WORDS.needsSite}
+              With no investors yet, add some: <strong>{PASTE_WORDS.button}</strong> takes{" "}
+              {pickSheet ? (
+                <>
+                  the rows you copy, <Open href="/help/paste-a-list#google-sheet">{SHEET_WORDS.pick}</Open> reads one from the Google
+                  Drive you connected,
+                </>
+              ) : (
+                "a sheet of your own,"
+              )}{" "}
+              and <strong>{PUBLIC_LIST.title}</strong> names free directories to copy from. {BRIEF_WORDS.needsSite}
             </li>
             <li>
               Read the firms that fit under <strong>{BRIEF_WORDS.lists}</strong>. Beside each is what its list says: a tick for what
@@ -532,6 +542,14 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         reason, and how many are quiet or past their next step date. It never names anyone: for who, open the board. It only reads:
         moving people and logging reasons happen on the board.
       </P>
+      {own ? (
+        <P>
+          Where Vizzy works on your raise, an admin can also ask &quot;Which of our investors fit what we&apos;re raising?&quot;. Vizzy
+          reads the same firms as <Open href="#find-investors">{FIND_WORDS.button}</Open>, and says what each one&apos;s list says and
+          whether you know someone there, never who. It gives you facts and leaves the choice to you: no score, and nobody best. It
+          reads only the fields it may, and names any it left out.
+        </P>
+      ) : null}
       {find ? (
         <P>
           Where Vizzy works on your raise and a tool that finds investors is connected, an admin can also ask &quot;Find seed funds in

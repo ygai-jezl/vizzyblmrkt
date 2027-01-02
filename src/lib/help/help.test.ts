@@ -3320,7 +3320,15 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
     expect(page({}, "paste-a-list")).toContain("kept as investors");
     expect(page({ raiseBrief: false }, "paste-a-list")).not.toContain("kept as investors");
     expect(page({}, "investor-intros")).toContain("and for anyone you added at a firm in Find investors.");
-    for (const line of [on, tool, page({}, "paste-a-list"), page({}, "investor-intros")].flatMap((t) => t.split("\n"))) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
+    // Vizzy reads the same firms, and a shortlist starts from what was saved there.
+    expect(on).toContain("Which of our investors fit what we're raising?");
+    expect(on).toContain("no score, and nobody best");
+    const [shortlist, before] = [page({}, "investor-shortlist"), page({ raiseBrief: false }, "investor-shortlist")];
+    expect(shortlist).toMatch(new RegExp(`\\*\\*${BRIEF_WORDS.raising}\\*\\* saved in \\[${FIND_WORDS.button}\\]\\([^)]*/help/${SLUG}[^)]*\\), or an investor deck in the`));
+    expect(shortlist).toContain("With no round saved or on your decks, it asks which round you are raising.");
+    expect(before).toContain("With no round on your decks, it asks which round you are raising.");
+    expect(before).not.toContain(BRIEF_WORDS.raising);
+    for (const line of [on, tool, shortlist, before, page({}, "paste-a-list"), page({}, "investor-intros")].flatMap((t) => t.split("\n"))) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
 
     expect(drawerBodyProps({ raiseBrief: true } as never).raiseBrief).toBe(true);
     expect(drawerBodyProps(null as never).raiseBrief).toBe(false);

@@ -1,5 +1,5 @@
-import { CONNECTOR_ERRORS } from "@/lib/connectors/messages";
-import { ROOM_DRIVE_WORDS, ROOM_MESSAGES } from "@/lib/raise/room/words";
+import { DRIVE_ACCOUNT_MESSAGES } from "@/lib/connectors/messages";
+import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 
 /**
@@ -67,18 +67,11 @@ export const KNOWLEDGE_DRIVE_MESSAGES: Readonly<Record<string, string>> = {
   too_large: "This file has more text than YouGrow reads from one file. Split it, or add the parts you need.",
   not_google_file: "YouGrow reads Google Docs, Slides and Sheets. Other files aren't read yet.",
   empty: "This file has no text to read.",
+  ...DRIVE_ACCOUNT_MESSAGES,
   drive_disconnected: KNOWLEDGE_DRIVE_WORDS.disconnected,
-  not_signer: ROOM_MESSAGES.not_signer!,
   file_gone: "Drive can't find this file for the Google account it came from. It may be deleted, or that account lost access.",
   file_no_access: "Drive won't let YouGrow read this file. Add it again from Google Drive.",
   file_trashed: "This file is in the Drive trash. Its owner, or a manager of its shared drive, can restore it in Drive. Then press Refresh, or add it again.",
-  drive_paused: "This Google account's connection is paused. Resume it in Settings › Connections › Connected, then try again.",
-  drive_signin_ended: ROOM_MESSAGES.drive_signin_ended!,
-  // This copy's own settings, in the connectors' own words.
-  drive_vault_unconfigured: CONNECTOR_ERRORS.vault_unconfigured,
-  drive_signin_unconfigured: CONNECTOR_ERRORS.signin_unconfigured,
-  drive_held: "Calls to Drive on this connection are paused for a while after some failed. They start again by themselves within an hour, so try again then.",
-  drive_later: "Drive can't be read just now: too many requests, or Google is slow to answer. Try again in a minute.",
   embeddings_unconfigured: "This copy of YouGrow isn't set up to read text into knowledge. Ask whoever runs it to set up AI writing.",
   source_busy: "This file is being read now. Wait until it's done, then try again.",
   too_many_active_ingestions: "Too many sources are being read. Wait for some to finish, then try again.",

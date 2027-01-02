@@ -9,8 +9,9 @@ const noStore = { "cache-control": "no-store" };
 /**
  * For Vizzy's find_investors, working for an admin: one search for investors through a tool the brand
  * connected and let Vizzy read, by filters in words, or with `add` one card waiting in Review from
- * the firms named. The brand comes from the signed canvas token in `X-Canvas-Context`, never the
- * request. Nothing is in Companies until an admin adds the card.
+ * the firms named. It also reads which of the brand's own investors fit what it is raising, and which
+ * firms still need a person. The brand comes from the signed canvas token in `X-Canvas-Context`, never
+ * the request. Nothing is in Companies until an admin adds the card.
  */
 export async function POST(req: Request) {
   const gate = await findAgentGate(req);

@@ -73,7 +73,7 @@ const PHONE_LIKE = /(?<![\p{L}\p{N}])\+?\(?\d[\d\s().-]{5,}\d(?![\p{L}\p{N}])/gu
 const phonesOut = (text: string) => text.replace(PHONE_LIKE, (m) => ((m.match(/\d/g) ?? []).length >= 7 ? "[phone]" : m));
 
 /** A company's text scrubber: each linked person's name and address, any address and any phone number out. */
-async function companyScrubber(ctx: TenantContext, companyId: string, db?: FirestoreLike): Promise<(s: string) => string> {
+export async function companyScrubber(ctx: TenantContext, companyId: string, db?: FirestoreLike): Promise<(s: string) => string> {
   const people = await forTenant(ctx, db)
     .contacts.findFields(["firstName", "lastName", "email"] as const, { where: [["companyId", "==", companyId]], limit: LINKED_READ })
     .catch(() => []);

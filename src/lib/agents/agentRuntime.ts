@@ -164,6 +164,11 @@ export function contextEnvelope(
      */
     raiseFirms?: string | null;
     /**
+     * Which of the brand's own investors fit what it is raising (RAISE_BRIEF_ENABLED), for an admin, with
+     * a tool connected or not: "1", or "" so a chat that had it loses it. Raise Ops reads them only on "1".
+     */
+    raiseLists?: string | null;
+    /**
      * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" without the
      * grant so a chat that had it loses it. Nothing while the switch is off, as "" would tell Vizzy the
      * plan leaves pages out: a chat that had "1" keeps the tools, and the route answers unavailable.
@@ -212,6 +217,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseScripts === "string" && /^1?$/.test(extras.raiseScripts)) payload.raiseScripts = extras.raiseScripts;
   if (typeof extras?.raiseFind === "string" && /^1?$/.test(extras.raiseFind)) payload.raiseFind = extras.raiseFind;
   if (typeof extras?.raiseFirms === "string" && /^1?$/.test(extras.raiseFirms)) payload.raiseFirms = extras.raiseFirms;
+  if (typeof extras?.raiseLists === "string" && /^1?$/.test(extras.raiseLists)) payload.raiseLists = extras.raiseLists;
   if (typeof extras?.sitePages === "string" && /^1?$/.test(extras.sitePages)) payload.sitePages = extras.sitePages;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;

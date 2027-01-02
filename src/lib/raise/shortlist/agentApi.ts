@@ -4,7 +4,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { shortlistOnFor } from "./access";
 import { FitQuerySchema, readInvestorFit } from "./fit";
 import { isRaiseShortlistEnabled } from "./flags";
-import { FIT_NOTE } from "./words";
+import { FIT_NOTE, FIT_RAISING_NOTE } from "./words";
 
 /**
  * Vizzy's investor fit read (/api/agent/raise/shortlist, RAISE_SHORTLIST_ENABLED). GET reads the
@@ -42,5 +42,5 @@ export async function fitAgentRead(ctx: TenantContext, raw: unknown, deps: FitDe
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.field ? { field: r.field } : {}) } };
   if (!r.setUp) return { status: 200, body: { setUp: false, note: "The brand has no Investors or Funding board yet: an admin presses Set up for raising in Settings, Data model." } };
   const { ok: _ok, ...body } = r;
-  return { status: 200, body: { ...body, note: FIT_NOTE } };
+  return { status: 200, body: { ...body, note: FIT_NOTE + (body.raising ? FIT_RAISING_NOTE : "") } };
 }

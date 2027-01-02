@@ -108,6 +108,14 @@ RAISE_FIRMS_BLOCK = (
     "board, delegate to the Raise Ops specialist (`raise_ops_agent`): it can name them."
 )
 
+# The investors on the brand's own lists that fit what it is raising (RAISE_BRIEF_ENABLED): only while the
+# app sends `raiseLists` "1", with a tool connected or not.
+RAISE_LISTS_BLOCK = (
+    "## Investors on their own lists\n"
+    "When the operator asks which of the investors they already have fit or match what they're raising, "
+    "delegate to the Raise Ops specialist (`raise_ops_agent`): it reads what their lists say about each one."
+)
+
 # Questions from investors (ROOM_QUESTIONS_ENABLED): only while the app sends `raiseRoomQuestions` "1" for
 # the brand. Off, an ask about investors' questions routes as it always has.
 RAISE_ROOM_QUESTIONS_BLOCK = (
@@ -190,6 +198,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_FIND_BLOCK}"
     if state and state.get("raiseFirms") == "1":
         instruction = f"{instruction}\n\n{RAISE_FIRMS_BLOCK}"
+    if state and state.get("raiseLists") == "1":
+        instruction = f"{instruction}\n\n{RAISE_LISTS_BLOCK}"
     if state and state.get("raiseRoomQuestions") == "1":
         instruction = f"{instruction}\n\n{RAISE_ROOM_QUESTIONS_BLOCK}"
     if state and state.get("raiseRoom") == "1":

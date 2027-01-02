@@ -38,6 +38,7 @@ content_ops_agent = LlmAgent(
         "pieces on request, and makes the carousel of a LinkedIn post or changes its slides, "
         "saving drafts for human review. Delegate here for planning posts, newsletters or a "
         "programme's content, and for LinkedIn carousels."
+        " It also drafts a press release, and changes one."
     ),
     instruction=build_content_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message

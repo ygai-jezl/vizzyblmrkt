@@ -57,6 +57,7 @@ import type { BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
 import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { BrandSkill, BrandSkillUse, BrandSkillVersion } from "@/lib/types/brandSkill";
+import type { PressDetails } from "@/lib/types/pressDetails";
 import type { WorkRule } from "@/lib/work/rules/types";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
@@ -695,6 +696,8 @@ export interface TenantRepositories {
   personMessages: TenantCollection<PersonMessage>;
   /** The authors a brand's articles are written under (role, bio, profile page), one per name. */
   brandAuthors: TenantCollection<BrandAuthor>;
+  /** The press contact and the About its press releases end with: one document per brand (src/lib/pressReleases/details.ts). */
+  pressDetails: TenantCollection<PressDetails>;
   /** What we've seen: the brand's own first-hand notes (src/lib/brandNotes/store.ts). */
   brandNotes: TenantCollection<BrandNote>;
   /** How the brand does a job (src/lib/brandSkills/store.ts). Written only through brandSkills.ts. */
@@ -985,6 +988,8 @@ export function forTenant(
     personMessages: new TenantCollection<PersonMessage>(regionalDb, "person_messages", t),
     // An article's author (a person's name, role and bio) sits with the articles → regional DB.
     brandAuthors: new TenantCollection<BrandAuthor>(regionalDb, "brand_authors", t),
+    // A press contact is a person's name, email address and phone number → regional DB, with the releases they end.
+    pressDetails: new TenantCollection<PressDetails>(regionalDb, "press_details", t),
     // The brand's first-hand notes may name its customers → regional DB, with the content they inform.
     brandNotes: new TenantCollection<BrandNote>(regionalDb, "brand_notes", t),
     brandSkills: new TenantCollection<BrandSkill>(regionalDb, "brand_skills", t),

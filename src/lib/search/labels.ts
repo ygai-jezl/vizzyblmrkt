@@ -1,3 +1,4 @@
+import { PRESS_RELEASE } from "@/lib/pressReleases/kind";
 import type { IndexKind } from "./types";
 
 /** What the Search panel and the Search card call each kind. Client-safe. */
@@ -26,6 +27,7 @@ export const KIND_LABEL: Record<IndexKind, string> = {
   list: "List",
   page: "Idea page",
   whats_new: "What's new",
+  press_release: PRESS_RELEASE,
   // People's words (ADR-0032): admins only, while SEARCH_KIND_VOICE_CHAT_ENABLED is on.
   voice_chat: "Voice chat",
   // What the press wrote (PUBLISHER_ARTICLES_ENABLED): found only by a reader that names it, so in no group below.
@@ -44,6 +46,7 @@ export const KIND_GROUPS: Array<{ key: string; label: string; kinds: IndexKind[]
   { key: "lists", label: "Lists", kinds: ["list"] },
   { key: "pages", label: "Idea pages", kinds: ["page"] },
   { key: "whats_new", label: "What's new", kinds: ["whats_new"] },
+  { key: "press_releases", label: "Press releases", kinds: ["press_release"] },
   { key: "decks", label: "Decks", kinds: ["raise_doc"] },
   { key: "applications", label: "Applications", kinds: ["raise_application"] },
   { key: "voice_chats", label: "Voice chats", kinds: ["voice_chat"] },
@@ -53,9 +56,10 @@ export const KIND_GROUPS: Array<{ key: string; label: string; kinds: IndexKind[]
  * The groups the Search card lists: a group whose feature has its own switch shows only while that
  * switch is on, so the card looks as before with it off. The server passes what is on, and Voice
  * chats only for an admin (`voiceChats`). Applications only while RAISE_APPLICATIONS_ENABLED is on, and
- * Idea pages only while SITES_BLOCKS_ENABLED is, and What's new only while NEWSLETTER_WHATS_NEW_ENABLED is.
+ * Idea pages only while SITES_BLOCKS_ENABLED is, What's new only while NEWSLETTER_WHATS_NEW_ENABLED is,
+ * and Press releases only while PRESS_RELEASES_ENABLED is.
  */
-export function shownGroups(on: { decks: boolean; voiceChats?: boolean; lists?: boolean; applications?: boolean; pages?: boolean; whatsNew?: boolean }): typeof KIND_GROUPS {
+export function shownGroups(on: { decks: boolean; voiceChats?: boolean; lists?: boolean; applications?: boolean; pages?: boolean; whatsNew?: boolean; pressReleases?: boolean }): typeof KIND_GROUPS {
   return KIND_GROUPS.filter(
     (g) =>
       (g.key !== "decks" || on.decks) &&
@@ -63,7 +67,8 @@ export function shownGroups(on: { decks: boolean; voiceChats?: boolean; lists?: 
       (g.key !== "lists" || on.lists !== false) &&
       (g.key !== "applications" || on.applications === true) &&
       (g.key !== "pages" || on.pages === true) &&
-      (g.key !== "whats_new" || on.whatsNew === true),
+      (g.key !== "whats_new" || on.whatsNew === true) &&
+      (g.key !== "press_releases" || on.pressReleases === true),
   );
 }
 

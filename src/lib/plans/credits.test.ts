@@ -95,6 +95,11 @@ describe("the price table", () => {
     }
   });
 
+  it("prices a press release as a post or email, never a headline price", () => {
+    expect(CREDIT_ACTIONS.find((a) => a.id === "press_release")).toMatchObject({ credits: 3, headline: false, purposes: ["press_release_write"] });
+    expect(actionsCovering("press_release_write")).toEqual(["press_release"]);
+  });
+
   it("prices adding a publisher at 20, under Publisher articles, never a headline price", () => {
     const add = CREDIT_ACTIONS.find((a) => a.id === "add_publisher")!;
     expect(add).toMatchObject({ credits: 20, headline: false, purposes: ["publisher_articles"] });

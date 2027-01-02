@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
+import { wrenfold } from "@/lib/pressReleases/testing/wrenfold";
 import { agentContentContext, agentContentPlan, contentAgentGate } from "./agentApi";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "agent" };
@@ -71,6 +72,14 @@ describe("content agent API", () => {
     expect(await hubs()).toEqual(["newsletter", "blog", "linkedin"]);
     // Held back to granted brands, and this one isn't one of them.
     vi.stubEnv("GRANTED_ONLY_FEATURES", "carousels");
+    expect(await hubs()).toEqual(["newsletter", "blog"]);
+  });
+
+  it("offers a press release only to a brand that may write them", async () => {
+    const hubs = async () => ((await agentContentContext(ctx, {}, world())).body as { allowed: { hubChannels: string[] } }).allowed.hubChannels;
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "true");
+    expect(await hubs()).toEqual(["newsletter", "blog", "press_release"]);
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "press_releases");
     expect(await hubs()).toEqual(["newsletter", "blog"]);
   });
 
@@ -147,6 +156,27 @@ describe("content agent API", () => {
     // Somebody took every slide away: the post has no carousel.
     withCarousel({ version: 4, title: "Five quick dinners", slides: [] });
     expect((await pieces())[1]).not.toHaveProperty("carousel");
+  });
+
+  it("reads a press release whole, with what is left to do on it", async () => {
+    const db = world();
+    vi.useFakeTimers({ now: new Date("2027-02-04T09:00:00.000Z"), toFake: ["Date"] });
+    const plan = db.raw("workspaces/ws1/content_plans", "p1")!;
+    const [hub] = (plan as { graph: { nodes: object[] } }).graph.nodes;
+    const release = wrenfold({ blocks: [{ ...wrenfold().blocks[0]!, agreed: null } as never], unsure: ["12"] });
+    const body = `${"A long release. ".repeat(200)}The end.`;
+    const keep = (node: object) => db.seed("workspaces/ws1/content_plans", "p1", { ...plan, topology: { hubChannel: "press_release" }, graph: { nodes: [{ ...hub, channel: "press_release", body, ...node }], edges: [] } });
+    const piece = async () => ((await agentContentPlan(ctx, "ws1", "p1", db)).body as { pieces: Array<Record<string, unknown>> }).pieces[0]!;
+    keep({ release });
+    expect(await piece()).toMatchObject({
+      body,
+      release: { toDo: ["Ida Marsh hasn't agreed to this quote yet."], look: [expect.stringContaining("Check “in 12 villages”."), "The first line says 3 February, which has passed."] },
+    });
+    // One this copy of the app can't read the parts of still has its words.
+    keep({});
+    expect(await piece()).toMatchObject({ body });
+    expect(await piece()).not.toHaveProperty("release");
+    vi.useRealTimers();
   });
 
   it("gives a live blog article's true dates with true dates on, and nothing more with them off", async () => {

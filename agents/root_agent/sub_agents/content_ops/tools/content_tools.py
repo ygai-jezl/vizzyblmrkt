@@ -63,9 +63,11 @@ def draft_content_plan(
     Args:
         name: A short plan name.
         objective: One of the allowed objectives from get_content_context.
-        spark: The operator's idea, in their words.
-        hub_channel: "newsletter" or "blog", or "linkedin" for one LinkedIn post on its own,
-            only when get_content_context lists it in allowed.hubChannels.
+        spark: The operator's idea, in their words. For a press release, the news: everything
+            they said about it, and nothing they didn't.
+        hub_channel: "newsletter" or "blog". Only when get_content_context lists it in
+            allowed.hubChannels: "linkedin" for one LinkedIn post on its own, or
+            "press_release" for one press release, with no other pieces.
         spoke_channels: Social channels to post on (allowed ids only).
         topics: Up to three allowed topic ids.
         hub_url: Only if the operator gave a link for people to land on.
@@ -110,6 +112,9 @@ def get_content_plan(tool_context: ToolContext, plan_id: str = "", workspace_id:
     the writer followed for that draft; read one with this tool to answer "what did you base
     this on?".
 
+    A press release comes whole, with a `release` block: what is left `toDo` before an admin can
+    approve it, and what is worth a `look`.
+
     Args:
         plan_id: The plan. If empty, the plan on screen is used.
         workspace_id: Its programme. If empty, the programme on screen is used.
@@ -128,6 +133,9 @@ def rewrite_content_nodes(
 
     Pieces a person approved or scheduled can't be changed, and social pieces wait
     until the hub is approved; the tool says which, so you can tell the operator.
+
+    In a press release only what the instruction asks for changes, and the message says what did.
+    An approved one may be changed, which takes its approval off.
 
     Args:
         node_ids: The piece ids, from get_content_plan.

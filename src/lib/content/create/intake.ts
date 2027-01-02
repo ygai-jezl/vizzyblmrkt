@@ -8,6 +8,8 @@ import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
+import { PRESS_RELEASE_CHANNEL, releaseGraph } from "@/lib/pressReleases/kind";
 
 /**
  * A new content plan's intake — shared by the Create wizard's route and Vizzy's
@@ -43,15 +45,17 @@ export const IntakeSchema = z.object({
     proofAssets: z.array(z.string().max(4000)).max(10).default([]),
   }),
   topology: z.object({
-    /** "linkedin" is one post on its own (CAROUSELS_ENABLED): refused with the switch off, as any other word is. */
+    /** One piece on its own: "linkedin" is a post (CAROUSELS_ENABLED), "press_release" a press release (PRESS_RELEASES_ENABLED). Each is refused with its switch off, as any other word is. */
     hubChannel: z
-      .enum(["newsletter", "blog", "ebook", "linkedin"])
+      .enum(["newsletter", "blog", "ebook", "linkedin", PRESS_RELEASE_CHANNEL])
       .default("newsletter")
-      .refine((c) => c !== "linkedin" || isCarouselsEnabled(), "not a hub channel"),
+      .refine((c) => (c !== "linkedin" || isCarouselsEnabled()) && (c !== PRESS_RELEASE_CHANNEL || isPressReleasesEnabled()), "not a hub channel"),
     spokeChannels: z.array(z.string().max(40)).max(8).default([]),
     /** A blog article's other languages, chosen in Create (PAGE_LANGUAGES_ENABLED); absent: decided on approval. */
     languages: z.array(z.string().max(10)).max(24).optional(),
   }),
+  /** Press release only: its news is an angle a model suggested and nobody has edited, so no number or quote in it counts as given (kind.ts, ownNews). */
+  newsSuggested: z.boolean().optional(),
   /** Newsletter hub only: the product whose approved What's new section goes in (NEWSLETTER_WHATS_NEW_ENABLED). */
   whatsNewFrom: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable().optional(),
   /** Blog hub only — what the operator already knows: the question the article answers,
@@ -83,14 +87,17 @@ export type Intake = z.infer<typeof IntakeSchema>;
 
 export type NewPlanFields = Omit<ContentPlan, "id" | "tenantId" | "workspaceId" | "createdAt" | "updatedAt">;
 
+/** The kinds that are one piece, with nothing around it. */
+const ON_ITS_OWN: ReadonlySet<Intake["topology"]["hubChannel"]> = new Set(["linkedin", PRESS_RELEASE_CHANNEL]);
+
 /** The new plan's fields from a validated intake. The graph is empty: the architect builds it next. */
 export function planFromIntake(input: Intake): NewPlanFields {
   const topics = [...new Set(input.scope.topics.filter(isContentMatrixTopic))];
-  // An email sequence has no hub, so one that names a LinkedIn post keeps the default, as the wizard sends.
-  const hubChannel = input.strategy.objective === "email_sequence" && input.topology.hubChannel === "linkedin" ? "newsletter" : input.topology.hubChannel;
-  // Spokes must be real, non-hub social channels (never the hub channel or "standalone"). A post on its own has none.
+  // An email sequence has no hub, so one that names a piece on its own keeps the default, as the wizard sends.
+  const hubChannel = input.strategy.objective === "email_sequence" && ON_ITS_OWN.has(input.topology.hubChannel) ? "newsletter" : input.topology.hubChannel;
+  // Spokes must be real, non-hub social channels (never the hub channel or "standalone"). A piece on its own has none.
   const spokeChannels =
-    hubChannel === "linkedin" ? [] : [...new Set(input.topology.spokeChannels.filter((c) => isChannel(c) && c !== hubChannel && c !== "standalone"))];
+    ON_ITS_OWN.has(hubChannel) ? [] : [...new Set(input.topology.spokeChannels.filter((c) => isChannel(c) && c !== hubChannel && c !== "standalone"))];
   const primaryQuestion = input.blog?.primaryQuestion.trim() ?? "";
   const buyerQuestions = input.blog?.buyerQuestions.trim() ?? "";
   // The brand map's subject and question ride along only while articles are written from the map.
@@ -139,7 +146,8 @@ export function planFromIntake(input: Intake): NewPlanFields {
       spokeChannels,
       ...(input.topology.hubChannel === "blog" && input.topology.languages ? { languages: [...new Set(input.topology.languages)] } : {}),
     },
-    graph: { nodes: [], edges: [] },
+    // A press release is one piece that code lays out, so it has it from the start.
+    graph: hubChannel === PRESS_RELEASE_CHANNEL ? releaseGraph({ name: input.name, spark: input.scope.spark, byAgent: input.newsSuggested }) : { nodes: [], edges: [] },
     // Only a blog hub has a brief; an empty one is left off (research starts it).
     ...(blogBrief ? { blog: blogBrief } : {}),
     ...(whatsNewFrom ? { whatsNewFrom } : {}),

@@ -35,6 +35,10 @@ import { newsletterHomeFor } from "@/lib/newsletter/home";
 import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
+import { mayWriteReleases } from "@/lib/pressReleases/access";
+import { isReleasePlan, PRESS_RELEASE_CHANNEL, RELEASE_PIECE } from "@/lib/pressReleases/kind";
+import { changeFromChat, draftedRelease } from "@/lib/pressReleases/vizzy";
+import { RELEASE_CHAT_WORDS } from "@/lib/pressReleases/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -47,9 +51,11 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  *    hub is researched first (buyer questions, link targets, checked sources) and
  *    written to the CITABLE structure, as on the canvas; its fact check runs here
  *    when there is time, else the operator runs it on the canvas. A LinkedIn post on
- *    its own (CAROUSELS_ENABLED) is one piece, so it is written and nothing waits.
+ *    its own (CAROUSELS_ENABLED) is one piece, so it is written and nothing waits. So
+ *    is a press release (PRESS_RELEASES_ENABLED, src/lib/pressReleases/vizzy.ts).
  *  - `refill`: rewrite chosen pieces from instructions. Never an approved or
- *    scheduled piece, and never a promo or spoke before the hub is approved.
+ *    scheduled piece, and never a promo or spoke before the hub is approved. An approved
+ *    press release may change, which takes its approval off.
  * Vizzy never approves, schedules or publishes; the tenant comes only from the
  * signed capability token.
  */
@@ -69,6 +75,8 @@ const ContentPlanInput = z.object({
 
 /** Each draft is an architect call plus several copywriter calls: keep it bounded per tenant. */
 const AUTHOR_LIMIT = { prefix: "content_author", burstLimit: 3, hourlyLimit: 12 };
+/** A change to a press release is one short call, and people ask for one small change after another. */
+const RELEASE_CHANGE_LIMIT = { prefix: "release_change", burstLimit: 10, hourlyLimit: 60 };
 /** Vizzy's request has to return. Blog research gets this long for its searches… */
 const BLOG_RESEARCH_MS = 40_000;
 /** …and the fact check only runs if the article was written inside this long. */
@@ -130,7 +138,8 @@ export async function authorContentPlanDraft(
   if (!req.success) {
     return { ok: false, status: 400, error: "invalid_input", issues: req.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
   }
-  if (await isRateLimited(`tenant:${ctx.tenantId}`, AUTHOR_LIMIT, { db: deps.db })) {
+  const changesRelease = req.data.mode === "refill" && Boolean(req.data.nodeIds?.includes(RELEASE_PIECE));
+  if (await isRateLimited(`tenant:${ctx.tenantId}`, changesRelease ? RELEASE_CHANGE_LIMIT : AUTHOR_LIMIT, { db: deps.db })) {
     return { ok: false, status: 429, error: "rate_limited" };
   }
   const ws = await forTenant(ctx, deps.db).workspaces.getById(req.data.scope.workspaceId);
@@ -148,6 +157,7 @@ export async function authorContentPlanDraft(
     }
     const plan = await getContentPlan(ctx, ws.id, planId, deps.db);
     if (!plan || plan.status === "archived") return { ok: false, status: 404, error: "plan_not_found" };
+    if (isReleasePlan(plan)) return changeFromChat(ctx, { workspace: ws, plan, nodeIds: req.data.nodeIds, change: req.data.instructions ?? "" }, { db: deps.db, quick: true, by: "vizzy" });
     const hub = plan.graph.nodes.find((n) => n.type === "hub");
     const refused: string[] = [];
     for (const id of req.data.nodeIds) {
@@ -207,6 +217,9 @@ export async function authorContentPlanDraft(
   // A LinkedIn post on its own is for a brand that may make carousels (get_content_context lists it only then).
   if (intake.data.topology.hubChannel === "linkedin" && !(await mayMakeCarousels(ctx, deps.db))) {
     return { ok: false, status: 422, error: "invalid_intake", issues: ["topology.hubChannel: a LinkedIn post on its own isn't open to this brand yet; use a hub channel from get_content_context"] };
+  }
+  if (intake.data.topology.hubChannel === PRESS_RELEASE_CHANNEL && !(await mayWriteReleases(ctx, deps.db))) {
+    return { ok: false, status: 422, error: "invalid_intake", issues: [`topology.hubChannel: ${RELEASE_CHAT_WORDS.notIncluded}; use a hub channel from get_content_context`] };
   }
   // A newsletter goes into the brand's one newsletter, whichever programme is on screen
   // (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); anything else stays where it was asked for.
@@ -333,6 +346,7 @@ export async function authorContentPlanDraft(
 
   // The agent record: the plan as Vizzy left it (soft, never fails the save).
   await recordPlanDraft(ctx, home.id, plan, "vizzy", { db: deps.db });
+  if (isReleasePlan(plan)) return draftedRelease(ctx, { workspace: home, plan }, { db: deps.db });
   const { url, card: c } = card(plan, home, result.failed.length);
   // Vizzy repeats this to the operator, so it says exactly what was done to a blog hub —
   // and nothing about research or a fact check when neither ran (the flag is off).

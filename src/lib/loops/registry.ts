@@ -104,6 +104,7 @@ export const RULE_DECISIONS = {
   figures_offered: { label: "Product figures offered for articles", file: "src/lib/brandFigures/offers.ts" },
   slide_look: { label: "How a carousel's slides look", file: "src/lib/carousel/layout.ts" },
   slide_checks: { label: "What to look at on a carousel's slides", file: "src/lib/carousel/checks.ts" },
+  release_checks: { label: "What to look at before a press release goes out", file: "src/lib/pressReleases/checks.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -366,6 +367,10 @@ export const LOOPS = {
   content_write: own("post_learning", "Where those parts are turned on, LinkedIn and X posts learn from how your past posts did and from how each team member edits them, while posts for other channels learn nothing yet."),
   content_email: own("post_learning", "Where turned on, a workflow email follows the emails your team approved, kept as examples of the brand's own writing, though how your team edited each draft teaches it nothing yet."),
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
+  press_release_write: gap(
+    "The AI's last full draft of each press release is kept beside the one an admin approves, and the approval counts it kept or edited, but a brand sends only a few a year, so the next one doesn't learn from those changes yet.",
+    EDITS_LATER,
+  ),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
   content_angle: learns("ANGLE_LEARNING_ENABLED", "edits", ANGLE_SCOPES),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),
@@ -660,6 +665,9 @@ export const LOOPS = {
   ),
   slide_checks: none(
     "The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.",
+  ),
+  release_checks: none(
+    "The checks hold a press release to the numbers the brand gave, to what reads as news, to what search engines take for spam and to the law on announcing a raise, so they must never bend to what gets sent anyway, and a person decides what to do about each one.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

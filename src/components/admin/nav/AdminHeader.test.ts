@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The bar above every admin page: How to opens the page about where you are, as this copy's switches have it. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const h = vi.hoisted(() => ({ path: "/admin/analytics", opened: vi.fn(() => true) }));
+const h = vi.hoisted(() => ({ path: "/admin/analytics", opened: vi.fn(() => true), shell: null as { pressReleases: boolean } | null }));
 vi.mock("next/navigation", () => ({ usePathname: () => h.path }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never) }));
 vi.mock("@/components/help/openHowTo", () => ({ openHowTo: h.opened }));
 vi.mock("./ThemeSwitch", () => ({ ThemeSwitch: () => null }));
+vi.mock("./ShellProvider", () => ({ useShell: () => h.shell }));
 const { AdminHeader } = await import("./AdminHeader");
 
 /** Presses How to, with what the shell hands the header. */
@@ -17,7 +18,7 @@ async function howTo(props: Omit<Parameters<typeof AdminHeader>[0], "names"> = {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () => root.render(createElement(AdminHeader, { names: {} as never, ...props })));
+  await act(async () => root.render(createElement(AdminHeader, { names: { launches: {}, workspaces: {} }, ...props })));
   await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "How to")!.click());
   await act(async () => root.unmount());
   host.remove();
@@ -33,6 +34,7 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
   h.path = "/admin/analytics";
+  h.shell = null;
 });
 
 describe("How to", () => {
@@ -41,5 +43,13 @@ describe("How to", () => {
     expect(await howTo()).toEqual(["/help"]);
     h.path = "/admin/approvals";
     expect(await howTo({ brandResult: true })).toEqual(["/help/review-and-approvals"]);
+  });
+
+  it("opens a press release's own guide only while press releases are on for the copy", async () => {
+    h.path = "/admin/workspace/ws_1/create/plan_1/release";
+    for (const [pressReleases, guide] of [[true, "/help/write-a-press-release"], [false, "/help/write-and-schedule#write"]] as const) {
+      h.shell = { pressReleases };
+      expect(await howTo()).toEqual([guide]);
+    }
   });
 });

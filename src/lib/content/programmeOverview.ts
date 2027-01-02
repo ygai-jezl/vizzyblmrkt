@@ -1,6 +1,8 @@
 import type { ContentPlan } from "@/lib/types/contentPlan";
 import type { ScheduledPost } from "@/lib/types/scheduledPost";
+import { planListedFor } from "@/lib/review/ids";
 import { contentHubItem, failedPostItem, type ReviewItem } from "@/lib/review/summary";
+import type { TenantRole } from "@/lib/types/tenantUser";
 
 /**
  * A content programme at a glance (nav v2 phase 3): how much sits at each stage
@@ -45,10 +47,12 @@ export function programmeOverview(input: {
   workspace: { id: string; name: string };
   ideas: Array<{ status: string }>;
   templates: number;
-  plans: Array<Pick<ContentPlan, "id" | "name" | "graph">>;
+  plans: Array<Pick<ContentPlan, "id" | "name" | "graph"> & Partial<Pick<ContentPlan, "topology">>>;
   posts: Array<Pick<ScheduledPost, "id" | "workspaceId" | "contentPlanId" | "channel" | "jobKind" | "status" | "scheduledAt" | "lastError">>;
   newsletters: Array<{ subject: string; status: string; scheduledAt?: string | null }>;
   now: Date;
+  /** Who is looking: a press release waits only for an admin. */
+  role?: TenantRole;
 }): ProgrammeOverview {
   const { workspace, now } = input;
   const publishJobs = input.posts.filter((p) => (p.jobKind ?? "publish") === "publish");
@@ -100,7 +104,7 @@ export function programmeOverview(input: {
   ].sort((a, b) => a.at.localeCompare(b.at));
 
   const needsYou: ReviewItem[] = [
-    ...input.plans.map((p) => contentHubItem(workspace, p)).filter((i): i is ReviewItem => !!i),
+    ...input.plans.filter((p) => planListedFor(input.role, p)).map((p) => contentHubItem(workspace, p)).filter((i): i is ReviewItem => !!i),
     ...publishJobs.filter((p) => p.status === "failed").map((p) => failedPostItem(p, workspace.name)),
   ];
 

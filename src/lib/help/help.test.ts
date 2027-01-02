@@ -378,6 +378,8 @@ vi.hoisted(() => {
   process.env.SIGNUP_LINKS_ENABLED = "true";
   // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
   process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
+  // Press releases (Work task 116): their page, and their lines on Write and schedule, Skills and Plan and usage.
+  process.env.PRESS_RELEASES_ENABLED = "true";
   // Your figures (Work task 72): its sections on Connect your product and Write and schedule, and the messages it quotes.
   process.env.BRAND_FIGURES_ENABLED = "true";
 });

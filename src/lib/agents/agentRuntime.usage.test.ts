@@ -66,6 +66,9 @@ describe("Vizzy's helpers' builds (AI credits)", () => {
     expect(subAgentBuilt(reply("lifecycle_ops_agent", "get_raise_pipeline", "success"))).toBe(false);
     expect(subAgentBuilt(reply("raise_ops_agent", "draft_raise_doc", "error"))).toBe(false);
     expect(subAgentBuilt(reply("content_ops_agent", "draft_content_plan", "needs_workspace"))).toBe(false);
+    // A press release with nothing written in it, and one the change left as it was (content_client.py).
+    expect(subAgentBuilt(reply("content_ops_agent", "draft_content_plan", "needs_writing"))).toBe(false);
+    expect(subAgentBuilt(reply("content_ops_agent", "rewrite_content_nodes", "unchanged"))).toBe(false);
     expect(subAgentBuilt(reply("vizzy_root", "draft_content_plan", "success"))).toBe(false);
     expect(subAgentBuilt({ author: "content_ops_agent", content: { parts: [{ text: "Thanks." }] } })).toBe(false);
     // An idea's page: a whole draft is a build; a plan is free, and a block change is its own action.

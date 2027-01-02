@@ -152,6 +152,12 @@ export type CanvasAuthorOutcome =
        */
       saved: CanvasSaved;
       /**
+       * Set when nothing was built, so the chat charges for no build (subAgentBuilt): `unchanged`, the
+       * draft is as it was; `needs_writing`, it is there with nothing written in it yet. The agent's tool
+       * answers with it in place of "success".
+       */
+      notBuilt?: "unchanged" | "needs_writing";
+      /**
        * What the call left as it was, each with its id and its number on the page, for the agent
        * to ask about before sending it again (an application's questions a person answered).
        */

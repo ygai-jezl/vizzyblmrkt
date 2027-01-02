@@ -6,6 +6,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
+import { isReleasePlan } from "@/lib/pressReleases/kind";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,6 +31,8 @@ export async function POST(req: Request, { params }: RouteParams) {
   if (!ws) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const plan = await getContentPlan(ctx, workspaceId, planId);
   if (!plan) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // A press release is written from its own page (PRESS_RELEASES_ENABLED), over the version somebody had open.
+  if (isReleasePlan(plan)) return NextResponse.json({ error: "press_release" }, { status: 409 });
   // The article autopilot is writing it: nothing saves over the run until it ends or a person takes over.
   if (autopilotHolds(plan)) return NextResponse.json(AUTOPILOT_RUNNING, { status: 409 });
   // A refresh review is reading the copy: a rewrite would replace what it is about to propose changes to.

@@ -74,7 +74,7 @@ export function AdminHeader({
     ideas,
     watch,
   });
-  const howTo = helpFor(pathname, { people, organisation, brandResult });
+  const howTo = helpFor(pathname, { people, organisation, brandResult, pressReleases: shell?.pressReleases });
   return (
     <header
       className={`sticky top-0 z-20 flex h-12 shrink-0 items-center gap-4 border-b border-shell-line bg-shell-side px-6${phone ? " max-md:gap-1 max-md:px-2" : ""}`}

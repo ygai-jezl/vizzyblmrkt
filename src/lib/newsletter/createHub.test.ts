@@ -45,6 +45,15 @@ describe("createHubs", () => {
     }
   });
 
+  it("offers a press release after everything else, wherever it is, and never ticks it first", () => {
+    for (const view of [null, { here: true, newsletter: NL }, { here: false, newsletter: NL }, { here: false, newsletter: null }]) {
+      for (const ownPosts of [false, true]) {
+        const before = createHubs(view, false, ownPosts);
+        expect(createHubs(view, false, ownPosts, true)).toEqual({ ...before, hubs: [...before.hubs, "press_release"] });
+      }
+    }
+  });
+
   it("keeps the house style in its words", () => {
     const words = [CREATE_WORDS.elsewhere("Acme weekly"), CREATE_WORDS.noNewsletter, CREATE_WORDS.fromSettings, CREATE_WORDS.blogOrEbook, CREATE_WORDS.openThisWeek, CREATE_WORDS.goToContent, ...Object.values(ISSUES_WORDS)];
     for (const w of words) {

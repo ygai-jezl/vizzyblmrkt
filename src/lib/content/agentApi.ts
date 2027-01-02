@@ -1,5 +1,5 @@
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import { isBlogDatesEnabled } from "@/lib/brandMap/flags";
 import { isAiOriginalsEnabled } from "./create/flags";
 import { readPlanOriginals } from "./create/aiOriginals";
@@ -21,6 +21,10 @@ import { mayMakeCarousels } from "@/lib/carousel/access";
 import { unfinishedOn } from "@/lib/carousel/checks";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { carouselOf, wordsOn, type Carousel } from "@/lib/carousel/types";
+import { mayWriteReleases } from "@/lib/pressReleases/access";
+import { brandToday } from "@/lib/pressReleases/brand";
+import { isReleasePlan, PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
+import { whatIsLeft } from "@/lib/pressReleases/vizzy";
 
 /**
  * What Vizzy (the content_ops agent, nav v2 phase 4) may READ to draft or edit a
@@ -42,6 +46,8 @@ export function contentAgentGate(req: Request): { ok: true; ctx: TenantContext }
 }
 
 const clip = (s: string | null | undefined, n: number) => (s ? (s.length > n ? `${s.slice(0, n)}…` : s) : null);
+/** All of a press release but one far longer than any a journalist reads. */
+const RELEASE_BODY = 8000;
 const isPiece = (t: string) => t !== "trigger" && t !== "wait" && t !== "condition";
 
 function planSummary(p: ContentPlan) {
@@ -119,10 +125,11 @@ export async function agentContentContext(
   opts: { workspaceId?: string | null } = {},
   db?: FirestoreLike,
 ): Promise<ApiResult> {
-  const [found, brandMap, ownPosts] = await Promise.all([
+  const [found, brandMap, ownPosts, releases] = await Promise.all([
     forTenant(ctx, db).workspaces.find({ where: [], limit: 200 }),
     isBrandMapChatEnabled() && isBlogBrandMapEnabled() ? mapSubjects(ctx, db).catch(() => null) : null,
     mayMakeCarousels(ctx, db),
+    mayWriteReleases(ctx, db),
   ]);
   const all = found.filter((w) => !w.archivedAt);
   all.sort((a, b) => (a.id === opts.workspaceId ? -1 : b.id === opts.workspaceId ? 1 : 0));
@@ -158,8 +165,8 @@ export async function agentContentContext(
       allowed: {
         objectives: ContentObjective.options,
         sequenceTypes: SequenceType.options,
-        // "linkedin" is one LinkedIn post on its own, with no other pieces (CAROUSELS_ENABLED).
-        hubChannels: ["newsletter", "blog", ...(ownPosts ? ["linkedin"] : [])],
+        // "linkedin" is one LinkedIn post on its own, with no other pieces (CAROUSELS_ENABLED). "press_release" is one press release (PRESS_RELEASES_ENABLED).
+        hubChannels: ["newsletter", "blog", ...(ownPosts ? ["linkedin"] : []), ...(releases ? [PRESS_RELEASE_CHANNEL] : [])],
         spokeChannels: CHANNELS.map((c) => c.id).filter((id) => id !== "standalone" && id !== "newsletter" && id !== "blog" && id !== "ebook"),
         topics: CONTENT_MATRIX_TOPICS.map((t) => ({ id: t.id, label: t.label })),
       },
@@ -180,6 +187,8 @@ export async function agentContentPlan(
   if (!plan) return { status: 404, body: { error: "plan_not_found" } };
   // How each piece changed from its AI draft (CONTENT_AI_ORIGINALS_ENABLED); off, the read is as before.
   const originals = isAiOriginalsEnabled() ? new Map((await readPlanOriginals(ctx, plan.id, { db })).filter((o) => o.workspaceId === workspaceId).map((o) => [o.nodeId, o] as const)) : null;
+  const release = isReleasePlan(plan);
+  const today = release ? brandToday(await getTenantById(ctx.tenantId, db)) : "";
   const body = {
     plan: planSummary(plan),
     pieces: plan.graph.nodes
@@ -194,7 +203,8 @@ export async function agentContentPlan(
         scheduled: !!(n.distributionStatus || n.scheduledAt),
         brief: clip(n.brief, 400),
         subject: n.subject ?? null,
-        body: clip(n.body, 1200),
+        // A press release is read whole, as Vizzy is asked to change one part of it at a time.
+        body: clip(n.body, release ? RELEASE_BODY : 1200),
         // A live blog article's true dates (BLOG_DATES_ENABLED), as stored: an ISO instant or a day.
         ...(isBlogDatesEnabled() && n.channel === "blog" && n.blog?.live && n.blog.dates?.published
           ? {
@@ -206,6 +216,8 @@ export async function agentContentPlan(
         // The brand's skills its writer followed, by name (BRAND_SKILLS_WRITERS_ENABLED), so Vizzy says which from our record.
         ...(isBrandSkillsWritersEnabled() && n.skills?.used.length ? { followedSkills: n.skills.used.map((s) => s.name) } : {}),
         ...(isCarouselsEnabled() && carouselOf(n) ? { carousel: { ...carouselBlock(carouselOf(n)!), ...(isBrandSkillsWritersEnabled() && n.carouselSkills?.used.length ? { followedSkills: n.carouselSkills.used.map((s) => s.name) } : {}) } } : {}),
+        // What is left to do on a press release before an admin can approve it, and what to look at. Never who the press contact is.
+        ...(release && n.release ? { release: whatIsLeft(n.release, today) } : {}),
       })),
   };
   return { status: 200, body: originals ? { ...body, meanings: meaningsOf(numberKeys(body)) } : body };

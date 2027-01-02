@@ -12,6 +12,7 @@ import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
 import type { Made } from "@/lib/types/loopStamp";
+import { PRESS_RELEASE_CHANNEL, releaseGraph } from "@/lib/pressReleases/kind";
 
 /**
  * The Architect: a plan's graph skeleton (one grounded Gemini call). Shared by the
@@ -20,7 +21,7 @@ import type { Made } from "@/lib/types/loopStamp";
  * activeBrandVoiceText, so the brand voice wins over a programme's own voice.
  */
 
-/** A laid out graph, with the stamp its made count used where the model laid it out (an eBook's is the book's and one post's is code's, so none). */
+/** A laid out graph, with the stamp its made count used where the model laid it out (an eBook's is the book's, and a post or a press release on its own is laid out in code, so none). */
 export type ArchitectResult = { ok: true; graph: ContentGraph; made?: Made } | { ok: false; status: number; error: string };
 
 export async function runArchitect(
@@ -38,6 +39,9 @@ export async function runArchitect(
     // A template that can't be read is left for a person to choose on the canvas.
     return { ok: true, graph: architectPost({ name: plan.name, spark, topicLabels: topics.map(contentMatrixLabel), templates: await templates().catch(() => []) }) };
   }
+
+  // So is one press release (PRESS_RELEASES_ENABLED).
+  if (hubChannel === PRESS_RELEASE_CHANNEL) return { ok: true, graph: releaseGraph({ name: plan.name, spark: plan.scope.spark }) };
 
   // Ground the architect: query = spark + topics; scoped → pre-filter by first topic.
   const scopedTopic = plan.knowledge.groundingScope === "scoped" ? plan.scope.topics[0] : undefined;

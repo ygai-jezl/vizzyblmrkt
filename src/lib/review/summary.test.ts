@@ -965,7 +965,7 @@ describe("the choices each Review section shows", () => {
       "vizzy_chat",
     ]);
     expect(REVIEW_SECTIONS.brand_map.from).toEqual(["brand_map_research", "situations", "situation_questions", "canvas.brand_map", "blog_research", "autopilot_research", "competitor_topics", "judge", "rising_search"]);
-    expect(REVIEW_SECTIONS.content_hub.from).toEqual(["content_hub", "blog_write", "ebook", "blog_refresh"]);
+    expect(REVIEW_SECTIONS.content_hub.from).toEqual(["content_hub", "press_release_write", "blog_write", "ebook", "blog_refresh"]);
   });
 
   it("names Work's sections by the rule or the chat behind them, checks, From your coding agents and Ready to start after AI lines, and Vizzy's tasks then the weekly retro's before its drafts", () => {

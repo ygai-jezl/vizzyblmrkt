@@ -82,6 +82,29 @@ describe("POST content-plans for a LinkedIn post on its own (CAROUSELS_ENABLED)"
   });
 });
 
+describe("POST content-plans for a press release (PRESS_RELEASES_ENABLED)", () => {
+  const release = { name: "Repair van", strategy: { objective: "brand_visibility" }, scope: { spark: "A repair van for villages with no bike shop." }, knowledge: {}, topology: { hubChannel: "press_release", spokeChannels: ["x"] } };
+
+  it("makes one for a brand that may, with nothing around it", async () => {
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "true");
+    expect((await post(release)).status).toBe(200);
+    expect(content.createContentPlan.mock.calls.at(-1)![2]).toMatchObject({ topology: { hubChannel: "press_release", spokeChannels: [] } });
+  });
+
+  it("refuses one for a brand it isn't open to, and with the switch off as any word it doesn't know", async () => {
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "press_releases");
+    const refused = await post(release);
+    expect([refused.status, await refused.json()]).toEqual([403, { error: "not_included" }]);
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "false");
+    for (const hubChannel of ["press_release", "fax"]) {
+      const off = await post({ ...release, topology: { hubChannel } });
+      expect([off.status, await off.json()], hubChannel).toEqual([400, { error: "invalid_input", issues: ["topology.hubChannel"] }]);
+    }
+    expect(content.createContentPlan).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST content-plans from Write it (CONTENT_THEIR_FIGURES_ENABLED)", () => {
   const RUN = "run_aaaaaaaaaaaaaaaaaaaaaaaa";
   const item = (text: string, kind: string) => ({ text, kind, reason: "fits", subject: null, you: null, them: kind === "theirs" ? "Rival" : null });

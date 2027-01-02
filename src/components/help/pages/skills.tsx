@@ -6,6 +6,7 @@ import { STORY_SLIDES } from "@/lib/carousel/edit";
 import { EDITOR_WORDS } from "@/lib/carousel/words";
 import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { DRAFT_SKILLS_COPY } from "@/components/admin/workspace/create/draftSkillsWords";
+import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
 import { OUTLINE_SKILL_CHANGED, OUTLINE_SKILL_REFUSED } from "@/lib/content/blog/outlineView";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -13,10 +14,11 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 /**
  * /help/skills (BRAND_SKILLS_ENABLED, Work task 59): write a skill, bring one from Claude, turn it
  * on, how Vizzy uses it and what it never does. With BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`:
- * the drawer passes the server's), the writers that follow one too, and with CAROUSELS_ENABLED
- * (`carousels`) the one that writes a carousel. Client safe: the How to drawer loads it.
+ * the drawer passes the server's), the writers that follow one too, with CAROUSELS_ENABLED
+ * (`carousels`) the one that writes a carousel, and with press releases on (PRESS_RELEASES_ENABLED,
+ * `pressReleases`) that they go by the skills for articles. Client safe: the How to drawer loads it.
  */
-export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled(), carousels = isCarouselsEnabled() }: HelpBodyProps = {}) {
+export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled(), carousels = isCarouselsEnabled(), pressReleases = isPressReleasesEnabled() }: HelpBodyProps = {}) {
   const words = L.MAX_WORDS_ON.toLocaleString("en");
   return (
     <>
@@ -152,7 +154,7 @@ export default function SkillsHelp({ ideaWords, skillsWriters = isBrandSkillsWri
           <Pairs
             head={["Tick", "What follows it"]}
             rows={[
-              ["Articles", "Blog articles, from the outline on"],
+              ["Articles", pressReleases ? "Blog articles, from the outline on, and press releases" : "Blog articles, from the outline on"],
               ["Posts", `Social posts, teasers and promos in a content workflow${carousels ? ", and the carousel on a LinkedIn post" : ""}`],
               ["Newsletters", "Newsletter issues"],
               ["Emails", "Emails in a content workflow, one-off emails to a waitlist, invites, and each email in a journey"],

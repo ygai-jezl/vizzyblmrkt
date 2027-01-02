@@ -3,7 +3,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import { listRecentAgentActions, listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
 import type { EventActor } from "@/lib/ontology/events";
-import { journeyListed, launchJourneyListed, planReviewId, REVIEW_IDS, reviewIdOfDraft, ROW_BY_DRAFT } from "@/lib/review/ids";
+import { journeyListed, launchJourneyListed, planListedFor, planReviewId, REVIEW_IDS, reviewIdOfDraft, ROW_BY_DRAFT } from "@/lib/review/ids";
 import { AgentActionSchema, type AgentAction, type AgentActionId, type AgentActionState, type AgentName, type DeclineWhy } from "@/lib/types/agentAction";
 import { decidedByOf } from "./agentDrafts";
 import { readMapLists, runState, runVerdict, type MapLists } from "./mapRuns";
@@ -237,7 +237,7 @@ async function reviewRowNow(ctx: TenantContext, draft: { kind: string; ref: stri
       if (at <= 0) return null;
       const workspaceId = draft.ref.slice(0, at);
       const plan = await getContentPlan(ctx, workspaceId, draft.ref.slice(at + 1), db);
-      return plan ? planReviewId(workspaceId, plan) : null;
+      return plan && planListedFor(ctx.role, plan) ? planReviewId(workspaceId, plan) : null;
     }
     default:
       return null;

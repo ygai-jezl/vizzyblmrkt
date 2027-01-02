@@ -1,4 +1,5 @@
 import { channelLabel } from "@/lib/content/channels";
+import { PRESS_RELEASE_CHANNEL } from "@/lib/pressReleases/kind";
 import type { BrandSkillJob } from "@/lib/types/brandSkill";
 import type { ContentNode, ContentPlan } from "@/lib/types/contentPlan";
 
@@ -9,7 +10,8 @@ export function jobOfNode(node: Pick<ContentNode, "type" | "channel">): BrandSki
   if (node.type === "trigger" || node.type === "wait" || node.type === "condition" || node.channel === "ebook") return null;
   if (node.type === "email") return "emails";
   if (node.channel === "newsletter") return "newsletters";
-  return node.channel === "blog" ? "articles" : "posts";
+  // A press release goes by the skills a brand keeps for articles.
+  return node.channel === "blog" || node.channel === PRESS_RELEASE_CHANNEL ? "articles" : "posts";
 }
 
 /** The article itself, the one piece with a brief and an outline of its own. */
@@ -24,7 +26,7 @@ export const CLIPPINGS_CHARS = 1_500;
  * issue of the brand's newsletter often has no brief: what it is about is the clippings saved for it.
  */
 export function aboutNode(plan: Pick<ContentPlan, "name" | "scope" | "strategy" | "blog">, node: Pick<ContentNode, "type" | "channel" | "role" | "brief">, clippings = ""): string {
-  return inWords(`${node.role}, ${channelLabel(node.channel)}.`, [
+  return inWords(node.channel === PRESS_RELEASE_CHANNEL ? `${node.role}.` : `${node.role}, ${channelLabel(node.channel)}.`, [
     ["For", plan.name],
     ["Aim", plan.strategy.objective.replace(/_/g, " ")],
     ["Question it answers", isArticle(node) ? plan.blog?.primaryQuestion : ""],

@@ -35,6 +35,10 @@ import { isSitesHostingEnabled } from "@/lib/sites/flags";
  * counted in AI credits, as her other drafts are.
  */
 /**
+ * `press_releases` (Press releases, Work task 116) is in every plan as well: writing one is counted in
+ * AI credits, and a copy can open them to granted brands first.
+ */
+/**
  * `work_keys_write` (Work keys that write back, K's Work slice question 2) is in every plan but
  * Free: on Free a Work key reads only. It runs no model, so it is held back by tier, not by cost,
  * and it is checked live on every write.
@@ -67,6 +71,7 @@ export const METERED_FEATURES = [
   "whats_new",
   "brand_skills",
   "carousels",
+  "press_releases",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -135,6 +140,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   whats_new: ["NEWSLETTER_WHATS_NEW_ENABLED"],
   brand_skills: ["BRAND_SKILLS_ENABLED"],
   carousels: ["CAROUSELS_ENABLED"],
+  press_releases: ["PRESS_RELEASES_ENABLED"],
 };
 
 /**

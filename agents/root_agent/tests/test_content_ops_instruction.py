@@ -49,6 +49,33 @@ def test_root_routes_content_to_content_ops():
     assert "content_ops_agent" in ROOT_SYSTEM_INSTRUCTION
 
 
+def _press_releases() -> str:
+    section = CONTENT_OPS_INSTRUCTION.split("# Press releases\n")[1].split("\n# ")[0]
+    return " ".join(section.split())
+
+
+def test_a_press_release_is_drafted_from_the_operators_news_and_nothing_else():
+    text = _press_releases()
+    assert 'When `allowed.hubChannels` has no "press_release", this brand can\'t write them here yet: say so.' in text
+    assert 'hub_channel "press_release", objective brand_visibility and no spoke_channels' in text
+    assert "with no fact, name, number or quote of your own" in text
+    # Nothing tells Vizzy what day it is, so "next Tuesday" never becomes a date here.
+    assert "Write a day the way they said it, never as a date you worked out." in text
+
+
+def test_vizzy_changes_a_press_release_and_leaves_the_rest_to_people():
+    text = _press_releases()
+    assert "`rewrite_content_nodes`" in text and "Everything else in it stays word for word." in text
+    assert "You may change an approved one, and then it needs approving again." in text
+    assert "An admin approves it there" in text and "You can do none of that" in text
+    assert "you never see the press contact: don't ask for it, or put it in a release" in text
+
+
+def test_root_routes_press_releases_to_content_ops_in_a_line_of_their_own():
+    line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "**press release**" in line)
+    assert "content_ops_agent" in line and "People approve it" in line
+
+
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
     import types as _types
 

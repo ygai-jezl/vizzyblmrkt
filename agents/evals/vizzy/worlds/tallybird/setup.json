@@ -451,6 +451,12 @@
             "url": "https://app.example.test/help/make-a-carousel"
           },
           {
+            "page": "write-a-press-release",
+            "title": "Write a press release",
+            "summary": "Turn your news into a press release, get it approved, then copy it into any press release service.",
+            "url": "https://app.example.test/help/write-a-press-release"
+          },
+          {
             "page": "see-what-moved",
             "title": "See what moved",
             "summary": "Pick the one number you want more of, and see each week how it moved, what you sent and what came from it.",

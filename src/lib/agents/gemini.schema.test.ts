@@ -78,6 +78,13 @@ describe("generateJsonWithSchema", () => {
     expect(usage.tokens).toEqual([50]);
   });
 
+  it("thinks a little on no budget, and asks a model that won't take that once more without it", async () => {
+    generateContent.mockRejectedValueOnce(Object.assign(new Error("INVALID_ARGUMENT"), { status: 400 })).mockResolvedValueOnce({ text: "{}" });
+    const { generateJsonWithSchema, NO_USAGE } = await fresh();
+    expect(await generateJsonWithSchema("write", { schema: SCHEMA, timeoutMs: 1000, thinkingBudget: 512, thinksLittle: true, usage: NO_USAGE })).toBe("{}");
+    expect(generateContent.mock.calls.map(([asked]) => asked.config.thinkingConfig)).toEqual([{ thinkingLevel: "LOW" }, undefined]);
+  });
+
   it("is null on any other failure, counted as lost, with no second try", async () => {
     generateContent.mockRejectedValue(Object.assign(new Error("UNAVAILABLE"), { status: 503 }));
     const { generateJsonWithSchema } = await fresh();

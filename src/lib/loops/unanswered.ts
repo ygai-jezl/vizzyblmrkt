@@ -73,13 +73,13 @@ export const RECORD_OFF_WHY = "Its answer is kept on the agent record, which is 
 
 /**
  * The kinds a person answers by approving the piece (learning loops step 5): an article, a
- * workflow email and a hub piece count kept or edited at the first approval of their AI original,
- * on the canvas or by the article's live mark (src/lib/content/create/aiOriginals.ts). While
+ * workflow email, a hub piece and a press release count kept or edited at the first approval of
+ * their AI original, on the canvas, on the release's own page or by the article's live mark (src/lib/content/create/aiOriginals.ts). While
  * CONTENT_AI_ORIGINALS_ENABLED is off no AI original is kept, so approving one counts nothing,
  * and they read as unanswered. A post (content_write) isn't here: it counts when it is published,
  * with or without its AI original.
  */
-export const ORIGINALS_ONLY: readonly LoopKind[] = ["blog_write", "content_email", "content_hub"];
+export const ORIGINALS_ONLY: readonly LoopKind[] = ["blog_write", "content_email", "content_hub", "press_release_write"];
 
 /** Why an ORIGINALS_ONLY kind reads as unanswered while AI originals are off. */
 export const ORIGINALS_OFF_WHY = "Approving it counts only where its AI original is kept, and AI originals are off on this copy.";

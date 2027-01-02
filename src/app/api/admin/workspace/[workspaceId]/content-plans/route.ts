@@ -17,6 +17,8 @@ import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { angleDraftIdOf, pairUsedAngle } from "@/lib/aiDrafts/places/angle";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isPostPlan } from "@/lib/content/create/ownPost";
+import { mayWriteReleases } from "@/lib/pressReleases/access";
+import { isReleasePlan } from "@/lib/pressReleases/kind";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +44,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   const fields = planFromIntake(parsed.data);
   // A LinkedIn post on its own is for a brand that may make carousels (CAROUSELS_ENABLED).
   if (isPostPlan(fields) && !(await mayMakeCarousels(ctx))) return NextResponse.json({ error: "not_included" }, { status: 403 });
+  // A press release is for a brand that may write them (PRESS_RELEASES_ENABLED).
+  if (isReleasePlan(fields) && !(await mayWriteReleases(ctx))) return NextResponse.json({ error: "not_included" }, { status: 403 });
   // A brand without whats_new keeps none, as with the switch off (brandHasWhatsNew).
   if (fields.whatsNewFrom && !(await brandHasWhatsNew(ctx))) delete fields.whatsNewFrom;
   // The product a newsletter takes What's new from is one of this brand's (NEWSLETTER_WHATS_NEW_ENABLED).

@@ -72,6 +72,8 @@ import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { whatsNewStub } from "@/lib/whatsNew/search";
 import { broadcastHref } from "@/lib/email/broadcastHref";
 import { isOwnPost } from "@/lib/content/create/ownPost";
+import { isRelease } from "@/lib/pressReleases/kind";
+import { releaseToFind } from "@/lib/pressReleases/text";
 import { carouselOf, wordsOn } from "@/lib/carousel/types";
 
 /**
@@ -114,7 +116,7 @@ function postWords(post: ContentNode): string {
   return lines(post.body, ...(carousel?.slides.map((slide) => wordsOn(slide).join("\n")) ?? []), carousel?.firstComment);
 }
 
-/** A content plan's hub (article, newsletter, ebook, or one post on its own), its social posts and its email steps. */
+/** A content plan's hub (article, newsletter, ebook, or one post or press release on its own), its social posts and its email steps. */
 export function contentPlanSources(plan: ContentPlan): SearchSource[] {
   const base = `/admin/workspace/${plan.workspaceId}/create/${plan.id}`;
   const out: SearchSource[] = [];
@@ -127,6 +129,10 @@ export function contentPlanSources(plan: ContentPlan): SearchSource[] {
     const chapters = (draft?.chapters ?? []).map((c) => `<h2>${c.title}</h2>${c.bodyHtml ?? ""}`).join("\n");
     const body = chapters || hub?.body || "";
     if (body.trim() || draft?.title) out.push({ kind: "ebook", ref: plan.id, title: draft?.title || plan.name, body, format: chapters ? "html" : "markdown", url: `${base}/ebook` });
+  } else if (hub && isRelease(plan, hub)) {
+    // Never as the newsletter whose place it takes, and not while this copy of the app can't tell which quotes were agreed to.
+    const body = hub.release ? releaseToFind(hub.release) : "";
+    if (body) out.push({ kind: "press_release", ref: plan.id, title: hub.release!.headline || plan.name, body, format: "markdown", url: base });
   } else if (hub && isOwnPost(plan, hub)) {
     // A post on its own is found as a post, never as the newsletter whose place it takes.
     const body = postWords(hub);
@@ -564,7 +570,7 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   };
   const workspaces = familyOnly ? [] : await repo.workspaces.find({ limit: 200 });
 
-  await read(["article", "newsletter", "ebook", "post", "journey_email"], async () => {
+  await read(["article", "newsletter", "ebook", "post", "journey_email", "press_release"], async () => {
     const out: SearchStub[] = [];
     for (const ws of workspaces) for (const plan of await listContentPlans(ctx, ws.id, 500)) out.push(...contentPlanSources(plan).map(stubOf));
     return out;

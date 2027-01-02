@@ -58,7 +58,7 @@ import { PROBLEM_TEXT as PUBLISHER_PROBLEM_TEXT } from "@/lib/publishers/words";
 import type { Publisher } from "@/lib/types/publisher";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { agentActionReviewItem, listOpenAgentActions } from "@/lib/ontology/agentActions";
-import { hubWaiting, journeyListed, launchJourneyListed, planListed, REVIEW_IDS, unwrittenPosts } from "./ids";
+import { hubWaiting, journeyListed, launchJourneyListed, planListed, planListedFor, REVIEW_IDS, unwrittenPosts } from "./ids";
 import { canAddPeople, isVizzyAddPersonEnabled, isVizzyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { PERSON_FIELDS_ACTION } from "@/lib/audience/fieldSuggestions";
 import { NEW_PERSON_ACTION } from "@/lib/audience/personDrafts";
@@ -107,6 +107,8 @@ import { isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled } from "@/lib/raise/room/flags";
 import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
+import { PRESS_RELEASE, isReleasePlan } from "@/lib/pressReleases/kind";
+import { RELEASE_KIND_WORDS } from "@/lib/pressReleases/words";
 
 /**
  * Review (nav v2 phase 2): every decision waiting on a person, in one place,
@@ -243,7 +245,7 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
   content_hub: {
     title: "Content waiting for approval",
     description: "Written, and yours to approve. A plan's other pieces are written once its hub is approved.",
-    from: ["content_hub", "blog_write", "ebook", "blog_refresh"],
+    from: ["content_hub", "press_release_write", "blog_write", "ebook", "blog_refresh"],
   },
   failed_post: {
     title: "Posts that need you",
@@ -569,13 +571,13 @@ export function agentInviteWaveItem(
   };
 }
 
-/** A content plan Vizzy drafted that nobody has approved any of yet (nav v2 phase 4). One that is a LinkedIn post on its own is called that, and has nothing after it to continue to. */
+/** A content plan Vizzy drafted that nobody has approved any of yet (nav v2 phase 4). One that is a single piece on its own, a LinkedIn post or a press release, is called that, and has nothing after it to continue to. */
 export function agentContentPlanItem(
   workspace: { id: string; name: string },
   plan: Pick<ContentPlan, "id" | "name" | "graph" | "status" | "authoredBy"> & Partial<Pick<ContentPlan, "autopilot" | "topology">>,
 ): ReviewItem | null {
   if (!planListed(plan)) return null;
-  const ownPost = isPostPlan(plan) && (plan.graph?.nodes?.length ?? 0) <= 1;
+  const alone = isReleasePlan(plan) ? PRESS_RELEASE : isPostPlan(plan) && (plan.graph?.nodes?.length ?? 0) <= 1 ? OWN_POST : null;
   const hubWritten = plan.graph?.nodes?.some((n) => n.type === "hub" && n.status === "generated");
   const unwritten = unwrittenPosts(plan);
   const failed = unwritten === 1 ? " · 1 post wasn't written: open it and press Generate" : unwritten ? ` · ${unwritten} posts weren't written: open it and press Generate on each` : "";
@@ -583,8 +585,8 @@ export function agentContentPlanItem(
     id: REVIEW_IDS.contentPlan(workspace.id, plan.id),
     kind: "agent_draft",
     title: `“${plan.name}”`,
-    detail: ownPost
-      ? `${workspace.name} · ${OWN_POST} drafted by Vizzy${hubWritten ? " · not approved yet" : " · not written yet"}`
+    detail: alone
+      ? `${workspace.name} · ${alone} drafted by Vizzy${hubWritten ? " · not approved yet" : " · not written yet"}`
       : `${workspace.name} · content plan drafted by Vizzy${failed}${hubWritten ? " · approve the hub to continue" : ""}`,
     href: `/admin/workspace/${workspace.id}/create/${plan.id}`,
     action: "Open",
@@ -684,11 +686,11 @@ async function agentRecordItems(ctx: TenantContext, db?: FirestoreLike): Promise
  */
 export function contentHubItem(
   workspace: { id: string; name: string },
-  plan: Pick<ContentPlan, "id" | "name" | "graph">,
+  plan: Pick<ContentPlan, "id" | "name" | "graph"> & Partial<Pick<ContentPlan, "topology">>,
 ): ReviewItem | null {
   if (!hubWaiting(plan)) return null;
   const rest = plan.graph.nodes.filter((n) => n.type !== "hub");
-  const waiting = rest.some((n) => n.type === "spoke") ? "its spokes are waiting" : rest.length ? "its promos are waiting" : "written, not approved yet";
+  const waiting = rest.some((n) => n.type === "spoke") ? "its spokes are waiting" : rest.length ? "its promos are waiting" : isReleasePlan(plan) ? RELEASE_KIND_WORDS.waiting : "written, not approved yet";
   return {
     id: REVIEW_IDS.contentHub(workspace.id, plan.id),
     kind: "content_hub",
@@ -1241,9 +1243,9 @@ export async function loadContentHubItems(ctx: TenantContext, workspaces: Array<
     workspaces.slice(0, 20).map(async (ws) => {
       const plans = await soft(`plans in ${ws.id}`, listContentPlans(ctx, ws.id, 100), [] as ContentPlan[]);
       // A plan Vizzy drafted shows once, as its draft (which says to approve the hub). One the
-      // article autopilot is still writing shows only once it is done.
+      // article autopilot is still writing shows only once it is done. A press release is an admin's to approve.
       return plans
-        .filter((p) => p.autopilot?.state !== "working")
+        .filter((p) => p.autopilot?.state !== "working" && planListedFor(ctx.role, p))
         .map((p) => agentContentPlanItem(ws, p) ?? contentHubItem(ws, p))
         .filter((i): i is ReviewItem => !!i);
     }),

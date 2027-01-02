@@ -111,6 +111,16 @@ export async function keptSkills(ctx: TenantContext, skills: SkillsForPiece, dra
   return PieceSkillsSchema.parse({ used: await keepWriterUses(ctx, used, draft, deps), leftOut, files, unread, from });
 }
 
+/**
+ * What goes on a piece in a workflow with its new words: the skills they followed, for the line under
+ * them. Words written without any take away the line that spoke for the ones before. Null leaves the
+ * piece as it is.
+ */
+export async function skillsOnPiece(ctx: TenantContext, node: Pick<ContentNode, "type" | "channel" | "skills">, followed: { skills: SkillsForPiece; ms: number; tokens: number } | null | undefined, deps: SkillsDeps = {}): Promise<PieceSkills | null> {
+  const kept = followed ? await keptSkills(ctx, followed.skills, { job: jobOfNode(node)!, ms: followed.ms, tokens: followed.tokens }, deps) : null;
+  return kept?.from || kept?.unread ? kept : node.skills ? PieceSkillsSchema.parse({}) : null;
+}
+
 /** The same for a draft no workflow holds, such as a one-off email: null when there is nothing to say about skills. */
 export async function keptForDraft(ctx: TenantContext, skills: SkillsForPiece | null, draft: { job: BrandSkillJob; ms: number; tokens: number }, deps: SkillsDeps = {}): Promise<PieceSkills | null> {
   if (!skills?.used.length && !skills?.unread) return null;

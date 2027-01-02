@@ -15,10 +15,11 @@ import { syncPlanPageSoftly } from "@/lib/content/blog/pageActions";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { saveVersion } from "@/lib/content/blog/versions";
 import { keepArticleFigures } from "@/lib/brandFigures/articles";
-import { SKILLS_MS, keptSkills, outlineSkillsChanged, skillsForNode, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
-import { CLIPPINGS_CHARS, jobOfNode } from "@/lib/brandSkills/writers/piece";
+import { SKILLS_MS, outlineSkillsChanged, skillsForNode, skillsOnPiece, type AskSkills } from "@/lib/brandSkills/writers/forPieces";
+import { CLIPPINGS_CHARS } from "@/lib/brandSkills/writers/piece";
 import type { PickDeps } from "@/lib/brandSkills/writers/pick";
-import { PieceSkillsSchema } from "@/lib/types/brandSkill";
+import { fillRelease } from "@/lib/pressReleases/fill";
+import { isRelease } from "@/lib/pressReleases/kind";
 import { pinOriginal } from "./aiOriginals";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
@@ -138,6 +139,8 @@ export async function fillPlanNode(
   const { workspace: ws, plan, nodeId } = args;
   const node = plan.graph.nodes.find((n) => n.id === nodeId);
   if (!node) return { ok: false, status: 404, error: "node_not_found" };
+  // A press release is written in parts, and saved over the version it was read from (PRESS_RELEASES_ENABLED, Work task 116).
+  if (isRelease(plan, node)) return fillRelease(ctx, { workspace: ws, plan, node }, deps);
 
   // If the operator chose a template for this node, fill ITS skeleton (else compose).
   // Only honor a template native to this node's channel — a stale/mismatched pick (e.g.
@@ -235,10 +238,8 @@ export async function fillPlanNode(
   const section = hubWritten && !issue ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
   const withSection = composed?.body ?? (section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null);
   const tracksSection = newsletterHub && !issue && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
-  // What the words were written with (BRAND_SKILLS_WRITERS_ENABLED), for the line under them. Words
-  // written without skills, or not written at all, lose the line that spoke for the ones before.
-  const followed = patch.followed && (await keptSkills(ctx, patch.followed.skills, { job: jobOfNode(node)!, ms: patch.followed.ms, tokens: patch.followed.tokens }, { db: deps.db }));
-  const nodeSkills = followed?.from || followed?.unread ? followed : node.skills && !issue?.leaveOpening ? PieceSkillsSchema.parse({}) : null;
+  // What the words were written with (BRAND_SKILLS_WRITERS_ENABLED). An opening left as it was keeps its own.
+  const nodeSkills = issue?.leaveOpening ? null : await skillsOnPiece(ctx, node, patch.followed, { db: deps.db });
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),
   // so Regenerate can be undone. Nothing is kept for a first draft.
   if (blogHub) await saveVersion(ctx, { plan, node, reason: "regenerate" }, { db: deps.db }).catch(() => null);

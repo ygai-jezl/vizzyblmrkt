@@ -11,6 +11,7 @@ describe("a piece's job", () => {
   it.each([
     ["hub", "blog", "articles"],
     ["spoke", "blog", "articles"],
+    ["hub", "press_release", "articles"],
     ["hub", "newsletter", "newsletters"],
     ["promo_pre", "newsletter", "newsletters"],
     ["email", "email", "emails"],
@@ -31,6 +32,7 @@ describe("what the pick reads about a piece", () => {
     const blog = { primaryQuestion: "How often do you water a monstera?" };
     expect(aboutNode(plan([], { blog }), node({ type: "hub", channel: "blog", role: "Article" }))).toContain("Question it answers: How often do you water a monstera?");
     expect(aboutNode(plan([], { blog }), node({}))).not.toContain("Question it answers");
+    expect(aboutNode(plan(), node({ type: "hub", channel: "press_release", role: "Press release" }))).toMatch(/^Press release\.\n/);
   });
 
   it("doesn't change when the piece is written, so the same brief finds the same pick", () => {

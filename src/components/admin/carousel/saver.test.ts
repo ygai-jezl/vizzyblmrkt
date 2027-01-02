@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Carousel, CarouselWords } from "@/lib/carousel/types";
-import { carouselSaver, leaves, type Saving } from "./saver";
+import { leaves } from "@/components/admin/saving/leaving";
+import { carouselSaver, type Saving } from "./saver";
 
 const words = (title: string): CarouselWords => ({ title, slides: [] });
 const theirs: Carousel = { version: 9, title: "Theirs", slides: [] };

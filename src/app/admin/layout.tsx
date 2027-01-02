@@ -70,6 +70,7 @@ import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isContentChatAuthoringEnabled } from "@/lib/content/chatAuthoring";
+import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
 import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkRulesEnabled, isWorkSessionLearningEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
@@ -338,6 +339,7 @@ export default async function AdminLayout({
               skillsWriters={isBrandSkillsWritersEnabled()}
               carousels={isCarouselsEnabled()}
               vizzyCarousels={vizzyCarousels}
+              pressReleases={isPressReleasesEnabled()}
               workSessionLearning={isWorkSessionLearningEnabled()}
               brandFigures={isBrandFiguresEnabled()}
               sitesKeys={isSitesMcpEnabled()}

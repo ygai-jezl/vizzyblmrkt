@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { wrenfold } from "@/lib/pressReleases/testing/wrenfold";
 import { emailStylePrint, imageStylePrint, keyHash, launchJourneyPrint, lifecycleDraftPrint, notePrint, planPrint, stableJson, wavePrint } from "./fingerprints";
 
 describe("fingerprints", () => {
@@ -53,6 +54,15 @@ describe("fingerprints", () => {
     expect(book("Watering")).not.toBe(book("Light"));
     // A piece with none of these prints as before.
     expect(hub()).toBe(planPrint({ graph: { nodes: [{ type: "hub", role: "Hub", body: "Care tips" }] } }));
+  });
+
+  it("see a press release's writing, and not who agreed to a quote or when it goes out", () => {
+    const [quote, ...rest] = wrenfold().blocks;
+    const print = (over: Parameters<typeof wrenfold>[0], body = "") => planPrint({ graph: { nodes: [{ type: "hub", role: "Press release", body, release: wrenfold(over) }] } });
+    const drafted = print({ place: "", date: "", blocks: [{ ...quote!, agreed: null } as never, ...rest] }, "Suggested quote, not agreed yet:");
+    expect(print({})).toBe(drafted);
+    expect(print({ opening: "A red van stops here." })).not.toBe(drafted);
+    expect(print({ blocks: [{ ...quote!, words: "We ride." } as never, ...rest] })).not.toBe(drafted);
   });
 
   it("cover a wave, a plan and a note, and hash a map key", () => {

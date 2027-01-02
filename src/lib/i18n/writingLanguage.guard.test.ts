@@ -22,6 +22,9 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "content.hub_draft": "lib/content/create/generateNode.ts",
   "content.newsletter_opening": "lib/content/create/generateNode.ts",
   "content.fill": "lib/content/create/generateNode.ts",
+  "content.press_release": "lib/pressReleases/write.ts",
+  // A change is written in the release's own language, whatever the brand's is by now.
+  "content.press_release_change": "lib/pressReleases/change.ts",
   // Both email writers go through draftEmailCopy.
   "content.email_fill": "lib/content/create/emailCopy.ts",
   "lifecycle.email_copy": "lib/content/create/emailCopy.ts",

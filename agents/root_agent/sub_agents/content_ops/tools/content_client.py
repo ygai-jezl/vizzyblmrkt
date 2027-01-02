@@ -21,6 +21,9 @@ CANVAS_PATH = "/api/agent/canvas"
 CONTEXT_PATH = "/api/agent/content/context"
 PLAN_PATH = "/api/agent/content/plans/"
 _TIMEOUT_SECONDS = 170  # an architect call plus the hub copy (a blog hub is researched first)
+# What the app takes in one go (the canvas route's brief, and a change to a piece).
+_BRIEF_MOST = 4000
+_CHANGE_MOST = 1500
 
 
 def _request(method: str, url: str, token: str, payload: "dict | None" = None) -> "tuple[int, str]":
@@ -69,7 +72,7 @@ _ERRORS = {
     "invalid_input": "The request was missing something",
     "ebook_in_studio": "eBooks are written in the eBook studio, not from chat",
     "nodes_locked": "I can't rewrite some of those pieces",
-    "rate_limited": "I've drafted several plans just now. Please try again in a few minutes.",
+    "rate_limited": "I've drafted a lot just now. Please try again in a minute, or within the hour if I say this again.",
     "not_included": "This brand can't make LinkedIn carousels yet.",
     "not_found": "I couldn't find that post in this account.",
     "which_post": "That plan has more than one LinkedIn post. Which one is it for",
@@ -109,12 +112,25 @@ def error_result(status_code: int, body: dict) -> dict:
     }
 
 
+def too_long(what: str, text: str, most: int) -> "dict | None":
+    """Said plainly before anything is sent, and never cut without a word. Counted as the app counts."""
+    length = len((text or "").encode("utf-16-le")) // 2
+    if length <= most:
+        return None
+    return {
+        "status": "error",
+        "code": "too_long",
+        "message": f"{what} is {length:,} characters, and from the chat it can be {most:,} at most. Nothing was saved.",
+    }
+
+
 def parse_author_response(status_code: int, body_text: str) -> dict:
     """Normalise the canvas endpoint's answer into a tool result (the card rides along)."""
     body = _json(body_text)
     if 200 <= status_code < 300 and body.get("ok"):
         return {
-            "status": "success",
+            # The app charges a success as a build, so "unchanged" and "needs_writing" say nothing was built.
+            "status": body.get("notBuilt") or "success",
             "planId": body.get("id"),
             "planStatus": body.get("status"),
             "url": body.get("url"),
@@ -213,6 +229,9 @@ def draft_plan(state: "dict | None", workspace_id: str, intake: dict, brief: str
     ws = _workspace(state, workspace_id)
     if not ws:
         return {"status": "needs_workspace", "message": "Which content programme is this plan for?"}
+    refused = too_long("What you told me", brief, _BRIEF_MOST)
+    if refused:
+        return refused
     got = _base_and_token(state)
     if isinstance(got, dict):
         return got
@@ -326,6 +345,9 @@ def rewrite_nodes(state: "dict | None", workspace_id: str, plan_id: str, node_id
         return {"status": "needs_plan", "message": "Which plan should I change?"}
     if not node_ids:
         return {"status": "needs_nodes", "message": "Which pieces should I rewrite?"}
+    refused = too_long("The change you asked for", instructions, _CHANGE_MOST)
+    if refused:
+        return refused
     got = _base_and_token(state)
     if isinstance(got, dict):
         return got
@@ -336,7 +358,7 @@ def rewrite_nodes(state: "dict | None", workspace_id: str, plan_id: str, node_id
         "mode": "refill",
         "scope": {"workspaceId": ws, "planId": plan},
         "nodeIds": list(node_ids)[:20],
-        "instructions": (instructions or "")[:1500],
+        "instructions": instructions or "",
         "brief": instructions or "",
     }
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)

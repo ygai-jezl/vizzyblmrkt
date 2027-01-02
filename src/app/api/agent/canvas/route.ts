@@ -83,6 +83,7 @@ export async function POST(req: Request) {
     warnings: outcome.warnings,
     summary: outcome.summary,
     card: outcome.card,
+    ...(outcome.notBuilt ? { notBuilt: outcome.notBuilt } : {}),
     ...(outcome.skipped?.length ? { skipped: outcome.skipped } : {}),
     ...(outcome.capNotice ? { capNotice: outcome.capNotice } : {}),
   });

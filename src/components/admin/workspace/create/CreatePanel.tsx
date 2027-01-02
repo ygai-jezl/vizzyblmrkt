@@ -16,6 +16,8 @@ import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { OWN_POST, isPostPlan } from "@/lib/content/create/ownPost";
 import { OWN_POST_WORDS } from "@/lib/carousel/words";
+import { PRESS_RELEASE, isReleasePlan } from "@/lib/pressReleases/kind";
+import { RELEASE_KIND_WORDS } from "@/lib/pressReleases/words";
 import { FRESHNESS_STATE } from "./blog/FreshnessCard";
 
 /**
@@ -36,7 +38,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function CreatePanel({
   workspaceId,
-  initialPlans,
+  initialPlans: plans,
   topics,
   initialSources,
   subjects = [],
@@ -53,6 +55,7 @@ export function CreatePanel({
   newsletter = null,
   figuresHref = null,
   ownPosts = false,
+  releases = false,
 }: {
   workspaceId: string;
   initialPlans: ContentPlan[];
@@ -86,9 +89,10 @@ export function CreatePanel({
   figuresHref?: string | null;
   /** The brand may make a LinkedIn post that stands on its own (CAROUSELS_ENABLED). */
   ownPosts?: boolean;
+  /** The brand may write press releases (PRESS_RELEASES_ENABLED). */
+  releases?: boolean;
 }) {
   const router = useRouter();
-  const [plans] = useState<ContentPlan[]>(initialPlans);
   // Article freshness (BLOG_FRESHNESS_ENABLED): a pill on live articles, and a filter for the due ones.
   const freshnessOf = (p: ContentPlan) => p.graph.nodes.find((n) => n.type === "hub" && n.channel === "blog")?.blog?.freshness;
   const freshnessOn = isBlogFreshnessUiEnabled();
@@ -97,16 +101,13 @@ export function CreatePanel({
   const shown = onlyDue ? plans.filter((p) => freshnessOf(p)?.state === "due") : plans;
   // This programme is the brand's newsletter: Drafts is its Issues tab (Work task 57).
   const inNewsletter = newsletter?.here ? newsletter.newsletter : null;
-  const [showWizard, setShowWizard] = useState((initialPlans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
+  const [showWizard, setShowWizard] = useState((plans.length === 0 && !inNewsletter) || Boolean(prefill) || Boolean(prefillNumbers));
 
   function onCreated(plan: ContentPlan) {
-    // eBook plans open the authoring studio first; everything else goes straight to the
-    // canvas (the wizard already ran the Architect for those).
-    const dest =
-      plan.topology.hubChannel === "ebook"
-        ? `/admin/workspace/${workspaceId}/create/${plan.id}/ebook`
-        : `/admin/workspace/${workspaceId}/create/${plan.id}`;
-    router.push(dest);
+    // eBook plans open the authoring studio first, and a press release its own page; everything
+    // else goes straight to the canvas (the wizard already ran the Architect for those).
+    const page = plan.topology.hubChannel === "ebook" ? "/ebook" : isReleasePlan(plan) ? "/release" : "";
+    router.push(`/admin/workspace/${workspaceId}/create/${plan.id}${page}`);
   }
 
   return (
@@ -153,6 +154,7 @@ export function CreatePanel({
           newsletter={newsletter}
           figuresHref={figuresHref}
           ownPosts={ownPosts}
+          releases={releases}
           onCreated={onCreated}
           onCancel={() => setShowWizard(false)}
         />
@@ -188,14 +190,14 @@ export function CreatePanel({
             ).length;
             // An issue is only its Newsletter hub, so its row says whether it is written.
             const written = inNewsletter && p.status !== "archived" ? issueWritten(p) : null;
+            // A press release is only itself, so its row says how far that is: one that is "ready" may not be approved.
+            const release = !isReleasePlan(p) || p.status === "archived" ? null : p.graph.nodes.some((n) => n.status === "approved") ? "approved" : done ? "written" : "notWritten";
             // An eBook that hasn't been finalized (no graph yet) resumes in the STUDIO, not the
             // empty canvas — otherwise there's no way back into the authoring surface. Guarded by
             // the flag so a flag-off rollback falls back to the canvas (which degrades gracefully)
             // instead of a studio-route 404.
             const isEbookDraft = isEbookUiEnabled() && p.topology.hubChannel === "ebook" && nodes === 0;
-            const href = isEbookDraft
-              ? `/admin/workspace/${workspaceId}/create/${p.id}/ebook`
-              : `/admin/workspace/${workspaceId}/create/${p.id}`;
+            const href = `/admin/workspace/${workspaceId}/create/${p.id}${isEbookDraft ? "/ebook" : isReleasePlan(p) ? "/release" : ""}`;
             return (
               <li key={p.id}>
                 <Link
@@ -209,6 +211,9 @@ export function CreatePanel({
                         <>📖 eBook · {p.ebookDraft?.chapters.length ?? 0} chapters · resume in studio</>
                       ) : written !== null ? (
                         ISSUES_WORDS.issue
+                      ) : isReleasePlan(p) ? (
+                        // One made before the switch went off says so too.
+                        PRESS_RELEASE
                       ) : isPostPlan(p) && nodes <= 1 ? (
                         <>
                           {OWN_POST} · {!nodes ? OWN_POST_WORDS.notBuilt : done ? OWN_POST_WORDS.written : OWN_POST_WORDS.notWritten}
@@ -228,10 +233,10 @@ export function CreatePanel({
                     ) : null}
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                        (written === null ? STATUS_STYLE[p.status] : written ? STATUS_STYLE.ready : null) ?? STATUS_STYLE.draft
+                        STATUS_STYLE[release ? (release === "approved" ? "ready" : "draft") : written === null ? p.status : written ? "ready" : "draft"] ?? STATUS_STYLE.draft
                       }`}
                     >
-                      {written === null ? p.status : written ? ISSUES_WORDS.written : ISSUES_WORDS.notWritten}
+                      {release ? RELEASE_KIND_WORDS[release] : written === null ? p.status : written ? ISSUES_WORDS.written : ISSUES_WORDS.notWritten}
                     </span>
                   </span>
                 </Link>

@@ -41,6 +41,8 @@ export const SEARCH_KINDS = [
   "page",
   // A product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED): its lines only, never a pull request's description.
   "whats_new",
+  // A press release as written (PRESS_RELEASES_ENABLED): its headline, words, quotes and About text, never the press contact.
+  "press_release",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 

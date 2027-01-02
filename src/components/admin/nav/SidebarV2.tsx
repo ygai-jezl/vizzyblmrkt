@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BrandSwitcher, type BrandOption } from "../BrandSwitcher";
+import { mayLeave } from "../saving/leaving";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 import { isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
 import { STAGE_NAV_KEY, type StageKey, type StageStatus } from "@/lib/nav/growth";
@@ -457,6 +458,7 @@ export function SidebarV2({ brands, canAddBrand, launches, archivedLaunches, ctx
             mod={mod}
             rowClassName={rowClass("idle")}
             onOpen={(item) => {
+              if (!mayLeave(item.href)) return;
               keepShown(item.key);
               router.push(item.href);
             }}

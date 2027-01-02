@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts`, `src/lib/brands/deletePlan.ts` an
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. Each place it is kept says what becomes of it when its brand is deleted. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-142 types: 124 built and 18 planned.
+143 types: 125 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1215,11 +1215,11 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 
 ### Content (`content_plan`)
 
-An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. With CAROUSELS_ENABLED, a LinkedIn post also keeps its carousel (`carousel`): what each slide says, which part of which of the brand's pictures it shows and what is covered on them, with a number that goes up on each save. Public pages and names, never a person.
+An article, newsletter, ebook, post or journey email: its plan, drafts and the final text. With COMPETITOR_COVERAGE_ENABLED, an article's brief also keeps what competitors' articles on its question cover, and its meta which of their points it covers. With PUBLISHER_SOURCES_ENABLED, its brief also keeps what the press says on its question (`press`): the points the publisher articles the brand read on it make, in our words with who makes each, their articles, the sources the article may cite, each the original (a publication's own research, or the page it names, read with the figure found on it, never a competitor's or a platform's, though Google, Microsoft and Apple's own docs, help and news pages may be), and the figures left out with why; and its meta which of the press's points it covers (`pressPoints`). With CREATE_BLOG_OUTLINE_ENABLED, its brief also keeps the outline it is written from (`outline`): the question it argues and its answer, its format, a claim per section with which sources, proof or notes back it, and the figures that would make it stronger; and its meta which outline it was written from (`fromOutline`). With BRAND_FIGURES_ENABLED, an outline's section can also rest on one of the brand's own approved figures, and the article's meta keeps the ones it states with each number as written (`ownFigures`). With BRAND_SKILLS_WRITERS_ENABLED, a piece also keeps which of the brand's skills its words were written with, which version and what was left out, and the skills someone said aren't for it (`skills`), and an outline the ones it was planned with. With CAROUSELS_ENABLED, a LinkedIn post also keeps its carousel (`carousel`): what each slide says, which part of which of the brand's pictures it shows and what is covered on them, with a number that goes up on each save. With PRESS_RELEASES_ENABLED, a press release is kept as its parts (`release`): its headline, place, day, paragraphs and About, each quote with the name and role of who said it, and the numbers an AI wrote that nobody gave it, with a number that goes up on each save. Its approval, and the tick that says someone agreed to their quote, hold a team member's user id. Its press contact is never here, but in press_details. Public pages and names, and no one but the people a press release quotes.
 
 - Status: built
 - Home: the brand's region
-- Personal: no
+- Personal: the brand's own team
 - Stores:
   - `content_plans` at `workspaces/{workspaceId}/content_plans`, the brand's regional Firestore, in `src/lib/tenant/workspaceContent.ts`. Goes with its brand.
   - `translations`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. An article in other languages, with its draft, approved words, address and live check. Goes with its brand.
@@ -1229,10 +1229,13 @@ An article, newsletter, ebook, post or journey email: its plan, drafts and the f
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
   - `removePlanPage` in `src/lib/content/blog/pageActions.ts`, on removing the record
   - `forgetCarouselFiles` in `src/lib/carousel/keptFiles.ts`, on removing the record (its post is taken off the canvas, or its plan or its programme is deleted: the files made of a carousel)
-- Export: none. The brand's own work, with no one's personal data.
-- Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`
+  - `saveRelease` in `src/lib/tenant/workspaceContent.ts`, on removing the record (someone takes a quote out of a press release: the name and role of who said it, from its words)
+  - Gap: the user id of who approved a press release, or said a quote was agreed, stays until the release is changed or deleted; it stays an id, and no screen shows whose
+  - Gap: a name somebody typed in a press release's news stays on its workflow until the release is written again from news without it, and one in what they asked Vizzy for until the workflow is deleted
+- Export: none. The brand's own work; the people a press release quotes are named in it to be published, by choice.
+- Search: `article`, `newsletter`, `ebook`, `post`, `journey_email`, `press_release`
 - Numbers: none. A post's numbers are post results.
-- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings`, `slide_look`, `slide_checks`, `carousel_write`, `carousel_crops`, `canvas.post_carousel` (see Learning)
+- Made by: `blog_research`, `autopilot_research`, `blog_outline`, `blog_write`, `fact_check`, `seen_notes`, `architect`, `content_write`, `content_email`, `content_hub`, `content_brief`, `content_angle`, `ebook`, `email_layout`, `edit_mode`, `canvas.content_plan`, `blog_refresh`, `autopilot`, `pattern_holdout`, `freshness_clock`, `refresh_due`, `found_live`, `translation`, `competitor_points`, `press_sources`, `newsletter_clippings`, `slide_look`, `slide_checks`, `carousel_write`, `carousel_crops`, `canvas.post_carousel`, `release_checks`, `press_release_write` (see Learning)
 
 ### Scrapbook clipping (`content_idea`)
 
@@ -1398,6 +1401,22 @@ A name the brand's articles are written under, with a role, a short bio and a pr
 - Erase: gap. No path removes an author when the person leaves the team.
 - Export: none. Shown publicly on the brand's articles by choice.
 - Search: `brand_kit`
+- Numbers: none. No numbers an agent reads.
+
+### Press contact and About (`press_details`)
+
+What every press release of a brand ends with, kept once for them all (PRESS_RELEASES_ENABLED): the About text of the last one an admin approved, and the person a journalist can reach, with a name and an email address, a phone number or both. A release never holds the contact: only its own page shows them, and a copy made there ends with them.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `press_details`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One document per brand. Goes with its brand.
+- Links: `content_plan` through the brand's press releases, which start with its About and whose copies end with both (many)
+- Erase:
+  - `savePressContact` in `src/lib/pressReleases/details.ts`, on removing the record (an admin takes the contact out, on any press release's page)
+- Export: none. Sent to the press with the brand's releases, by choice.
+- Search: none. The contact's details are never searched or read by Vizzy, and the About is found in each release that ends with it.
 - Numbers: none. No numbers an agent reads.
 
 ### Brand map (`brand_map`)
@@ -1650,20 +1669,21 @@ A blog article's last 10 versions: its copy and meta just before Apply, Regenera
 
 ### AI original (`ai_original`)
 
-The exact copy a writer made for one piece of a content plan (an article, its teaser, promo, posts or emails), with the prompt, model and sources that made it and any approved pieces it followed as examples, kept beside the copy a person edits; and for its last 3 approvals, the copy a person approved and how it differs. What the learning loops will learn from a team's edits with. One record per piece.
+The exact copy a writer made for one piece of a content plan (an article, its teaser, promo, posts or emails, or a press release), with the prompt, model and sources that made it and any approved pieces it followed as examples, kept beside the copy a person edits; and for its last 3 approvals, the copy a person approved and how it differs. What the learning loops will learn from a team's edits with. One record per piece.
 
 - Status: built
 - Home: the brand's region
-- Personal: no
+- Personal: the brand's own team
 - Stores:
   - `ai_originals`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Goes with its brand.
 - Links: `content_plan` through planId
 - Erase:
   - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record
-- Export: none. The brand's own work, with no one's personal data.
+  - Gap: the name and role of somebody a press release quoted stay in the AI's copy and the last 3 approved ones until the workflow is deleted
+- Export: none. Earlier copies of the brand's own work; the people a press release quotes are named in it to be published, by choice.
 - Search: none. Earlier copies of a piece; the piece itself is searched.
 - Numbers: `draftWordsChanged`, `draftWordsChangedShare`, `draftSectionsAdded`, `draftSectionsCut`, `draftFiguresChanged`, `draftLinksChanged`, `draftRegenerations`, `draftMinutesToApprove`, through `get_content_plan`
-- Made by: `blog_write`, `content_write`, `content_hub`, `content_email`, `blog_refresh` (see Learning)
+- Made by: `blog_write`, `content_write`, `content_hub`, `press_release_write`, `content_email`, `blog_refresh` (see Learning)
 
 ### AI draft (`ai_draft`)
 
@@ -2719,6 +2739,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Erase: deleting a launch leaves its knowledge under `campaigns/{campaignId}`
 - Programme (`workspace`):
   - Erase: deleting a programme leaves its plans, clippings and templates in their subcollections
+- Content (`content_plan`):
+  - Erase: the user id of who approved a press release, or said a quote was agreed, stays until the release is changed or deleted; it stays an id, and no screen shows whose
+  - Erase: a name somebody typed in a press release's news stays on its workflow until the release is written again from news without it, and one in what they asked Vizzy for until the workflow is deleted
 - What posts and image votes taught (`post_learning`):
   - Erase: no path removes a team member's user id in `by` on a version row when they leave the team; it stays an id
   - Export: team member ids in `by` stay as ids, with no export by team member
@@ -2735,6 +2758,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops
 - Counts across brands (`fleet_cell`):
   - Numbers: read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work
+- AI original (`ai_original`):
+  - Erase: the name and role of somebody a press release quoted stay in the AI's copy and the last 3 approved ones until the workflow is deleted
 - AI draft (`ai_draft`):
   - Erase: a product journey is archived, never deleted, so its draft stays as the journey does
   - Erase: a suggested angle is kept before any plan exists, so it goes only with the brand, except one Create made a plan from while PICKS_KEPT_ENABLED was on, which goes with that plan
@@ -2896,11 +2921,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-175 kinds: 21 learn, 0 fleet only, 27 own, 43 gap and 84 none.
+177 kinds: 21 learn, 0 fleet only, 27 own, 44 gap and 85 none.
 
-227 call sites: 24 learn, 0 fleet only, 37 own, 56 gap and 110 none.
+229 call sites: 24 learn, 0 fleet only, 37 own, 57 gap and 111 none.
 
-Not learning: 166 of 227 call sites, under gap and none lines.
+Not learning: 168 of 229 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3092,6 +3117,8 @@ No line says this yet.
 - `content_strategy` (AI purpose, Making the content plan), look again by 2027-06-23. The content plan keeps each pillar a person renamed and each slot they split or joined, but that is a few labels a quarter, and a split or a join changes the plan's shape rather than its words, so the edit loops have nothing to read yet.
   - `src/lib/contentStrategy/make.ts`
   - `src/lib/signals/collect.ts`
+- `press_release_write` (AI purpose, Writing press releases), look again by 2027-06-23. The AI's last full draft of each press release is kept beside the one an admin approves, and the approval counts it kept or edited, but a brand sends only a few a year, so the next one doesn't learn from those changes yet.
+  - `src/lib/pressReleases/fill.ts`
 - `translation` (AI purpose, Translations), look again by 2027-06-23. A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.
   - `src/lib/i18n/translate.ts`
 - `idea_offer` (AI purpose, Reading what an idea is), look again by 2027-06-23. Each line is the founder's own words and they change it before it is saved, but what they changed is not kept beside what Vizzy read, so nothing learns from it yet.
@@ -3335,6 +3362,8 @@ No line says this yet.
   - `src/lib/brandFigures/offers.ts`
 - `slide_checks` (rule, What to look at on a carousel's slides). The checks say what can't be read on a phone, what looks soft, what is cut through and what a reader should be told is made up, so they must never bend to likes, and a person decides what to do about each one.
   - `src/lib/carousel/checks.ts`
+- `release_checks` (rule, What to look at before a press release goes out). The checks hold a press release to the numbers the brand gave, to what reads as news, to what search engines take for spam and to the law on announcing a raise, so they must never bend to what gets sent anyway, and a person decides what to do about each one.
+  - `src/lib/pressReleases/checks.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

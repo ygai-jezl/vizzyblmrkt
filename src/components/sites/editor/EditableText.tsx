@@ -18,18 +18,32 @@ export function nearLimit(length: number, max: number): boolean {
 }
 
 /** The words in a field as the person sees them, line breaks and all. */
-function readText(el: HTMLElement): string {
+export function readText(el: HTMLElement): string {
   const text = typeof el.innerText === "string" ? el.innerText : (el.textContent ?? "");
   // A field that ends in a line break reads with one extra.
   return text.replace(/\n$/, "");
 }
 
-function caretToEnd(el: HTMLElement) {
+export function caretToEnd(el: HTMLElement) {
   const sel = window.getSelection();
   if (!sel) return;
   const range = document.createRange();
   range.selectNodeContents(el);
   range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/** Puts plain words in place of what is selected, or where the caret is, and the caret after them. */
+export function putAtCaret(text: string) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
   sel.removeAllRanges();
   sel.addRange(range);
 }
@@ -112,16 +126,7 @@ export function EditableText({
     e.preventDefault();
     let text = e.clipboardData.getData("text/plain");
     if (!multiline) text = text.replace(/[\r\n]+/g, " ");
-    const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0) return;
-    const range = sel.getRangeAt(0);
-    range.deleteContents();
-    const node = document.createTextNode(text);
-    range.insertNode(node);
-    range.setStartAfter(node);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
+    putAtCaret(text);
     take();
   }
 

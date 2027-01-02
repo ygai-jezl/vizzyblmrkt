@@ -5,12 +5,12 @@ describe("the Search card's groups", () => {
   it("leave out Decks while the Raise kit is off, so the card looks as it did before", () => {
     const off = shownGroups({ decks: false }).map((g) => g.label);
     expect(off).not.toContain("Decks");
-    expect(off).toEqual(KIND_GROUPS.filter((g) => g.key !== "decks" && g.key !== "voice_chats" && g.key !== "applications" && g.key !== "pages" && g.key !== "whats_new").map((g) => g.label));
+    expect(off).toEqual(KIND_GROUPS.filter((g) => g.key !== "decks" && g.key !== "voice_chats" && g.key !== "applications" && g.key !== "pages" && g.key !== "whats_new" && g.key !== "press_releases").map((g) => g.label));
   });
 
   it("show Decks last while it is on", () => {
     expect(shownGroups({ decks: true }).map((g) => g.label).at(-1)).toBe("Decks");
-    expect(shownGroups({ decks: true })).toHaveLength(KIND_GROUPS.length - 4);
+    expect(shownGroups({ decks: true })).toHaveLength(KIND_GROUPS.length - 5);
   });
 
   it("show Applications only while application drafts are on, after Decks", () => {
@@ -32,6 +32,13 @@ describe("the Search card's groups", () => {
     expect(shownGroups({ decks: false, whatsNew: true }).map((g) => g.label)).toContain("What's new");
     expect(groupOf("whats_new")).toBe("whats_new");
     expect(KIND_LABEL.whats_new).toBe("What's new");
+  });
+
+  it("show Press releases only while they are on", () => {
+    expect(shownGroups({ decks: false }).map((g) => g.label)).not.toContain("Press releases");
+    expect(shownGroups({ decks: false, pressReleases: true }).map((g) => g.label)).toContain("Press releases");
+    expect(groupOf("press_release")).toBe("press_releases");
+    expect(KIND_LABEL.press_release).toBe("Press release");
   });
 
   it("show Voice chats only when the server says the viewer may find them (ADR-0032)", () => {

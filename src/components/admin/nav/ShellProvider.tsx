@@ -167,6 +167,8 @@ interface Shell {
   carousels: boolean;
   /** Vizzy can make carousels for this brand from the chat (mayMakeCarousels, from the server). */
   vizzyCarousels: boolean;
+  /** Press releases can be written (isPressReleasesEnabled(), from the server), for the How to drawer. */
+  pressReleases: boolean;
   /** Rules are suggested from recorded chats too (isWorkSessionLearningEnabled(), from the server), for the How to drawer. */
   workSessionLearning: boolean;
   /** Your figures is on (isBrandFiguresEnabled(), from the server), for the How to drawer. */
@@ -353,6 +355,7 @@ export function ShellProvider({
   skillsWriters = false,
   carousels = false,
   vizzyCarousels = false,
+  pressReleases = false,
   workSessionLearning = false,
   brandFigures = false,
   sitesKeys = false,
@@ -530,6 +533,7 @@ export function ShellProvider({
   skillsWriters?: boolean;
   carousels?: boolean;
   vizzyCarousels?: boolean;
+  pressReleases?: boolean;
   workSessionLearning?: boolean;
   brandFigures?: boolean;
   /** A key can open Sites too (isSitesMcpEnabled(), from the server): the How to drawer says so. */
@@ -743,6 +747,7 @@ export function ShellProvider({
       skillsWriters,
       carousels,
       vizzyCarousels,
+      pressReleases,
       workSessionLearning,
       brandFigures,
       sitesKeys,
@@ -784,7 +789,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites || vizzyCarousels ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, sendCheck, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, followUpDrafts, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, mailchimpConnect, workSignals, workShipPath, workRules, skillsWriters, carousels, vizzyCarousels, workSessionLearning, brandFigures, sitesKeys, moreEditors, mcpSignIn, sitesHosting, builders, consentCheck, consentWording, linkTags, brandResult, siteActions, signupLinks, ideaStart, ideaOffer, raiseBrief],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomStory, roomPath, sendCheck, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, findInvestors, foundFirms, staleIntros, followUpDrafts, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, pitchScripts, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, learning, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, mailchimpConnect, workSignals, workShipPath, workRules, skillsWriters, carousels, vizzyCarousels, pressReleases, workSessionLearning, brandFigures, sitesKeys, moreEditors, mcpSignIn, sitesHosting, builders, consentCheck, consentWording, linkTags, brandResult, siteActions, signupLinks, ideaStart, ideaOffer, raiseBrief],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

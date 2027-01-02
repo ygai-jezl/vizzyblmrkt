@@ -10,7 +10,7 @@ import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { addQuestion, setField } from "./draftEdits";
-import { readyToType } from "./EditableText";
+import { putAtCaret, readyToType } from "./EditableText";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
@@ -331,6 +331,21 @@ describe("readyToType", () => {
     window.getSelection()!.removeAllRanges();
     readyToType(field);
     expect(window.getSelection()!.rangeCount).toBe(0);
+    field.remove();
+  });
+});
+
+describe("putAtCaret", () => {
+  it("puts words in place of what is selected, with the caret after them, and does nothing with no caret", () => {
+    const field = document.body.appendChild(document.createElement("span"));
+    field.textContent = "Why join";
+    window.getSelection()!.removeAllRanges();
+    putAtCaret("Who can");
+    expect(field.textContent).toBe("Why join");
+    window.getSelection()!.setBaseAndExtent(field.firstChild!, 0, field.firstChild!, 3);
+    putAtCaret("Who can");
+    putAtCaret(" still");
+    expect(field.textContent).toBe("Who can still join");
     field.remove();
   });
 });

@@ -26,6 +26,9 @@ vi.mock("@/components/admin/LogoutButton", async (orig) => {
   };
 });
 
+const mayLeaveBrand = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/components/admin/saving/leaving", async (orig) => ({ ...(await orig<object>()), mayLeaveBrand }));
+
 const { signOutUrl, useSignInAgain, useSignOut } = await import("@/components/admin/LogoutButton");
 const { signOut: firebaseSignOut } = await import("firebase/auth");
 const { BuildInAntigravity } = await import("./BuildInAntigravity");
@@ -77,6 +80,12 @@ describe("Sign in again", () => {
     await fromHook(() => useSignOut())();
     expect(fetchCalls).toEqual([{ url: "/api/auth/session", method: "DELETE" }]);
     expect(router.push).toHaveBeenCalledWith("/login");
+  });
+
+  it("signs nobody out who would rather keep what they haven't saved", async () => {
+    mayLeaveBrand.mockReturnValueOnce(false);
+    await fromHook(() => useSignOut())();
+    expect([fetchCalls, router.push.mock.calls, vi.mocked(firebaseSignOut).mock.calls]).toEqual([[], [], []]);
   });
 
   it("is what the Build in Antigravity sheet uses", () => {

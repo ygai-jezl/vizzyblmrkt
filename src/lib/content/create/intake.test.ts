@@ -46,6 +46,26 @@ describe("content plan intake", () => {
     vi.unstubAllEnvs();
   });
 
+  it("takes a press release only while they are on, and gives it nothing around it", () => {
+    const release = { topology: { hubChannel: "press_release", spokeChannels: ["x", "linkedin"], languages: ["fr"] }, whatsNewFrom: "pcn_app", blog: { primaryQuestion: "Which villages?" } };
+    // Off: refused just as a word that means nothing here is, whatever else is on.
+    vi.stubEnv("CAROUSELS_ENABLED", "true");
+    const refused = (hubChannel: string) => IntakeSchema.safeParse({ ...intake(), topology: { hubChannel } }).error?.issues.map((i) => i.path.join("."));
+    expect([refused("press_release"), refused("fax")]).toEqual([["topology.hubChannel"], ["topology.hubChannel"]]);
+    vi.stubEnv("PRESS_RELEASES_ENABLED", "true");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    const plan = planFromIntake(intake(release));
+    expect(plan.topology).toEqual({ hubChannel: "press_release", spokeChannels: [] });
+    expect(plan).not.toHaveProperty("blog");
+    expect(plan).not.toHaveProperty("whatsNewFrom");
+    // Its news is the person's own, unless it is an angle a model suggested and nobody has edited.
+    const byWhom = (over: object) => planFromIntake(intake({ ...release, scope: { spark: "A van for 12 villages." }, ...over })).graph?.nodes.map((n) => n.newsBy);
+    expect([byWhom({}), byWhom({ newsSuggested: true }), byWhom({ newsSuggested: true, topology: { hubChannel: "newsletter" } })]).toEqual([[undefined], ["agent"], []]);
+    // An email sequence has no hub, so it is never a press release.
+    expect(planFromIntake(intake({ ...release, strategy: { objective: "email_sequence" } })).topology.hubChannel).toBe("newsletter");
+    vi.unstubAllEnvs();
+  });
+
   it("defaults an email sequence to a welcome sequence, and drops the type otherwise", () => {
     expect(planFromIntake(intake({ strategy: { objective: "email_sequence" } })).strategy.sequenceType).toBe("welcome");
     expect(planFromIntake(intake({ strategy: { objective: "newsletter_signups", sequenceType: "win_back" } })).strategy.sequenceType).toBeNull();

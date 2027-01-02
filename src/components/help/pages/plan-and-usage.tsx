@@ -15,6 +15,7 @@ import { isAddPersonEnabled } from "@/lib/audience/peopleFlags";
 import { isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
+import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -24,7 +25,8 @@ import { ideaWord } from "@/lib/nav/terms";
 /**
  * /help/plan-and-usage (NEXT_PUBLIC_PLANS_ENABLED): Settings › Plan and usage. No prices: they may change.
  * With ideas in the words (`ideaWords`) launches are ideas, as the page's own labels say. With lists on
- * (`lists`, LISTS_ENABLED, piece E) the Lists line and Free's 3 show.
+ * (`lists`, LISTS_ENABLED, piece E) the Lists line and Free's 3 show. With press releases on
+ * (`pressReleases`, PRESS_RELEASES_ENABLED, Work task 116) their line and their price show.
  */
 export default function PlanAndUsageHelp({
   people = isPeopleNameEnabled(),
@@ -35,6 +37,7 @@ export default function PlanAndUsageHelp({
   onboardingVoice = isOnboardingVoiceEnabled(),
   lists = isListsEnabled(),
   vizzySites = isVizzySitesEnabled(),
+  pressReleases = isPressReleasesEnabled(),
 }: HelpBodyProps = {}) {
   const meter = isUsageMeterUiEnabled();
   // AI credits (NEXT_PUBLIC_AI_CREDITS_ENABLED): counted and shown, with every price.
@@ -168,6 +171,12 @@ export default function PlanAndUsageHelp({
               feature and each model, Vizzy&apos;s chat and Learn from your repo included. It has no limit yet. It shows what
               each feature uses. Writing in a workflow has a line each for posts, workflow emails, hub content, briefs and
               angles. A month counted before those lines were split shows all five as Writing posts.
+              {pressReleases ? (
+                <>
+                  {" "}
+                  <strong>{PURPOSE_LABELS.press_release_write}</strong> has a line of its own.
+                </>
+              ) : null}
               {voiceInsights ? (
                 <>
                   {" "}
@@ -257,7 +266,7 @@ export default function PlanAndUsageHelp({
             <li>Ask Vizzy how many credits are left this month, and what used them.</li>
           </UL>
           <P>What each action costs, in AI credits:</P>
-          <Pairs head={["Action", "AI credits"]} rows={CREDIT_ACTIONS.map((a) => [a.label, a.note ? `${a.credits}, ${a.note}` : String(a.credits)])} />
+          <Pairs head={["Action", "AI credits"]} rows={CREDIT_ACTIONS.filter((a) => pressReleases || a.id !== "press_release").map((a) => [a.label, a.note ? `${a.credits}, ${a.note}` : String(a.credits)])} />
           {isAutopilotEnabled() ? (
             <P>
               An autopilot article covers the article and its posts. When a post couldn&apos;t be written, it counts as a blog

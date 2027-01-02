@@ -51,6 +51,8 @@ import { isMailchimpConnectEnabled } from "@/lib/mailchimp/flags";
 import { isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isUsageMeterUiEnabled } from "@/lib/plans/flags";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
+import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
+import { PRESS_RELEASE } from "@/lib/pressReleases/kind";
 import { OWN_POST } from "@/lib/content/create/ownPost";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 
@@ -71,7 +73,8 @@ const REASONS_ASKED = REFRESH_DUE_REASONS.map((r) => REASON_NAMES[r].charAt(0).t
  * With link tags (LINK_TAGS_ENABLED, `linkTags`) it says how to see which posts and emails bring people
  * in, and where the box is while a brand picks its one number (BRAND_RESULT_ENABLED, `brandResult`).
  * With carousels (CAROUSELS_ENABLED, Work task 90, `carousels`) it says that a LinkedIn post can stand on
- * its own, and points to Make a carousel.
+ * its own, and points to Make a carousel. With press releases (PRESS_RELEASES_ENABLED, Work task 116,
+ * `pressReleases`) it says where one starts, and points to Write a press release.
  */
 export default function WriteAndScheduleHelp({
   connectorSignals = isConnectorSignalsEnabled(),
@@ -85,6 +88,7 @@ export default function WriteAndScheduleHelp({
   linkTags = isLinkTagsEnabled(),
   brandResult = isBrandResultEnabled(),
   carousels = isCarouselsEnabled(),
+  pressReleases = isPressReleasesEnabled(),
 }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   return (
@@ -183,6 +187,12 @@ export default function WriteAndScheduleHelp({
         <P>
           To write one post with nothing round it, pick <strong>{OWN_POST}</strong> as the <strong>Hub channel</strong>. Any LinkedIn post can
           have slides too: see <Open href="/help/make-a-carousel">Make a carousel</Open>.
+        </P>
+      ) : null}
+      {pressReleases ? (
+        <P>
+          To tell the press your news, pick <strong>{PRESS_RELEASE}</strong> as the <strong>Hub channel</strong>. It is written and approved on a page
+          of its own: see <Open href="/help/write-a-press-release">Write a press release</Open>.
         </P>
       ) : null}
       {isOneNewsletterEnabled() ? (

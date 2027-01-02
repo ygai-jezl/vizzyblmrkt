@@ -188,6 +188,7 @@ export const DELETE_PLAN: Readonly<Record<string, DeleteLine>> = {
   "regional:brand_fonts": ROWS,
   "regional:brand_assets": ROWS,
   "regional:brand_authors": ROWS,
+  "regional:press_details": ROWS,
   "regional:brand_figures": ROWS,
   "regional:brand_notes": ROWS,
   "regional:brand_signals": ROWS,

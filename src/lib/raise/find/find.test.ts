@@ -9,7 +9,8 @@ import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { addPasteBatch } from "@/lib/crm/paste/apply";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Company } from "@/lib/types/company";
-import { allCountries, closedSince, readFindState, reviewInvestors, searchInvestors, type FindDeps } from "./find";
+import type { RaiseBrief } from "@/lib/types/raiseBrief";
+import { allCountries, closedSince, findPath, readFindState, reviewInvestors, searchInvestors, type FindDeps } from "./find";
 import { ADMIN, CONNECTION, findSwitches, findWorld, fund, fundServer, HARBOUR, LARCH, NO_SITE, NOW } from "./testing/world";
 import { ALL_FIND_STRINGS, byWords, FIND_MESSAGES, findErrorText, goneLine, showingLine, suggestLine, usageLine } from "./words";
 
@@ -39,7 +40,7 @@ const vizzy: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: "admin" 
 const funds = { now: [HARBOUR, LARCH, NO_SITE] as unknown[], total: undefined as number | undefined };
 let db: FakeFirestore;
 let server: ReturnType<typeof fundServer>;
-let tenant: { timeZone?: string; raiseFindHidden?: { by: string; at: string } } | null;
+let tenant: { timeZone?: string; raiseFindHidden?: { by: string; at: string }; raiseBrief?: RaiseBrief } | null;
 const deps = (over: Partial<FindDeps> = {}): FindDeps & ServiceDeps => ({
   db,
   transport: server.transport,
@@ -114,6 +115,31 @@ describe("what the board shows", () => {
     expect(await stage([deck("seed"), deck("pre_seed", { fund: "Larch Capital" }), { audience: "lender", stage: "loan" }])).toEqual({ value: "seed", label: "Seed" });
     expect(await stage([deck("seed"), deck("pre_seed")])).toBeNull();
     expect(await stage([deck("loan")])).toBeNull();
+  });
+
+  it("starts at what the brand said it is raising, only with that switch on, and without it when it can't be read", async () => {
+    await findWorld(db, deps());
+    decks.now = [{ audience: "investor", stage: "pre_seed" }];
+    tenant = { raiseBrief: { round: "seed", amount: 500_000, currency: "EUR", sectors: ["home", "money"], country: "DK", stage: "running", by: "u_admin", at: NOW.toISOString() } };
+    const tool = async (over: Partial<FindDeps> = {}) => {
+      const s = await readFindState(ADMIN, deps(over));
+      return s.show === "button" ? s.tools[0]! : null;
+    };
+    expect(await tool()).not.toHaveProperty("start");
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect(await tool()).toMatchObject({
+      deckStage: { label: "Pre-seed" },
+      start: { stage: { value: "seed", label: "Seed" }, sector: { label: "Fintech" }, where: { value: "country:DK", label: "Denmark" }, noSector: [] },
+    });
+    expect(await tool({ tenant: (async () => Promise.reject(new Error("down"))) as unknown as FindDeps["tenant"] })).not.toHaveProperty("start");
+    tenant = {};
+    expect(await tool()).not.toHaveProperty("start");
+  });
+
+  it("is reached from the tool's page at the search, on the board or on its own page", () => {
+    expect(findPath()).toBe("/admin/crm?tab=investors&find=1");
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect(findPath()).toBe("/admin/crm?tab=investors&find=tool");
   });
 });
 

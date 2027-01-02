@@ -4,6 +4,7 @@ import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { DATA_CONNECTION_ID_RE } from "@/lib/types/dataConnection";
 import { raiseAdmin } from "../pipeline/admin";
+import { isRaiseBriefEnabled } from "../brief/flags";
 import { FindAskSchema, PICK_MAX } from "./find";
 import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "./flags";
 
@@ -19,6 +20,11 @@ export async function findAdmin(req: Request): Promise<AdminGate> {
 /** The same gate for A person at each firm, with its own switch: it adds people, so members never do. */
 export async function foundFirmsAdmin(req: Request): Promise<AdminGate> {
   return isFoundFirmsEnabled() ? raiseAdmin(req, { mutate: true }) : notThere();
+}
+
+/** And for adding a person at one: there on the board, or in Find investors at a firm on the brand's own lists. */
+export async function atFirmAdmin(req: Request): Promise<AdminGate> {
+  return isFoundFirmsEnabled() || isRaiseBriefEnabled() ? raiseAdmin(req, { mutate: true }) : notThere();
 }
 
 const notThere = (): AdminGate => ({ ok: false, response: Response.json({ error: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }) });

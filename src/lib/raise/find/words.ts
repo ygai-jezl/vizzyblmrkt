@@ -162,9 +162,10 @@ export function goneLine(names: readonly string[]): string {
 /** What each company it adds keeps as where it came from: "Fund Finder on 24 Dec 2026". */
 export const foundSource = (tool: string, day: string) => `${tool} on ${dayWords(day)}`;
 
-/** After the add, on the last screen: why the board looks the same, and what to do next. */
-export const NEXT_LINE =
-  "Next: a person at each firm. The board shows people, so a firm appears there once you add a partner. Open its profile to see who that is, then paste their LinkedIn page or work email.";
+const NEXT = "Next: a person at each firm. The board shows people, so a firm appears there once you add a partner.";
+/** After the add, on the last screen: why the board looks the same, and what to do next. `…Here`: where Find investors has its own page (RAISE_BRIEF_ENABLED), which links to no profile. */
+export const NEXT_LINE = `${NEXT} Open its profile to see who that is, then paste their LinkedIn page or work email.`;
+export const NEXT_LINE_HERE = `${NEXT} ${FIND_WORDS.button} has Add a person beside each, with a link to look for them on LinkedIn.`;
 
 /** On the board, while firms any admin added from a search have nobody on it: "3 firms added from a search have nobody on the board yet." */
 export const nobodyLine = (n: number) => `${plural(n, "firm", "firms")} added from a search ${n === 1 ? "has" : "have"} nobody on the board yet.`;
@@ -190,16 +191,24 @@ export const elsewhereLine = (name: string, firm: string, stageField: string | n
 /** How many firms the list shows of those that wait. */
 export const showingFirms = (shown: number, of: number) => `Showing ${shown.toLocaleString("en-GB")} of ${plural(of, "firm", "firms")}.`;
 
-/** On someone added there, after who added them and when: ", at a firm found with Fund Finder on 24 Dec 2026". */
-export const atFirmFound = (source: string) => `, at a firm found with ${source}`;
+/** A source a tool gives ends in the day of the search (foundSource). */
+const FOUND_ON = / on \d{1,2} [A-Z][a-z]{2,3} \d{4}$/;
+/** Where a list is from, as the person typed it, inside a sentence: "an event list". */
+export const inSentence = (source: string) => source.replace(/^(an?|the|my|our|your)\s/i, (w) => w.toLowerCase());
+/** On someone added there, after who added them and when: ", at a firm found with Fund Finder on 24 Dec 2026", or from the list it was pasted from. */
+export const atFirmFound = (source: string) => `, at a firm ${FOUND_ON.test(source) ? `found with ${source}` : `from ${inSentence(source)}`}`;
+/** Where a firm in Companies came from when nothing says: on its people, who were typed in. */
+export const YOUR_LIST = "your list of investors";
 
-/** What Vizzy's tool says where the panel's own words don't fit a chat. */
+/** What Vizzy's tool says where the panel's own words don't fit a chat. `…Here`: where Find investors has its own page (RAISE_BRIEF_ENABLED). */
 export const FIND_AGENT = {
   noneConnected: "No tool that finds investors is connected. An admin can connect one from the board on People › Investors.",
+  noneConnectedHere: "No tool that finds investors is connected. An admin can connect one under Find investors, on People › Investors, which also shows who on your own lists fits what you're raising.",
   notYours: "Only an admin can find investors, so I can't search for you.",
   needsNone: FIND_WORDS.allDone,
   needsNoneAdded: `No firm was added from a search in the last ${FOUND_DAYS} days, so none is waiting for a person.`,
   needsHow: "Add a person at each, on the board on People › Investors, takes a first name and their LinkedIn page or work email.",
+  needsHowHere: "Find investors, on People › Investors, shows them with Add a person beside each. It takes a first name and their LinkedIn page or work email.",
   needsNoBoard: "This brand has no investor board, so no firm is waiting for a person.",
 } as const;
 
@@ -237,6 +246,7 @@ export const ALL_FIND_STRINGS: readonly string[] = [
   goneLine(["Larch Capital", "Teal Ventures", "Moss Partners", "Fern Fund"]),
   foundSource("Fund Finder", "2026-12-24"),
   NEXT_LINE,
+  NEXT_LINE_HERE,
   nobodyLine(1),
   nobodyLine(3),
   startLine("Research"),
@@ -250,6 +260,7 @@ export const ALL_FIND_STRINGS: readonly string[] = [
   elsewhereLine("Jo Example", "Teal Ventures", null),
   showingFirms(10, 35),
   `Added by hand by Jo Example on Fri 25 Dec${atFirmFound("Fund Finder on 24 Dec 2026")}.`,
+  `Added by hand by Jo Example on Fri 25 Dec${atFirmFound(YOUR_LIST)}.`,
   ...Object.values(FIND_AGENT),
   noChoiceLine("Fund Finder", "stage", "growth"),
   cantFilterLine("Fund Finder", "sector"),

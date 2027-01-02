@@ -1,6 +1,7 @@
 import type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer } from "@/lib/raise/find/find";
 import type { AtFirmAnswer, AtFirmAsk, FoundFirm, FoundFirms } from "@/lib/raise/find/foundFirms";
-import { CLOSED_MONTHS, closeWords, sizeWords, type ClosedMonths } from "@/lib/raise/find/words";
+import { startedFrom } from "@/lib/raise/brief/words";
+import { CLOSED_MONTHS, closeWords, sizeWords, stageFromDeck, type ClosedMonths } from "@/lib/raise/find/words";
 import { api } from "../connect/api";
 
 /**
@@ -23,8 +24,8 @@ export const addAtFirm = (ask: AtFirmAsk) => api<AtFirmAnswer & Failed & { perso
 /** LinkedIn's search for people, by a firm's name. It opens in the person's own browser: YouGrow never reads it. */
 export const linkedinSearch = (firm: string) => `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(firm)}`;
 
-/** The board's own buttons, by id, for focus to land on once what was over the board has closed. */
-export const BOARD_IDS = { find: "board-find", paste: "board-paste" } as const;
+/** The board's own buttons, its tab, and Find investors' own page, by id, for focus to land on once what was over them has closed. */
+export const BOARD_IDS = { find: "board-find", paste: "board-paste", tab: "board-tab", page: "investors-panel" } as const;
 
 /** A panel's ref: it takes focus as it is drawn, so the next Tab is in it. Someone typing somewhere else stays there. */
 export const takesFocus = (panel: HTMLElement | null): void => {
@@ -39,8 +40,23 @@ export interface FindPicks {
   closed: string;
 }
 
-/** Blank, apart from the stage of the brand's investor deck. */
-export const startPicks = (tool: Pick<FindTool, "deckStage">): FindPicks => ({ stage: tool.deckStage?.value ?? "", sector: "", where: "", closed: "" });
+/** Blank, apart from what the brand said it is raising, or before it has, the stage of its investor deck. */
+export const startPicks = ({ start, deckStage }: Pick<FindTool, "deckStage" | "start">): FindPicks => ({
+  stage: (start ? start.stage : deckStage)?.value ?? "",
+  sector: start?.sector?.value ?? "",
+  where: start?.where?.value ?? "",
+  closed: "",
+});
+
+/** Under the filters: the ones still as the brand's own answers filled them in, or that its stage comes from the deck. "" when none does. */
+export function picksFrom({ name, start, deckStage }: Pick<FindTool, "name" | "deckStage" | "start">, picks: FindPicks): string {
+  if (!start) return deckStage && picks.stage === deckStage.value ? stageFromDeck(deckStage.label) : "";
+  const kept = [start.stage?.value === picks.stage && start.stage, start.sector?.value === picks.sector && start.sector, start.where?.value === picks.where && start.where];
+  return startedFrom(
+    kept.flatMap((c) => (c ? [c.label] : [])),
+    start.noSector.length && !picks.sector ? { tool: name, sectors: start.noSector } : null,
+  );
+}
 
 /** The picks as a search takes them: only what was picked, a country or a region and never both. */
 export function askOf(p: FindPicks): FindAsk {

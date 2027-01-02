@@ -13,12 +13,12 @@ import {
   goneLine,
   reviewButton,
   showingLine,
-  stageFromDeck,
   suggestLine,
   tickLabel,
   unnamedLine,
   usageLine,
 } from "@/lib/raise/find/words";
+import { BRIEF_MESSAGES, searchWith } from "@/lib/raise/brief/words";
 import { Badge, Banner, Button, inputClass } from "../connect/ui";
 import { ConnectorTile } from "../connectors/ConnectorTile";
 import {
@@ -29,6 +29,7 @@ import {
   loadFind,
   markHere,
   namesOf,
+  picksFrom,
   reviewFirms,
   searchFirms,
   startPicks,
@@ -47,6 +48,9 @@ import {
  * on a funding board: the server says which (readFindState). The button opens a panel over the
  * board: a few filters, a search only when Search is pressed, and the firms to tick. Review opens the
  * same card a pasted list makes, where an admin adds them. Words: src/lib/raise/find/words.ts.
+ *
+ * On Find investors' own page (RAISE_BRIEF_ENABLED, InvestorsPanel.tsx) the same two are one of the ways
+ * to add more, so there the button and its panel are named by the tool.
  */
 
 type Suggested = Extract<FindState, { show: "suggest" }>["tool"];
@@ -76,8 +80,8 @@ export function SuggestTool({ tool, error, busy, onHide }: { tool: Suggested; er
   );
 }
 
-/** The button, once a tool is connected. No hooks. */
-export function FindButton({ open, onPress, buttonRef }: { open: boolean; onPress: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
+/** The button, once a tool is connected. `open`: left out where it goes to another page. No hooks. */
+export function FindButton({ open, onPress, buttonRef, children = FIND_WORDS.button }: { open?: boolean; onPress: () => void; buttonRef?: Ref<HTMLButtonElement>; children?: string }) {
   return (
     <button
       id={BOARD_IDS.find}
@@ -87,7 +91,7 @@ export function FindButton({ open, onPress, buttonRef }: { open: boolean; onPres
       onClick={onPress}
       className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
     >
-      <Search size={14} aria-hidden /> {FIND_WORDS.button}
+      <Search size={14} aria-hidden /> {children}
     </button>
   );
 }
@@ -165,6 +169,7 @@ export function FindPanel({
   ticked,
   busy,
   error,
+  named = false,
   onTool,
   onPicks,
   onSearch,
@@ -181,6 +186,8 @@ export function FindPanel({
   ticked: ReadonlySet<string>;
   busy: Busy;
   error: string | null;
+  /** Its title names the tool: on Find investors' own page. */
+  named?: boolean;
   onTool: (connectionId: string) => void;
   onPicks: (next: Partial<FindPicks>) => void;
   onSearch: (e: FormEvent) => void;
@@ -189,19 +196,21 @@ export function FindPanel({
   onClose: () => void;
 }) {
   const waiting = busy !== null;
-  const used = usageLine(answer?.usage ?? null);
+  const title = named ? searchWith([tool.name]) : FIND_WORDS.button;
+  const about = [named ? null : fromTool(tool.name), usageLine(answer?.usage ?? null)].filter(Boolean).join(" · ");
+  const started = picksFrom(tool, picks);
   const firms = answer?.firms ?? [];
   return (
-    <section ref={takesFocus} tabIndex={-1} aria-label={FIND_WORDS.button} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm outline-none dark:border-neutral-800">
+    <section ref={takesFocus} tabIndex={-1} aria-label={title} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm outline-none dark:border-neutral-800">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <ConnectorTile id={tool.connectorId} name={tool.name} initials={tool.initials ?? undefined} icon={tool.icon} size="sm" />
-        <h3 className="font-semibold">{FIND_WORDS.button}</h3>
-        <p className="text-neutral-500">{used ? `${fromTool(tool.name)} · ${used}` : fromTool(tool.name)}</p>
+        <h3 className="font-semibold">{title}</h3>
+        {about ? <p className="text-neutral-500">{about}</p> : null}
         <button type="button" onClick={onClose} className={`ml-auto ${link}`}>
           {FIND_WORDS.close}
         </button>
       </div>
-      <form onSubmit={onSearch} className="flex flex-wrap items-end gap-3" aria-label={FIND_WORDS.button}>
+      <form onSubmit={onSearch} className="flex flex-wrap items-end gap-3" aria-label={title}>
         {tools.length > 1 ? (
           <Pick id="find-tool" label={FIND_WORDS.tool} value={tool.connectionId} disabled={waiting} onChange={onTool}>
             {tools.map((t) => (
@@ -240,7 +249,7 @@ export function FindPanel({
           {busy === "searching" ? FIND_WORDS.searching : FIND_WORDS.search}
         </Button>
       </form>
-      {tool.deckStage && picks.stage === tool.deckStage.value ? <p className="text-xs text-neutral-500">{stageFromDeck(tool.deckStage.label)}</p> : null}
+      {started ? <p className="text-xs text-neutral-500">{started}</p> : null}
       {firms.length ? (
         <ul>
           {firms.map((f, i) => (
@@ -282,7 +291,9 @@ export function FindPanel({
  * `addedFirms`: a new array once a list was added. Its firms are in Companies now, so they can't be
  * ticked again; the rest of the search stays, as another search uses one of the brand's reads.
  * `opens`: open the panel now, or as soon as a tool is found to search with, told back with `onOpened`.
- * When the tools can't load it says so, as the search was asked for.
+ * When the tools can't load it says so, as the search was asked for. `named`: on Find investors' own
+ * page, where the button and the panel are named by the tool, and it always says so. `since`: a new
+ * number each time what the brand is raising was saved, as the filters start from it.
  */
 export function useFindInvestors({
   on,
@@ -290,12 +301,16 @@ export function useFindInvestors({
   addedFirms,
   opens,
   onOpened,
+  named = false,
+  since = 0,
 }: {
   on: boolean;
   onReview: (batchId: string, notice: string | null) => void;
   addedFirms?: readonly string[];
   opens: boolean;
   onOpened: () => void;
+  named?: boolean;
+  since?: number;
 }): { button: ReactNode; below: ReactNode } {
   const [state, setState] = useState<FindState>({ show: "nothing" });
   const [failed, setFailed] = useState(false);
@@ -309,6 +324,11 @@ export function useFindInvestors({
   const [hiding, setHiding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  /** A search is on screen, or on its way: its filters stay as they are. */
+  const searched = useRef(false);
+  useEffect(() => {
+    searched.current = !!found || busy === "searching";
+  }, [found, busy]);
 
   useEffect(() => {
     if (!on || !opens) return;
@@ -325,7 +345,7 @@ export function useFindInvestors({
       setFailed(!r.ok);
       if (!r.ok) return;
       setState(r.data);
-      if (r.data.show === "button" && r.data.tools[0]) {
+      if (r.data.show === "button" && r.data.tools[0] && !searched.current) {
         setConnectionId(r.data.tools[0].connectionId);
         setPicks(startPicks(r.data.tools[0]));
       }
@@ -333,7 +353,7 @@ export function useFindInvestors({
     return () => {
       live = false;
     };
-  }, [on]);
+  }, [on, since]);
 
   useEffect(() => {
     if (!addedFirms?.length) return;
@@ -341,12 +361,12 @@ export function useFindInvestors({
     setTicked((t) => new Set([...t].filter((domain) => !addedFirms.includes(domain))));
   }, [addedFirms]);
 
-  if (on && open && failed) {
+  if (on && (open || named) && failed && state.show === "nothing") {
     return {
       button: null,
       below: (
         <div role="alert">
-          <Banner tone="err">{FIND_MESSAGES.tools_not_loaded}</Banner>
+          <Banner tone="err">{(named ? BRIEF_MESSAGES : FIND_MESSAGES).tools_not_loaded}</Banner>
         </div>
       ),
     };
@@ -406,9 +426,14 @@ export function useFindInvestors({
   };
 
   return {
-    button: <FindButton open={open} onPress={() => setOpen((o) => !o)} buttonRef={button} />,
+    button: (
+      <FindButton open={open} onPress={() => setOpen((o) => !o)} buttonRef={button}>
+        {named ? searchWith(state.tools.map((t) => t.name)) : undefined}
+      </FindButton>
+    ),
     below: open ? (
       <FindPanel
+        named={named}
         tools={state.tools}
         tool={tool}
         picks={picks}

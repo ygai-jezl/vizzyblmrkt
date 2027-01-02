@@ -81,7 +81,7 @@ let calls: Array<{ key: string; body: unknown }>;
 let answers: Record<string, { status?: number; body: unknown }>;
 /** Requests that wait for their answer, by what they ask for, in the order they were sent. */
 let held: Record<string, Array<(body: unknown, status?: number) => Promise<void>>>;
-const hold = (key: string) => (held[key] = []);
+const hold = (key: string): (typeof held)[string] => (held[key] = []);
 
 beforeEach(() => {
   calls = [];
@@ -914,5 +914,35 @@ describe("opened from elsewhere", () => {
 describe("withNobody", () => {
   it("leaves out a firm someone on the board names, whatever the case or the spaces around it", () => {
     expect(withNobody([LARCH, TEAL, MOSS], [null, " LARCH capital", undefined, "Moss"]).map((f) => f.name)).toEqual(["Teal Ventures", "Moss Partners"]);
+  });
+});
+
+describe("Find investors on a page of its own", () => {
+  const own = () => ({ onFind: vi.fn(), onFound: undefined, atFirms: false });
+  const quiet = () => [asked(FIND), asked(FIRMS)].flat();
+
+  it("leaves the board its button alone: nothing suggested, no firms, and nothing asked for", async () => {
+    answers[FIND] = { body: { show: "suggest", tool: { connectorId: "investor-tool", name: "Fund Finder", icon: null, initials: "FF", filters: ["stage"], note: null } } };
+    const over = own();
+    await show(over);
+    expect(text()).not.toContain("Fund Finder");
+    expect(quiet()).toEqual([]);
+    expect(button(FIND_WORDS.button)?.hasAttribute("aria-expanded")).toBe(false);
+    await press(FIND_WORDS.button);
+    expect(over.onFind).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the button while the board loads or can't, and leaves it off a funding board", async () => {
+    const boards = hold(BOARD);
+    await show(own());
+    expect(button(FIND_WORDS.button)).toBeDefined();
+    await boards[0]!({ error: "failed" }, 500);
+    expect(text()).toContain(BOARD_WORDS.errors.load_failed);
+    expect(button(FIND_WORDS.button)).toBeDefined();
+    act(() => root?.unmount());
+    delete held[BOARD];
+    answers[BOARD] = { body: board([], { kind: "funding", kinds: ["funding"] }) };
+    await show(own());
+    expect(button(FIND_WORDS.button)).toBeUndefined();
   });
 });

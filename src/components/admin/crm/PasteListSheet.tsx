@@ -13,7 +13,7 @@ import {
   toolAddedTitle,
   toolCardTitle,
 } from "@/lib/crm/paste/words";
-import { FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+import { FIND_WORDS, NEXT_LINE, NEXT_LINE_HERE } from "@/lib/raise/find/words";
 import type { BoardChoice } from "@/lib/crm/paste/board";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteWorking } from "./PasteWorking";
@@ -77,6 +77,7 @@ export function PasteListSheet({
   onAdded,
   onNext,
   atFirms = false,
+  ownPage = false,
   notice = null,
   batchId = null,
   openPublicList = false,
@@ -85,6 +86,7 @@ export function PasteListSheet({
   keepAll = false,
   board = null,
   boardStart = null,
+  investors = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -93,6 +95,8 @@ export function PasteListSheet({
   onNext?: (next: ToolNext) => void;
   /** A person at each firm found is on (RAISE_FOUND_FIRMS_ENABLED): the last screen opens that, not Companies. */
   atFirms?: boolean;
+  /** Find investors has a page of its own (RAISE_BRIEF_ENABLED): the last screen says what is there. */
+  ownPage?: boolean;
   /** Said over the list it opens on: firms ticked that the tool no longer gives. */
   notice?: string | null;
   /** A waiting list to open on, by its id (?paste=). */
@@ -109,6 +113,8 @@ export function PasteListSheet({
   board?: BoardChoice | null;
   /** The stage the choice starts at: the board's first open stage when opened from the board, else none. */
   boardStart?: string | null;
+  /** Opened from the investor board or Find investors (RAISE_BRIEF_ENABLED): the firms on the list show in Find investors. */
+  investors?: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>(batchId ? "loading" : "box");
   const [text, setText] = useState("");
@@ -184,7 +190,7 @@ export function PasteListSheet({
     const parsed = parseSheet(text);
     setReadingRows(parsed.ok ? parsed.sheet.rows.length : undefined);
     setPhase("reading");
-    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null);
+    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null, investors);
     if (r.ok && r.data.batch) {
       setView(r.data.batch);
       setSkipped(r.data.skipped ?? []);
@@ -339,7 +345,7 @@ export function PasteListSheet({
             <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>
           </div>
         ) : phase === "done" && result && view?.tool ? (
-          <ToolDone result={result} source={view.source} atFirms={atFirms} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
+          <ToolDone result={result} source={view.source} atFirms={atFirms} ownPage={ownPage} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
         ) : phase === "done" && result ? (
           <PasteDone result={result} onDone={close} />
         ) : view?.keep ? (
@@ -486,12 +492,14 @@ export function ToolDone({
   result,
   source,
   atFirms = false,
+  ownPage = false,
   onDone,
   onNext,
 }: {
   result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">;
   source: string;
   atFirms?: boolean;
+  ownPage?: boolean;
   onDone: () => void;
   onNext?: (next: ToolNext) => void;
 }) {
@@ -507,7 +515,7 @@ export function ToolDone({
           {line}
         </p>
       ))}
-      <p>{NEXT_LINE}</p>
+      <p>{ownPage ? NEXT_LINE_HERE : NEXT_LINE}</p>
       <div className="flex flex-wrap items-center gap-2">
         {onNext ? (
           <>

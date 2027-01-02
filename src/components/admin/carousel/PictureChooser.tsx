@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { ScreenshotFactsFields, type ScreenshotFacts } from "@/components/admin/brand-kit/ScreenshotFacts";
 import { Banner, Button, Tabs } from "@/components/admin/connect/ui";
+import { mayDrop } from "@/components/admin/screens/taken";
+import { ShowVizzy } from "@/components/admin/screens/ShowVizzy";
 import { CAPTURE_WORDS, CHOOSE_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetFileUrl } from "@/lib/content/brandKit";
+import type { ShowOptions } from "@/lib/productScreens/access";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { CaptureButton, CaptureScreen } from "./CaptureScreen";
 import { Dialog } from "./Dialog";
@@ -15,6 +19,7 @@ import { sizeOf, type Size } from "./pictureSize";
 /** Choose one of the brand's screenshots or graphics for a slide, or add a screenshot and use it. */
 export function PictureChooser({
   pictures,
+  show = null,
   onPick,
   onAdded,
   onClose,
@@ -22,6 +27,8 @@ export function PictureChooser({
 }: {
   /** Null when they couldn't be read. */
   pictures: readonly EditorPicture[] | null;
+  /** How this brand can show Vizzy its product, when it may. */
+  show?: ShowOptions | null;
   onPick: (id: string, size: Size) => void;
   onAdded: (picture: EditorPicture) => void;
   onClose: () => void;
@@ -32,6 +39,9 @@ export function PictureChooser({
   const [kind, setKind] = useState<EditorPicture["kind"]>("screenshot");
   const [file, setFile] = useState<{ file: File; density?: number } | null>(null);
   const [cantOpen, setCantOpen] = useState(false);
+  const [showing, setShowing] = useState(false);
+  /** Pictures taken there and not kept yet. */
+  const [waiting, setWaiting] = useState(0);
   /** The one they pressed last, while it opens. */
   const [opening, setOpening] = useState<string | null>(null);
   const wanted = useRef<string | null>(null);
@@ -82,6 +92,20 @@ export function PictureChooser({
       </Dialog>
     );
   }
+  if (show && showing) {
+    const back = () => mayDrop(waiting) && setShowing(false);
+    return (
+      <Dialog onClose={back} title={SHOW_WORDS.title} wide>
+        <div className="space-y-4">
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{SHOW_WORDS.why}</p>
+          <ShowVizzy options={show} onKept={(asset) => onAdded(editorPicture(asset))} onWaiting={setWaiting} />
+          <div className="flex justify-end">
+            <Button onClick={back}>{SHOW_WORDS.done}</Button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
   return (
     <Dialog onClose={onClose} title={W.title} wide bounded>
       <Tabs tabs={[{ id: "screenshot", label: W.screenshots }, { id: "graphic", label: W.graphics }]} value={kind} onChange={setKind} />
@@ -116,6 +140,7 @@ export function PictureChooser({
             <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ? { file: e.target.files[0] } : null)} />
           </label>
           <CaptureButton onScreen={setScreen} />
+          {show ? <Button onClick={() => setShowing(true)}>{SHOW_WORDS.title}</Button> : null}
           <p className="min-w-0 flex-1 basis-60 text-xs text-neutral-500">{W.addHint}</p>
         </div>
       ) : null}

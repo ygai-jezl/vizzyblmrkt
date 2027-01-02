@@ -1601,6 +1601,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       gcs("brand/{tenantId}/fonts/{file}", "src/lib/tenant/brandFontStore.ts", "font files"),
       gcs("brand/{tenantId}/{category}/{file}", "src/lib/tenant/brandAssetStore.ts", "icons, graphics, screenshots added before they were private, email header images and idea page pictures"),
       gcs("brand/{tenantId}/private-screenshots/{file}", "src/lib/tenant/brandAssetStore.ts", "screenshots, private: only the brand's own team can open one (CAROUSELS_ENABLED)"),
+      gcs("waiting-screens/{tenantId}/{readId}/{file}", "src/lib/tenant/waitingScreens.ts", "pictures of public pages somebody gave a link to, private, until they're kept or binned, and for a day at most (PRODUCT_SCREENS_ENABLED)"),
       gcs("brand/{tenantId}/{file}", "src/lib/tenant/brandAsset.ts", "brand guideline files, read only on the server"),
       control(
         "tenants",

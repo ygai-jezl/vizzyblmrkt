@@ -14,7 +14,11 @@ import {
 import type { BrandAsset, BrandAssetCategory } from "@/lib/types/brandAsset";
 import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetUrl } from "@/lib/content/brandKit";
+import type { ShowOptions } from "@/lib/productScreens/access";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
+import { Section } from "@/components/admin/connect/ui";
 import { Modal } from "@/components/admin/email/Modal";
+import { ShowVizzy } from "@/components/admin/screens/ShowVizzy";
 import { ScreenshotFactsFields, Tick } from "./ScreenshotFacts";
 
 type View = "grid" | "list";
@@ -60,16 +64,18 @@ const NOUN: Record<BrandAssetCategory, string> = { icon: "icon", graphic: "graph
  * component and the `brand_assets` collection). Modelled on LogosGallery, minus the primary-logo
  * machinery. Anything uploaded here is fed to image generation as a visual reference (server-side).
  * With `forCarousels` (screenshots, for a brand that may make carousels) each one also says what it
- * shows and whether its data is made up.
+ * shows and whether its data is made up. With `show` they are added from Show Vizzy your product, on top.
  */
 export function BrandAssetLibrary({
   category,
   initialAssets,
   forCarousels = false,
+  show = null,
 }: {
   category: BrandAssetCategory;
   initialAssets: BrandAsset[];
   forCarousels?: boolean;
+  show?: ShowOptions | null;
 }) {
   const [rows, setRows] = useState<BrandAsset[]>(initialAssets);
   const [view, setView] = useState<View>("grid");
@@ -139,6 +145,14 @@ export function BrandAssetLibrary({
 
   return (
     <div className="space-y-3">
+      {show ? (
+        <div className="pb-3">
+          <Section title={SHOW_WORDS.title} description={SHOW_WORDS.why}>
+            <ShowVizzy options={show} onKept={(asset) => setRows((prev) => [asset, ...prev])} />
+          </Section>
+        </div>
+      ) : null}
+
       {/* Toolbar: view toggle + upload */}
       <div className="flex items-center justify-end gap-2">
         <div className="flex gap-1 rounded-md border border-neutral-300 p-0.5 dark:border-neutral-700">
@@ -164,6 +178,8 @@ export function BrandAssetLibrary({
             </button>
           ))}
         </div>
+        {show ? null : (
+        <>
         <input
           ref={inputRef}
           type="file"
@@ -181,12 +197,14 @@ export function BrandAssetLibrary({
           <ImagePlus size={15} />
           {busy ? "Uploading…" : `Add ${noun}`}
         </button>
+        </>
+        )}
       </div>
 
       {error ? <p className="text-xs text-red-600 dark:text-red-400">{error}</p> : null}
 
       {rows.length === 0 ? (
-        <EmptyState noun={noun} forCarousels={forCarousels} onAdd={pick} busy={busy} />
+        <EmptyState noun={noun} forCarousels={forCarousels} onAdd={show ? null : pick} busy={busy} />
       ) : view === "grid" ? (
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {rows.map((asset) => (
@@ -429,7 +447,7 @@ function AssetMenu({
   );
 }
 
-function EmptyState({ noun, forCarousels, onAdd, busy }: { noun: string; forCarousels: boolean; onAdd: () => void; busy: boolean }) {
+function EmptyState({ noun, forCarousels, onAdd, busy }: { noun: string; forCarousels: boolean; /** Null where they are added further up. */ onAdd: (() => void) | null; busy: boolean }) {
   const screenshots = noun === "screenshot";
   return (
     <div className="grid place-items-center rounded-xl border border-dashed border-neutral-300 px-6 py-16 text-center dark:border-neutral-700">
@@ -444,14 +462,16 @@ function EmptyState({ noun, forCarousels, onAdd, busy }: { noun: string; forCaro
           ? "Add screens of your product (PNG or JPG). Product noir images are built from them. Crop out customer names, emails and private numbers first."
           : `Add brand ${noun}s for consistency across your generated content. They're reused automatically as visual references when your brand images are created.`}
       </p>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onAdd}
-        className="mt-5 rounded-md bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-60"
-      >
-        {busy ? "Uploading…" : `Add brand ${noun}s`}
-      </button>
+      {onAdd ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onAdd}
+          className="mt-5 rounded-md bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-60"
+        >
+          {busy ? "Uploading…" : `Add brand ${noun}s`}
+        </button>
+      ) : null}
     </div>
   );
 }

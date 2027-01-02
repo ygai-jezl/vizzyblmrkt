@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "YouGrow",
+  "version": "1.0.0",
+  "description": "Take pictures of your own product for your posts. Emails and phone numbers are covered first.",
+  "minimum_chrome_version": "125",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_popup": "panel.html", "default_title": "YouGrow", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "background": { "service_worker": "worker.js", "type": "module" }
+}

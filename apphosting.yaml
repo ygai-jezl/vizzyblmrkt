@@ -127,6 +127,7 @@ env:
   #     LIFECYCLE_MODE_CEILING                                      test, shadow or live (unset: test)
   #     KNOWLEDGE_JOB_NAME, KNOWLEDGE_JOB_LOCATION                  knowledge-scraper, us-central1
   #     ROOT_AGENT_RESOURCE_ID, ROOT_AGENT_LOCATION                 your agent engine, us-central1
+  #     CHROME_ADDON_ID                                             your Chrome add-on's id (npm run addon:build)
   #     VIZZY_MEMORY_BANK_ID                                        infra/agent/setup.sh memory prints it
   #     VIZZY_CHAT_DAYS                                             days a chat is kept (unset: 180)
   #     GRANTED_ONLY_FEATURES                                       features only for brands granted them

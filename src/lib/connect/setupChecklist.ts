@@ -1,5 +1,6 @@
 import type { ProductEnvironment } from "./environments";
 import { ideaWord } from "@/lib/nav/terms";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 
 /**
  * A product's setup, in the order the work happens (nav v2 phase 3): the Setup
@@ -20,6 +21,8 @@ export interface SetupInput {
   production: { id: string; hasJourney: boolean } | null;
   /** Nav v2 phase 4, when invites are on: this product's sign-up link and invite numbers. */
   invites?: { hasSignupUrl: boolean; invited: number; signedUp: number } | null;
+  /** How many screenshots the brand has, when it may show Vizzy its product (PRODUCT_SCREENS_ENABLED). */
+  screens?: { kept: number } | null;
   /** Launches are called ideas (useWords().ideas). */
   ideas?: boolean;
 }
@@ -43,6 +46,7 @@ export const SETUP_HOW_TO: Record<string, string> = {
   catalog: "/help/connect-your-product#learn",
   events: "/help/connect-your-product#developer",
   context: "/help/connect-your-product#test",
+  screens: "/help/show-vizzy-your-product",
   journey: "/help/onboarding-journeys#build",
   promote: "/help/onboarding-journeys#live",
   live: "/help/onboarding-journeys#live",
@@ -62,6 +66,19 @@ export function setupSteps(input: SetupInput): SetupStep[] {
       done: input.guide.catalog === "done",
       tab: custom ? "learn" : "catalog",
     },
+    // Any product's: posts show it whether or not its journeys are ready.
+    ...(custom && input.screens
+      ? [
+          {
+            id: "screens",
+            label: SHOW_WORDS.title,
+            detail: "Pictures of your screens, so your posts can show the real thing.",
+            done: input.screens.kept > 0,
+            optional: true,
+            href: "/admin/brand-kit/screenshots",
+          },
+        ]
+      : []),
     {
       id: "events",
       label: "Receive your users' sign-ups and steps",

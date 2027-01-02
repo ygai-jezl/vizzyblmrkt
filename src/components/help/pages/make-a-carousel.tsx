@@ -4,6 +4,8 @@ import { isBrandSkillsWritersEnabled } from "@/lib/brandSkills/flags";
 import { KINDS } from "@/lib/carousel/edit";
 import { CAROUSEL_LIMITS as L } from "@/lib/carousel/types";
 import { ASK_WORDS, CAPTURE_WORDS, CHECK_WORDS, CHOOSE_WORDS, CROP_WORDS, EDITOR_WORDS as W, FIELD_WORDS, FILE_WORDS, KIND_WORDS, OWN_POST_WORDS, SCREENSHOT_WORDS } from "@/lib/carousel/words";
+import { isShowProductOn } from "@/lib/productScreens/flags";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 import { OWN_POST } from "@/lib/content/create/ownPost";
 import { CURRENT_CREDIT_TABLE as COSTS } from "@/lib/plans/credits";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -11,11 +13,12 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 /**
  * /help/make-a-carousel (CAROUSELS_ENABLED, Work task 90): a LinkedIn post of its own, its slides,
  * the pictures on them and what may show of those, the checks, and taking the files to LinkedIn. With
- * BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`), that its words follow the brand's skills.
+ * BRAND_SKILLS_WRITERS_ENABLED (`skillsWriters`), that its words follow the brand's skills, and while
+ * a brand can show Vizzy its product (`showProduct`), the quicker ways to take a picture of it.
  * Every label is quoted from src/lib/carousel/words.ts, as the screens show them. Client safe: the
  * How to drawer loads it.
  */
-export default function MakeACarouselHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled() }: HelpBodyProps = {}) {
+export default function MakeACarouselHelp({ ideaWords, skillsWriters = isBrandSkillsWritersEnabled(), showProduct = isShowProductOn() }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Make a carousel</H1>
@@ -137,6 +140,12 @@ export default function MakeACarouselHelp({ ideaWords, skillsWriters = isBrandSk
           Or press <strong>{CAPTURE_WORDS.open}</strong> on a computer. Your browser asks which tab or window to show. Open the page you want
           there, come back, and press <strong>{CAPTURE_WORDS.take}</strong>. Only that one picture is kept.
         </li>
+        {showProduct ? (
+          <li>
+            Or press <strong>{SHOW_WORDS.title}</strong> to take several at once, from your app or from a link. See{" "}
+            <Open href="/help/show-vizzy-your-product">Show Vizzy your product</Open>.
+          </li>
+        ) : null}
         <li>
           Fill in <strong>{SCREENSHOT_WORDS.shows}</strong> in one sentence. It is read out to people who can&apos;t see the slide.
         </li>

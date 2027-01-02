@@ -17,11 +17,12 @@ import { AskVizzy } from "./AskVizzy";
 import { CarouselDownload } from "./CarouselDownload";
 import { CarouselPreview } from "./CarouselPreview";
 import { useLooks } from "./looker";
+import type { ShowOptions } from "@/lib/productScreens/access";
 import type { EditorPicture, Shelf } from "./pictures";
 import { useCarouselSaver } from "./saver";
 import { SlideChecks } from "./SlideChecks";
 import { SlideFields } from "./SlideFields";
-import { readOut, SlideShown } from "./SlideShown";
+import { inTurn, readOut, SlideShown } from "./SlideShown";
 import { makeFiles, type Files } from "./takeFiles";
 
 /** What's wrong with the last save, by the server's name for it. Anything else is worth trying again. */
@@ -45,6 +46,7 @@ export function CarouselEditor({
   approved,
   body,
   pictures: listed,
+  show: showing = null,
 }: {
   workspaceId: string;
   planId: string;
@@ -60,6 +62,7 @@ export function CarouselEditor({
   body: string;
   /** What there is to choose from. Null when that couldn't be read. */
   pictures: readonly EditorPicture[] | null;
+  show?: ShowOptions | null;
 }) {
   const api = `/api/admin/workspace/${workspaceId}/content-plans/${planId}/nodes/${nodeId}/carousel`;
   const [history, setHistory] = useState(() => startHistory(start));
@@ -108,6 +111,7 @@ export function CarouselEditor({
   }
   const shelf: Shelf = {
     pictures,
+    show: showing,
     covers: (picture) => coversOf(words, picture),
     roomToCover: (words.covers?.length ?? 0) < L.covers,
     onCovers: (picture, make, typing) => change((now) => coverPicture(now, picture, make(coversOf(now, picture))), typing),
@@ -243,7 +247,7 @@ export function CarouselEditor({
               <li key={each.id} className="w-[70px] shrink-0">
                 <button
                   type="button"
-                  aria-label={`${readOut(each, i + 1, count, its)}${unfinishedOn(each).length ? `. ${CHECK_WORDS.slideLeft}` : ""}`}
+                  aria-label={inTurn([readOut(each, i + 1, count, its), ...(unfinishedOn(each).length ? [CHECK_WORDS.slideLeft] : [])])}
                   aria-current={i === at}
                   onClick={() => setSelected(each.id)}
                   className={`relative block w-full overflow-hidden rounded ring-2 ${i === at ? "ring-blue-600" : "ring-transparent hover:ring-neutral-300 dark:hover:ring-neutral-700"}`}

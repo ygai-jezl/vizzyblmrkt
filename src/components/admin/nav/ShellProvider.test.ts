@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/admin/analytics", useRo
 const { ShellProvider, useShell } = await import("./ShellProvider");
 
 describe("the admin shell", () => {
-  it.each(["brandResult", "linkTags", "siteActions"] as const)("hands on %s as it was given it, and off when it wasn't", (name) => {
+  it.each(["brandResult", "linkTags", "siteActions", "showProduct"] as const)("hands on %s as it was given it, and off when it wasn't", (name) => {
     const Told = () => createElement("i", null, String(useShell()?.[name]));
     const told = (over: Partial<Record<typeof name, boolean>>) => {
       const props = { names: {}, ...over } as ComponentProps<typeof ShellProvider>;

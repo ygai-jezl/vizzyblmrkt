@@ -32,6 +32,9 @@ function adminApp(): App {
   });
 }
 
+/** The app the other stores in this bucket open it with. */
+export const filesApp = adminApp;
+
 /** Sniffed-mime → file extension. Exported so the brand-logo store shares one mapping. */
 export const EXT: Record<string, string> = {
   "image/png": "png",
@@ -125,8 +128,8 @@ async function store(tenantId: string, workspaceId: string, filename: string, by
   }
 }
 
-/** One brand's folders in this bucket: its pictures by idea, its programmes' pictures, or its brand kit. */
-const BRAND_FOLDER = /^(?:workspace\/|brand\/)?ten_[\w-]+\/$/;
+/** One brand's folders in this bucket: its pictures by idea, its programmes' pictures, its brand kit, or its pictures of public pages. */
+const BRAND_FOLDER = /^(?:workspace\/|brand\/|waiting-screens\/)?ten_[\w-]+\/$/;
 
 /**
  * Everything one brand has in a folder of this bucket, whatever made it, for Delete a brand

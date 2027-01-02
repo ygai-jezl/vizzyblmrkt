@@ -29,12 +29,12 @@ const member = (tenantId = "ten_A"): TenantContext => ({ tenantId, region: "us",
 const plain = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#33aa77" } });
 const PNG = await plain(40, 30).png().toBuffer();
 
-async function add(bytes: Buffer = PNG, facts: Record<string, string> = {}, type = "image/png", category = "screenshot") {
+async function add(bytes: Buffer = PNG, facts: Record<string, string> = {}, type = "image/png", category = "screenshot", headers: Record<string, string> = {}) {
   const body = new FormData();
   body.append("category", category);
   body.append("file", new File([new Uint8Array(bytes)], "people.png", { type }));
   for (const [name, value] of Object.entries(facts)) body.append(name, value);
-  const res = await POST(new Request("http://localhost/api/admin/brand-kit/assets/upload", { method: "POST", body }));
+  const res = await POST(new Request("http://localhost/api/admin/brand-kit/assets/upload", { method: "POST", headers, body }));
   return { status: res.status, ...((await res.json()) as { asset?: BrandAsset; error?: string; message?: string }) };
 }
 const added = async (...how: Parameters<typeof add>) => (await add(...how)).asset!;
@@ -118,6 +118,12 @@ describe("a new screenshot", () => {
     expect((await add()).asset?.private).toBeUndefined();
   });
 
+  it("isn't added at all from a page left open on another brand", async () => {
+    expect(await add(PNG, {}, "image/png", "screenshot", { "x-for-brand": "ten_B" })).toMatchObject({ status: 409, error: "other_brand", message: expect.stringContaining("Switch back") });
+    expect([bucket.files.size, (store.db as FakeFirestore).cols.get("brand_assets")?.size ?? 0]).toEqual([0, 0]);
+    expect((await add(PNG, {}, "image/png", "screenshot", { "x-for-brand": "ten_A" })).status).toBe(200);
+  });
+
   it("is only shown by an image, which anyone can see, once somebody says it may be", async () => {
     const image = async () => (await renderStyleImage({ ctx: member(), tenant: null, template: "product_noir", size: "square", headline: "Hi" }))!.note;
     const shown = async (asset: BrandAsset) => {
@@ -150,6 +156,8 @@ describe("a new screenshot", () => {
     const mac = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#33aa77" } }).withMetadata({ density: 144 }).png().toBuffer();
     const sharpness = async (...how: Parameters<typeof added>) => (({ density, densityGuessed }) => [density, densityGuessed])(await added(...how));
     expect([await sharpness(PNG, { density: "1.25" }), await sharpness(mac), await sharpness(mac, { density: "1" })]).toEqual([[1.25, true], [2, undefined], [1, true]]);
+    // The page a picture was taken on knows it for certain.
+    expect(await sharpness(PNG, { density: "3", densitySure: "true" })).toEqual([3, undefined]);
     for (const density of ["", "0", "9", "sharp"]) expect((await added(PNG, { density })).density).toBeUndefined();
   });
 

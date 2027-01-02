@@ -44,7 +44,8 @@ function useNextPageAtItsTop() {
  * and opens its How to on /help/your-audience. `ideas` (isIdeaWordsEnabled(), from the server)
  * calls launches ideas in the crumbs. `organisation: "brands"` (from the server: the join on,
  * sharing off) opens Settings › Organisation's How to on Brands in your organisation. `brandResult`
- * (isBrandResultEnabled(), from the server) opens Insights › Overview's on See what moved.
+ * (isBrandResultEnabled(), from the server) opens Insights › Overview's on See what moved, and
+ * `showProduct` (isShowProductOn(), from the server) Brand › Screenshots' on Show Vizzy your product.
  */
 export function AdminHeader({
   names,
@@ -53,6 +54,7 @@ export function AdminHeader({
   watch = false,
   organisation,
   brandResult = false,
+  showProduct = false,
 }: {
   names: CrumbNames;
   people?: boolean;
@@ -61,6 +63,7 @@ export function AdminHeader({
   watch?: boolean;
   organisation?: "brands";
   brandResult?: boolean;
+  showProduct?: boolean;
 }) {
   useNextPageAtItsTop();
   const pathname = usePathname() ?? "/admin";
@@ -74,7 +77,7 @@ export function AdminHeader({
     ideas,
     watch,
   });
-  const howTo = helpFor(pathname, { people, organisation, brandResult, pressReleases: shell?.pressReleases });
+  const howTo = helpFor(pathname, { people, organisation, brandResult, showProduct, pressReleases: shell?.pressReleases });
   return (
     <header
       className={`sticky top-0 z-20 flex h-12 shrink-0 items-center gap-4 border-b border-shell-line bg-shell-side px-6${phone ? " max-md:gap-1 max-md:px-2" : ""}`}

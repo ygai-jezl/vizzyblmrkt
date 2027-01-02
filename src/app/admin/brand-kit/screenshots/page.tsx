@@ -6,6 +6,7 @@ import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
+import { showOptions } from "@/lib/productScreens/access";
 import { assetForPage, type BrandAsset } from "@/lib/types/brandAsset";
 import { BrandAssetLibrary } from "@/components/admin/brand-kit/BrandAssetLibrary";
 
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function BrandKitScreenshotsPage() {
   const ctx = await requireAdminContext();
-  const forCarousels = await mayMakeCarousels(ctx);
+  const [forCarousels, show] = await Promise.all([mayMakeCarousels(ctx), showOptions(ctx)]);
 
   let assets: BrandAsset[] = [];
   try {
@@ -44,7 +45,7 @@ export default async function BrandKitScreenshotsPage() {
             : "Screens of your product, used by template styles such as Product noir. PNG or JPG. Crop out customer names, emails and private numbers first."}
         </p>
       </div>
-      <BrandAssetLibrary category="screenshot" initialAssets={assets} forCarousels={forCarousels} />
+      <BrandAssetLibrary category="screenshot" initialAssets={assets} forCarousels={forCarousels} show={show} />
     </div>
   );
 }

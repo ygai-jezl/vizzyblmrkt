@@ -5,6 +5,8 @@ import { SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isAllowedScreenshotType, sniffImageMime } from "@/lib/workspace/assetStore";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
+import { isForAnother } from "@/lib/productScreens/forBrand";
+import { KEEP_WORDS } from "@/lib/productScreens/words";
 import { folderOf, removeBrandAssetBytes, storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
 import {
   recordBrandAsset,
@@ -28,14 +30,17 @@ export const dynamic = "force-dynamic";
  * A new screenshot of a brand that may make carousels is private to that brand, and a slide must be
  * able to open it. Whoever adds it can say what it shows (`shows`), that its data is made up
  * (`madeUp`) and that image styles may show it (`inImages`). The browser that captured a screen says
- * how sharp its own is (`density`). A page that tells people it stays private says so (`private`), and
- * when it can't, as when the brand couldn't be read or its grant has gone, nothing is stored.
+ * how sharp its own is (`density`), which the screen itself may not have been, unless the page it was
+ * taken on said so (`densitySure`). A page that tells people it stays private says so (`private`), and
+ * when it can't, as when the brand couldn't be read or its grant has gone, nothing is stored. Nor is it
+ * when the page was opened for another brand than the one somebody is in now (productScreens/forBrand.ts).
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (isForAnother(req, ctx.tenantId)) return NextResponse.json({ error: "other_brand", message: KEEP_WORDS.otherBrand }, { status: 409 });
 
   const form = await req.formData().catch(() => null);
   const category = BrandAssetCategorySchema.safeParse(form?.get("category"));
@@ -98,7 +103,7 @@ export async function POST(req: Request) {
       if ("error" in upright) return NextResponse.json(upright, { status: upright.error === "busy" ? 429 : 400 });
       bytes = upright.bytes;
       const captured = densityOf(form!);
-      sharpness = captured ? { density: captured, densityGuessed: true } : upright.density ? { density: upright.density } : {};
+      sharpness = captured ? { density: captured, ...(form!.get("densitySure") === "true" ? {} : { densityGuessed: true }) } : upright.density ? { density: upright.density } : {};
     }
     const stripped = stripImageMetadata(bytes);
     if (stripped) bytes = Buffer.from(stripped);

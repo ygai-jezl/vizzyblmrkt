@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Note, OL, Pairs, UL } from "@/components/developers/Doc";
+import { Note, OL, P, Pairs, UL } from "@/components/developers/Doc";
 import { nextHelpPage } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
+import { isShowProductOn } from "@/lib/productScreens/flags";
+import { SHOW_WORDS } from "@/lib/productScreens/words";
 
 /**
  * The building blocks every how-to page uses, in this order: Meta, Before and
@@ -91,6 +93,17 @@ export function NextPage({ slug, ideaWords }: { slug: string; ideaWords?: boolea
         {next.label}
       </Link>
     </p>
+  );
+}
+
+/** What a product's set up offers last, on the app builders' guides (isShowProductOn() unless told). */
+export function ThenShowProduct({ on = isShowProductOn() }: { on?: boolean }) {
+  if (!on) return null;
+  return (
+    <P>
+      YouGrow then offers to <Open href="/help/show-vizzy-your-product">take pictures of your app</Open>, so your posts can show it. Press{" "}
+      <strong>{SHOW_WORDS.skip}</strong> to leave it for later.
+    </P>
   );
 }
 

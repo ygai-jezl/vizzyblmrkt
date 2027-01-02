@@ -52,6 +52,11 @@ describe("the carousel editor", () => {
     expect(button(html, "Slide 1 of 2. Slide says 1")).toBeTruthy();
   });
 
+  it("reads a slide out with one stop after each thing it says", () => {
+    const html = editor({ start: { title: "Bread", slides: [{ id: "q", kind: "words", headline: "Who bakes it?", line: "We do. Every night.", points: ["By six", "“Still warm.”"] }] } });
+    expect(button(html, "Slide 1 of 1. Who bakes it? We do. Every night. By six. “Still warm.”")).toBeTruthy();
+  });
+
   it("still opens when its slides were all taken away", () => {
     const html = editor({ start: { title: "Bread", slides: [] } });
     expect(html).toContain(W.none);

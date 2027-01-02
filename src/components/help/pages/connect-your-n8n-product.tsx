@@ -1,5 +1,5 @@
 import { C, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
-import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, ThenShowProduct, Warning } from "@/components/help/blocks";
 import { BUILT_WORDS } from "@/lib/connect/builders/words";
 import { N8N_LINES as L, N8N_NAMES as N } from "@/lib/connect/n8nNames";
 import { N8N_WORDS as W } from "@/lib/connect/n8nWords";
@@ -20,7 +20,7 @@ const PW = W.panel;
 /** The builder's name in Connect a product and in Settings, as src/lib/connect/builders/n8n.ts has it. */
 const N8N = "n8n";
 
-export default function ConnectYourN8nProductHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function ConnectYourN8nProductHelp({ ideaWords = isIdeaWordsEnabled(), showProduct }: HelpBodyProps = {}) {
   return (
     <article>
       <H1>Connect your n8n product</H1>
@@ -80,6 +80,7 @@ export default function ConnectYourN8nProductHelp({ ideaWords = isIdeaWordsEnabl
           itself only after that.
         </li>
       </Steps>
+      <ThenShowProduct on={showProduct} />
       <Warning>
         Make a new credential, even if n8n has already picked one you have. That one holds another service&apos;s password, and would send
         it to YouGrow.

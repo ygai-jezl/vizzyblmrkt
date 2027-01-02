@@ -96,6 +96,49 @@ describe("a link", () => {
   });
 });
 
+describe("what isn't asked about", () => {
+  const click = (on: Element) => act(async () => void on.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+  const unload = () => {
+    const going = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(going);
+    return going.defaultPrevented;
+  };
+  const Saves = ({ why }: { why: string }) => (useAskToStay(true, why), null);
+  const hear = (e: { preventDefault(): void }) => e.preventDefault();
+
+  it("is a link that opens beside the page, or one that isn't to a page", async () => {
+    const link = (href: string) => createElement("a", { key: href, href, onClick: hear }, href);
+    await act(async () => root.render(createElement("div", null, createElement(Asks, { why: "Leave the news?" }), link("mailto:hello@example.com"), createElement("aside", { "aria-label": "How to" }, link("/help/brand"), link("/developers/api"), link("/content")))));
+    const links = [...document.querySelectorAll("a")];
+    for (const one of links.slice(0, 3)) await click(one);
+    expect(confirm.mock.calls.length).toBe(0);
+    await click(links[3]!);
+    expect(confirm.mock.calls.length).toBe(1);
+  });
+
+  it("is a link in How to, when that page is drawn before the click gets here", async () => {
+    await page("Leave the news?");
+    const aside = document.body.appendChild(Object.assign(document.createElement("aside"), { innerHTML: '<a href="/help/brand">Brand</a>' }));
+    aside.setAttribute("aria-label", "How to");
+    // React hears of a click before this does in the app, and has taken the old page away by now.
+    window.addEventListener("click", () => aside.replaceChildren(), { capture: true, once: true });
+    await click(aside.firstElementChild!);
+    aside.remove();
+    expect(confirm.mock.calls.length).toBe(0);
+  });
+
+  it("is the same thing twice, when the link they said yes to loads a whole page", async () => {
+    await act(async () => root.render(createElement("div", null, createElement(Saves, { why: "Leave the news?" }), createElement("a", { href: "/login", onClick: hear }, "Sign in"), createElement("button", null, "Write on"))));
+    expect(unload()).toBe(true);
+    confirm.mockReturnValue(true);
+    await click(document.querySelector("a")!);
+    expect(unload()).toBe(false);
+    // They're still here after all.
+    await click(document.querySelector("button")!);
+    expect(unload()).toBe(true);
+  });
+});
+
 describe("what takes somebody to another page without a link", () => {
   it("asks first, unless it is this page or there is nothing to lose", async () => {
     expect(mayLeave("/content")).toBe(true);

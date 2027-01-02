@@ -6,6 +6,7 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { mayMakeCarousels } from "@/lib/carousel/access";
 import { firstWords, wordsOf } from "@/lib/carousel/edit";
 import { carouselOf } from "@/lib/carousel/types";
+import { showOptions } from "@/lib/productScreens/access";
 import { forTenant } from "@/lib/tenant";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
 
@@ -38,6 +39,7 @@ export default async function CarouselPage({ params, searchParams }: { params: P
       approved={node.status === "approved"}
       body={node.body}
       pictures={pictures && pictures.flat().map(editorPicture)}
+      show={await showOptions(ctx)}
     />
   );
 }

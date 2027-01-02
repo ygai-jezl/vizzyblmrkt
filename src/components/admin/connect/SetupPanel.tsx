@@ -34,7 +34,7 @@ export function SetupPanel({ connection, onOpenTab }: { connection: PublicConnec
     let alive = true;
     void (async () => {
       const [guide, journeys, invites] = await Promise.all([
-        api<{ guide: { status: { catalog: "done" | "todo"; eventsReceived: "done" | "todo"; contextEndpoint: "done" | "todo" } } }>(
+        api<{ guide: { status: { catalog: "done" | "todo"; eventsReceived: "done" | "todo"; contextEndpoint: "done" | "todo" } }; screens?: { kept: number } | null }>(
           `/api/admin/connections/${connection.id}/guide`,
         ),
         api<JourneysResponse>("/api/admin/lifecycle/journeys"),
@@ -57,6 +57,7 @@ export function SetupPanel({ connection, onOpenTab }: { connection: PublicConnec
           journeys: all.journeys.filter((j) => j.connectionId === connection.id),
           production: prod ? { id: prod.id, hasJourney: all.journeys.some((j) => j.connectionId === prod.id) } : null,
           invites: invites?.ok ? invites.data : null,
+          screens: guide.data.screens,
           ideas,
         }),
       );

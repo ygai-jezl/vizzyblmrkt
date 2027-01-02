@@ -37,6 +37,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 | `npm run lint` | ESLint, including the tenant isolation rule and the Enterprise boundary |
 | `npm test` | All unit tests with Vitest (`npx vitest run <path>` for one file) |
 | `npm run build` | Production build |
+| `npm run addon:build` | The Chrome add-on for one copy, in `.local/` (`-- --app <address>`) |
 | `npm run smoke` | End to end test on throwaway emulators (needs Java; builds first when there is no build) |
 | `npm run check:instance` | Fails when code names one hosted copy (its domains, projects or tenants) |
 | `npm run check:private-paths` | Fails on files that belong only in a deployment's private repo |
@@ -54,6 +55,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 - `agents/root_agent`: Vizzy, the Python ADK agent. It has its own AGENTS.md.
 - `workers/knowledge-scraper`: the Cloud Run Job that reads sites and repos into knowledge. Own AGENTS.md.
 - `workers/pages-server`: the Cloud Run service that serves pages brands built in their own editor, apart from the app. Own AGENTS.md.
+- `addons/chrome`: the Chrome add-on that takes pictures of a brand's own product, in plain JavaScript (`addons/chrome/README.md`).
 - `infra`: setup scripts, each for one Google Cloud project. Own AGENTS.md.
 - `sdk/node`: the MIT Node SDK, `@yougrowai/node`. Own AGENTS.md.
 - `sdk/n8n`: the MIT n8n node, `@yougrowai/n8n-nodes-yougrow`, with its own install, lint and tests. Own AGENTS.md.

@@ -29,6 +29,7 @@ import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 import { isCarouselsEnabled } from "@/lib/carousel/flags";
 import { isPressReleasesEnabled } from "@/lib/pressReleases/flags";
+import { isShowProductOn } from "@/lib/productScreens/flags";
 import { isBrandResultEnabled } from "@/lib/results/flags";
 
 /**
@@ -52,7 +53,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result" | "signup_links" | "carousels" | "press_releases";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "lovable" | "n8n" | "whats_new" | "brand_skills" | "mcp_sign_in" | "sites_publishing" | "brand_result" | "signup_links" | "carousels" | "show_product" | "press_releases";
 }
 
 /** What this copy learns and keeps, each a server switch: the drawer gets them from the admin shell together (learningHelpProps() in ./learning.ts). */
@@ -251,6 +252,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   carousels?: boolean;
   /** Press releases, written here and copied into another service (isPressReleasesEnabled(), a server switch, from the shell too). */
   pressReleases?: boolean;
+  /** Show Vizzy your product: the Chrome add-on, a public link and keeping or binning each picture (isShowProductOn(), server switches, from the shell too). */
+  showProduct?: boolean;
   /** Rules are suggested from recorded coding sessions too (isWorkSessionLearningEnabled(), a server switch, from the shell too). */
   workSessionLearning?: boolean;
   /** A product's What we can say tab, and articles that state its approved figures (isBrandFiguresEnabled(), a server switch, from the shell too). */
@@ -487,6 +490,7 @@ export const HELP_PAGES: HelpPage[] = [
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
   page("make-a-carousel", "Make a carousel", "grow", "Give a LinkedIn post slides with screens of your product or photos of what you sell, in your brand's own look.", "carousels"),
   page("write-a-press-release", "Write a press release", "grow", "Turn your news into a press release, get it approved, then copy it into any press release service.", "press_releases"),
+  page("show-vizzy-your-product", "Show Vizzy your product", "grow", "Take pictures of your app or your site for your posts, and keep only the ones you want.", "show_product"),
   page(
     "see-what-moved",
     "See what moved",
@@ -707,6 +711,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "brand_result") return isBrandResultEnabled();
   if (p.onlyWhen === "carousels") return isCarouselsEnabled();
   if (p.onlyWhen === "press_releases") return isPressReleasesEnabled();
+  if (p.onlyWhen === "show_product") return isShowProductOn();
   return true;
 }
 

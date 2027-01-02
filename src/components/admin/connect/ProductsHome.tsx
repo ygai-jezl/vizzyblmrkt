@@ -9,6 +9,7 @@ import { ENVIRONMENT_LABEL, groupProducts, type ProductGroup } from "@/lib/conne
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { api, errorText, timeAgo, type PublicConnection } from "./api";
+import type { ShowOptions } from "@/lib/productScreens/access";
 import { SetupWizard } from "./SetupWizard";
 import { Badge, Banner, Button } from "./ui";
 
@@ -62,8 +63,11 @@ function ProductCard({ group, onConnect }: { group: ProductGroup<PublicConnectio
 export function ProductsHome({
   canEdit,
   builders = [],
+  show = null,
 }: {
   canEdit: boolean;
+  /** How this brand can show Vizzy its product, when it may. */
+  show?: ShowOptions | null;
   /** The app builders that are on: with any, Connect a product asks how the app is built. */
   builders?: readonly BuilderOffer[];
 }) {
@@ -190,6 +194,7 @@ export function ProductsHome({
         kind={wizard ?? "custom"}
         preset={preset}
         builders={builders}
+        show={show}
         onClose={() => {
           setWizard(null);
           setPreset(null);

@@ -74,6 +74,8 @@ export const RULE_DECISIONS = {
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
   find_order: { label: "Order found investors are shown in", file: "src/lib/raise/find/find.ts" },
   find_suggest: { label: "When the board suggests a tool that finds investors", file: "src/lib/raise/find/find.ts" },
+  firm_fit: { label: "Which investors on your lists fit what you're raising", file: "src/lib/raise/brief/match.ts" },
+  brief_start: { label: "What the answers about your raise start at", file: "src/lib/raise/brief/prefill.ts" },
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_story_fill: { label: "What a data room's story starts from", file: "src/lib/raise/room/story/fill.ts" },
@@ -589,6 +591,13 @@ export const LOOPS = {
     LATER,
   ),
   find_suggest: none("The line shows on an investor board only while no tool that finds investors is connected, and Not for us hides it for the whole brand for good, so the brand's own answer is what is kept."),
+  firm_fit: none(
+    "A firm fits by what its own list says beside the founder's five answers, and the page shows those words and lets them leave any answer out; putting the firms a founder tends to pick first would make it a ranking of investors, which it must never be.",
+  ),
+  brief_start: gap(
+    "The answers start from the brand's investor deck, brand map, time zone and About your business, and a connected tool's filters start from the answers, the same way for every brand; what an admin changes before saving never changes how the next brand's answers start.",
+    LATER,
+  ),
   look_results: gap(
     "Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.",
     LATER,

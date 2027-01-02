@@ -93,6 +93,8 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/raise/find/find.ts": ["src/lib/connectors/investors", "src/lib/connectors/mcp/find"],
   // What a brand is raising, matched with its own pasted lists (RAISE_BRIEF_ENABLED): the same country names, never a read.
   "src/lib/raise/brief/countries.ts": ["src/lib/connectors/mcp/find"],
+  // A list of investors in a Google Sheet the team picks: which Drive connections they have of their own.
+  "src/lib/raise/brief/page.ts": ["src/lib/connectors/files"],
   // Vizzy's side of it: whether an admin let Vizzy see the connection, and the words when not.
   "src/lib/raise/find/agentApi.ts": ["src/lib/connectors/agentApi", "src/lib/connectors/service"],
   // The connector list (reached through manifests and catalog): only whether this copy has Google

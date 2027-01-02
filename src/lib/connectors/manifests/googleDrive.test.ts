@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectedStream, givesFiles, NOTHING_OFFERED, oauthMethod, offeredAs, parseManifest, savingCalls, type Offered } from "../manifest";
 import { getConnector, listConnectors, readyMethods } from "../registry";
+import { findSwitches } from "@/lib/raise/find/testing/world";
 import { googleDriveManifest } from "./googleDrive";
 
 /**
@@ -10,7 +11,7 @@ import { googleDriveManifest } from "./googleDrive";
  */
 
 const manifest = parseManifest(googleDriveManifest);
-/** The manifest as offered with saving and Knowledge each on or off. */
+/** The manifest as offered with saving, Knowledge and picked sheets each on or off. */
 const as = (on: Partial<Offered>) => offeredAs(manifest, { ...NOTHING_OFFERED, ...on });
 const withSaving = (m: typeof manifest, saving: boolean) => offeredAs(m, { ...NOTHING_OFFERED, saving });
 
@@ -187,6 +188,41 @@ describe("the Google Drive and Slides manifest", () => {
       expect(m.disconnect.length).toBeLessThanOrEqual(300);
       expect(m.summary.length).toBeLessThanOrEqual(160);
     }
+  });
+
+  it("adds one read line while Find investors reads a picked Google Sheet, in every mix, and nothing else", () => {
+    for (const on of [{}, { saving: true }, { knowledge: true }, { saving: true, knowledge: true }]) {
+      const [without, sheets] = [as(on), as({ ...on, sheets: true })];
+      const added = sheets.shares.filter((s) => !without.shares.includes(s));
+      expect(added).toEqual([
+        {
+          what: "The rows of a Google Sheet you pick on Find investors",
+          detail: "its first tab, 50 rows at a time, and its name",
+          direction: "read",
+          where: "Shown on a card, for you to add or dismiss. What you add goes in People and Companies. YouGrow doesn't keep the sheet.",
+          needs: ["https://www.googleapis.com/auth/drive.file"],
+        },
+      ]);
+      // After the other reads, before what it writes and never does.
+      const kinds = sheets.shares.map((s) => s.direction);
+      expect(kinds).toEqual([...kinds].sort((a, b) => ["read", "write", "never"].indexOf(a) - ["read", "write", "never"].indexOf(b)));
+      // The sheet isn't kept, so Disconnect and the rest read as they did.
+      const { shares: _a, whileOn: _b, ...rest } = sheets;
+      const { shares: _c, whileOn: _d, ...before } = without;
+      expect(rest).toEqual(before);
+    }
+  });
+
+  it("offers that line only while Find investors' own page is on", () => {
+    const hasLine = () => getConnector("google-drive")!.shares.some((s) => s.what === "The rows of a Google Sheet you pick on Find investors");
+    expect(hasLine()).toBe(false);
+    findSwitches((k, v) => vi.stubEnv(k, v));
+    expect(hasLine()).toBe(false);
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect(hasLine()).toBe(true);
+    // Exactly "true" only.
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "TRUE");
+    expect(hasLine()).toBe(false);
   });
 
   it("offers Knowledge's read line and Disconnect words only while Google Drive files in Knowledge is on", () => {

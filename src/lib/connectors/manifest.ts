@@ -784,15 +784,16 @@ export const ShareSchema = z
 
 /**
  * The features that offer more of a connector while their own switch is on: saving a deck as Google
- * Slides (`saving`, files.save) and Google Drive files in Knowledge (`knowledge`). The registry reads
- * their switches (offeredNow); the help page passes what the server said.
+ * Slides (`saving`, files.save), Google Drive files in Knowledge (`knowledge`) and investors from a
+ * Google Sheet (`sheets`). The registry reads their switches (offeredNow); the help page passes what
+ * the server said.
  */
-export const OFFERED_FEATURES = ["saving", "knowledge"] as const;
+export const OFFERED_FEATURES = ["saving", "knowledge", "sheets"] as const;
 export type OfferedFeature = (typeof OFFERED_FEATURES)[number];
 /** Which of those features this copy offers now. */
 export type Offered = Readonly<Record<OfferedFeature, boolean>>;
 /** None of them: what a copy with every one of their switches off shows. */
-export const NOTHING_OFFERED: Offered = { saving: false, knowledge: false };
+export const NOTHING_OFFERED: Offered = { saving: false, knowledge: false, sheets: false };
 
 /**
  * What a connector shows while one feature that uses it is offered: the summary, Google's asks line
@@ -1031,8 +1032,9 @@ export const ConnectorManifestSchema = z
      * `saving` holds its Browse line, its Sign in asks line, the hosts its saves call and how long
      * a save's call may take (for the save's calls only, savingCalls, so the verify request keeps
      * api.timeoutMs). `knowledge` holds what Knowledge reads and what Disconnect leaves there.
+     * `sheets` holds what Find investors reads of a picked Google Sheet.
      */
-    whileOn: z.object({ saving: WhileOnSchema.optional(), knowledge: WhileOnSchema.optional() }).strict().optional(),
+    whileOn: z.object({ saving: WhileOnSchema.optional(), knowledge: WhileOnSchema.optional(), sheets: WhileOnSchema.optional() }).strict().optional(),
     /**
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in

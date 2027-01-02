@@ -326,7 +326,7 @@ async function warningFor(ctx: TenantContext, people: number, usage?: UsageDeps)
  */
 export async function readPaste(
   ctx: TenantContext,
-  input: { text: string; source: string; from: "box" | "chat"; list?: PasteListTargetInput | null; board?: PasteBoardTargetInput | null; /** Pasted from the investor board or Find investors. */ investors?: boolean },
+  input: { source: string; from: "box" | "chat"; list?: PasteListTargetInput | null; board?: PasteBoardTargetInput | null; /** Pasted from the investor board or Find investors. */ investors?: boolean } & ({ text: string } | { /** Rows of a picked Google Sheet, read already (sheet.ts). */ sheet: Sheet }),
   deps: PasteDeps = {},
 ): Promise<PasteReadResult> {
   const source = cleanSource(input.source);
@@ -342,7 +342,7 @@ export async function readPaste(
     target = { listId: list.key, stage: input.list.stage ?? null, object: list.object };
   }
   // With the column check, cells past the header's last name are kept (Column N on the card).
-  const parsed = parseSheet(input.text, { wide: columnCheckOn(deps) });
+  const parsed = "sheet" in input ? { ok: true as const, sheet: input.sheet } : parseSheet(input.text, { wide: columnCheckOn(deps) });
   if (!parsed.ok) {
     // One line of values and nothing else: it is the header that's missing.
     if (parsed.header && !mapColumns(parsed.header, { person: [], company: [] }).isHeader) return { ok: false, error: "no_header" };

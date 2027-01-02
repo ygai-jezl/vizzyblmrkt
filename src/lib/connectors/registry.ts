@@ -23,6 +23,7 @@ import { allConnectors, knownConnector } from "./catalog";
 import { offeredAs, type ConnectMethod, type ConnectMethodName, type ConnectorManifest, type Offered, type ProducedStream } from "./manifest";
 import { isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { isPickSheetEnabled } from "@/lib/raise/brief/flags";
 import { MANIFESTS as WRITTEN } from "./manifests";
 
 export { allConnectors, knownConnector };
@@ -148,16 +149,18 @@ export function withOfferedStreams(m: ConnectorManifest): ConnectorManifest {
 /**
  * Which features that use a connector this copy offers now, by their switches: saving needs
  * RAISE_SLIDES_EXPORT_ENABLED (Save to Google Slides), Knowledge KNOWLEDGE_GOOGLE_DRIVE_ENABLED
- * (Google Drive files in Knowledge). Each switch is read here only.
+ * (Google Drive files in Knowledge), and sheets RAISE_BRIEF_ENABLED (Pick a Google Sheet on Find
+ * investors). Each switch is read here only.
  */
 export function offeredNow(): Offered {
-  return { saving: isRaiseSlidesExportEnabled(), knowledge: isKnowledgeDriveEnabled() };
+  return { saving: isRaiseSlidesExportEnabled(), knowledge: isKnowledgeDriveEnabled(), sheets: isPickSheetEnabled() };
 }
 
 /**
  * A manifest with only the uses, lines and words offered now (offeredAs): files.save, with its write
  * line and its words, only while saving is on; Knowledge's read line and Disconnect words only while
- * Knowledge is. The same manifest for one that has neither.
+ * Knowledge is; and a picked Google Sheet's read line only while Find investors reads one. The same
+ * manifest for one that has none.
  */
 export const withOfferedUses = (m: ConnectorManifest): ConnectorManifest => offeredAs(m, offeredNow());
 

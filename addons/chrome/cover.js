@@ -158,15 +158,26 @@
     /** Something can be over its edge and under its words, such as a button pulled up behind a field. Once under is enough to leave it out. */
     const isOver = (one, { stacks }) => stacks.some((stack) => stack.includes(one)) && !stacks.some((stack) => stack.includes(mine) && stack.lastIndexOf(one) > stack.indexOf(mine));
     const isIn = ({ x, y }, part) => x > part.left && x < part.right && y > part.top && y < part.bottom;
-    /** Chrome's answer leaves out the words in a field, which show over a plain box behind them. So only something placed over a field hides it. */
-    const isPlaced = (one) => {
+    /**
+     * Chrome's answer leaves out the words in a field, or in a box that cuts off what's in it, and those
+     * show over a plain box behind them. So only something in a layer of its own hides them.
+     */
+    const hides = (one) => {
+      let isCut = /^(input|textarea|select|iframe|frame|embed|object|img)$/.test(mine.localName);
+      for (let at = mine; !isCut && at && !isWithin(one, at); at = parentOf(at)) isCut = ownClip(at, styleOf(at)) !== EVERYWHERE;
+      if (!isCut) return true;
       for (const at of around(one)) {
         if (isWithin(mine, at)) return false;
-        if (isOnTop(at) || styleOf(at).position !== "static") return true;
+        if (isOnTop(at) || isLayer(at)) return true;
       }
       return false;
     };
-    const hides = /^(input|textarea|select|iframe|frame|embed|object|img)$/.test(mine.localName) ? isPlaced : () => true;
+    const isLayer = (at) => {
+      const s = styleOf(at);
+      if (s.position !== "static") return true;
+      if (s.zIndex !== "auto" && /flex|grid/.test(styleOf(parentOf(at) ?? at).display)) return true;
+      return ONE_BOX.test(s.display) && [s.transform, s.translate, s.scale].some((v) => v && v !== "none");
+    };
     return [...over]
       .filter((one) => !isWithin(mine, one) && !isWithin(one, mine) && isSolid(one) && hides(one))
       .flatMap((one) => solidParts(one).filter((part) => points.every((point) => !isIn(point, part) || isOver(one, point))));
@@ -270,6 +281,7 @@
   /** What something placed freely is placed by, when it isn't told to be by its position: any of these styles does it. */
   const holds = (el) => {
     const s = styleOf(el);
+    if (s.display === "inline") return s.filter !== "none" || s.backdropFilter !== "none";
     return s.display !== "contents" && ([s.transform, s.translate, s.scale, s.rotate, s.filter, s.backdropFilter, s.perspective].some((v) => v && v !== "none") || s.transformStyle !== "flat" || /transform|translate|scale|rotate|filter|perspective|contain/.test(s.willChange) || /paint|layout|strict|content/.test(s.contain));
   };
   function holderOf(el, position) {
@@ -291,17 +303,24 @@
     }
     const holder = holderOf(el, style.position);
     const inWindow = el.ownerDocument.defaultView;
-    // In words that run over two lines, it's placed by the first.
-    const held = holder && styleOf(holder).display === "inline" ? holder.getClientRects()[0] : holder?.getBoundingClientRect();
-    const r = held ?? (style.position === "fixed" ? { left: 0, top: 0 } : { left: -inWindow.scrollX, top: -inWindow.scrollY });
+    const all = holder?.getBoundingClientRect() ?? (style.position === "fixed" ? { left: 0, top: 0 } : { left: -inWindow.scrollX, top: -inWindow.scrollY });
+    // A link that runs over two lines, or holds a whole card, has several boxes. Which one counts depends on the way its words run, so each place it could be is covered.
+    const inLine = holder && styleOf(holder).display === "inline" ? styleOf(holder) : null;
+    const boxes = inLine ? [...holder.getClientRects()] : [];
+    // Hebrew and Arabic can start anywhere along it.
+    const along = boxes.length > 1 && inLine.direction === "rtl" ? all.width : 0;
+    const spots = [all, ...(boxes.length > 1 ? [boxes[0], boxes.at(-1)].map(({ left }) => ({ left, top: boxes[0].top })) : [])];
     const scale = scaleOf(holder);
     // What it's placed by can have been scrolled. When that's the page itself, its own place says so.
     const [across, down] = holder && holder !== el.ownerDocument.scrollingElement ? [holder.scrollLeft, holder.scrollTop] : [0, 0];
     const wide = Math.max(px(style, "width") + px(style, "paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"), px(style, "width") ? 0 : long);
     const high = Math.max(line, px(style, "height") + px(style, "paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"));
-    const [left, top] = [px(style, "left", "marginLeft") + (holder?.clientLeft ?? 0) - across, px(style, "top", "marginTop") + (holder?.clientTop ?? 0) - down];
+    const edge = inLine ? [px(inLine, "borderLeftWidth"), px(inLine, "borderTopWidth")] : [holder?.clientLeft ?? 0, holder?.clientTop ?? 0];
+    const [left, top] = [px(style, "left", "marginLeft") + edge[0] - across, px(style, "top", "marginTop") + edge[1] - down];
     const moved = movedBy(style, wide, high);
-    return [box(r.left + (left + moved.left) * scale, r.top + (top + moved.top) * scale, r.left + (left + moved.right) * scale, r.top + (top + moved.bottom) * scale)];
+    return spots
+      .filter((spot, i) => spots.findIndex((other) => Math.abs(other.left - spot.left) < 1 && Math.abs(other.top - spot.top) < 1) === i)
+      .map((r) => box(r.left + (left + moved.left) * scale, r.top + (top + moved.top) * scale, r.left + along + (left + moved.right) * scale, r.top + (top + moved.bottom) * scale));
   }
 
   /** Everything on show that has to be covered, and what somebody should know about the rest. */

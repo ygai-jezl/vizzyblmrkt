@@ -86,17 +86,23 @@
   const LONG_DATE = `(?:${YEAR}${SIGN}${MONTH}${SIGN}${DAY}|${DAY_MONTH}${SIGN}${YEAR})`;
   const SHORT_DATE = `${DAY_MONTH}${SIGN}\\d{2}`;
   const SPACE = `[\\s${UNSEEN}]`;
-  const STARTS_DATE = `(?<!\\d[-/.${UNSEEN}]{0,3})`;
-  // The end of a phone number can be a possible date: +7 (4812) 12-10-56, 0470 12.10.56, 0470 / 12.10.56.
-  // With slashes, 12/10/56, it's never one.
-  const STARTS_SHORT = `${STARTS_DATE}(?<!(?:(?<![#\\d])\\d{3,}|[+]\\d{1,3})${SPACE}{1,3}|[)]${SPACE}{0,3}|(?<!\\d)0\\d{1,4}${SPACE}{0,2}[-–/.]${SPACE}{0,2})`;
-  const SLASHED_DATE = `${dayMonth("/")}/\\d{2}`;
+  const STARTS_DATE = `(?<!\\d[-‑/.${UNSEEN}]{0,3})`;
+  // The end of a phone number can be a possible date, so it isn't one after:
+  const AREA = [
+    `(?<![#\\d])\\d{3,}${SPACE}{1,3}`, // 0470 12.10.56
+    `[+]\\d[\\d()\\s${UNSEEN}]{0,12}(?:[-–—/.·][\\s${UNSEEN}]{0,3})?`, // +7 (4812) 12-10-56, +32 470 / 12.10.56
+    `(?<![(][1-9]\\d?)[)]${SPACE}{0,3}`, // (0470) 12.10.56, and not Jobs (12) 12/10/26
+    `[(]0\\d{1,5}[)]${SPACE}{0,3}[-–—/.·]${SPACE}{0,3}`, // (0470) / 12.10.56
+    `(?<!\\d)0\\d{2,4}${SPACE}{0,3}/${SPACE}{0,3}`, // 030 / 12.10.56
+    `(?<!\\d)0\\d{3,4}${SPACE}{0,3}[-–—.·]${SPACE}{0,3}`, // 0470 – 12.10.56, and not Room 012 – 12.10.26
+  ].join("|");
+  const STARTS_SHORT = `${STARTS_DATE}(?<!${AREA})`;
   const ENDS_DATE = `(?!${UNSEEN}*(?:\\d|[-/.]${UNSEEN}*\\d))`;
   const TO = `${SPACE}?[-–—]${SPACE}?`;
-  /** What can stand between two parts of one phone number. */
-  const PARTS = `[-–—/.·•\\s${UNSEEN}]{0,3}`;
+  /** What can stand between two parts of one phone number. With a space around it, a dot in the middle or a long dash is between two things: 4.8 · 10234 ratings */
+  const PARTS = `(?:[-‑/.\\s${UNSEEN}]{0,3}|${UNSEEN}*[–—·•]${UNSEEN}*)`;
   const ALONE = `(?<!\\d${PARTS})`;
-  const ALONE_TOO = `(?<!(?:\\d${PARTS}|[)+]${SPACE}{0,3}))`;
+  const ALONE_TOO = `(?<!(?:\\d${PARTS}|[)+](?:[-‑.]|${SPACE}{0,3})))`;
   const ENDS = `(?!${PARTS}\\d)`;
   const AMOUNT = `(?:\\d{1,3}(?:[\\s.,'’]\\d{3})+|\\d+)(?:[.,]\\d{1,2})?(?![\\s.,'’${UNSEEN}]{0,3}\\d)`;
   const MONEY = "(?:\\p{Sc}|\\b(?:USD|EUR|GBP|AUD|CAD|NZD|JPY|INR|CHF|SEK|NOK|DKK|PLN|BRL|ZAR|AED|SGD|HKD|CNY|kr|zł|Rs)\\b)";
@@ -104,12 +110,13 @@
   const HOUR = "(?:[01]?\\d|2[0-4])\\.[0-5]\\d";
   const NOT_A_PHONE = new RegExp(
     [
-      `(?:${STARTS_DATE}(?:${LONG_DATE}|${SLASHED_DATE})|${STARTS_SHORT}${SHORT_DATE})(?:${GAP}[-–—/,;|\\s]${GAP}(?:${LONG_DATE}|${SHORT_DATE}))*${ENDS_DATE}`, // 2026-12-15, 15/12/2026 - 19/12/2026
+      `(?:${STARTS_DATE}${LONG_DATE}|${STARTS_SHORT}${SHORT_DATE})(?:${GAP}[-–—/,;|\\s]${GAP}(?:${LONG_DATE}|${SHORT_DATE}))*${ENDS_DATE}`, // 2026-12-15, 15/12/2026 - 19/12/2026
       `${ALONE}${IN_A_RANGE}\\.?${TO}${IN_A_RANGE}(?:\\.|${SIGN}(?:${YEAR}|\\d{2}))?${ENDS}`, // 12/15 – 12/21
       `${ALONE_TOO}${YEAR}\\s?[-–—/]\\s?(?:${YEAR}|\\d{2})${ENDS}`, // 2025 to 2026
       `(?<!\\d${UNSEEN}*)\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d+)?(?!${UNSEEN}*\\d)`, // 14:30:12
       `${ALONE}${HOUR}${TO}${HOUR}${ENDS}`, // 09.00-17.00
-      `(?:${ALONE_TOO}|${ALONE}(?<=[+]${UNSEEN}*)(?=0\\.))(?!0\\d|\\d{3}\\.\\d{4}(?!\\d)|[2-9]\\d{2}\\.\\d{6,7}(?!\\d))\\d+\\.\\d+${ENDS}`, // 51.507351, and not 555.0134, 347.1234567 or +44.7700900123
+      `(?:${ALONE_TOO}|${ALONE}(?<=[+]${UNSEEN}*)(?=0\\.))(?!0\\d|\\d{3,4}\\.\\d{4}(?!\\d)|[2-9]\\d{2}\\.\\d{7}(?!\\d))\\d+\\.\\d+${ENDS}`, // 51.507351, and not 555.0134, 347.1234567 or +44.7700900123
+      `${ALONE_TOO}[1-9]\\d{0,3}\\.\\d{1,2}[–—][1-9]\\d{0,3}\\.\\d{1,2}${ENDS}`, // 10.25–12.75
       `${MONEY}${GAP}${AMOUNT}`, // £1 234 567
       `${ALONE}${AMOUNT}${GAP}${MONEY}(?!${GAP}\\d)`, // 1 234 567 kr
       `(?<!\\d[,'’\\s${UNSEEN}]{0,3})\\d{1,3}(?:[,'’\\u202f\\u2009]\\d{3})+(?:[.,]\\d+)?(?!${UNSEEN}*\\d)`, // 1,234,567
@@ -120,8 +127,9 @@
   /** Figures on a screen that could be a phone number too, and are taken for one right after the word. */
   const FIGURE = new RegExp(
     [
-      `${ALONE_TOO}[1-9]\\d{0,6}\\s?/\\s?[1-9]\\d{0,2}00+${ENDS}`, // 1500 / 10000
-      `${ALONE_TOO}[1-9]\\d{0,5}00${TO}[1-9]\\d{0,5}00${ENDS}`, // 1000–5000
+      `${ALONE_TOO}[1-9]\\d{0,6}\\s?/\\s?[1-9]\\d{0,2}0{2,4}${ENDS}`, // 1500 / 10000
+      `${ALONE_TOO}(?<!\\d ?[–—] ?)[1-9]\\d{0,5}00${TO}[1-9]\\d{0,5}00${ENDS}(?! ?[–—] ?\\d)`, // 1000–5000
+      `${ALONE_TOO}[1-9]\\d{3}\\.\\d{4}${ENDS}`, // 1234.5678
       `${ALONE_TOO}(?:[1-9]([.\\s])\\d{3}\\1\\d{3}|[1-9]\\d\\.\\d{3}\\.\\d{3})${ENDS}`, // 1.234.567
     ].join("|"),
     "gu",

@@ -16,9 +16,9 @@ import { listingOf, type ConnectionView, type ConnectorListing } from "@/lib/con
 
 const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest, papermark: papermarkManifest, "fund-momentum": fundMomentumManifest, chartmogul: chartmogulManifest } as const;
 
-/** A connector as the list route answers it, with the sign-in methods ready on this copy, and saving and Knowledge on or off. */
-export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false, knowledge = false): ConnectorListing {
-  return { ...listingOf(offeredAs(parseManifest(MANIFESTS[id]), { saving, knowledge })), ready };
+/** A connector as the list route answers it, with the sign-in methods ready on this copy, and saving, Knowledge and picked sheets on or off. */
+export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false, knowledge = false, sheets = false): ConnectorListing {
+  return { ...listingOf(offeredAs(parseManifest(MANIFESTS[id]), { saving, knowledge, sheets })), ready };
 }
 
 export const NOW = new Date("2026-11-21T10:00:00.000Z");

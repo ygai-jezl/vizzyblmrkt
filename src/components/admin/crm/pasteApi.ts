@@ -1,4 +1,6 @@
 import type { PasteBatchView, Skipped } from "@/lib/crm/paste/batch";
+import { PASTE_LIMITS } from "@/lib/crm/paste/parse";
+import type { SheetPart } from "@/lib/crm/paste/sheet";
 import {
   addedWords,
   alreadyAtAdd,
@@ -26,7 +28,11 @@ export interface ReadAnswer {
   batch: PasteBatchView | null;
   skipped: Skipped[];
   warning: string | null;
+  /** Of a picked Google Sheet: which rows these were, and how many come after. */
+  part?: SheetPart;
   error?: string;
+  /** Of a picked Google Sheet that can't be read: why, in words. */
+  message?: string;
 }
 
 /** What adding a list answers. */
@@ -65,16 +71,28 @@ export type KeepChoices = Record<string, KeepChoice>;
 
 const listPath = (id: string) => `/api/admin/audience/paste/${encodeURIComponent(id)}`;
 
+type Joins = [list?: { listId: string; stage: string | null } | null, board?: { stage: string } | null, investors?: boolean];
+const joins = ([list, board, investors]: Joins) => ({ ...(list ? { list } : {}), ...(board ? { board } : {}), ...(investors ? { investors } : {}) });
+
 /** Read the pasted rows into one card waiting in Review, joining a list or the board when picked. `investors`: a list of investors, whose firms show in Find investors. */
-export function readList(
-  text: string,
-  source: string,
-  list: { listId: string; stage: string | null } | null = null,
-  board: { stage: string } | null = null,
-  investors = false,
-): Promise<ApiResponse<ReadAnswer>> {
-  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}), ...(board ? { board } : {}), ...(investors ? { investors } : {}) }) });
+export function readList(text: string, source: string, ...to: Joins): Promise<ApiResponse<ReadAnswer>> {
+  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...joins(to) }) });
 }
+
+/** A Google Sheet picked in Google's Picker, on one of the admin's own connections. */
+export interface PickedSheet {
+  connectionId: string;
+  fileId: string;
+  name: string;
+}
+
+/** Read the rows of a picked sheet that come after one of them (0: from the start), as readList reads pasted ones. */
+export function readSheet({ connectionId, fileId }: PickedSheet, after: number, source: string, ...to: Joins): Promise<ApiResponse<ReadAnswer>> {
+  return api<ReadAnswer>("/api/admin/audience/paste/sheet", { method: "POST", body: JSON.stringify({ connectionId, fileId, after, source, ...joins(to) }) });
+}
+
+/** Where a picked sheet's rows are from, until someone says otherwise: its name, as long as a source can be. */
+export const sheetSource = ({ name }: PickedSheet): string => name.replace(/\s+/g, " ").trim().slice(0, PASTE_LIMITS.sourceChars).replace(/[\uD800-\uDBFF]$/, "").trim();
 
 /** A waiting list, as Review's link and Vizzy's card open it. */
 export function openList(id: string): Promise<ApiResponse<{ batch?: PasteBatchView; warning?: string | null; error?: string }>> {

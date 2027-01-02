@@ -20,7 +20,8 @@ import { LIST_WORDS } from "@/lib/lists/words";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
 import { PasteListSheet, type ToolNext } from "./PasteListSheet";
 import type { BoardChoice } from "@/lib/crm/paste/board";
-import { withoutPaste } from "./pasteApi";
+import type { InvestorsPage } from "@/lib/raise/brief/page";
+import { withoutPaste, type PickedSheet } from "./pasteApi";
 import { isCompanyId } from "@/lib/audience/paths";
 
 const TABS = ["contacts", "product", "people", "companies", "engaged", "investors", "lists"] as const;
@@ -105,9 +106,10 @@ export function CrmClient({
    * set up for it: its tab's name, Investors or Funding. Null: no tab, and ?tab=investors lands on People.
    * `atFirms`: a person at each firm found is on (isFoundFirmsEnabled), for an admin who can paste.
    * `own`: finding investors has a page of its own, in place of the board (RAISE_BRIEF_ENABLED), for the
-   * same admin on an investor board, with what the brand's plan has: intros, and applications to programmes.
+   * same admin on an investor board, with what the brand's plan has, and the Google accounts they can
+   * pick a sheet from.
    */
-  investors?: { tab: string; board?: BoardChoice | null; atFirms?: boolean; own?: { kit: boolean; programmes: boolean } | null } | null;
+  investors?: { tab: string; board?: BoardChoice | null; atFirms?: boolean; own?: InvestorsPage | null } | null;
   /**
    * An admin with Paste a list on (RAISE_PASTE_ENABLED): Paste a list beside the tabs, and Remove
    * company on a company with no people.
@@ -153,11 +155,11 @@ export function CrmClient({
   };
   const router = useRouter();
   /**
-   * Paste a list is open, on a waiting list (from ?paste=) or on an empty box, with Start from a
-   * public list open when it was pressed on an empty board. `notice`: what to say over a list that
-   * finding investors just made.
+   * Paste a list is open, on a waiting list (from ?paste=), on a picked Google Sheet (`sheet`) or on an
+   * empty box, with Start from a public list open when it was pressed on an empty board. `notice`: what
+   * to say over a list that finding investors just made.
    */
-  const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean; fromBoard?: boolean; notice?: string | null } | null>(
+  const [pasting, setPasting] = useState<{ batchId: string | null; sheet?: PickedSheet; openPublicList?: boolean; fromBoard?: boolean; notice?: string | null } | null>(
     canPaste && pasteBatchId ? { batchId: pasteBatchId } : null,
   );
   /**
@@ -261,6 +263,7 @@ export function CrmClient({
           key={pasting.batchId ?? "box"}
           open
           batchId={pasting.batchId}
+          sheet={pasting.sheet}
           openPublicList={pasting.openPublicList}
           board={investors?.board ?? null}
           boardStart={pasting.fromBoard ? (investors?.board?.first ?? null) : null}
@@ -307,6 +310,7 @@ export function CrmClient({
           canFind={canFind}
           linked={personFirm}
           onPaste={pasteInvestors}
+          onSheet={(sheet) => setPasting({ batchId: null, sheet, fromBoard: true })}
           onFound={(batchId, notice) => setPasting({ batchId, notice })}
           addedFirms={addedFirms}
           opens={opens}

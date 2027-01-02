@@ -142,6 +142,7 @@ export const RELEASE_PAGE_WORDS = {
   contactNeeds: "Give a name, and an email address or a phone number.",
   contactEmailWrong: "Check the email address.",
   contactNotSaved: "Couldn't save that. Try again.",
+  contactNotYours: "Nothing was changed. If you're in another brand now, switch back to this one and try again.",
   leaveContact: "The press contact you typed isn't saved. Leave without it?",
 
   checks: "Before it goes out",

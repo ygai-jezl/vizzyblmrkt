@@ -26,8 +26,8 @@ vi.mock("@/components/admin/LogoutButton", async (orig) => {
   };
 });
 
-const mayLeave = vi.hoisted(() => vi.fn((_to: string) => true));
-vi.mock("@/components/admin/saving/leaving", async (orig) => ({ ...(await orig<object>()), mayLeave }));
+const mayLeaveBrand = vi.hoisted(() => vi.fn(() => true));
+vi.mock("@/components/admin/saving/leaving", async (orig) => ({ ...(await orig<object>()), mayLeaveBrand }));
 
 const { signOutUrl, useSignInAgain, useSignOut } = await import("@/components/admin/LogoutButton");
 const { signOut: firebaseSignOut } = await import("firebase/auth");
@@ -83,9 +83,9 @@ describe("Sign in again", () => {
   });
 
   it("signs nobody out who would rather keep what they haven't saved", async () => {
-    mayLeave.mockReturnValueOnce(false);
+    mayLeaveBrand.mockReturnValueOnce(false);
     await fromHook(() => useSignOut())();
-    expect([mayLeave.mock.calls, fetchCalls, router.push.mock.calls, vi.mocked(firebaseSignOut).mock.calls]).toEqual([[["/login"]], [], [], []]);
+    expect([fetchCalls, router.push.mock.calls, vi.mocked(firebaseSignOut).mock.calls]).toEqual([[], [], []]);
   });
 
   it("is what the Build in Antigravity sheet uses", () => {

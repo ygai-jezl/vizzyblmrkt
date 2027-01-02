@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mayLeave, useAskToStay } from "./leaving";
+import { mayLeave, mayLeaveBrand, useAskToStay } from "./leaving";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,5 +106,22 @@ describe("what takes somebody to another page without a link", () => {
     expect([mayLeave("/content"), confirm.mock.calls.length]).toEqual([false, 2]);
     confirm.mockReturnValue(true);
     expect(mayLeave("/content")).toBe(true);
+  });
+});
+
+describe("signing out, or another brand", () => {
+  const Saves = ({ going, leavingBrand }: { going: string | null; leavingBrand: string | null }) => (useAskToStay(true, going, leavingBrand), null);
+
+  it("is asked about for every reason there is, and for one that only counts there", async () => {
+    expect(mayLeaveBrand()).toBe(true);
+    await page("Leave the news?");
+    expect([mayLeaveBrand(), confirm.mock.calls]).toEqual([false, [["Leave the news?"]]]);
+    confirm.mockReset().mockReturnValue(false);
+    await act(async () => root.render(createElement(Saves, { going: null, leavingBrand: "It isn't saved yet. Leave?" })));
+    expect([mayLeave("/content"), mayLeaveBrand(), confirm.mock.calls]).toEqual([true, false, [["It isn't saved yet. Leave?"]]]);
+    confirm.mockReturnValue(true);
+    expect(mayLeaveBrand()).toBe(true);
+    await act(async () => root.render(createElement(Saves, { going: null, leavingBrand: null })));
+    expect([mayLeaveBrand(), confirm.mock.calls.length]).toEqual([true, 2]);
   });
 });

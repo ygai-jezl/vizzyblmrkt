@@ -84,7 +84,7 @@ describe("a number in words", () => {
   it("can be how many without a number", () => {
     expect(is("dozens of riders, hundreds, thousands, scores of them, for decades, centuries, zero")).toEqual(["dozens", "hundreds", "thousands", "scores", "decades", "centuries", "0"]);
     expect(is("doubled, twice, double the riders, will double, tripled, threefold, quadrupled, a tenfold rise, a hundredfold")).toEqual(["double", "double", "double", "double", "triple", "triple", "quadruple", "tenfold", "a hundredfold"]);
-    expect(is("halved, half of them, half the price, half-price, half as much, by half, half an hour")).toEqual(["half", "half", "half", "half", "half", "half", "30"]);
+    expect(is("halved, half of them, half the price, half-price, half as much, half what it was, by half, half an hour")).toEqual(["half", "half", "half", "half", "half", "half", "half", "30"]);
     expect(is("a third of riders, by a third, two-thirds of them, a quarter of villages, a quarter more, three quarters of it")).toEqual(["a third", "a third", "two thirds", "a quarter", "a quarter", "three quarters"]);
     expect(is("the last quarter, a third van, a double garage, half a day, scores were level, this century")).toEqual([]);
     expect(is("It doubles the space, doubles in size, halves waste, triples output, quadruples its staff, and will halve energy use. Turnover doubles, and Berlin doubles it.")).toEqual(["double", "double", "half", "triple", "quadruple", "half", "double", "double"]);

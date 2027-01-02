@@ -91,7 +91,7 @@ const ABOUT: ReadonlyArray<readonly [is: string, said: string, percent?: readonl
   ["fivefold", "five-?fold"],
   ["tenfold", "ten-?fold"],
   ["a hundredfold", "(?:a )?hundred-?fold"],
-  ["half", `halved|halving|halves${MAKES_IT}|${WILL}halve|(?:by|in) half|half[ -](?:of|the|its|our|their|all|as|price)`, [50]],
+  ["half", `halved|halving|halves${MAKES_IT}|${WILL}halve|(?:by|in) half|half[ -](?:of|the|its|our|their|all|as|what|price)`, [50]],
   ["two thirds", "two[ -]thirds", [66, 67]],
   ["a third", `by (?:a|one)[ -]third|(?:a|one)[ -]third ${MORE}`, [33]],
   ["three quarters", "three[ -]quarters", [75]],

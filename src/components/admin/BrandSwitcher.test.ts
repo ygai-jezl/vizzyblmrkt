@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // brand came from a sign-up link, and it is the one they have.
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }) }));
-const mayLeave = vi.hoisted(() => vi.fn((_to: string) => true));
-vi.mock("./saving/leaving", () => ({ mayLeave }));
+const leaving = vi.hoisted(() => ({ mayLeave: vi.fn((_to: string) => true), mayLeaveBrand: vi.fn(() => true) }));
+vi.mock("./saving/leaving", () => leaving);
 const { BrandSwitcher } = await import("./BrandSwitcher");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -52,14 +52,15 @@ describe("the brand switcher", () => {
   it("goes to neither another brand nor a new one when they would rather keep what they haven't saved", async () => {
     const fetched = vi.fn(async () => Response.json({}));
     vi.stubGlobal("fetch", fetched);
-    mayLeave.mockReturnValue(false);
+    leaving.mayLeave.mockReturnValue(false);
+    leaving.mayLeaveBrand.mockReturnValue(false);
     await open(true, [BIKES, { tenantId: "ten_wrenfold", name: "Wrenfold Cycles", active: false }]);
     await act(async () => buttons().find((b) => b.textContent?.includes("Wrenfold Cycles"))!.click());
-    expect([mayLeave.mock.calls, fetched.mock.calls, list()]).toEqual([[["/admin"]], [], null]);
+    expect([leaving.mayLeaveBrand.mock.calls.length, fetched.mock.calls, list()]).toEqual([1, [], null]);
     await act(async () => buttons()[0]!.click());
     await act(async () => buttons().find((b) => b.textContent === "Add Brand")!.click());
-    expect([mayLeave.mock.calls.at(-1), push.mock.calls, list()]).toEqual([["/admin/brands/new"], [], null]);
-    mayLeave.mockReturnValue(true);
+    expect([leaving.mayLeave.mock.calls, push.mock.calls, list()]).toEqual([[["/admin/brands/new"]], [], null]);
+    leaving.mayLeaveBrand.mockReturnValue(true);
     await act(async () => buttons()[0]!.click());
     await act(async () => buttons().find((b) => b.textContent?.includes("Wrenfold Cycles"))!.click());
     expect(fetched).toHaveBeenCalledOnce();

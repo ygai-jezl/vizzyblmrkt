@@ -24,7 +24,21 @@ export function usePressContact(named: PressContact | null): [contact: PressCont
  * Who the press can reach. It is kept once for the brand and never in a release, so changing it here
  * changes every copy made from now on. Only an admin may, and taking it out is always open to them.
  */
-export function PressContactBox({ contact, admin, canChange = true, onChange }: { contact: PressContact | null; admin: boolean; /** False with press releases off: it can only be taken out. */ canChange?: boolean; onChange: (contact: PressContact | null) => void }) {
+export function PressContactBox({
+  workspaceId,
+  contact,
+  admin,
+  canChange = true,
+  onChange,
+}: {
+  /** The programme this page is in, which says whose contact it is. */
+  workspaceId: string;
+  contact: PressContact | null;
+  admin: boolean;
+  /** False with press releases off: it can only be taken out. */
+  canChange?: boolean;
+  onChange: (contact: PressContact | null) => void;
+}) {
   const [draft, setDraft] = useState<PressContact | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -36,9 +50,9 @@ export function PressContactBox({ contact, admin, canChange = true, onChange }: 
     goOn(AT.contact, AT.contactSave, AT.contactIs);
     setBusy(true);
     setProblem(null);
-    const res = await fetch("/api/admin/press-details", { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
+    const res = await fetch(`/api/admin/press-details?workspace=${encodeURIComponent(workspaceId)}`, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) }).catch(() => null);
     setBusy(false);
-    if (!res?.ok) return setProblem(W.contactNotSaved);
+    if (!res?.ok) return setProblem(res?.status === 404 ? W.contactNotYours : W.contactNotSaved);
     setDraft(null);
     onChange(body?.contact ?? null);
   }

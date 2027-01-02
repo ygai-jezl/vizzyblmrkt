@@ -175,9 +175,9 @@ export function useVersionSaver<Words, Kept extends { version: number }>(saved: 
   }, [saver]);
 
   // Going to another page of the app doesn't unload this one. A save on its way still arrives then, and these two wouldn't.
-  // The last answer counts, also while somebody types on after a save that failed.
+  // The last answer counts, also while somebody types on after a save that failed. After a sign out, or in another brand, none arrives.
   const stuck = saving.status === "conflict" || saving.why !== undefined;
-  useAskToStay(saving.atRisk, stuck ? saved.leave : null);
+  useAskToStay(saving.atRisk, stuck ? saved.leave : null, saving.status === "saved" ? null : saved.leave);
 
   return { saving, saver };
 }

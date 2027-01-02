@@ -147,11 +147,22 @@ export async function approveFromRequest(req: Request, params: ReleaseParams): P
   return answer({ release: done.release });
 }
 
+/**
+ * An admin, in the brand whose page they have open: they may have gone to another one in another tab
+ * since, and each has a contact of its own. The page says which by the programme it is in.
+ */
+async function contactGate(req: Request, may: { always?: boolean } = {}): Promise<Who> {
+  const w = await who(req, { ...may, admin: true });
+  if (!w.ok) return w;
+  const on = new URL(req.url).searchParams.get("workspace");
+  return on && (await forTenant(w.ctx).workspaces.getById(on)) ? w : { ok: false, response: refuse("not_found", 404) };
+}
+
 const ContactSchema = z.object({ contact: PressContactSchema });
 
 /** An admin names the brand's press contact. Every copy of every release ends with them from now on. */
 export async function saveContactFromRequest(req: Request): Promise<Response> {
-  const w = await who(req, { admin: true });
+  const w = await contactGate(req);
   if (!w.ok) return w.response;
   const sent = ContactSchema.safeParse(await req.json().catch(() => null));
   if (!sent.success) return refuseInput(sent.error);
@@ -161,7 +172,7 @@ export async function saveContactFromRequest(req: Request): Promise<Response> {
 
 /** An admin takes the press contact out of every release. No switch and no plan stands in the way: it is somebody's email address and phone number. */
 export async function removeContactFromRequest(req: Request): Promise<Response> {
-  const w = await who(req, { admin: true, always: true });
+  const w = await contactGate(req, { always: true });
   if (!w.ok) return w.response;
   await savePressContact(w.ctx, null);
   return answer({ contact: null });

@@ -55,6 +55,9 @@ async function answerTo(url: string, method: "GET" | "POST", body?: object): Pro
 }
 
 const isSame = (a: ReleaseWords, b: ReleaseWords): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** All that is typed in it. A paragraph or a quote that is still empty is nothing yet. */
+const typedIn = ({ headline, place, date, opening, about, blocks }: ReleaseWords): string =>
+  [headline, place, date, opening, about, ...blocks.flatMap((b) => (b.kind === "quote" ? [b.words, b.person, b.role] : b.text))].filter(Boolean).join("\n");
 const everyStep = ({ past, present, future, ...rest }: History<ReleaseWords>, make: (words: ReleaseWords) => ReleaseWords): History<ReleaseWords> => ({ ...rest, past: past.map(make), present: make(present), future: future.map(make) });
 
 /**
@@ -163,10 +166,10 @@ export function ReleaseEditor({
     keep(theirs);
     show(everyStep(latest.current, (mine) => withoutOldTicks(mine, was, theirs)));
   }
-  /** Whether anything is written here, as it is on screen this moment. An About was there from the start, so it only counts once somebody has changed it. */
+  /** Whether anything is written here, as it is on screen this moment, or was typed. An About was there from the start, so it only counts once somebody has changed it. */
   function hasMine(): boolean {
     const { past, present } = latest.current;
-    return hasWords(asItStands(lastKept.current, present)) || past.some(({ about }) => about !== present.about);
+    return hasWords(asItStands(lastKept.current, present)) || past.some((was) => typedIn(was) !== typedIn(present));
   }
   /** The server's own, as a step that Undo takes back. With nothing written here there is nothing to go back to. */
   function adopt(theirs: Release, say: string): void {
@@ -319,7 +322,7 @@ export function ReleaseEditor({
       </ReleaseHead>
 
       {saving.status === "conflict" ? (
-        <Notice tone="err" text={saving.theirs?.version === saving.version ? W.approvedWhile : W.changed}>
+        <Notice tone="err" text={saving.theirs?.approved ? W.approvedWhile : W.changed}>
           <Button onClick={() => keepMine(false)}>{W.useTheirs}</Button>
           {/* Nothing written here never takes the place of something. */}
           {hasWords(release) ? <Button onClick={() => keepMine(true)}>{W.keepMine}</Button> : null}
@@ -350,7 +353,7 @@ export function ReleaseEditor({
             <fieldset disabled={busy !== null} className="min-w-0">
               <ReleaseFields release={release} words={words} still={busy !== null} change={change} />
             </fieldset>
-            <PressContactBox contact={contact} admin={admin} onChange={setContact} />
+            <PressContactBox workspaceId={workspaceId} contact={contact} admin={admin} onChange={setContact} />
           </div>
           <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
             <BeforeItGoesOut

@@ -30,7 +30,7 @@ const write = await import("@/app/api/admin/workspace/[workspaceId]/content-plan
 const details = await import("@/app/api/admin/press-details/route");
 const { approveRelease, keepReleaseNews, saveRelease } = await import("@/lib/tenant/workspaceContent");
 const { savePressContact } = await import("@/lib/pressReleases/details");
-const { mayLeave } = await import("@/components/admin/saving/leaving");
+const { mayLeave, mayLeaveBrand } = await import("@/components/admin/saving/leaving");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const admin = { tenantId: "ten_wrenfold", region: "us" as const, source: "idtoken" as const, userId: "usr_admin", role: "admin" as const };
@@ -133,7 +133,7 @@ beforeEach(() => {
   as(admin);
   model.mockReset().mockResolvedValue(JSON.stringify(ANSWER));
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
-    const call = `${init.method} ${path.replace("/api/admin/workspace/ws_1/content-plans/plan_1/", "")}`;
+    const call = `${init.method} ${path.replace("/api/admin/workspace/ws_1/content-plans/plan_1/", "").split("?")[0]}`;
     sent.push(call);
     const canned = instead?.(call);
     if (canned) return canned;
@@ -727,6 +727,24 @@ describe("a press that another release came before", () => {
     expect(said(about)).toBe("We mend bikes in Hexley.");
   });
 
+  it.each([
+    [W.place, "Hexley", W.useTheirs],
+    [W.place, "Hexley", W.again],
+    [W.person, "Ida Marsh", W.useTheirs],
+    [W.person, "Ida Marsh", W.again],
+  ])("has for Undo what somebody typed first, also when it is no more than %s: %s, and then %s", async (label, typed, pressed) => {
+    await open();
+    await press(W.byHand);
+    if (label === W.person) await press(W.addQuote);
+    await type(label, typed);
+    if (pressed === W.useTheirs) await byIda("Ida's", 0);
+    await wait();
+    await press(pressed);
+    expect([said(W.headline), undoIsOff()]).toEqual([pressed === W.useTheirs ? "Ida's" : ANSWER.headline, false]);
+    await press(W.undo);
+    expect([said(W.headline), said(label)]).toEqual(["", typed]);
+  });
+
   it("leaves an approval that came while the AI was writing, and says so", async () => {
     seed(wrenfold());
     await open();
@@ -835,6 +853,21 @@ describe("leaving", () => {
     expect([mayLeave("/admin"), back(), confirm.mock.calls.length]).toEqual([true, true, 2]);
   });
 
+  it("asks before they sign out or go to another brand while a change is still on its way, as it can't arrive after that", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    seed(wrenfold());
+    await open();
+    expect(mayLeaveBrand()).toBe(true);
+    await type(W.headline, "Mine");
+    // To another page of this brand it still arrives.
+    expect([mayLeave("/admin"), mayLeaveBrand(), confirm.mock.calls]).toEqual([true, false, [[W.leave]]]);
+    await wait();
+    expect([stored().release!.headline, mayLeaveBrand(), confirm.mock.calls.length]).toEqual(["Mine", true, 1]);
+    // What no save ever takes is asked about there as well.
+    await type(W.news, "My news.");
+    expect([mayLeaveBrand(), confirm.mock.calls.at(-1)]).toEqual([false, [W.leaveNews]]);
+  });
+
   it("asks about a press contact that was typed and never saved", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     seed(wrenfold());
@@ -907,6 +940,14 @@ describe("two people at once", () => {
       await wait();
       expect([isApproved(), said(W.headline), stored().status]).toEqual(choose === W.useTheirs ? [true, wrenfold().headline, "approved"] : [false, "Mine", "generated"]);
     }
+    // So it is when somebody changed it first, and an admin approved that.
+    seed(wrenfold());
+    await reopen();
+    await byIda("Ida's", 1);
+    await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
+    await type(W.headline, "Mine");
+    await wait();
+    expect([text().includes(W.approvedWhile), text().includes(W.changed)]).toEqual([true, false]);
     // One they have seen goes with the next change, as the page says it does.
     seed(wrenfold());
     await reopen();
@@ -1177,6 +1218,20 @@ describe("the press contact", () => {
     expect([text().includes("Nell"), text().includes(W.contactNone)]).toEqual([false, true]);
     await press(RELEASE_COPY_WORDS.open);
     expect(document.querySelector<HTMLTextAreaElement>("textarea[readonly]")!.value).not.toContain("Nell");
+  });
+
+  it("is never changed in another brand, which they have gone to in another tab since", async () => {
+    keep();
+    seed(wrenfold());
+    await open();
+    as({ ...admin, tenantId: "ten_other" });
+    await press(W.contactRemove);
+    expect(text()).toContain(W.contactNotYours);
+    await press(W.contactChange);
+    await type(W.contactName, "Nell Quill-Ashby");
+    await press(W.contactSave);
+    expect([text().includes(W.contactNotYours), said(W.contactName)]).toEqual([true, "Nell Quill-Ashby"]);
+    expect([db.raw("press_details", "prd_ten_wrenfold"), db.raw("press_details", "prd_ten_other")]).toEqual([expect.objectContaining({ contact }), undefined]);
   });
 
   it("takes nothing more while it is being saved, and keeps what was typed when it couldn't be", async () => {

@@ -167,6 +167,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   foundFirms?: boolean;
   /** Find investors has its own page, with the investors on the brand's lists that fit (isRaiseBriefEnabled()): Investors and funding, Paste a list and Investor intros say so. */
   raiseBrief?: boolean;
+  /** An admin picks a Google Sheet on Find investors, to add the investors in it (isPickSheetEnabled()): Paste a list says how, and Investors and funding and Connected data say so. */
+  pickSheet?: boolean;
   /** An intro that says a number its deck has changed since is pointed out (isStaleIntrosEnabled()): Investor intros and Investors and funding say where. */
   staleIntros?: boolean;
   /** Follow-ups are drafted on the Intro panel (isFollowUpDraftsEnabled()): Investor intros and Investors and funding say how. */

@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { isConsentRecordEnabled } from "@/lib/consent/flags";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { DRIVE_ACCOUNT_FIXES } from "@/components/help/driveFixes";
 import { isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled, isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { FIRM_NAME_HEADERS, PERSON_ONLY_HEADERS, STANDARD_COLUMNS, STANDARD_HEADERS, STANDARD_WORDS } from "@/lib/crm/paste/columns";
@@ -35,9 +36,13 @@ import {
   widerWords,
 } from "@/lib/crm/paste/words";
 import { PASTE_LIMITS } from "@/lib/crm/paste/parse";
+import { SHEET_MESSAGES } from "@/lib/crm/paste/sheetErrors";
+import { nextWords, partLine, SHEET_WORDS } from "@/lib/crm/paste/sheetWords";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
-import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { isPickSheetEnabled, isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { BRIEF_WORDS } from "@/lib/raise/brief/words";
+import { FIND_WORDS } from "@/lib/raise/find/words";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 
@@ -48,7 +53,8 @@ import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
  * answers. With People on (`people`) the area is People, as the sidebar says. With chat expiry on
  * (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED) it says when the chat holding a paste is deleted.
  * With lists on (`lists`, LISTS_ENABLED, piece E) the rows can join a list too.
- * With Find investors' own page (`raiseBrief`, RAISE_BRIEF_ENABLED) a list pasted there or from the board is one of investors.
+ * With Find investors' own page (`raiseBrief`, RAISE_BRIEF_ENABLED) a list pasted there or from the board is one of investors,
+ * and with Google Drive on too (`pickSheet`) an admin can pick a Google Sheet there in place of pasting.
  * With Paste keeps everything (`pasteKeepAll`, PASTE_KEEP_ALL_ENABLED) every column is kept, a
  * LinkedIn profile is enough for a person, and the look-alike check guards each new field.
  *
@@ -56,6 +62,19 @@ import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
  * page says what the screen says. This page and the card are the only product copy that names the
  * kit (decision 9).
  */
+
+/** Why a picked Google Sheet can't be read, and what to do. */
+const SHEET_FIXES: Readonly<Record<keyof typeof SHEET_MESSAGES, string>> = {
+  ...DRIVE_ACCOUNT_FIXES,
+  sheet_empty: "In Google Sheets, drag the tab with your list to the front, then pick the sheet again.",
+  sheet_end: "Nothing to do: every row has been read.",
+  sheet_gone: "Check the sheet is still in Drive and that Google account can open it, then pick it again.",
+  sheet_no_access: "Pick it in Google's Picker, so YouGrow may read it.",
+  sheet_too_large: "Or split it into smaller sheets, and pick each one.",
+  too_many_columns: "Or make a copy of the sheet without the columns you don't need, and pick that.",
+  too_large: "It is often a column of notes. A copy of the sheet without it works too.",
+  no_header: "In the sheet, add a row above your list with the name of each column, then try again.",
+};
 
 const out = (l: PublicLink) => (
   <a href={l.url} target="_blank" rel="noopener noreferrer">
@@ -74,6 +93,7 @@ export default function PasteAListHelp({
   vizzyCompanies = isVizzyCompanyFieldsEnabled(),
   consentRecord = isConsentRecordEnabled(),
   raiseBrief = isRaiseBriefEnabled(),
+  pickSheet = isPickSheetEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -125,6 +145,48 @@ export default function PasteAListHelp({
         paste them here, 50 at a time. The export holds your own investors, their stages and the columns you added. Metal keeps
         its own investor profiles out of it, and its terms keep them in Metal.
       </P>
+
+      {pickSheet ? (
+        <>
+          <H2 id="google-sheet">{SHEET_WORDS.pick}</H2>
+          <P>
+            Is your list of investors in Google Sheets? An admin can pick the sheet and skip the copying. It needs your own Google
+            account connected first, once, under Google Drive and Slides:{" "}
+            <Open href="/help/connected-data#google-drive">Connected data</Open> says how.
+          </P>
+          <Steps>
+            <li>
+              On the investor board press <strong>{FIND_WORDS.button}</strong>, then <strong>{SHEET_WORDS.pick}</strong>. Once you
+              have investors there, it is under <strong>{BRIEF_WORDS.moreWays}</strong>.
+            </li>
+            <li>Pick your sheet in Google&apos;s Picker.</li>
+            <li>
+              <strong>{PASTE_WORDS.sourceLabel}</strong> starts as the sheet&apos;s name. Change it if you like, and press{" "}
+              <strong>{PASTE_WORDS.read}</strong>.
+            </li>
+            <li>
+              Check the card and press <strong>Add</strong>, as for a pasted list. Then <strong>{nextWords(62)}</strong> reads the ones
+              after them. <strong>Dismiss</strong> passes over the rows on that card only.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              {SHEET_WORDS.lead} Over each card it says which they are: &quot;{partLine({ first: 2, last: 51, left: 62 })}&quot; Rows
+              with a lot in them come fewer at a time.
+            </li>
+            <li>It reads the sheet again for each card, so keep its rows in the same order until you are done.</li>
+            <li>A title or a note above the column names is fine.</li>
+            <li>
+              Only the admin who signed in to a Google account sees the button for it. With two of your accounts connected, each
+              button names its account.
+            </li>
+            <li>
+              Google&apos;s Picker shows Google Sheets only. Open an Excel file in Google Sheets and save it as a Google Sheet, then
+              pick that.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       <H2 id="rows">What each row becomes</H2>
       {pasteKeepAll ? (
@@ -553,6 +615,7 @@ export default function PasteAListHelp({
           [PASTE_MESSAGES.paste_gone, "Paste the list again if you still want to add it."],
           [PASTE_MESSAGES.changed, "Reload the page to see whether the list was added."],
           ...(lists ? ([[PASTE_MESSAGES.list_not_found, "Pick a list and stage in use, or choose No list, and add again."]] as Array<[string, string]>) : []),
+          ...(pickSheet ? Object.entries(SHEET_FIXES).map(([code, fix]): [string, string] => [SHEET_MESSAGES[code as keyof typeof SHEET_MESSAGES], fix]) : []),
           [COMPANY_REMOVE.has_people, "Erase its people from their pages first, or keep the company."],
         ]}
       />

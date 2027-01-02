@@ -2,14 +2,23 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { BRIEF_WORDS } from "@/lib/raise/brief/words";
+import { FIND_WORDS } from "@/lib/raise/find/words";
 import { firmsLine, SHORTLIST_WORDS } from "@/lib/raise/shortlist/words";
 
 /**
  * /help/investor-shortlist, shown only while RAISE_SHORTLIST_ENABLED is on. The card's words are
  * quoted from src/lib/raise/shortlist/words.ts and the lists' words, so the page says what the
- * screens say. The examples use a made-up app, Acme, and made-up funds.
+ * screens say. The examples use a made-up app, Acme, and made-up funds. While RAISE_BRIEF_ENABLED is on
+ * (`raiseBrief`) the round comes from What you're raising first.
  */
-export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {}) {
+export default function InvestorShortlistHelp({ ideaWords, raiseBrief = isRaiseBriefEnabled() }: HelpBodyProps = {}) {
+  const raising = (
+    <>
+      <strong>{BRIEF_WORDS.raising}</strong> saved in <Open href="/help/investors-and-funding#find-investors">{FIND_WORDS.button}</Open>
+    </>
+  );
   return (
     <article>
       <H1>Investors that fit</H1>
@@ -27,8 +36,8 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
               <Open href="/help/investor-intros#pasted">a stage picked</Open>, with a web address or a firm name for each investor
             </li>
             <li>
-              Your category saved in the <Open href="/help/brand-map">brand map</Open>, and an investor deck in the{" "}
-              <Open href="/help/raise-kit">Raise kit</Open> for its round. Without them, Vizzy asks.
+              Your category saved in the <Open href="/help/brand-map">brand map</Open>, and {raiseBrief ? <>{raising}, or </> : null}an
+              investor deck in the <Open href="/help/raise-kit">Raise kit</Open> for its round. Without them, Vizzy asks.
             </li>
             <li>The Raise kit on your plan</li>
           </>
@@ -48,7 +57,8 @@ export default function InvestorShortlistHelp({ ideaWords }: HelpBodyProps = {})
         </li>
         <li>
           Vizzy reads every firm on your board with its fields, whatever you called them, such as stages, sectors or how many
-          investments it made, and your category and round. With no round on your decks, it asks which round you are raising.
+          investments it made, and your category and {raiseBrief ? "what you're raising" : "round"}. With no round{" "}
+          {raiseBrief ? "saved or " : ""}on your decks, it asks which round you are raising.
         </li>
         <li>It answers with the firms that fit, best first, each with one line on why, and which firms it left out.</li>
         <li>

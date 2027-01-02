@@ -7,6 +7,9 @@ import { CUTOFF_WORDS } from "@/lib/connectors/signals/cutoffWords";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { SHEET_WORDS } from "@/lib/crm/paste/sheetWords";
+import { isPickSheetEnabled } from "@/lib/raise/brief/flags";
+import { FIND_WORDS } from "@/lib/raise/find/words";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { isPicksKeptEnabled, isRuleResultsKeptEnabled } from "@/lib/loops/picks/flags";
 import { isBrandResultEnabled } from "@/lib/results/flags";
@@ -28,7 +31,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, knowledgeDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean; roomViews: boolean; knowledgeDrive: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, knowledgeDrive, pickSheet }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean; roomViews: boolean; knowledgeDrive: boolean; pickSheet: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -179,6 +182,15 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
               </P>
             </>
           ) : null}
+          {pickSheet ? (
+            <>
+              <H3>On {FIND_WORDS.button}</H3>
+              <P>
+                Press <strong>{SHEET_WORDS.pick}</strong> to add the investors in a Google Sheet. {SHEET_WORDS.lead} You see its rows on
+                a card before anyone is added. See <Open href="/help/paste-a-list#google-sheet">Paste a list</Open>.
+              </P>
+            </>
+          ) : null}
         </>
       ) : null}
       {roomViews && c.id === "papermark" ? (
@@ -219,7 +231,8 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * the room keeps and checks; `roomViews` whether the room checks who opened its Papermark links
  * (isRoomViewsEnabled): then the Papermark section says what the room keeps; `knowledgeDrive`
  * (isKnowledgeDriveEnabled), what Knowledge keeps and
- * that Disconnect leaves it. `slidesExport` is whether Save to Google Slides is on
+ * that Disconnect leaves it; `pickSheet` (isPickSheetEnabled), what Find investors reads of a picked
+ * Google Sheet. `slidesExport` is whether Save to Google Slides is on
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
  * line. `findInvestors` is whether admins find investors through a connected tool
  * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
@@ -241,6 +254,7 @@ export default function ConnectedDataHelp({
   roomDrive = isRoomDriveEnabled(),
   roomViews = isRoomViewsEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
+  pickSheet = isPickSheetEnabled(),
   findInvestors = isConnectorInvestorsEnabled(),
   picksKept = isPicksKeptEnabled(),
   resultsKept = isRuleResultsKeptEnabled(),
@@ -248,9 +262,9 @@ export default function ConnectedDataHelp({
   brandResult = isBrandResultEnabled(),
   siteActions = isGa4ActionsEnabled(),
 }: HelpBodyProps = {}) {
-  // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
-  // Disconnect words, each only while it is offered.
-  const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
+  // Saving to Google Slides adds Drive's write line and its words, Knowledge its read line and
+  // Disconnect words, and a picked Google Sheet its read line, each only while it is offered.
+  const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive, sheets: pickSheet })));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
@@ -371,7 +385,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} roomViews={roomViews} knowledgeDrive={knowledgeDrive} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} roomViews={roomViews} knowledgeDrive={knowledgeDrive} pickSheet={pickSheet} />
       ))}
 
       {google.length ? (

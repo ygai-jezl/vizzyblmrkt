@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTURE_WORDS, CHOOSE_WORDS } from "@/lib/carousel/words";
+import { mayLeave, mayLeaveBrand } from "@/components/admin/saving/leaving";
 import type { ShowOptions } from "@/lib/productScreens/access";
 import type { WaitingScreen } from "@/lib/productScreens/sizes";
 import { KEEP_WORDS, SHOW_WORDS as W } from "@/lib/productScreens/words";
@@ -133,12 +134,15 @@ it("adds the files somebody has, and lets go of them when it's closed", async ()
   };
   follow('<a href="/admin/brand"><b>Brand</b></a>');
   expect([went.mock.calls.length, agree.mock.calls]).toEqual([0, [[W.leave(2)]]]);
+  // So does what has no link: the search, going to another brand and signing out.
+  expect([mayLeave("/admin/people"), mayLeaveBrand(), agree.mock.calls.length]).toEqual([false, false, 3]);
+  agree.mockClear();
   follow('<a href="/help" target="_blank"><b>Help</b></a>');
   follow('<a href="#top"><b>Up</b></a>');
   follow('<a href="mailto:hello@example.com"><b>Write</b></a>');
   follow(`<a href="${location.href}"><b>Here</b></a>`);
   follow('<aside aria-label="How to"><a href="/help/brand"><b>Beside</b></a></aside>');
-  expect([went.mock.calls.flat(), agree.mock.calls.length]).toEqual([["Help", "Up", "Write", "Here", "Beside"], 1]);
+  expect([went.mock.calls.flat(), agree.mock.calls.length]).toEqual([["Help", "Up", "Write", "Here", "Beside"], 0]);
   agree.mockReturnValue(true);
   follow('<a href="/login"><b>Sign in</b></a>');
   expect(went).toHaveBeenLastCalledWith("Sign in");
@@ -148,7 +152,7 @@ it("adds the files somebody has, and lets go of them when it's closed", async ()
   expect(going.defaultPrevented).toBe(false);
   await act(async () => root.render(null));
   follow('<a href="/admin"><b>Home</b></a>');
-  expect([went.mock.lastCall, agree.mock.calls.length]).toEqual([["Home"], 2]);
+  expect([went.mock.lastCall, agree.mock.calls.length]).toEqual([["Home"], 1]);
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
 });
 

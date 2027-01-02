@@ -5,12 +5,12 @@ import { ImagePlus, Link2, MousePointerClick } from "lucide-react";
 import { canCapture } from "@/components/admin/carousel/capture";
 import { CaptureButton, CaptureScreen } from "@/components/admin/carousel/CaptureScreen";
 import { Banner, Button, inputClass } from "@/components/admin/connect/ui";
+import { useAskToStay } from "@/components/admin/saving/leaving";
 import type { ShowOptions } from "@/lib/productScreens/access";
 import { openLine } from "@/lib/productScreens/addon";
 import { SHOW_WORDS as W } from "@/lib/productScreens/words";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { KeepScreens } from "./KeepScreens";
-import { askBeforeLeaving } from "./leaving";
 import type { Taken } from "./taken";
 import { pageOf, useLinkScreens } from "./useLinkScreens";
 
@@ -40,10 +40,8 @@ export function ShowVizzy({ options, onKept, onWaiting }: { options: ShowOptions
   const many = own.length;
   const tell = useRef(onWaiting);
   tell.current = onWaiting;
-  useEffect(() => {
-    tell.current?.(many);
-    if (many) return askBeforeLeaving(many);
-  }, [many]);
+  useEffect(() => tell.current?.(many), [many]);
+  useAskToStay(!!many, many ? W.leave(many) : null);
   useEffect(() => () => made.addresses.forEach((src) => URL.revokeObjectURL(src)), [made]);
 
   return (

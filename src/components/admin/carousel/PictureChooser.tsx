@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import { ScreenshotFactsFields, type ScreenshotFacts } from "@/components/admin/brand-kit/ScreenshotFacts";
 import { Banner, Button, Tabs } from "@/components/admin/connect/ui";
-import { mayLeave } from "@/components/admin/screens/leaving";
+import { mayDrop } from "@/components/admin/screens/taken";
 import { ShowVizzy } from "@/components/admin/screens/ShowVizzy";
 import { CAPTURE_WORDS, CHOOSE_WORDS as W, SCREENSHOT_WORDS } from "@/lib/carousel/words";
 import { brandAssetFileUrl } from "@/lib/content/brandKit";
@@ -93,7 +93,7 @@ export function PictureChooser({
     );
   }
   if (show && showing) {
-    const back = () => mayLeave(waiting) && setShowing(false);
+    const back = () => mayDrop(waiting) && setShowing(false);
     return (
       <Dialog onClose={back} title={SHOW_WORDS.title} wide>
         <div className="space-y-4">

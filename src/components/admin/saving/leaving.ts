@@ -35,8 +35,15 @@ export function leaves(e: Pick<MouseEvent, "target" | "button" | "metaKey" | "ct
   return !isSamePage(link.href, here);
 }
 
+/** The How to drawer opens these itself, beside the page or in a tab of their own (help/HowToDrawer.tsx). It hears of the click first and may have drawn the next page by now, so this goes by where the click came from. */
+const opensBeside = (e: MouseEvent): boolean => ['aside[aria-label="How to"]', 'a[href^="/help"], a[href^="/developers"]'].every((one) => e.composedPath().some((at) => at instanceof Element && at.matches(one)));
+
+/** They said yes to the last link they followed, so the browser needn't ask the same when that loads a whole page. */
+let agreed = false;
+
 function onLink(e: MouseEvent): void {
-  if (!reasons.size || !leaves(e, location.href) || goAnyway()) return;
+  agreed = false;
+  if (!reasons.size || !leaves(e, location.href) || opensBeside(e) || (agreed = goAnyway())) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }
@@ -72,7 +79,8 @@ function useReason(asked: Reasons, say: string | null): void {
 export function useAskToStay(unloading: boolean, going: string | null, leavingBrand = going): void {
   useEffect(() => {
     if (!unloading) return;
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    agreed = false;
+    const ask = (e: BeforeUnloadEvent) => void (agreed || e.preventDefault());
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
   }, [unloading]);

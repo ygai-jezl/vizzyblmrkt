@@ -13,7 +13,7 @@ import type { BuilderOffer } from "@/lib/connect/builders/offers";
 import type { BuiltWithPlatform } from "@/lib/types/productConnection";
 import { BuilderSteps } from "./BuilderSteps";
 import { BuiltChoice, type Built } from "./BuiltChoice";
-import { mayLeave } from "@/components/admin/screens/leaving";
+import { mayDrop } from "@/components/admin/screens/taken";
 import { ShowVizzy } from "@/components/admin/screens/ShowVizzy";
 import type { ShowOptions } from "@/lib/productScreens/access";
 import { SHOW_WORDS } from "@/lib/productScreens/words";
@@ -103,14 +103,14 @@ export function SetupWizard({
     onCreated();
   }
 
-  const onClose = () => mayLeave(waiting) && close();
+  const onClose = () => mayDrop(waiting) && close();
 
   function finish() {
     if (created) router.push(`/admin/products/${created.connection.id}`);
     close();
   }
   function afterShowing() {
-    if (!mayLeave(waiting)) return;
+    if (!mayDrop(waiting)) return;
     setWaiting(0);
     if (builder) finish();
     else setStep("install");

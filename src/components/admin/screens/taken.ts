@@ -1,6 +1,6 @@
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { forBrand } from "@/lib/productScreens/forBrand";
-import { KEEP_WORDS as W } from "@/lib/productScreens/words";
+import { KEEP_WORDS as W, SHOW_WORDS } from "@/lib/productScreens/words";
 
 /** A picture somebody took and hasn't kept or binned. Nothing about it is in Brand yet. */
 export interface Taken {
@@ -65,3 +65,6 @@ async function smallEnough(picture: Blob): Promise<Blob | null> {
   bitmap.close();
   return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.92));
 }
+
+/** Whether to close what holds pictures that are only in this tab. Asks first when there are any. */
+export const mayDrop = (waiting: number): boolean => !waiting || window.confirm(SHOW_WORDS.leave(waiting));

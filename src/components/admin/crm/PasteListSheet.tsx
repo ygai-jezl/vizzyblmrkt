@@ -18,6 +18,8 @@ import type { BoardChoice } from "@/lib/crm/paste/board";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteWorking } from "./PasteWorking";
 import { parseSheet } from "@/lib/crm/paste/parse";
+import type { SheetPart } from "@/lib/crm/paste/sheet";
+import { SHEET_WORDS, afterLine, nextWords, partLine } from "@/lib/crm/paste/sheetWords";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { api } from "../connect/api";
@@ -38,12 +40,15 @@ import {
   openList,
   pasteError,
   readList,
+  readSheet,
+  sheetSource,
   skippedLines,
   viewSummary,
   choicesToSend,
   type AddAnswer,
   type KeepChoices,
   type PasteBatchView,
+  type PickedSheet,
   type Skipped,
 } from "./pasteApi";
 
@@ -62,6 +67,10 @@ import {
  *
  * A list a connected tool made (view.tool, src/lib/raise/find/) is the same card under its own title,
  * and its last screen says where the firms went and what comes next: `onNext` opens it.
+ *
+ * With `sheet`, a Google Sheet picked on Find investors (isPickSheetEnabled), its rows are read in
+ * place of pasted ones: 50 at a time, each on a card of its own, the next once those are added or
+ * have nothing to add.
  */
 
 type Phase = "box" | "reading" | "loading" | "preview" | "nothing" | "adding" | "done";
@@ -87,6 +96,7 @@ export function PasteListSheet({
   board = null,
   boardStart = null,
   investors = false,
+  sheet = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -115,10 +125,15 @@ export function PasteListSheet({
   boardStart?: string | null;
   /** Opened from the investor board or Find investors (RAISE_BRIEF_ENABLED): the firms on the list show in Find investors. */
   investors?: boolean;
+  /** A Google Sheet to read, in place of the box. */
+  sheet?: PickedSheet | null;
 }) {
   const [phase, setPhase] = useState<Phase>(batchId ? "loading" : "box");
   const [text, setText] = useState("");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(sheet ? sheetSource(sheet) : "");
+  /** Of a picked sheet: the rows read last, and the row they are read on from, the last one added or with nothing to add. */
+  const [part, setPart] = useState<SheetPart | null>(null);
+  const [after, setAfter] = useState(0);
   const [view, setView] = useState<PasteBatchView | null>(null);
   /** The rows left out, by number and reason: only right after reading, never from Review. */
   const [skipped, setSkipped] = useState<Skipped[] | null>(null);
@@ -137,6 +152,11 @@ export function PasteListSheet({
   const [readingRows, setReadingRows] = useState<number | undefined>(undefined);
   /** Once added: the firms on the list, by web address, for onAdded. */
   const added = useRef<string[] | null>(null);
+  const screen = useRef<HTMLDivElement>(null);
+  // Google's Picker has closed, or what was pressed has gone: the keyboard goes on in here.
+  useEffect(() => {
+    if (sheet && !screen.current?.closest('[role="dialog"]')?.contains(document.activeElement)) screen.current?.focus();
+  }, [sheet, phase]);
 
   useEffect(() => {
     if (!open || !listsOn || target || lists) return;
@@ -182,15 +202,16 @@ export function PasteListSheet({
   };
   const close = () => leave(onClose);
 
-  async function read(e: FormEvent) {
-    e.preventDefault();
-    const problem = checkBox(text, source);
+  async function read() {
+    const problem = checkBox(sheet?.fileId ?? text, source);
     if (problem) return setError(boxMessage(problem));
     setError(null);
-    const parsed = parseSheet(text);
-    setReadingRows(parsed.ok ? parsed.sheet.rows.length : undefined);
+    const parsed = sheet ? null : parseSheet(text);
+    setReadingRows(parsed?.ok ? parsed.sheet.rows.length : undefined);
     setPhase("reading");
-    const r = await readList(text, source, listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null, investors);
+    const to = [listId ? { listId, stage: target?.listId === listId ? target.stage : null } : null, board && boardStage ? { stage: boardStage } : null, investors] as const;
+    const r = sheet ? await readSheet(sheet, after, source, ...to) : await readList(text, source, ...to);
+    if (r.ok) setPart(r.data.part ?? null);
     if (r.ok && r.data.batch) {
       setView(r.data.batch);
       setSkipped(r.data.skipped ?? []);
@@ -201,9 +222,10 @@ export function PasteListSheet({
     }
     if (r.ok && r.data.error === "nothing_to_add") {
       setSkipped(r.data.skipped ?? []);
+      if (r.data.part) setAfter(r.data.part.last);
       return setPhase("nothing");
     }
-    setError(pasteError(r));
+    setError(r.data?.message ?? pasteError(r));
     setPhase("box");
   }
 
@@ -214,7 +236,8 @@ export function PasteListSheet({
     const r = await addList(view.id, view.rev, choices && view.keep ? choicesToSend(view.keep, choices) : undefined);
     setClash(r.data?.error === "name_taken" ? (r.data.items ?? []) : []);
     if (r.ok && r.data.added) {
-      added.current = firmsOn(view);
+      added.current = [...(added.current ?? []), ...firmsOn(view)];
+      if (part) setAfter(part.last);
       setResult(r.data);
       return setPhase("done");
     }
@@ -232,6 +255,12 @@ export function PasteListSheet({
     setDismissing(true);
     const r = await dismissList(view.id, view.rev);
     setDismissing(false);
+    // Of a picked sheet, only these rows are passed over: the ones after them can still be read.
+    if (r.ok && part?.left) {
+      setAfter(part.last);
+      setView(null);
+      return setPhase("box");
+    }
     if (r.ok) return close();
     setError(pasteError(r));
     if (r.data?.error === "paste_gone") {
@@ -242,38 +271,60 @@ export function PasteListSheet({
 
   const busy = phase === "reading" || phase === "adding" || dismissing;
 
-  const title = !view?.tool ? PASTE_WORDS.title : phase === "done" ? FIND_WORDS.button : toolCardTitle(view.counts.companies, view.source);
+  const title = sheet ? SHEET_WORDS.title : !view?.tool ? PASTE_WORDS.title : phase === "done" ? FIND_WORDS.button : toolCardTitle(view.counts.companies, view.source);
+  /** The rows of a picked sheet after these, where there are more. */
+  const next = part?.left ? { words: nextWords(part.left), read: () => void read() } : undefined;
 
   return (
     <Modal open={open} onClose={close} title={title} wide>
-      <div className="space-y-4 text-sm">
+      <div ref={screen} tabIndex={sheet ? -1 : undefined} className="space-y-4 text-sm outline-none">
         {error ? <Banner tone="err">{error}</Banner> : null}
         {notice && phase === "preview" ? <Banner tone="info">{notice}</Banner> : null}
         {phase === "loading" ? (
           <p className="text-neutral-500">Loading…</p>
         ) : phase === "box" || phase === "reading" ? (
-          <form onSubmit={(e) => void read(e)} className="space-y-4" aria-label={PASTE_WORDS.title} noValidate>
-            <div className="space-y-1">
-              <p>{keepAll ? PASTE_KEEP_WORDS.lead : PASTE_WORDS.lead}</p>
-              <p className="text-neutral-500">{PASTE_WORDS.anyList}</p>
-            </div>
-            <div className="space-y-1">
-              <label className={label} htmlFor="paste-rows">
-                {PASTE_WORDS.rowsLabel}
-              </label>
-              <textarea
-                id="paste-rows"
-                rows={10}
-                maxLength={200_000}
-                spellCheck={false}
-                autoComplete="off"
-                placeholder={PASTE_WORDS.rowsPlaceholder}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                className={`${inputClass} font-mono text-xs`}
-              />
-              <span className={hint}>{PASTE_WORDS.rowsHint}</span>
-            </div>
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void read();
+            }}
+            className="space-y-4"
+            aria-label={title}
+            noValidate
+          >
+            {sheet ? (
+              <div className="space-y-1">
+                <p>{SHEET_WORDS.lead}</p>
+                <p>
+                  <span className={label}>{SHEET_WORDS.sheet}</span> <span className="font-medium">{sheet.name}</span>
+                </p>
+                {after ? <p>{afterLine(after)}</p> : null}
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <p>{keepAll ? PASTE_KEEP_WORDS.lead : PASTE_WORDS.lead}</p>
+                  <p className="text-neutral-500">{PASTE_WORDS.anyList}</p>
+                </div>
+                <div className="space-y-1">
+                  <label className={label} htmlFor="paste-rows">
+                    {PASTE_WORDS.rowsLabel}
+                  </label>
+                  <textarea
+                    id="paste-rows"
+                    rows={10}
+                    maxLength={200_000}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder={PASTE_WORDS.rowsPlaceholder}
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    className={`${inputClass} font-mono text-xs`}
+                  />
+                  <span className={hint}>{PASTE_WORDS.rowsHint}</span>
+                </div>
+              </>
+            )}
             <div className="space-y-1">
               <label className={label} htmlFor="paste-source">
                 {PASTE_WORDS.sourceLabel}
@@ -331,34 +382,40 @@ export function PasteListSheet({
               </Button>
               {phase === "reading" ? <PasteWorking phase="reading" counts={{ rows: readingRows }} /> : null}
             </div>
-            <details open={openPublicList} className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
-              <summary className="cursor-pointer font-medium">{PUBLIC_LIST.summary}</summary>
-              <div className="mt-3">
-                <PublicListCard heading={false} />
-              </div>
-            </details>
+            {sheet ? null : (
+              <details open={openPublicList} className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
+                <summary className="cursor-pointer font-medium">{PUBLIC_LIST.summary}</summary>
+                <div className="mt-3">
+                  <PublicListCard heading={false} />
+                </div>
+              </details>
+            )}
           </form>
         ) : phase === "nothing" ? (
           <div className="space-y-3">
             <Banner tone="info">{PASTE_MESSAGES.nothing_to_add}</Banner>
+            {part ? <p>{partLine(part)}</p> : null}
             <SkippedList skipped={skipped ?? []} keep={keepAll} />
-            <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>
+            {sheet ? <NextOrDone next={next} onDone={close} /> : <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>}
           </div>
         ) : phase === "done" && result && view?.tool ? (
           <ToolDone result={result} source={view.source} atFirms={atFirms} ownPage={ownPage} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
         ) : phase === "done" && result ? (
-          <PasteDone result={result} onDone={close} />
+          <PasteDone result={result} onDone={close} next={next} />
         ) : view?.keep ? (
-          <PasteKeepPreview
-            view={view as PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> }}
-            skipped={skipped}
-            warning={warning}
-            busy={busy}
-            adding={phase === "adding"}
-            clash={clash}
-            onAdd={(c) => void add(c)}
-            onDismiss={() => void dismiss()}
-          />
+          <>
+            {part ? <p>{partLine(part)}</p> : null}
+            <PasteKeepPreview
+              view={view as PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> }}
+              skipped={skipped}
+              warning={warning}
+              busy={busy}
+              adding={phase === "adding"}
+              clash={clash}
+              onAdd={(c) => void add(c)}
+              onDismiss={() => void dismiss()}
+            />
+          </>
         ) : view ? (
           <PastePreview view={view} skipped={skipped} warning={warning} busy={busy} adding={phase === "adding"} onAdd={() => void add()} onDismiss={() => void dismiss()} />
         ) : null}
@@ -534,8 +591,24 @@ export function ToolDone({
   );
 }
 
-/** After the add: who was added and who was already here. Exported for its test. */
-export function PasteDone({ result, onDone }: { result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">; onDone: () => void }) {
+/** The way on: the next rows of a picked sheet, or done. */
+function NextOrDone({ next, onDone }: { next?: { words: string; read: () => void }; onDone: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {next ? (
+        <Button tone="primary" onClick={next.read}>
+          {next.words}
+        </Button>
+      ) : null}
+      <Button tone={next ? "secondary" : "primary"} onClick={onDone}>
+        {PASTE_WORDS.done}
+      </Button>
+    </div>
+  );
+}
+
+/** After the add: who was added and who was already here. `next`: a picked sheet has more rows. Exported for its test. */
+export function PasteDone({ result, onDone, next }: { result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">; onDone: () => void; next?: { words: string; read: () => void } }) {
   const [first, ...rest] = addedLines(result);
   return (
     <div className="space-y-3">
@@ -545,9 +618,7 @@ export function PasteDone({ result, onDone }: { result: Pick<AddAnswer, "added" 
           {line}
         </p>
       ))}
-      <Button tone="primary" onClick={onDone}>
-        {PASTE_WORDS.done}
-      </Button>
+      <NextOrDone next={next} onDone={onDone} />
     </div>
   );
 }

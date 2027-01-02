@@ -9,7 +9,8 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file";
  * src/lib/raise/docs/slides/, behind RAISE_SLIDES_EXPORT_ENABLED). YouGrow never changes, moves or
  * deletes a file it made. An admin may add a picked file's text to a programme's Knowledge
  * (src/lib/knowledge/drive.ts, behind KNOWLEDGE_GOOGLE_DRIVE_ENABLED): its read line and Disconnect
- * words show only then.
+ * words show only then. And an admin may add investors from a picked Google Sheet
+ * (src/lib/crm/paste/sheet.ts, behind RAISE_BRIEF_ENABLED), whose read line shows only then.
  *
  * - One scope, drive.file, which Google classes as non sensitive (only Google's brand check): it
  *   reaches only the files a person uses with this app: the ones they pick in Google's Picker, and
@@ -99,7 +100,7 @@ export const googleDriveManifest = {
     },
   ],
   uses: ["files.pick", "files.save"],
-  // What shows while each feature that uses it is offered (offeredAs). With both off, the registry
+  // What shows while each feature that uses it is offered (offeredAs). With them all off, the registry
   // drops files.save and the write line, and the words and api above stand.
   whileOn: {
     // Save to Google Slides (RAISE_SLIDES_EXPORT_ENABLED).
@@ -123,6 +124,19 @@ export const googleDriveManifest = {
       ],
       disconnect:
         "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and data room files stay listed without checks. Text read into Knowledge stays until you delete its source. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+    },
+    // Pick a Google Sheet on Find investors (RAISE_BRIEF_ENABLED). The sheet isn't kept, so Disconnect's
+    // words stay true, and so do the summary and Google's asks line.
+    sheets: {
+      shares: [
+        {
+          what: "The rows of a Google Sheet you pick on Find investors",
+          detail: "its first tab, 50 rows at a time, and its name",
+          direction: "read",
+          where: "Shown on a card, for you to add or dismiss. What you add goes in People and Companies. YouGrow doesn't keep the sheet.",
+          needs: [SCOPE],
+        },
+      ],
     },
   },
   hooks: {},

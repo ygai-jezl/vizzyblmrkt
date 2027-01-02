@@ -5,10 +5,14 @@ import { buildTest, COMPANY_SCAN, CompanyConditionSchema, vizzyCompanyFields } f
 import { describe, words } from "@/lib/audience/agentFields";
 import { isVizzyCompanyTextEnabled } from "@/lib/audience/peopleFlags";
 import { decidedBrandMap } from "@/lib/brandMap/store";
+import { countryName } from "@/lib/raise/brief/countries";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { ROUND_LABEL } from "@/lib/raise/brief/labels";
+import { savedLine } from "@/lib/raise/brief/words";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import type { DeckStage } from "@/lib/raise/docs/types";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Company } from "@/lib/types/company";
 import type { FieldValue, RecordField } from "@/lib/types/recordField";
@@ -19,7 +23,7 @@ import { ROUND_WORDS } from "./words";
  * of the people on the board, each with its values of the Companies fields Vizzy may read (whatever
  * the brand called them), how many of its people sit at each kind of stage, and how many people are
  * linked to it; with the brand's category and statement from its saved brand map, and the round its
- * investor decks are for.
+ * investor decks are for, or what it saved that it is raising (RAISE_BRIEF_ENABLED).
  *
  * Read in full, not sampled: everyone on the board's live stages, as their firm id only (by the
  * indexes the board already uses: tenantId, memberOf CONTAINS), up to BOARD_SCAN people; then every
@@ -71,8 +75,10 @@ export type FitRead =
       setUp: true;
       board: "Investors" | "Funding";
       brand: { name: string | null; category: string | null; statement: string | null };
-      /** The round the brand's investor decks are for, when they agree; null when unknown. */
+      /** The round the brand saved that it is raising, else the one its investor decks are for, when they agree; null when unknown. */
       round: string | null;
+      /** What it saved that it is raising, on one line (RAISE_BRIEF_ENABLED, never for a board of loans and grants). */
+      raising?: string;
       decks: Array<{ stage: DeckStage; round: string }>;
       fields: ReturnType<typeof describe>[];
       /** The first `limit` firms that match, the most people still to contact first. */
@@ -142,11 +148,13 @@ export async function readInvestorFit(ctx: TenantContext, query: FitQuery = {}, 
   const ids = [...byFirm.keys()].sort();
   const toRead = ids.slice(0, FIT_LIMITS.firms);
   const firmsNotRead = ids.length - toRead.length;
-  const [companyFields, companies, map, decks] = await Promise.all([
+  const kind = boardKind(rf.kinds);
+  const [companyFields, companies, map, decks, tenant] = await Promise.all([
     readFieldList(ctx, "company", db),
     Promise.all(toRead.map((id) => repo.companies.getById(id).catch(() => null))),
     decidedBrandMap(ctx, db).catch(() => null),
     listRaiseDocs(ctx, { db }).catch(() => []),
+    kind !== "funding" && isRaiseBriefEnabled() ? getTenantById(ctx.tenantId, db).catch(() => null) : null,
   ]);
   const fields = vizzyCompanyFields(companyFields.items, isVizzyCompanyTextEnabled());
   const tests: Array<(v: Record<string, FieldValue>) => boolean> = [];
@@ -185,12 +193,14 @@ export async function readInvestorFit(ctx: TenantContext, query: FitQuery = {}, 
 
   const investorDecks = decks.filter((d) => d.audience === "investor" && !d.fund);
   const identity = map?.identity;
+  const saved = tenant?.raiseBrief;
   return {
     ok: true,
     setUp: true,
-    board: boardKind(rf.kinds) === "funding" ? "Funding" : "Investors",
+    board: kind === "funding" ? "Funding" : "Investors",
     brand: { name: identity?.name || null, category: identity?.category || null, statement: identity?.statement || null },
-    round: roundOf(investorDecks),
+    round: saved ? ROUND_LABEL[saved.round] : roundOf(investorDecks),
+    ...(saved ? { raising: savedLine(saved, countryName(saved.country) ?? saved.country) } : {}),
     decks: investorDecks.map((d) => ({ stage: d.stage, round: ROUND_WORDS[d.stage] })),
     fields: fields.map((f) => describe(f)),
     firms: firms.slice(0, query.limit ?? FIT_LIMITS.answer),

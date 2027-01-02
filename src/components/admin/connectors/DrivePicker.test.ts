@@ -380,6 +380,7 @@ describe("a Google Drive and Slides connection on Connected", () => {
       confirmDisconnectWords({ ...DRIVE, feedsKnowledge: true }),
       googleDriveManifest.whileOn.knowledge.disconnect,
       ...googleDriveManifest.whileOn.knowledge.shares.flatMap((l) => [l.what, l.detail, l.where]),
+      ...googleDriveManifest.whileOn.sheets.shares.flatMap((l) => [l.what, l.detail, l.where]),
       ...activity,
       ...activityOf([{ ...DRIVE, details: { ...DRIVE.details!, recent: [{ kind: "failed", code: "account_refused", by: "usr_alex", at: NOW.toISOString() }] } }]).map((r) => r.text),
       ...Object.values(DRIVE_COPY).flatMap((v) => (typeof v === "string" ? [v] : [])),

@@ -4,6 +4,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { KNOWLEDGE_DRIVE_MESSAGES as DM, KNOWLEDGE_DRIVE_WORDS as DW } from "@/lib/knowledge/driveSource";
+import { DRIVE_ACCOUNT_FIXES } from "@/components/help/driveFixes";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -213,7 +214,7 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
           ...(knowledgeDrive
             ? ([
                 [DW.adminsOnly, "Ask an admin to add the file."],
-                [DM.not_signer!, "Connect your own Google account, then pick the file with it."],
+                [DM.not_signer!, DRIVE_ACCOUNT_FIXES.not_signer],
                 [DM.not_google_file!, "Open the file in Drive and save a copy as a Google Doc, Slides deck or Sheet, then add that copy."],
                 [DM.too_large!, "Split the file into smaller ones in Drive, or copy the parts you need into a new Doc, then add those."],
                 [DM.empty!, "Add text to the file in Drive, then add it again."],
@@ -221,12 +222,12 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
                 [DM.file_no_access!, "Pick the file again from Google Drive, so YouGrow may read it."],
                 [DM.file_trashed!, "Restore it from the trash in Drive, or ask whoever can. The text read before stays meanwhile."],
                 [DW.disconnected, "Connect that Google account again in Settings › Connections › Browse, then press Refresh."],
-                [DM.drive_paused!, "An admin resumes the connection, then you try again."],
-                [DM.drive_signin_ended!, "Sign in again, then try again."],
-                [DM.drive_held!, "Wait, then try again."],
-                [DM.drive_later!, "Wait a minute, then try again."],
-                [DM.drive_vault_unconfigured!, "Whoever runs your YouGrow sets the key, then you try again."],
-                [DM.drive_signin_unconfigured!, "Whoever runs your YouGrow sets up Google sign in, then you try again."],
+                [DM.drive_paused!, DRIVE_ACCOUNT_FIXES.drive_paused],
+                [DM.drive_signin_ended!, DRIVE_ACCOUNT_FIXES.drive_signin_ended],
+                [DM.drive_held!, DRIVE_ACCOUNT_FIXES.drive_held],
+                [DM.drive_later!, DRIVE_ACCOUNT_FIXES.drive_later],
+                [DM.drive_vault_unconfigured!, DRIVE_ACCOUNT_FIXES.drive_vault_unconfigured],
+                [DM.drive_signin_unconfigured!, DRIVE_ACCOUNT_FIXES.drive_signin_unconfigured],
                 [DM.embeddings_unconfigured!, "Whoever runs your YouGrow sets up AI writing, then you try again."],
                 [DM.source_busy!, "Wait until the source shows done or failed."],
                 [DM.too_many_active_ingestions!, "Wait for some sources to finish, then try again."],

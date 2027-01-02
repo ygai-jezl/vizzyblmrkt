@@ -1,5 +1,8 @@
+import { isVizzyCompanyFieldsEnabled } from "@/lib/audience/peopleFlags";
+import { isGoogleDriveConnectorEnabled } from "@/lib/connectors/flags";
 import { isPasteEnabled, isPasteKeepAllActive } from "@/lib/crm/paste/flags";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isRaisePipelineEnabled } from "../pipeline/flags";
 
 /**
@@ -12,4 +15,21 @@ import { isRaisePipelineEnabled } from "../pipeline/flags";
  */
 export function isRaiseBriefEnabled(): boolean {
   return process.env.RAISE_BRIEF_ENABLED === "true" && isRaisePipelineEnabled() && isPasteEnabled() && isPasteKeepAllActive() && isNavV2Phase3Enabled();
+}
+
+/**
+ * Pick a Google Sheet, one of Find investors' ways to add more: with Google Drive and Slides on here
+ * (CONNECTOR_GOOGLE_DRIVE_ENABLED), for an admin who signed in to it. No switch of its own.
+ */
+export function isPickSheetEnabled(): boolean {
+  return isRaiseBriefEnabled() && isGoogleDriveConnectorEnabled();
+}
+
+/**
+ * Asking Vizzy which of the brand's own investors fit (find_investors with `on_your_lists`): with Vizzy
+ * working on raises (VIZZY_RAISE_ENABLED) and reading Companies fields (VIZZY_COMPANY_FIELDS_ENABLED),
+ * as that is where a list's words are. No switch of its own, and no tool has to be connected.
+ */
+export function isListsInChatEnabled(): boolean {
+  return isRaiseBriefEnabled() && isVizzyRaiseEnabled() && isVizzyCompanyFieldsEnabled();
 }

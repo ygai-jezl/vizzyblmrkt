@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BRIEF_MESSAGES, BRIEF_WORDS } from "@/lib/raise/brief/words";
+import type { InvestorsPage } from "@/lib/raise/brief/page";
 import { FIND_MESSAGES, FIND_WORDS } from "@/lib/raise/find/words";
 import type { ApiResponse } from "../connect/api";
 import { Banner, Button } from "../connect/ui";
+import type { PickedSheet } from "../crm/pasteApi";
 import { BriefCard } from "./BriefForm";
 import { loadBrief, loadFirms } from "./briefApi";
 import { BOARD_IDS, takesFocus } from "./findApi";
@@ -13,6 +15,7 @@ import { FIRST_VIEW, FirmMatches, VIEW_IDS, type FirmsView } from "./FirmMatches
 import type { BoardOpens } from "./InvestorBoard";
 import { FirstWays, MoreWays } from "./MoreWays";
 import { PanelCard } from "./PanelCard";
+import { usePickSheet } from "./PickSheet";
 import { useLandOn } from "./useLandOn";
 
 /**
@@ -48,28 +51,30 @@ function useAnswer<T>(ask: () => Promise<ApiResponse<T>>) {
 }
 
 /**
- * `kit`: intros are in the brand's plan, `programmes`: applications to accelerators are. `canFind`:
- * finding investors with a connected tool is on. `linked`: a firm's name opens its page in Companies.
+ * `kit`: intros are in the brand's plan, `programmes`: applications to accelerators are. `drives`: the
+ * Google accounts to pick a sheet from, and `onSheet` reads the one picked. `canFind`: finding investors
+ * with a connected tool is on. `linked`: a firm's name opens its page in Companies.
  * `onFound`, `addedFirms`, `opens` and `onOpened` are InvestorBoard's: a person at each firm opens every
  * firm here, only those with nobody on the board.
  */
 export function InvestorsPanel({
   kit,
   programmes,
+  drives,
   canFind,
   linked,
   onPaste,
+  onSheet,
   onFound,
   addedFirms,
   opens,
   onOpened,
   onBack,
-}: {
-  kit: boolean;
-  programmes: boolean;
+}: InvestorsPage & {
   canFind: boolean;
   linked: boolean;
   onPaste: (openPublicList: boolean) => void;
+  onSheet: (sheet: PickedSheet) => void;
   onFound: (batchId: string, notice: string | null) => void;
   addedFirms: readonly string[];
   opens: BoardOpens | null;
@@ -98,6 +103,7 @@ export function InvestorsPanel({
   const landOn = useLandOn(!!data || none || listed.state === "failed");
   const landNow = useLandOn();
   const find = useFindInvestors({ on: canFind, onReview: onFound, addedFirms, opens: opens === "find", onOpened, named: true, since: saves });
+  const sheet = usePickSheet(drives, onSheet);
   useEffect(() => {
     if (opens !== "people") return;
     setView({ ...FIRST_VIEW, all: true, nobodyOnly: true });
@@ -144,7 +150,7 @@ export function InvestorsPanel({
             </PanelCard>
           )}
           {none ? (
-            <FirstWays search={find.button} onPaste={onPaste} />
+            <FirstWays search={find.button} sheet={sheet.button} onPaste={onPaste} />
           ) : (
             <FirmMatches
               firms={{ ...listed, data }}
@@ -161,7 +167,8 @@ export function InvestorsPanel({
           )}
           {/* Before a tool is connected: the line that suggests one. */}
           {find.button ? null : find.below}
-          {none || (!mine && listed.state === "loading") ? null : <MoreWays search={find.button} programmes={programmes} onPaste={onPaste} />}
+          {none || (!mine && listed.state === "loading") ? null : <MoreWays search={find.button} sheet={sheet.button} programmes={programmes} onPaste={onPaste} />}
+          {sheet.error}
           {find.button ? find.below : null}
         </>
       )}

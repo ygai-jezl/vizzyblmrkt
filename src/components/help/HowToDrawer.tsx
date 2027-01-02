@@ -62,6 +62,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>, phoneLayout 
     findInvestors: shell?.findInvestors ?? false,
     foundFirms: shell?.foundFirms ?? false,
     raiseBrief: shell?.raiseBrief ?? false,
+    pickSheet: shell?.pickSheet ?? false,
     staleIntros: shell?.staleIntros ?? false,
     followUpDrafts: shell?.followUpDrafts ?? false,
     knowledgeDrive: shell?.knowledgeDrive ?? false,

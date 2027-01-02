@@ -86,7 +86,8 @@ raise_ops_agent = LlmAgent(
         investor_fit_read,
         shortlist_propose,
         # Find investors (ADR-0051): new firms through a tool the brand connected, and a card of the ones
-        # picked for an admin to add. Answers "not on" unless the app sends raiseFind "1".
+        # picked for an admin to add. Answers "not on" unless the app sends raiseFind "1", or raiseLists "1"
+        # when it is asked for the brand's own investors that fit (RAISE_BRIEF_ENABLED).
         find_investors,
         # Questions from investors (ROOM_QUESTIONS_ENABLED): what they asked Ask the room. Answers "not
         # switched on" unless the app sends raiseRoomQuestions "1"; drafting goes through answer_raise_faq.

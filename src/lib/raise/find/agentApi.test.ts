@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFieldList, saveFieldListChange } from "@/lib/audience/fieldList";
+import { fieldTag } from "@/lib/audience/fieldTags";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { NO_AGENT_GRANT } from "@/lib/connectors/agentApi";
 import { setGrants, type ServiceDeps } from "@/lib/connectors/service";
 import { toolCalls } from "@/lib/connectors/testing/mcpServer";
+import { addField, optionId } from "@/lib/crm/paste/testing/world";
+import { BRIEF_WORDS, cantRead, LISTS_AGENT, someoneAt, thereCount } from "@/lib/raise/brief/words";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
@@ -42,6 +46,8 @@ const deps = (): FindDeps & ServiceDeps => ({
 });
 const run = (body: unknown) => findAgentRun(ADMIN, body, deps());
 const searches = () => toolCalls(server.requests).filter((c) => c.name === "find_funds");
+/** What Vizzy reads the brand's own lists with: Find investors' own page, and Companies fields. */
+const ownLists = () => ["RAISE_BRIEF_ENABLED", "AUDIENCE_VIZZY_FIELDS_ENABLED", "AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED", "VIZZY_COMPANY_FIELDS_ENABLED"].forEach((k) => vi.stubEnv(k, "true"));
 const allow = () => setGrants(ADMIN, human, CONNECTION, { grants: [{ to: "agent:vizzy", can: "read" }] }, deps());
 
 beforeEach(() => {
@@ -70,6 +76,12 @@ describe("the gate", () => {
     expect(await ask()).toMatchObject({ result: { status: 503, body: { error: "unavailable" } } });
     vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
     vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
+    expect(await ask()).toMatchObject({ result: { status: 503 } });
+    // The brand's own lists need no tool that finds investors, only Vizzy reading what is on them.
+    ownLists();
+    expect(await ask()).toMatchObject({ ok: true });
+    expect(await ask("member")).toMatchObject({ result: { status: 403 } });
+    vi.stubEnv("VIZZY_COMPANY_FIELDS_ENABLED", "false");
     expect(await ask()).toMatchObject({ result: { status: 503 } });
   });
 });
@@ -219,20 +231,174 @@ describe("which firms still need a person", () => {
   });
 });
 
+describe("the brand's own investors that fit", () => {
+  const F = { stage: "fld_0000000stage", sector: "fld_000000sector", places: "fld_000000places", focus: "fld_0000000focus" };
+  const [PRE_SEED, SEED, SERIES_B] = [0, 1, 2].map((n) => optionId(F.stage, n));
+  const PAGE = "/admin/crm?tab=investors&find=1";
+  let brief: unknown;
+  let board: Awaited<ReturnType<typeof findWorld>>;
+  const ask = async () => findAgentRun(ADMIN, { onYourLists: true }, { ...deps(), tenant: (async () => ({ raiseBrief: brief })) as unknown as FindDeps["tenant"] });
+  const pasted = (domain: string, name: string, fields: Record<string, unknown>, contactCount = 0) =>
+    seedFirm(db, domain, name, { investor: true, fields, contactCount, addedBy: { kind: "member", id: "u_admin", at: "2026-12-24T09:00:00.000Z", via: "paste", source: "An event list" } });
+  /** Someone at a firm: on the board at a stage, or only in People. */
+  async function person(firm: string, email: string, stage?: string) {
+    const id = await board.add({ email, first: "Jo", last: "Sample", stage });
+    await forTenant(ADMIN, db).contacts.update(id, { companyId: firm });
+    return id;
+  }
+  /** "Vizzy can read this field", as an admin ticks it in Settings › Data model. */
+  async function tick(key: string) {
+    const { rev } = await readFieldList(ADMIN, "company", db);
+    const r = await saveFieldListChange(ADMIN, "company", { baseRev: rev, change: { op: "vizzy_reads", key, on: true }, by: { type: "member", id: "u_admin" }, companyText: true }, db);
+    if (!r.ok) throw new Error(r.error);
+  }
+
+  beforeEach(async () => {
+    // No tool is connected, and none is on offer.
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
+    ownLists();
+    brief = { round: "pre_seed", amount: 250_000, currency: "GBP", sectors: ["home"], country: "GB", stage: "running", by: "u_admin", at: "2026-12-24T09:00:00.000Z" };
+    board = await findWorld(db, deps(), { connected: false });
+    await addField(ADMIN, db, "company", F.stage, "Stage", "multi_select", ["Pre-seed", "Seed", "Series B"]);
+    for (const [key, label] of [[F.sector, "Sector"], [F.places, "Geography"], [F.focus, "Focus"]] as const) await addField(ADMIN, db, "company", key, label, "text");
+    for (const key of [F.sector, F.places]) await tick(key);
+  });
+
+  it("says what they were matched on, what each one's list says and whether someone is there, and never who", async () => {
+    const harbour = pasted("harbourrow.example", "Harbour Row Capital", { [F.stage]: [PRE_SEED, SEED], [F.sector]: "Homeware", [F.places]: "Ask Jo Sample first, jo@harbourrow.example" }, 1);
+    await person(harbour, "jo@harbourrow.example");
+    await person(pasted("fennel.example", "Fennel Street Angels", { [F.stage]: [PRE_SEED], [F.sector]: "Sector agnostic", [F.places]: "UK" }, 1), "jo@fennel.example", "research");
+    await person(pasted("rowan.example", "Rowan Capital", { [F.stage]: [PRE_SEED] }, 1), "jo@rowan.example", "contacted");
+    pasted("larch.example", "Larch Growth", { [F.stage]: [SERIES_B], [F.sector]: "Fintech" });
+    pasted("quiet.example", "Quiet Oak", {});
+    const r = await ask();
+    expect(r).toEqual({
+      status: 200,
+      body: {
+        ok: true,
+        status: "your_lists",
+        raising: "Pre-seed, £250,000 · Home · United Kingdom · up and running",
+        said: "2 match",
+        firms: [
+          { name: "Fennel Street Angels", fits: { "Pre-seed": "Pre-seed", Home: "Any sector", "United Kingdom": "United Kingdom" }, notKnown: {}, there: LISTS_AGENT.toWrite },
+          { name: "Harbour Row Capital", fits: { "Pre-seed": "Pre-seed", Home: "Home" }, notKnown: { "United Kingdom": "Says Ask [name] [name] first, [email]" }, there: thereCount(1) },
+        ],
+        others: "You've written to 1 more that fits. 1 doesn't fit. 1 doesn't say which rounds or sectors it backs.",
+        url: PAGE,
+      },
+    });
+    expect(searches()).toEqual([]);
+  });
+
+  it("leaves out what is in a field Vizzy may not read, and says so instead of that a list doesn't say", async () => {
+    pasted("harbourrow.example", "Harbour Row Capital", { [F.focus]: "Homeware" });
+    const r = await ask();
+    expect(r.body).toEqual({ ok: true, status: "your_lists", raising: expect.any(String), cantRead: cantRead(["Focus"], true), firms: [], url: PAGE });
+    expect(JSON.stringify(r.body)).not.toContain("Homeware");
+    await tick(F.focus);
+    expect((await ask()).body).toMatchObject({ said: "1 matches", firms: [{ name: "Harbour Row Capital", fits: { Home: "Home" }, there: BRIEF_WORDS.nobodyThere }] });
+    expect((await ask()).body).not.toHaveProperty("cantRead");
+    // With text switched off for Vizzy no tick can let it, so none is offered.
+    vi.stubEnv("AUDIENCE_VIZZY_TEXT_FIELDS_ENABLED", "false");
+    expect((await ask()).body).toMatchObject({ cantRead: cantRead(["Focus"], false), firms: [] });
+  });
+
+  it("never says a list leaves out what a field Vizzy may not read can say, on a firm or on someone there", async () => {
+    // All three fit by a field Vizzy reads, and one of them says more in Focus.
+    pasted("fern.example", "Fern Fund", { [F.stage]: [PRE_SEED], [F.sector]: "Homeware", [F.places]: "UK" });
+    pasted("harbourrow.example", "Harbour Row Capital", { [F.stage]: [PRE_SEED], [F.focus]: "Homeware" });
+    pasted("larch.example", "Larch Growth", { [F.stage]: [PRE_SEED] });
+    pasted("quiet.example", "Quiet Oak", { [F.focus]: "Homeware" });
+    const { body } = await ask();
+    expect(body).toMatchObject({ said: "3 match", cantRead: cantRead(["Focus"], true), others: expect.stringContaining("can't tell if 1 other fits") });
+    const line = (b: typeof body, name: string) => (b.firms as Array<{ name: string }>).find((f) => f.name === name)!;
+    expect(line(body, "Harbour Row Capital")).not.toHaveProperty("notKnown");
+    expect(line(body, "Larch Growth")).toMatchObject({ notKnown: { Home: expect.any(String), "United Kingdom": expect.any(String) } });
+    // Where someone there is stands for where the firm is.
+    const COUNTRY = "fld_00000country";
+    await addField(ADMIN, db, "person", COUNTRY, "Country", "text");
+    const jo = await person(pasted("fennel.example", "Fennel Street Angels", { [F.stage]: [PRE_SEED] }, 1), "jo@fennel.example");
+    db.seed("contacts", jo, { ...db.raw("contacts", jo)!, fields: { ...(db.raw("contacts", jo)!.fields as object), [COUNTRY]: "United Kingdom" } });
+    const again = (await ask()).body;
+    expect(again).toMatchObject({ cantRead: cantRead(["Country", "Focus"], true) });
+    expect(line(again, "Fennel Street Angels")).not.toHaveProperty("notKnown");
+    expect(JSON.stringify(again)).not.toContain("Homeware");
+  });
+
+  it("shows a cheque in another currency, which nobody can compare, and a stage of the brand's own", async () => {
+    const CHEQUE = "fld_000000cheque";
+    await addField(ADMIN, db, "company", CHEQUE, "Cheque size", "text");
+    await tick(CHEQUE);
+    const added = await saveFieldListChange(ADMIN, "person", { baseRev: (await readFieldList(ADMIN, "person", db)).rev, change: { op: "add_option", key: board.ids.stage, label: "Shortlist" }, by: { type: "member", id: "u_admin" } }, db);
+    if (!added.ok) throw new Error(added.error);
+    await board.refresh();
+    const own = board.rf.stage!.options.find((o) => o.label === "Shortlist")!;
+    const firm = pasted("harbourrow.example", "Harbour Row Capital", { [F.stage]: [PRE_SEED], [CHEQUE]: "$300k to $1M" }, 1);
+    const jo = await board.add({ email: "jo@harbourrow.example", first: "Jo", last: "Sample" });
+    await forTenant(ADMIN, db).contacts.update(jo, { companyId: firm, fields: { [board.ids.stage]: own.optionId }, memberOf: [fieldTag(board.ids.stage, own.optionId)] });
+    expect((await ask()).body).toMatchObject({
+      said: "1 matches",
+      firms: [{ name: "Harbour Row Capital", fits: { "Pre-seed": "Pre-seed" }, notKnown: { "Cheques that suit £250,000": "$300,000 to $1,000,000" }, there: someoneAt("Shortlist") }],
+    });
+  });
+
+  it("names the first of many and how many there are", async () => {
+    for (let i = 10; i < 35; i++) pasted(`fund-${i}.example`, `Fund ${i}`, { [F.stage]: [PRE_SEED] });
+    const { body } = await ask();
+    expect(body).toMatchObject({ said: "25 match", showing: showingFirms(20, 25) });
+    expect(body.firms).toHaveLength(20);
+  });
+
+  it("says what to do first when nothing is saved, or there is nobody to look through", async () => {
+    expect((await ask()).body).toMatchObject({ status: "no_investors", message: LISTS_AGENT.none, url: PAGE });
+    pasted("harbourrow.example", "Harbour Row Capital", { [F.stage]: [PRE_SEED] });
+    brief = undefined;
+    expect(await ask()).toEqual({ status: 200, body: { ok: true, status: "save_first", message: LISTS_AGENT.saveFirst, url: PAGE } });
+    db = new FakeFirestore();
+    await findWorld(db, deps(), { kit: "funding", connected: false });
+    expect(await ask()).toMatchObject({ status: 409, body: { message: LISTS_AGENT.noBoard } });
+  });
+
+  it("isn't there while its switch is off, or Vizzy can't read companies, and takes nothing but true", async () => {
+    for (const name of ["RAISE_BRIEF_ENABLED", "VIZZY_COMPANY_FIELDS_ENABLED"]) {
+      vi.stubEnv(name, "false");
+      expect(await ask()).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
+      vi.stubEnv(name, "true");
+    }
+    expect(await run({ onYourLists: "yes" })).toMatchObject({ status: 400, body: { error: "invalid_input" } });
+    // A search still needs the tools that find investors to be on.
+    expect(await run({ stage: "seed" })).toEqual({ status: 503, body: { ok: false, error: "unavailable" } });
+  });
+});
+
 describe("finding investors in Vizzy's envelope", () => {
-  const none = { raiseFind: "", raiseFirms: "" };
+  const none = { raiseFind: "", raiseFirms: "", raiseLists: "" };
   beforeEach(() => foundFirmsSwitches((k, v) => vi.stubEnv(k, v)));
 
   it("lets an admin with an investor board search once a tool is connected, and hear which firms wait with or without one", async () => {
     await findWorld(db, deps(), { connected: false });
     // Firms already added go on waiting on the board after their tool is disconnected.
-    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "", raiseFirms: "1" });
+    expect(await findForVizzy(ADMIN)).toEqual({ ...none, raiseFirms: "1" });
     db = new FakeFirestore();
     store.db = db;
     await findWorld(db, deps());
-    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "1" });
+    expect(await findForVizzy(ADMIN)).toEqual({ ...none, raiseFind: "1", raiseFirms: "1" });
     vi.stubEnv("RAISE_FOUND_FIRMS_ENABLED", "false");
-    expect(await findForVizzy(ADMIN)).toEqual({ raiseFind: "1", raiseFirms: "" });
+    expect(await findForVizzy(ADMIN)).toEqual({ ...none, raiseFind: "1" });
+  });
+
+  it("lets an admin with an investor board ask about their own lists, with no tool and none on offer", async () => {
+    await findWorld(db, deps(), { connected: false });
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "false");
+    ownLists();
+    expect(await findForVizzy(ADMIN)).toEqual({ ...none, raiseLists: "1" });
+    expect(await findForVizzy({ ...ADMIN, role: "member" })).toEqual(none);
+    vi.stubEnv("VIZZY_COMPANY_FIELDS_ENABLED", "false");
+    expect(await findForVizzy(ADMIN)).toEqual(none);
+    vi.stubEnv("VIZZY_COMPANY_FIELDS_ENABLED", "true");
+    db = new FakeFirestore();
+    store.db = db;
+    expect(await findForVizzy(ADMIN)).toEqual(none);
   });
 
   it("says neither to a member, on a funding board or with the search switched off, and nothing at all without Vizzy's deck tools", async () => {

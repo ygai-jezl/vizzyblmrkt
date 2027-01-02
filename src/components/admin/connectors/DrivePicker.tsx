@@ -98,13 +98,15 @@ export interface DrivePickerProps {
   mimeTypes?: readonly string[];
   multiSelect?: boolean;
   label?: string;
+  /** Added to the button's own look. */
+  className?: string;
   disabled?: boolean;
   onPicked: (files: PickedFile[]) => void;
   onError?: (message: string) => void;
 }
 
 /** A button that opens Google's Picker on the connection's account. */
-export function DrivePicker({ connectionId, mimeTypes = [], multiSelect = false, label = DRIVE_COPY.pick, disabled = false, onPicked, onError }: DrivePickerProps) {
+export function DrivePicker({ connectionId, mimeTypes = [], multiSelect = false, label = DRIVE_COPY.pick, className = "", disabled = false, onPicked, onError }: DrivePickerProps) {
   const [busy, setBusy] = useState(false);
 
   async function open() {
@@ -137,7 +139,7 @@ export function DrivePicker({ connectionId, mimeTypes = [], multiSelect = false,
   }
 
   return (
-    <button type="button" className={BUTTON} disabled={disabled || busy} onClick={() => void open()}>
+    <button type="button" className={`${BUTTON} ${className}`.trim()} disabled={disabled || busy} onClick={() => void open()}>
       {busy ? DRIVE_COPY.opening : label}
     </button>
   );

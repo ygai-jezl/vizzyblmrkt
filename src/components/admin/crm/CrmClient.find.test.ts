@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
+import { SHEET_WORDS } from "@/lib/crm/paste/sheetWords";
 import { FIND_WORDS, NEXT_LINE, NEXT_LINE_HERE } from "@/lib/raise/find/words";
 import { BOARD_IDS } from "../investors/findApi";
 
@@ -28,7 +29,7 @@ let opened: string[] = [];
 let boards = 0;
 /** The board's way to Find investors' own page, and that page's props while it is open. */
 let onFind: (() => void) | undefined;
-type Panel = { kit: boolean; programmes: boolean; canFind: boolean; linked: boolean; onPaste: (openPublicList: boolean) => void; onFound: NonNullable<typeof found>; addedFirms: readonly string[]; opens: string | null; onOpened: () => void; onBack: () => void };
+type Panel = { kit: boolean; programmes: boolean; drives: unknown[]; canFind: boolean; linked: boolean; onPaste: (openPublicList: boolean) => void; onSheet: (sheet: { connectionId: string; fileId: string; name: string }) => void; onFound: NonNullable<typeof found>; addedFirms: readonly string[]; opens: string | null; onOpened: () => void; onBack: () => void };
 let panel: Panel | null = null;
 vi.mock("../investors/InvestorsPanel", () => ({
   InvestorsPanel: (props: Panel) => {
@@ -256,7 +257,8 @@ describe("Find investors' own page", () => {
   afterEach(() => {
     window.history.replaceState = plain;
   });
-  const own = { tab: "Investors", atFirms: true, own: { kit: true, programmes: false } };
+  const ALEX = { id: "dcn_aaaaaaaaaaaaaaaaaaaa", label: "alex@example.com" };
+  const own = { tab: "Investors", atFirms: true, own: { kit: true, programmes: false, drives: [ALEX] } };
   const at = () => window.location.search;
 
   it("opens from the board in its place, and goes back with focus on the tab", async () => {
@@ -266,7 +268,7 @@ describe("Find investors' own page", () => {
     await act(async () => onFind!());
     expect(at()).toBe("?tab=investors&find=1");
     expect([text().includes("The board"), text().includes("The page")]).toEqual([false, true]);
-    expect(panel).toMatchObject({ kit: true, programmes: false, canFind: true, linked: true, addedFirms: [] });
+    expect(panel).toMatchObject({ kit: true, programmes: false, drives: [ALEX], canFind: true, linked: true, addedFirms: [] });
     await act(async () => panel!.onBack());
     expect(at()).toBe("?tab=investors");
     expect(text()).toContain("The board");
@@ -345,6 +347,20 @@ describe("Find investors' own page", () => {
     await press(PASTE_WORDS.button);
     await read();
     expect(sent).toEqual([expect.objectContaining({ investors: true }), expect.not.objectContaining({ investors: true })]);
+  });
+
+  it("reads a Google Sheet picked there as one of investors, and goes back to the page", async () => {
+    await page("?tab=investors&find=1", { investors: own });
+    const picked = { connectionId: ALEX.id, fileId: "1MadeUpInvestorSheet00" };
+    await act(async () => panel!.onSheet({ ...picked, name: "Investors to ask" }));
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(SHEET_WORDS.title);
+    await press(PASTE_WORDS.read);
+    expect(sent).toEqual([{ ...picked, after: 0, source: "Investors to ask", investors: true }]);
+    await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click());
+    expect([document.querySelector('[role="dialog"]'), document.activeElement?.id]).toEqual([null, BOARD_IDS.page]);
+    // Paste a list there is an empty box again.
+    await act(async () => panel!.onPaste(false));
+    expect(document.querySelector("#paste-rows")).not.toBeNull();
   });
 
   it("opens the card for firms a tool found, and then the ones with nobody on the board", async () => {

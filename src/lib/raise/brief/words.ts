@@ -151,12 +151,12 @@ export function restLine(n: { out: number; unsaid: number; unread: number }, on:
 }
 
 /** The line over the firms that fit, or what stands in their place, and the line about the others. `on`: the filters in use. */
-export function listLines(sorted: Sorted<Pick<FirmLine, "checks">>, a: RaiseBriefAnswers, country: string, on: readonly FilterKey[]): { said: string; rest: string } {
+export function listLines(sorted: Sorted<Pick<FirmLine, "checks" | "hides">>, a: RaiseBriefAnswers, country: string, on: readonly FilterKey[]): { said: string; rest: string } {
   const { matches, written, unsaid, out, silent, without } = sorted;
   const all = matches.length + written.length + unsaid.length + out.length;
   // One firm in words of its own doesn't send anyone to the pages of all the others.
   if (silent) return { said: silentLine(all, unsaid.filter((f) => inOtherWords(f, HAS_TO)).length * 2 >= unsaid.length), rest: "" };
-  const others = restLine({ out: out.length, unsaid: unsaid.length, unread: unsaid.filter((f) => inOtherWords(f, deciding(on))).length }, on);
+  const others = restLine({ out: out.length, unsaid: unsaid.length, unread: unsaid.filter((f) => f.hides || inOtherWords(f, deciding(on))).length }, on);
   if (!matches.length) return { said: written.length ? allWritten(written.length) : noneFit(all, without, a, country), rest: others };
   return { said: matchLine(matches.length), rest: [written.length ? writtenLine(written.length) : "", others].filter(Boolean).join(" ") };
 }
@@ -227,6 +227,24 @@ export function inPeople(names: readonly string[], more: number): string {
   return `${who} ${names.length + more === 1 ? "is" : "are"} in People, but not on the board.`;
 }
 
+/** What Vizzy says about these lists in chat, where the page's own words name someone or show a button. */
+export const LISTS_AGENT = {
+  noBoard: "This brand has no investor board, so there are no investors to look through.",
+  saveFirst: `${BRIEF_WORDS.raising} isn't saved yet, so I can't say which investors fit it. An admin saves it under Find investors, on People › Investors.`,
+  none: "There are no investors on your lists yet. Find investors, on People › Investors, shows the ways to add some.",
+  toWrite: "Someone there is on the board, and nobody has written to them yet.",
+} as const;
+/** In a stage of the brand's own, which doesn't say whether they've been written to. */
+export const someoneAt = (stage: string) => `Someone there is on the board, in ${stage}.`;
+export const thereCount = (n: number) => `${count(n)} ${plural(n, "person", "people")} there ${plural(n, "is", "are")} in People, but not on the board.`;
+/** The fields Vizzy may not read, so what they say isn't in its answer. `canTick`: an admin can let it, where text fields are on. */
+export function cantRead(fields: readonly string[], canTick: boolean): string {
+  const shown = fields.slice(0, 3);
+  const names = both(fields.length > shown.length ? [...shown, `${count(fields.length - shown.length)} more`] : shown);
+  const say = `I can't read ${names}, so I left out what ${plural(fields.length, "it says", "they say")}. Find investors shows it.`;
+  return canTick ? `${say} An admin can tick Vizzy can read this field for ${plural(fields.length, "it", "each")}, in Settings › Data model.` : say;
+}
+
 /** A connected tool's own search, opened from here: "Search with Fund Finder". */
 export const searchWith = (tools: readonly string[]) => (tools.length === 1 ? `Search with ${tools[0]}` : "Search your connected tools");
 /** Under its filters: which of them the answers above filled in, and the sectors it has no word for. */
@@ -274,6 +292,12 @@ export const ALL_BRIEF_STRINGS: readonly string[] = [
   onBoardAt("Contacted"),
   inPeople(["Jo Example"], 0),
   inPeople(["Jo Example", "Sam Sample"], 2),
+  ...Object.values(LISTS_AGENT),
+  someoneAt("Shortlist"),
+  thereCount(1),
+  thereCount(2),
+  cantRead(["Focus"], true),
+  cantRead(["Focus", "HQ", "Thesis", "Ticket"], false),
   searchWith(["Fund Finder"]),
   searchWith(["Fund Finder", "Fund Index"]),
   startedFrom(["Seed"], null),

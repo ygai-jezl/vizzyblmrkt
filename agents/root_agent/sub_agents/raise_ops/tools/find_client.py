@@ -6,7 +6,8 @@ unit-testable without ADK. The HTTP call is raise_client's `_request`, so tests 
 Filters go as words and the app matches them to the connected tool's own choices, turning down one
 it doesn't know before any search. A card is made from firms named by domain only: the app takes
 their details from the tool's own answer. Vizzy never adds a firm. The firms that still need a person
-on the board come from the brand's own Companies: nothing is searched for them.
+on the board, and the brand's own investors that fit what it is raising, come from its own Companies:
+nothing is searched for them.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ FIRMS_MAX = 50
 
 OFF = "Finding investors isn't on for this chat: no tool that finds investors is connected, or it isn't switched on here."
 FIRMS_OFF = "Naming the firms that still need a person isn't switched on here. The investor board shows who is on it."
+LISTS_OFF = "Looking through the brand's own investors isn't on for this chat: it needs an admin, an investor board, and Find investors switched on here."
 _ERRORS = {
     "unavailable": "Finding investors isn't switched on here.",
     "http_404": "Finding investors isn't switched on here.",
@@ -27,6 +29,7 @@ _ERRORS = {
 }
 _FAILED = "I couldn't search just now. Please try again, or use Find investors on the board."
 _FIRMS_FAILED = "I couldn't read that just now. Please try again, or look at the investor board."
+_LISTS_FAILED = "I couldn't read your lists just now. Please try again, or use Find investors on the board."
 
 
 def _payload(stage: str, sector: str, place: str, closed_within_months: int, add: "list | None", tool: str) -> dict:
@@ -50,6 +53,11 @@ def find(state: "dict | None", stage: str = "", sector: str = "", place: str = "
 def needs_person(state: "dict | None") -> dict:
     """The firms added from a search that have nobody on the board. Never raises."""
     return _ask(state, {"needsPerson": True}, _FIRMS_FAILED)
+
+
+def your_lists(state: "dict | None") -> dict:
+    """The investors on the brand's own lists that fit what it is raising. Never raises."""
+    return _ask(state, {"onYourLists": True}, _LISTS_FAILED)
 
 
 def _ask(state: "dict | None", payload: dict, failed: str) -> dict:

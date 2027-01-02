@@ -11,10 +11,11 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Company } from "@/lib/types/company";
 import type { AddedVia, Contact } from "@/lib/types/contact";
 import { briefAnswers, type RaiseBriefAnswers } from "@/lib/types/raiseBrief";
+import type { RecordField } from "@/lib/types/recordField";
 import type { Tenant } from "@/lib/types/tenant";
 import { judge } from "./judge";
 import type { Judged } from "./match";
-import { factFields, investorSays, provesInvestor, type FactField, type InvestorSays } from "./roles";
+import { factFields, investorSays, provesInvestor, wordsOf, type FactField, type InvestorSays } from "./roles";
 
 /**
  * A brand's own investors, each with what its list says beside what the brand is raising
@@ -58,14 +59,22 @@ export interface FirmLine extends Judged {
   /** People there who aren't on the board, the most recently active first, and how many more. */
   people: Array<{ id: string; name: string }>;
   more: number;
+  /** With `reads`: a field that wasn't read says something about it, so what isn't known may be there. */
+  hides?: true;
 }
 
-/** Nothing on a brand with no investor board. `total`: every investor read, of which `firms` holds the newest. `complete`: false when a read stopped at its cap, so some may be missing. */
-export type InvestorFirms = { show: false } | { show: true; brief: RaiseBriefAnswers | null; firms: FirmLine[]; total: number; complete: boolean; stage: string };
+/**
+ * Nothing on a brand with no investor board. `total`: every investor read, of which `firms` holds the
+ * newest. `complete`: false when a read stopped at its cap, so some may be missing. `hidden`: with
+ * `reads`, the names of the fields that say something about one of them and weren't read.
+ */
+export type InvestorFirms = { show: false } | { show: true; brief: RaiseBriefAnswers | null; firms: FirmLine[]; total: number; complete: boolean; stage: string; hidden?: string[] };
 
 export interface InvestorFirmsDeps {
   db?: FirestoreLike;
   loadTenant?: (id: string) => Promise<Tenant | null>;
+  /** The fields this reader may see, for Vizzy: an admin's page sees them all. Which firms are investors goes by all of them, so both have the same ones. */
+  reads?: (field: RecordField) => boolean;
 }
 
 type Firm = Pick<Company, "id" | "name" | "domain" | "addedBy" | "investor" | "createdAt" | "fields">;
@@ -118,13 +127,15 @@ function standing(there: readonly Person[], board: InvestorBoard, touched: reado
 
 /** Every investor on a brand's own lists, the newest first, with what each says beside `brief`, or beside what the brand saved. */
 export async function readInvestorFirms(ctx: TenantContext, deps: InvestorFirmsDeps = {}): Promise<InvestorFirms> {
-  const { db } = deps;
+  const { db, reads = () => true } = deps;
   const [peopleFields, companyFields, tenant] = await Promise.all([readFieldList(ctx, "person", db), readFieldList(ctx, "company", db), (deps.loadTenant ?? ((id) => getTenantById(id)))(ctx.tenantId)]);
   const board = investorBoardOf(peopleFields.items);
   if (!board) return { show: false };
   const brief = tenant?.raiseBrief ? briefAnswers(tenant.raiseBrief) : null;
   const facts = factFields(companyFields.items, "company");
-  const places = factFields(peopleFields.items, "person");
+  const told = facts.filter((f) => reads(f.field));
+  const allPlaces = factFields(peopleFields.items, "person");
+  const places = allPlaces.filter((f) => reads(f.field));
   const { companies, contacts } = forTenant(ctx, db);
   let complete = true;
 
@@ -144,7 +155,7 @@ export async function readInvestorFirms(ctx: TenantContext, deps: InvestorFirmsD
   const { byPreset } = raiseFieldsOf(peopleFields.items);
   // The days that say someone has been in touch: I sent it fills them, and so can a pasted list.
   const touched = [byPreset["raise.last_touch"], byPreset["raise.room_shared"]].flatMap((f) => f?.key ?? []);
-  const personPaths = ["companyId", "memberOf", "firstName", "lastName", "email", "phone", "linkedin", "sortKey", ...[stageKey, ...(firmField ? [firmField] : []), ...touched, ...places.map((f) => f.field.key)].map(valuePath)];
+  const personPaths = ["companyId", "memberOf", "firstName", "lastName", "email", "phone", "linkedin", "sortKey", ...[stageKey, ...(firmField ? [firmField] : []), ...touched, ...allPlaces.map((f) => f.field.key)].map(valuePath)];
   // Someone in a loan's or a grant's own stage is no investor.
   const stages = board.options.filter((o) => !(o.preset && FUNDING_ONLY.has(o.preset))).map((o) => fieldTag(stageKey, o.optionId));
 
@@ -193,12 +204,17 @@ export async function readInvestorFirms(ctx: TenantContext, deps: InvestorFirmsD
   };
   await Promise.all(chunksOf(shown.filter((f) => !there.has(f.id)).map((f) => f.id), IN_CHUNK).map(readPeople));
 
+  // The fields Vizzy may not read that say something: on a firm, or on someone there, as their place can stand for its own.
+  const hidden = new Set<string>();
+  const holds = ({ field }: FactField, values: Firm["fields"] | Person["fields"]) => !reads(field) && wordsOf(field, values?.[field.key]) !== null;
   const lineOf = (f: Firm): FirmLine => {
     // Someone read here can have a stage too: a loan's or a grant's own, or one past the board's cap.
     const rest = others.get(f.id) ?? [];
     const staged = [...(there.get(f.id) ?? []), ...rest.filter((p) => p.fields?.[stageKey] != null)];
     const people = rest.filter((p) => p.fields?.[stageKey] == null).sort(mostActiveFirst);
-    const says = saysWithPeople(investorSays(facts, f.fields), [...staged, ...people], places);
+    const says = saysWithPeople(investorSays(told, f.fields), [...staged, ...people], places);
+    const unread = [facts.filter((x) => holds(x, f.fields)), allPlaces.filter((x) => [...staged, ...people].some((p) => holds(x, p.fields)))].flat();
+    for (const x of unread) hidden.add(x.field.label);
     return {
       id: f.id,
       name: firmName(f),
@@ -210,8 +226,10 @@ export async function readInvestorFirms(ctx: TenantContext, deps: InvestorFirmsD
       ...standing(staged, board, touched),
       people: people.slice(0, FIRMS_LIMITS.named).map((p) => ({ id: p.id, name: personName(p) })),
       more: Math.max(0, people.length - FIRMS_LIMITS.named),
+      ...(unread.length ? { hides: true as const } : {}),
     };
   };
-  return { show: true, brief, firms: shown.map(lineOf), total: firms.size, complete, stage: board.fill.stageLabel };
+  const lines = shown.map(lineOf);
+  return { show: true, brief, firms: lines, total: firms.size, complete, stage: board.fill.stageLabel, ...(deps.reads ? { hidden: [...hidden] } : {}) };
 }
 

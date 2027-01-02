@@ -148,12 +148,13 @@ export async function POST(req: Request) {
   const raiseScripts = scriptsForVizzy();
   // Finding investors through a connected tool (CONNECTOR_INVESTORS_ENABLED): Raise Ops searches with it only on "1".
   // The firms added that way with nobody on the board (RAISE_FOUND_FIRMS_ENABLED): it names them only on "1".
-  const { raiseFind, raiseFirms } = await findForVizzy(ctx);
+  // The brand's own investors that fit what it is raising (RAISE_BRIEF_ENABLED): it reads them only on "1".
+  const { raiseFind, raiseFirms, raiseLists } = await findForVizzy(ctx);
   // Idea pages (VIZZY_SITES_ENABLED): Campaign Ops plans, writes and changes pages only on "1".
   const sitePages = await sitePagesForVizzy(ctx);
   const skillsRev = await reading;
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, raiseScripts, raiseFind, raiseFirms, sitePages, skillsRev }) +
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, raiseScripts, raiseFind, raiseFirms, raiseLists, sitePages, skillsRev }) +
     message;
 
   // STAMP_INPUTS_ENABLED, with VIZZY_TRACE_ENABLED to read the stamps: what the envelope carries, by

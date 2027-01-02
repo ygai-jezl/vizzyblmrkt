@@ -85,7 +85,7 @@ export function delimiterOf(headerLine: string): Delimiter {
 }
 
 /** Records from `start`, split by RFC 4180's rules for this delimiter. Line ends are already "\n". */
-function records(text: string, start: number, delim: Delimiter): string[][] {
+export function records(text: string, start: number, delim: Delimiter): string[][] {
   const out: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -138,6 +138,38 @@ function markdownCells(cells: string[]): string[] {
 }
 
 /**
+ * The header names in the first of these records, trailing blank ones dropped. `wide`: a row with cells
+ * past the last name keeps them, under blank names (Column N on the card).
+ */
+export function headerOf(all: readonly string[][], wide = false): { ok: true; header: string[]; wider?: Sheet["wider"] } | { ok: false; error: "empty" | "too_many_columns" } {
+  const header = [...(all[0] ?? [])];
+  while (header.length && header[header.length - 1] === "") header.pop();
+  if (header.length === 0) return { ok: false, error: "empty" };
+  if (header.length > PASTE_LIMITS.columns) return { ok: false, error: "too_many_columns" };
+  if (!wide) return { ok: true, header };
+  const width = header.length;
+  // The names written (a blank one in the middle isn't a name), against the widest row.
+  const names = header.filter((h) => h !== "").length;
+  let cells = width;
+  for (let i = 1; i < all.length; i += 1) {
+    const r = all[i]!;
+    let last = r.length;
+    while (last > 0 && r[last - 1] === "") last -= 1;
+    if (last > cells) cells = last;
+  }
+  if (cells === width) return { ok: true, header };
+  while (header.length < Math.min(cells, PASTE_LIMITS.columns)) header.push("");
+  return { ok: true, header, wider: { names, cells } };
+}
+
+/** A record's cells under a header, or null when there is nothing in them. */
+export function cellsUnder(header: readonly string[], record: readonly string[]): SheetRow["cells"] | null {
+  const cells = record.slice(0, header.length);
+  if (cells.every((c) => c === "")) return null;
+  return header.map((_, c) => (c < cells.length ? (cells[c]!.length > PASTE_LIMITS.cellChars ? null : cells[c]!) : ""));
+}
+
+/**
  * Read pasted text as a header and rows, or say why it can't be read. `empty`: nothing but a
  * header (or nothing at all), with that one line as `header` so the caller can tell a header from
  * a single row of values.
@@ -162,37 +194,15 @@ export function parseSheet(text: string, opts: { wide?: boolean } = {}): { ok: t
   let all = records(clean, start, delimiter).map((r) => r.map((c) => c.trim()));
   if (delimiter === "|") all = all.map(markdownCells).filter((r, i) => i === 0 || !(r.length > 0 && r.every((c) => RULE_CELL.test(c))));
 
-  const header = [...(all[0] ?? [])];
-  while (header.length && header[header.length - 1] === "") header.pop();
-  if (header.length === 0) return { ok: false, error: "empty" };
-  if (header.length > PASTE_LIMITS.columns) return { ok: false, error: "too_many_columns" };
-
-  // Wide: a row with cells past the last name keeps them, under blank names (Column N on the card).
-  let wider: Sheet["wider"];
-  if (opts.wide) {
-    const width = header.length;
-    // The names written (a blank one in the middle isn't a name), against the widest row.
-    const names = header.filter((h) => h !== "").length;
-    let cells = width;
-    for (let i = 1; i < all.length; i += 1) {
-      const r = all[i]!;
-      let last = r.length;
-      while (last > 0 && r[last - 1] === "") last -= 1;
-      if (last > cells) cells = last;
-    }
-    if (cells > width) {
-      wider = { names, cells };
-      while (header.length < Math.min(cells, PASTE_LIMITS.columns)) header.push("");
-    }
-  }
-
+  const top = headerOf(all, opts.wide);
+  if (!top.ok) return top;
   const rows: SheetRow[] = [];
   for (let i = 1; i < all.length; i += 1) {
-    const cells = all[i]!.slice(0, header.length);
-    if (cells.every((c) => c === "")) continue;
+    const cells = cellsUnder(top.header, all[i]!);
+    if (!cells) continue;
     if (rows.length >= PASTE_LIMITS.rows) return { ok: false, error: "too_many_rows" };
-    rows.push({ row: i + 1, cells: header.map((_, c) => (c < cells.length ? (cells[c]!.length > PASTE_LIMITS.cellChars ? null : cells[c]!) : "")) });
+    rows.push({ row: i + 1, cells });
   }
-  if (rows.length === 0) return { ok: false, error: "empty", header };
-  return { ok: true, sheet: { delimiter, header, rows, ...(wider ? { wider } : {}) } };
+  if (rows.length === 0) return { ok: false, error: "empty", header: top.header };
+  return { ok: true, sheet: { delimiter, header: top.header, rows, ...(top.wider ? { wider: top.wider } : {}) } };
 }

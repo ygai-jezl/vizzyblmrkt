@@ -551,7 +551,7 @@ async function readPasteKeepAll(
     left,
     already: k.already,
     notes,
-    keep: { fills: k.fills, cut: k.cut, notes: k.notes },
+    keep: { fills: k.fills, cut: k.cut, ...(k.namesLeft ? { namesLeft: k.namesLeft } : {}), notes: k.notes },
   };
   // With a list: the rows already here with nothing new join it too, by record id only.
   const existing = target ? k.hereIds[target.object] : [];

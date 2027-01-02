@@ -14,7 +14,7 @@ export const F = {
   notes3: "fld_0000000note3",
 } as const;
 
-/** Add a field to a brand's list, as Settings › Data model would, with options numbered opt_000000NN. */
+/** Add a field to a brand's list, as Settings › Data model would, before anything is pasted, with options numbered opt_000000NN. */
 export async function addField(
   ctx: TenantContext,
   db: FakeFirestore,
@@ -35,6 +35,7 @@ export async function addField(
       by: { type: "member", id: "usr_1" },
       newFieldId: () => key,
       newOptionId: () => `opt_${key.slice(-4)}${String(n++).padStart(4, "0")}`,
+      nowIso: "2026-01-02T09:00:00.000Z",
     },
     db,
   );

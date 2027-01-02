@@ -19,7 +19,7 @@ import {
 import { boardKind, raiseFieldsOf } from "./fields";
 import { currencyFor, isRaiseKit, kitFields, kitOptions, labelMatches, sameLabel, type FieldPreset, type RaiseKit } from "./presets";
 import { SETUP_WORDS, setupMessage } from "./words";
-import { comparableFields, matchField, sameNameField } from "@/lib/audience/fieldMatch";
+import { comparableFields, contentWords, matchField, sameNameField } from "@/lib/audience/fieldMatch";
 import { isKeepAllEnabled } from "@/lib/crm/paste/flags";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { isRaiseRoomLinksEnabled } from "@/lib/raise/room/flags";
@@ -144,13 +144,14 @@ export function planRaiseSetup(items: readonly RecordField[], kit: RaiseKit, opt
         plan.addFields.push({ label: p.label, type: p.make });
         plan.added.fields += 1;
         if (opts.lookalikes) {
-          // A board field matches only by its exact name, so a meaning ("Round" and Stage) is never
-          // said; a shared word or a near name is noted, once per team field.
-          const twin = matchField({ label: p.label, type: p.make }, comparableFields(next.filter((x) => people(x) && !markerOf(x) && !claimed.has(x.key) && x.key !== next[i]!.key), "person"));
-          const noted = new Set(plan.kept.map((k) => k.label));
-          if (twin.field && twin.kind === "close" && (twin.reason === "shared_word" || twin.reason === "typo") && !noted.has(twin.field.label)) {
-            plan.kept.push({ label: twin.field.label, note: SETUP_WORDS.lookalike(twin.field.label, p.label) });
-          }
+          // A field that means the same (Investment size and Cheque), shares a word or is a near name is
+          // noted, once per team field. But the board's Stage is where someone is with the brand, so one
+          // that says the rounds they back is no twin of it, unless its name says Stage too. A Status may be.
+          const mine = comparableFields(next.filter((x) => people(x) && !markerOf(x) && !claimed.has(x.key) && x.key !== next[i]!.key), "person");
+          const twin = matchField({ label: p.label, type: p.make }, mine);
+          const near = twin.reason === "shared_word" || twin.reason === "typo" || (twin.reason === "synonym" && (p.preset !== "raise.stage" || contentWords(twin.field!.label).includes("stage")));
+          const like = near ? twin.field : p.preset === "raise.stage" ? sameNameField("Status", mine) : mine.find((x) => labelMatches(x.label, p));
+          if (like && !plan.kept.some((k) => k.label === like.label)) plan.kept.push({ label: like.label, note: SETUP_WORDS.lookalike(like.label, p.label) });
         }
         for (const o of next[i]!.options ?? []) plan.addOptions.push({ field: p.label, label: o.label });
         plan.added.options += next[i]!.options?.length ?? 0;

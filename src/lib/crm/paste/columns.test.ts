@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecordField } from "@/lib/types/recordField";
-import { convertValue, headerKey, isPersonOnlyHeader, isProfileHeader, mapColumns, plainNumber } from "./columns";
+import { convertValue, FIRM_NAME_HEADERS, headerKey, isFirmNameHeader, isPersonOnlyHeader, isProfileHeader, mapColumns, plainNumber, saysNothing } from "./columns";
 import { KIT_HEADER } from "./testing/samples";
 
 const AT = "2026-11-01T00:00:00.000Z";
@@ -275,5 +275,23 @@ describe("convertValue", () => {
     expect(convertValue(tel, "+44 7700 900123")).toMatchObject({ ok: true, value: "+44 7700 900123" });
     expect(convertValue(C_EMAIL, "jo@example.com")).toEqual({ ok: false });
     expect(convertValue(OWNER, "usr_1")).toEqual({ ok: false });
+  });
+});
+
+describe("a cell that says nothing", () => {
+  it.each(["", " ", "-", "\u2013", "...", "?", "n/a", "N/A", "#N/A", "N.A.", "None", "(none)", "null", "Unknown", "TBC", "tbd"])("is %j", (v) => expect(saysNothing(v)).toBe(true));
+  // A name can be a number, or start with one of those words. Na could be North America.
+  it.each(["500", "1517", "Na", "\u00c9na", "Nile", "None Such", "TBD Angels", "Unknown Quay"])("isn't %j", (v) => expect(saysNothing(v)).toBe(false));
+});
+
+describe("the firm's name under other headings", () => {
+  it("knows the headings lists use, with or without name after them, and no heading for a person's name", () => {
+    for (const h of [...FIRM_NAME_HEADERS, "investors", "Angel Group Name", "VC's name"]) expect(isFirmNameHeader(h), h).toBe(true);
+    for (const h of ["Contact Name", "Full Name", "First Name", "Last Name", "Person Name", "Investor Type", "Domain name", "Fund size", "Named", "Programme", "Program name", ""]) expect(isFirmNameHeader(h), h).toBe(false);
+  });
+
+  it("is only for the keep-all paste: with it off, the older reading is as it was", () => {
+    const map = mapColumns(["Name", "Investor", "Website"], { person: [], company: [] });
+    expect(map.columns).toEqual([{ kind: "standard", column: "full_name" }, { kind: "left" }, { kind: "standard", column: "website" }]);
   });
 });

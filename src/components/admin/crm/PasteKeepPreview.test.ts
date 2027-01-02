@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   PASTE_KEEP_WORDS,
   budgetWords,
+  columnsInOneWords,
   conflictWords,
   createNewWords,
   existingFieldWords,
@@ -11,10 +12,12 @@ import {
   keepAddWords,
   keepRowNoteLine,
   linkedinOnlyWords,
+  namesLeftWords,
   optionBudgetWords,
   overflowWords,
   firmFieldWords,
   PASTE_COLUMN_WORDS,
+  PASTE_WORDS,
   peopleFieldWords,
   unnamedColumnWords,
   widerWords,
@@ -23,7 +26,7 @@ import type { AgentActionId } from "@/lib/types/agentAction";
 import { LIST_MESSAGES, LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteListSheet } from "./PasteListSheet";
-import { choicesToSend, initialChoices, newFieldCounts, type PasteBatchView } from "./pasteApi";
+import { choicesToSend, columnChip, initialChoices, newFieldCounts, type PasteBatchView } from "./pasteApi";
 
 /** A keep-all card with made-up people and firms. */
 
@@ -96,6 +99,22 @@ const VIEW: PasteBatchView & { keep: NonNullable<PasteBatchView["keep"]> } = {
 };
 
 describe("PasteKeepPreview", () => {
+  it("says a column is the firm's name when it fills a field too, and never says a field twice", () => {
+    const supplier = item({ id: "c4", headers: ["Supplier"], object: "company", kind: "existing", fieldLabel: "Supplier", label: "Supplier", filled: 2, example: "Harbour Row" });
+    const read = [{ header: "Website", as: "Web address" }, { header: "Supplier", as: "Company name", example: "Harbour Row" }, { header: "Supplier", as: "Supplier" }];
+    const out = html(createElement(PasteKeepPreview, { view: { ...VIEW, columns: { read, left: [] }, keep: { ...VIEW.keep, items: [supplier] } }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(out).toContain(columnChip(read[1]!));
+    // Two chips: the field is in the table below, once.
+    expect(out.match(/<span class="rounded border /g)).toHaveLength(2);
+  });
+
+  it("lists the columns nobody keeps, and says nothing of them when there are none", () => {
+    const draw = (left: string[]) => html(createElement(PasteKeepPreview, { view: { ...VIEW, columns: { ...VIEW.columns, left } }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(draw([])).not.toContain(PASTE_WORDS.columnsLeft);
+    const out = draw(["Name", "Name", "\u260e"]);
+    expect(out.split(`>${PASTE_WORDS.columnsLeft}</span>`)[1]!.match(/line-through">[^<]+</g)).toEqual(['line-through">Name<', 'line-through">Name<', 'line-through">\u260e<']);
+  });
+
   it("shows where each column goes, asks about close matches, and counts against the limits", () => {
     const out = html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
     for (const w of [
@@ -146,6 +165,48 @@ describe("PasteKeepPreview", () => {
     expect(out).toContain("Adding 1 person and 1 firm");
     expect(out).toContain("0 s");
     expect(html(createElement(PasteKeepPreview, { view: VIEW, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }))).not.toContain('role="status"');
+  });
+});
+
+describe("PasteKeepPreview, a place on a list with people and firms", () => {
+  const show = (items: ReturnType<typeof item>[]) =>
+    html(createElement(PasteKeepPreview, { view: { ...VIEW, keep: { ...VIEW.keep, items } }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+
+  it("says which rows each field takes, and how many columns are in it", () => {
+    const place = { headers: ["City", "Country"], example: "Leeds" };
+    const out = show([item({ ...place, id: "c0", label: "Location", rows: "people" }), item({ id: "c1", object: "company", headers: ["City"], label: "City", example: "Leeds", rows: "firms" })]);
+    const rowOf = (label: string) => out.split("</tr>").find((r) => r.includes(`value="${label}"`))!;
+    expect(rowOf("Location")).toContain(PASTE_KEEP_WORDS.rowsPeople);
+    expect(rowOf("Location")).not.toContain(PASTE_KEEP_WORDS.rowsFirms);
+    expect(rowOf("Location")).toContain(`${PASTE_KEEP_WORDS.newPeopleField}, ${columnsInOneWords(2)}`);
+    expect(rowOf("City")).toContain(PASTE_KEEP_WORDS.rowsFirms);
+    expect(rowOf("City")).not.toContain(PASTE_KEEP_WORDS.rowsPeople);
+    expect(rowOf("City")).toContain(PASTE_KEEP_WORDS.newCompaniesField);
+    expect(rowOf("City")).not.toContain("columns in one");
+    expect(show([item({ ...place, label: "Location" })])).not.toContain(PASTE_KEEP_WORDS.rowsPeople);
+    // Any two that share a new field, not only a place.
+    expect(show([item({ object: "company", headers: ["AUM", "Fund size"], label: "Fund size" })])).toContain(`${PASTE_KEEP_WORDS.newCompaniesField}, ${columnsInOneWords(2)}`);
+  });
+
+  it("says when a person's column has nobody to keep it on, and never for a column that is just empty", () => {
+    const title = show([item({ ticked: false, filled: 0, nobody: true, example: "Partner" })]);
+    expect(title).toContain(PASTE_KEEP_WORDS.nobodyToKeep);
+    expect(title).not.toContain(PASTE_KEEP_WORDS.mostlyEmpty);
+    const yours = show([item({ kind: "existing", fieldLabel: "Title", why: "Same name as your field Title.", defaultUse: "existing", filled: 0, nobody: true, example: null })]);
+    expect(yours).toContain(PASTE_KEEP_WORDS.nobodyToKeep);
+    const empty = show([item({ ticked: false, filled: 0, example: null })]);
+    expect(empty).toContain(PASTE_KEEP_WORDS.mostlyEmpty);
+    expect(empty).not.toContain(PASTE_KEEP_WORDS.nobodyToKeep);
+  });
+});
+
+describe("PasteKeepPreview, firms with no name", () => {
+  it("says how many go in without one and what to do, and nothing when none do", () => {
+    const show = (namesLeft?: number) => html(createElement(PasteKeepPreview, { view: { ...VIEW, keep: { ...VIEW.keep, ...(namesLeft ? { namesLeft } : {}) } }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+    expect(show(3)).toContain(namesLeftWords(3));
+    expect(show(1)).toContain(namesLeftWords(1));
+    expect(namesLeftWords(1)).not.toBe(namesLeftWords(3));
+    expect(show()).not.toContain("with no name");
   });
 });
 

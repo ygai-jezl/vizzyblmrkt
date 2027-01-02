@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FieldType, RecordField, RecordFieldObject } from "@/lib/types/recordField";
 import { parseSheet, type Sheet } from "./parse";
-import { inferType, missingOptions, newFieldLabel, planColumns, readKeepRows, storedValue, withVizzyMatches } from "./keep";
+import { inferType, missingOptions, partsOf, planColumns, readKeepRows, storedValue, withVizzyMatches } from "./keep";
 
 /** Made-up firms and people only, at .test and example.com. */
 
@@ -56,15 +56,15 @@ describe("planColumns: the kit's list on a brand with no fields", () => {
     expect(shown).toEqual([
       ["Location", "person", "text", "new", 3],
       ["Title", "person", "text", "new", 1],
-      ["LinkedIn page", "company", "link", "new", 1],
-      ["Headquarters", "company", "text", "new", 1],
-      ["Investments made", "company", "number", "new", 1],
-      ["Recent investments", "company", "text", "new", 1],
+      ["Company Linkedin URL", "company", "link", "new", 1],
+      ["Fund HQ", "company", "text", "new", 1],
+      ["Total Number of Investments", "company", "number", "new", 1],
+      ["Recent Investments", "company", "text", "new", 1],
       ["Sectors", "company", "multi_select", "new", 1],
-      ["Invests at", "company", "multi_select", "new", 1],
+      ["Stages", "company", "multi_select", "new", 1],
     ]);
     expect(plan.items.find((i) => i.label === "Sectors")!.options).toEqual(["Fintech", "Health", "Climate"]);
-    expect(plan.items.find((i) => i.label === "Headquarters")!.type).toBe("text");
+    expect(plan.items.find((i) => i.label === "Fund HQ")!.type).toBe("text");
     expect(plan.items.find((i) => i.label === "Title")!.vizzyReads).toBe(true);
     expect(plan.items.every((i) => i.ticked)).toBe(true);
   });
@@ -112,12 +112,16 @@ describe("planColumns: the look-alike check decides", () => {
     const stage = field("Stage", "status", "person", { preset: "raise.stage", options: opts("Research", "Contacted") });
     const plan = planColumns(sheetOf(KIT), { person: [stage], company: [] });
     const stages = plan.items.find((i) => i.headers.includes("Stages"))!;
-    expect(stages).toMatchObject({ kind: "new", object: "company", label: "Invests at" });
+    expect(stages).toMatchObject({ kind: "new", object: "company", label: "Stages" });
   });
 
-  it("two columns of one paste that mean the same make one new field", () => {
-    const plan = planColumns(sheetOf("Website,Industry,Sectors\nmeadowseed.test,Fintech,Fintech\noaklane.test,Health,Climate"), { person: [], company: [] });
-    expect(plan.items.map((i) => [i.label, i.headers])).toEqual([["Industry", ["Industry", "Sectors"]]]);
+  it("two columns of one paste that mean the same make one new field when one only repeats the other, and two when they differ", () => {
+    const made = (last: string) => planColumns(sheetOf(`Website,Industry,Sectors\nmeadowseed.test,Fintech,Fintech\noaklane.test,Health,${last}`), { person: [], company: [] }).items.map((i) => [i.label, i.headers]);
+    expect(made("Health")).toEqual([["Industry", ["Industry", "Sectors"]]]);
+    expect(made("Climate")).toEqual([
+      ["Industry", ["Industry"]],
+      ["Sectors", ["Sectors"]],
+    ]);
   });
 
   it("a mostly empty column is offered unticked", () => {
@@ -169,15 +173,40 @@ describe("types and values", () => {
     expect(inferType(["Yes", "no", "yes"]).type).toBe("checkbox");
     expect(inferType(["Fintech, Health", "Health", "Climate, Fintech", "Climate, Health"])).toEqual({ type: "multi_select", options: ["Fintech", "Health", "Climate"] });
     expect(inferType(["A", "B", "A", "B", "A", "A", "B", "A", "B"])).toEqual({ type: "select", options: ["A", "B"] });
+    expect(inferType(["A", "B", "A", "B", "A", "A", "B"]).type).toBe("text");
     expect(inferType(["Acme, Brightpath, Coastline", "Dovetail, Ember", "Fable, Grove"]).type).toBe("text");
     expect(inferType([]).type).toBe("text");
   });
 
-  it("names new fields tidily", () => {
-    expect(newFieldLabel("Fund HQ", "company")).toBe("Headquarters");
-    expect(newFieldLabel("Stages", "company")).toBe("Invests at");
-    expect(newFieldLabel("Investor Bio", "person")).toBe("Bio");
-    expect(newFieldLabel("Notes", "person")).toBe("Notes");
+  it("takes a list apart, but never an amount at its own commas", () => {
+    expect(partsOf("Seed,Series A; Growth|Seed, 2025")).toEqual(["Seed", "Series A", "Growth", "Seed", "2025"]);
+    for (const amount of ["$1,000,000", "$500,000 - $2,000,000", "₹2,00,00,000", "10,000+"]) expect(partsOf(amount)).toEqual([amount]);
+    expect(partsOf("£1,000, £2,000,£3,000")).toEqual(["£1,000", "£2,000", "£3,000"]);
+    // Nor is one between two ranges, as bands of size are written.
+    expect(partsOf("11-50,51-200,201-500,501-1000")).toEqual(["11-50", "51-200", "201-500", "501-1000"]);
+    // The smallest and the largest of them can be open ended.
+    expect(partsOf("50-249,250+")).toEqual(["50-249", "250+"]);
+    expect(partsOf("201-500, 501+")).toEqual(["201-500", "501+"]);
+    expect(partsOf("<100,100-500,500+")).toEqual(["<100", "100-500", "500+"]);
+    expect(partsOf("Under 100,100\u2013500")).toEqual(["Under 100", "100\u2013500"]);
+    expect(partsOf("0-100,100-250")).toEqual(["0-100", "100-250"]);
+    expect(partsOf("0-99,100+")).toEqual(["0-99", "100+"]);
+    for (const first of ["Less than 100", "Fewer than 100", "Up to 100", "Below 100", "\u2264100"]) expect(partsOf(`${first},100-500`)).toEqual([first, "100-500"]);
+    for (const amount of ["$50,000-100,000", "\u00a3250,000-500,000+", "\u00a31,500-2,500+", "\u00a31,500 - 2,500", "\u00a31,000-2,500+", "\u00a310,000-100,250+", "100-1,500+"]) expect(partsOf(amount)).toEqual([amount]);
+    // A comma after a word is never an amount's.
+    expect(partsOf("Harbour Row,500 Lane")).toEqual(["Harbour Row", "500 Lane"]);
+    // Years, and small numbers, are a list.
+    expect(partsOf("2024,2025,2026")).toEqual(["2024", "2025", "2026"]);
+    expect(partsOf("1,2,3")).toEqual(["1", "2", "3"]);
+  });
+
+  it("keeps a list's cheques whole", () => {
+    const cheques = ["$500,000", "$1,000,000", "$250,000", "$500,000", "$100,000", "$1,000,000", "$250,000", "$500,000", "$2,000,000", "$100,000", "$1,000,000", "$250,000"];
+    expect(inferType(cheques, "Smallest cheque")).toEqual({ type: "text", options: [] });
+    expect(inferType(cheques.map((c) => `${c} - $5,000,000`), "Cheque size").type).toBe("text");
+    expect(inferType([...cheques, ...cheques], "Smallest cheque")).toEqual({ type: "select", options: ["$500,000", "$1,000,000", "$250,000", "$100,000", "$2,000,000"] });
+    // Each amount on a list of them is a choice.
+    expect(inferType(["$250,000, $1,000,000", "$1,000,000", "$250,000, $500,000", "$500,000, $1,000,000"], "Cheques").options).toEqual(["$250,000", "$1,000,000", "$500,000"]);
   });
 
   it("stores values as the field holds them, matching options' variants", () => {

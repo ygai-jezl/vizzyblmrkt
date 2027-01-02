@@ -2,14 +2,14 @@ import { z } from "zod";
 import { forTenant, type TenantContext } from "@/lib/tenant";
 import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { personIdOf } from "@/lib/audience/personSync";
-import { linkedinKey, linkedinProfile } from "@/lib/audience/linkedin";
+import { linkedinKey, linkedinProfile, type LinkedInProfile } from "@/lib/audience/linkedin";
 import { linkedinHolders } from "@/lib/audience/linkedinHolders";
 import { matchReasonWords, optionOverlap, type MatchReason } from "@/lib/audience/fieldMatch";
 import { FIELD_LIMITS, FIELD_TYPE_LABEL, FIELD_TYPES, isVizzyFieldType, vizzyReadsCompanyField, vizzyReadsField, type FieldType, type RecordField, type RecordFieldObject } from "@/lib/types/recordField";
 import type { Contact } from "@/lib/types/contact";
 import type { Company } from "@/lib/types/company";
 import type { AgentAction } from "@/lib/types/agentAction";
-import { joinWithinPaste, missingOptions, partsOf, planColumns, readKeepRows, withVizzyMatches, type ColumnPlan, type KeepPersonRow, type KeepRow, type KeepRowNote, type PlanItem, type PlanLists } from "./keep";
+import { joinWithinPaste, missingOptions, partsOf, planColumns, readKeepRows, rowKeys, withVizzyMatches, type ColumnPlan, type HeldOnRows, type KeepPersonRow, type KeepRow, type KeepRowNote, type PlanItem, type PlanLists } from "./keep";
 import { meaningCheck, type MeaningDeps } from "./meaning";
 import type { Sheet } from "./parse";
 import { PASTE_LIMITS } from "./parse";
@@ -23,7 +23,7 @@ import { boardValues, PasteBoardTarget, type BoardFill } from "./board";
  * at Add, once the fields exist), and what the brand's records already hold, counted only.
  *
  * A row already here is kept only when it brings something new: a value for a field its record
- * has none for, a LinkedIn profile, or a firm, never a change to what is there. A LinkedIn only
+ * has none for, a LinkedIn profile, a firm, or a name, never a change to what is there. A LinkedIn only
  * person who now comes with an email is joined to them at Add (`fold`).
  */
 
@@ -43,11 +43,15 @@ const PlanItemSchema = z.object({
   vizzyReads: z.boolean(),
   ticked: z.boolean(),
   filled: z.number().int().min(0),
+  /** A person's column whose values are all on rows with nobody to reach. */
+  nobody: z.literal(true).optional(),
   example: z.string().max(80).nullable(),
   defaultUse: z.enum(["existing", "new"]).optional(),
   conflicts: z.number().int().min(0).optional(),
   /** A firm's column asked against a People field (PASTE_COLUMN_CHECK_ENABLED): the list that field is on. */
   fieldObject: z.enum(["person", "company"]).optional(),
+  /** A place on a list with both kinds of row: which of them it takes. */
+  rows: z.enum(["people", "firms"]).optional(),
 });
 
 const RowSchema = z.discriminatedUnion("kind", [
@@ -99,6 +103,8 @@ export type KeepStoredRow = KeepProposal["rows"][number];
 export const KeepBasisExtraSchema = z.object({
   fills: z.object({ people: z.number().int().min(0), companies: z.number().int().min(0), values: z.number().int().min(0) }),
   cut: z.boolean(),
+  /** Firms on the card whose Name isn't kept: it isn't sure to be theirs. */
+  namesLeft: z.number().int().min(1).optional(),
   notes: z.array(z.object({ row: z.number().int().min(2), note: z.enum(["joined_in_paste", "same_linkedin", "linkedin_elsewhere", "kept_apart_consent"]) })).max(200).default([]),
 });
 
@@ -111,6 +117,8 @@ export interface PlanItemView {
   fieldLabel: string | null;
   /** A firm's column asked against a People field: "person" (the field the brand has is on People). */
   fieldObject?: RecordFieldObject;
+  /** A place on a list with both kinds of row: which of them it takes. */
+  rows?: PlanItem["rows"];
   /** Why it matched, in a sentence; empty for a new field. */
   why: string;
   label: string;
@@ -119,6 +127,8 @@ export interface PlanItemView {
   options: number;
   ticked: boolean;
   filled: number;
+  /** A person's column whose values are all on rows with nobody to reach. */
+  nobody?: true;
   example: string | null;
   /** Vizzy would read it, by the rules in force now (People fields only, the Vizzy field switches, its type). */
   vizzy: boolean;
@@ -156,6 +166,8 @@ export interface KeepView {
   fills: { people: number; companies: number; values: number };
   linkedinOnly: number;
   cut: boolean;
+  /** Firms on the card whose Name isn't kept, as it doesn't look like their web address. */
+  namesLeft?: number;
   /** Rows whose LinkedIn was joined to another row, left off, or kept apart, with why. */
   notes: Array<{ row: number; note: KeepRowNote }>;
   /** Paste shows what goes where: columns with values and no name, left out, each with an example. */
@@ -213,6 +225,7 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     kind: it.kind,
     fieldLabel: it.fieldLabel,
     ...(it.fieldObject && it.fieldObject !== it.object ? { fieldObject: it.fieldObject } : {}),
+    ...(it.rows ? { rows: it.rows } : {}),
     why,
     label: it.label,
     type: existing?.type ?? it.type,
@@ -220,6 +233,7 @@ export function planItemView(it: PlanItem, ctx: { lists: PlanLists; cells: KeepP
     options: it.options.length,
     ticked: it.ticked,
     filled: it.filled,
+    ...(it.nobody ? { nobody: true as const } : {}),
     example: it.example,
     vizzy: vizzyWouldRead(it, existing, ctx.flags),
     vizzyNote: it.object === "company" && !ctx.flags.companies ? COMPANY_VIZZY_NOTE : null,
@@ -244,6 +258,7 @@ export function keepViewOf(p: KeepProposal, extra: z.infer<typeof KeepBasisExtra
     fills: extra?.fills ?? { people: 0, companies: 0, values: 0 },
     linkedinOnly: p.rows.filter((r) => r.kind === "person" && !r.email && !r.phone && !!r.linkedin && !r.target).length,
     cut: extra?.cut ?? false,
+    ...(extra?.namesLeft ? { namesLeft: extra.namesLeft } : {}),
     notes: extra?.notes ?? [],
     ...(p.plan.unnamed?.length ? { unnamed: p.plan.unnamed } : {}),
     ...(p.plan.wider ? { wider: p.plan.wider } : {}),
@@ -259,9 +274,9 @@ function defaultObject(it: PlanItem): RecordFieldObject {
 }
 
 /**
- * The values a row would fill on a record that has some: cells whose field it has no value for, on
- * the side each item writes by default (`n`), and on the other side of a firm's column asked against
- * a People field (`other`), so a person already here who would gain that People field stays on the card.
+ * The values a row would fill on a record that has some: cells whose field it has no value for, as
+ * the card starts (`n`), and those only a choice on it would fill (`other`): a new field that starts
+ * unticked, or the other side of a firm's column asked against a People field. Either keeps the row.
  */
 function fillCount(cells: Record<string, string>, items: readonly PlanItem[], held: Record<string, unknown> | undefined, object: RecordFieldObject): { n: number; other: number } {
   let n = 0;
@@ -270,15 +285,20 @@ function fillCount(cells: Record<string, string>, items: readonly PlanItem[], he
     if (!raw.trim()) continue;
     const it = items.find((i) => i.id === id);
     if (!it) continue;
+    if (it.kind === "new" && !it.ticked) {
+      other += 1;
+      continue;
+    }
     const cross = !!it.fieldObject && it.fieldObject !== it.object;
     if (defaultObject(it) !== object) {
       // The other side of the question: the People field, filled only where it is empty.
       if (cross && it.fieldObject === object && it.fieldKey && held?.[it.fieldKey] === undefined) other += 1;
       continue;
     }
-    // The field the brand has is on the other list: by default this is a new field here.
-    const key = it.kind === "new" || (cross && it.fieldObject !== object) ? null : it.fieldKey;
-    if (!key || held?.[key] === undefined) n += 1;
+    // A new field here by default, so nobody has a value in it yet: a new item, a question that
+    // starts at a new field, or one whose own field is on the other list.
+    const makesNew = it.kind === "new" || (cross ? it.fieldObject !== object : it.kind === "ask" && it.defaultUse === "new");
+    if (makesNew || !it.fieldKey || held?.[it.fieldKey] === undefined) n += 1;
   }
   return { n, other };
 }
@@ -304,7 +324,19 @@ export interface KeepRead {
   already: { people: number; companies: number };
   fills: { people: number; companies: number; values: number };
   cut: boolean;
+  /** Firms among `rows` whose Name isn't kept, and who have none. */
+  namesLeft: number;
   notes: Array<{ row: number; note: KeepRowNote }>;
+}
+
+/** A read made once for each thing it is asked about. */
+function onceFor<K, T>(read: (k: K) => Promise<T>, key: (k: K) => string = String): (k: K) => Promise<T> {
+  const got = new Map<string, Promise<T>>();
+  return (k) => {
+    const id = key(k);
+    if (!got.has(id)) got.set(id, read(k));
+    return got.get(id)!;
+  };
 }
 
 /**
@@ -319,18 +351,33 @@ export async function readKeep(
   /** Put them on the board: someone already here whose Stage or Firm it would fill brings something new. */
   board: BoardFill | null = null,
 ): Promise<KeepRead> {
-  let plan = planColumns(sheet, lists, { check: deps.check === true });
+  const repo = forTenant(ctx, deps.db);
+  const personOf = onceFor((id: string) => repo.contacts.getById(id));
+  const firmOf = onceFor((id: string) => repo.companies.getById(id));
+  const holdersOf = onceFor((profile: LinkedInProfile) => linkedinHolders(repo.contacts, profile, 3), linkedinKey);
+  /** Who a row is about: whoever else has the profile, when that is all it has to reach them by. */
+  const personOn = async (key: string, profile: LinkedInProfile | null) => {
+    const id = personIdOf(ctx.tenantId, key);
+    return (profile && (await holdersOf(profile)).find((h) => h.id !== id)) || personOf(id);
+  };
+  const held: HeldOnRows = new Map(
+    await Promise.all(
+      rowKeys(sheet, lists).map(async ({ cells, person, profile, company }) => {
+        const [p, c] = await Promise.all([person ? personOn(person, profile) : null, company ? firmOf(deterministicCompanyId(ctx.tenantId, company)) : null]);
+        return [cells, { ...(p ? { person: p.fields ?? {} } : {}), ...(c ? { company: c.fields ?? {} } : {}) }] as const;
+      }),
+    ),
+  );
+  let plan = planColumns(sheet, lists, { check: deps.check === true, held });
   if (deps.meaning !== false && plan.items.some((i) => i.kind === "new")) {
     // Values of every column, kept here; only a choice or number column's go to the check (a text
     // or link column can hold people's names or addresses).
-    const local = new Map<string, string[]>();
-    plan.dest.forEach((d, i) => {
-      if (d.kind !== "item") return;
-      const id = plan.items[d.item]!.id;
-      const list = local.get(id) ?? [];
-      for (const r of sheet.rows) if (typeof r.cells[i] === "string" && r.cells[i]!.trim() && list.length < 20) list.push(r.cells[i]!.trim());
-      local.set(id, list);
-    });
+    const local = new Map(
+      plan.items.map((it, at) => {
+        const values = plan.from[at]!.ways.flatMap((w) => w.columns).flatMap((i) => sheet.rows.map((r) => r.cells[i]?.trim() ?? ""));
+        return [it.id, values.filter(Boolean).slice(0, 20)] as const;
+      }),
+    );
     const sent = new Map([...local].filter(([id]) => ["select", "multi_select", "number"].includes(plan.items.find((x) => x.id === id)?.type ?? "")).map(([id, v]) => [id, v.slice(0, 8)] as const));
     const matches = await meaningCheck(ctx, { items: plan.items, samples: sent, lists }, { db: deps.db, ...(deps.meaning ? deps.meaning : {}) }).catch(() => []);
     // A field with options is suggested only when the column's values really are its options.
@@ -346,7 +393,6 @@ export async function readKeep(
   }
   const read = readKeepRows(sheet, plan);
 
-  const repo = forTenant(ctx, deps.db);
   const notes: KeepRead["notes"] = [];
   // One person per LinkedIn profile across People too. A profile already on someone with an email:
   // a row with only that profile fills them; a row with another email keeps its own person and
@@ -368,7 +414,7 @@ export async function readKeep(
       if (!profile) return false;
       const liId = personIdOf(ctx.tenantId, linkedinKey(profile));
       const ownId = personIdOf(ctx.tenantId, r.key);
-      const [holders, li] = await Promise.all([linkedinHolders(repo.contacts, profile, 3), repo.contacts.getById(liId)]);
+      const [holders, li] = await Promise.all([holdersOf(profile), personOf(liId)]);
       const others = holders.filter((h) => h.id !== ownId && h.id !== liId);
       if (!r.email && !r.phone) {
         if (others.length) r.target = others[0]!.id;
@@ -391,7 +437,7 @@ export async function readKeep(
   }
   const here = await Promise.all(
     read.rows.map(async (r): Promise<Contact | Company | null> =>
-      r.kind === "person" ? repo.contacts.getById(r.target ?? personIdOf(ctx.tenantId, r.key)) : repo.companies.getById(deterministicCompanyId(ctx.tenantId, r.domain)),
+      r.kind === "person" ? personOf(r.target ?? personIdOf(ctx.tenantId, r.key)) : firmOf(deterministicCompanyId(ctx.tenantId, r.domain)),
     ),
   );
 
@@ -401,6 +447,7 @@ export async function readKeep(
   const fills = { people: 0, companies: 0, values: 0 };
   const left: KeepRead["left"] = [...read.left];
   const hereIds: KeepRead["hereIds"] = { person: [], company: [] };
+  let namesLeft = 0;
   read.rows.forEach((r: KeepRow, i) => {
     const held = here[i];
     const fold = r.kind === "person" && r.fold === true;
@@ -415,20 +462,21 @@ export async function readKeep(
         if (r.firstName && !c.firstName) n += 1;
         if (r.lastName && !c.lastName) n += 1;
         if (board) n += Object.keys(boardValues(board, r, columnKeys(r.cells, plan.items), c.fields as Record<string, unknown> | undefined)).length;
-      }
+      } else if (r.name && !(held as Company).name) n += 1;
       if (n === 0 && count.other === 0 && !fold) {
         keep = false;
         if (r.kind === "person") already.people += 1;
         else already.companies += 1;
         left.push({ row: r.row, reason: r.kind === "person" ? "in_people" : "in_companies" });
         if (!hereIds[r.kind].includes(held.id)) hereIds[r.kind].push(held.id);
-      } else {
+      } else if (n || fold) {
         fills.values += n;
         if (r.kind === "person") fills.people += 1;
         else fills.companies += 1;
       }
     }
     if (!keep) return;
+    if (r.kind === "company" && r.nameLeft && !(held as Company | null)?.name) namesLeft += 1;
     const index = String(rows.length);
     rows.push(
       r.kind === "person"
@@ -450,7 +498,7 @@ export async function readKeep(
     );
     for (const [id, v] of Object.entries(r.cells)) (cells[id] ??= {})[index] = v;
   });
-  return { plan, rows, cells, left, hereIds, already, fills, cut: read.cut, notes: notes.sort((a, b) => a.row - b.row) };
+  return { plan, rows, cells, left, hereIds, already, fills, cut: read.cut, namesLeft, notes: notes.sort((a, b) => a.row - b.row) };
 }
 
 /** A fresh lists' check of how many options an existing option field would gain (for the budget line). */

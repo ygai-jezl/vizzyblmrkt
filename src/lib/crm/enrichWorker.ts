@@ -150,14 +150,16 @@ export async function processContactEnrichJob(
 
   if (result.source === "agent1" && result.profile) {
     const profile = result.profile;
+    // A look-up that finds no name leaves the one a pasted list gave it, before it started or since.
+    const name = profile.name ?? (await repo.companies.getById(companyId))?.name ?? null;
     await repo.companies.update(companyId, {
-      name: profile.name ?? null,
+      name,
       enrichmentStatus: "enriched",
       profile,
       source: "agent1",
       model: result.model,
       groundingUsed: result.groundingUsed,
-      searchTokens: buildSearchTokens([profile.name, domain, profile.industry]),
+      searchTokens: buildSearchTokens([name, domain, profile.industry]),
       enrichedAt: new Date().toISOString(),
       lastError: null,
     });

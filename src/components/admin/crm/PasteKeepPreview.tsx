@@ -6,6 +6,7 @@ import {
   PASTE_KEEP_WORDS,
   PASTE_WORDS,
   budgetWords,
+  columnsInOneWords,
   conflictWords,
   createNewWords,
   fillsWords,
@@ -14,6 +15,7 @@ import {
   keepRowNoteLine,
   linkedinOnlyWords,
   manyNewWords,
+  namesLeftWords,
   optionBudgetWords,
   overflowWords,
   timelineDetail,
@@ -71,7 +73,8 @@ export function PasteKeepPreview({
   const counts = newFieldCounts(keep, choices);
   const adds = counts.person + counts.company;
   const left = notAdded(view);
-  const standard = view.columns.read.filter((c) => !keep.items.some((i) => i.headers.some((h) => h === c.header)));
+  // What the table below doesn't say: the standard columns, and one that is the firm's name as well as a field's.
+  const standard = view.columns.read.filter((c) => !keep.items.some((i) => i.headers.includes(c.header) && c.as === (i.kind === "existing" ? (i.fieldLabel ?? i.label) : i.label)));
   const fills = fillsWords(keep.fills);
   const liOnly = linkedinOnlyWords(keep.linkedinOnly);
   // Paste shows what goes where (PASTE_COLUMN_CHECK_ENABLED): columns with no name, and rows wider than the header.
@@ -104,6 +107,17 @@ export function PasteKeepPreview({
           ))}
         </div>
       ) : null}
+      {view.columns.left.length ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={label}>{PASTE_WORDS.columnsLeft}</span>
+          {view.columns.left.map((h, i) => (
+            <span key={`${i}:${h}`} className={`${chip} text-neutral-500 line-through`}>
+              {h}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {keep.namesLeft ? <p className="text-xs text-amber-700 dark:text-amber-400">{namesLeftWords(keep.namesLeft)}</p> : null}
 
       {keep.wider ? (
         <div role="note" className="space-y-0.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -208,12 +222,14 @@ export function PasteKeepPreview({
                             {refused}
                             <span className="block text-xs text-neutral-500">
                               {newTag}
-                              {i.headers.length > 1 && i.label === "Location" ? `, ${PASTE_KEEP_WORDS.location}` : ""}
-                              {i.ticked ? "" : `. ${PASTE_KEEP_WORDS.mostlyEmpty}`}
+                              {i.headers.length > 1 ? `, ${columnsInOneWords(i.headers.length)}` : ""}
+                              {i.ticked || i.nobody ? "" : `. ${PASTE_KEEP_WORDS.mostlyEmpty}`}
                             </span>
                             {c.use === "new" ? <ItemNotes item={i} use="new" /> : null}
                           </span>
                         )}
+                        {i.rows ? <span className="block text-xs text-neutral-500">{i.rows === "people" ? PASTE_KEEP_WORDS.rowsPeople : PASTE_KEEP_WORDS.rowsFirms}</span> : null}
+                        {i.nobody ? <span className="block text-xs text-amber-700 dark:text-amber-400">{PASTE_KEEP_WORDS.nobodyToKeep}</span> : null}
                       </td>
                       <td className={`${cell} text-xs text-neutral-500`}>
                         {i.typeLabel}

@@ -46,7 +46,8 @@ export interface FieldMatch {
   word?: string;
 }
 
-const RANK: Record<MatchKind, number> = { same: 3, meaning: 2, close: 1, none: 0 };
+/** The surer a match, the higher. */
+export const MATCH_RANK: Readonly<Record<MatchKind, number>> = { same: 3, meaning: 2, close: 1, none: 0 };
 const NONE: FieldMatch = { kind: "none", field: null, reason: null };
 
 /** A name as written: letters and digits only, lower case, accents off. */
@@ -101,26 +102,54 @@ export function contentWords(label: string): string[] {
 }
 
 /**
+ * A cheque as investor lists write it. Only ones that say so for any business: a restaurant's Average
+ * check, a hotel's First check-in, a venue's Average ticket and a franchise's Minimum investment are
+ * none of them a cheque.
+ */
+const CHEQUES = ["cheque", "cheque size", "check size", "ticket size"];
+/** A firm's first cheque isn't surely its usual one, so it is asked about. The least and the most of either are the same fact. */
+const FIRST_CHEQUES = CHEQUES.flatMap((c) => [`first ${c}`, `initial ${c}`]);
+/** Names with a word before or after them: "Min check size", "First cheque minimum". */
+const withWord = (names: readonly string[], ...words: string[]) => names.flatMap((n) => words.flatMap((w) => [`${w} ${n}`, `${n} ${w}`]));
+
+/**
  * Names that mean the same thing, by meaning, written as people write them: each is read through
  * contentWords, so a plural or a filler word ("at", "of") doesn't matter. A meaning's words are
  * what the reason names.
  */
 export const SYNONYMS: ReadonlyArray<{ meaning: string; names: readonly string[] }> = [
-  { meaning: "where it is based", names: ["hq", "headquarters", "head office", "based", "based in", "location", "located", "hq city", "hq location", "office location", "fund hq", "company hq", "firm hq"] },
-  { meaning: "a city", names: ["city", "town"] },
-  { meaning: "a country", names: ["country", "nation", "country of origin"] },
-  { meaning: "a region", names: ["state", "region", "province", "county"] },
-  { meaning: "a sector", names: ["sector", "industry", "focus", "vertical", "category", "sector focus", "industry focus", "investment focus", "focus area"] },
+  { meaning: "where it is based", names: ["hq", "headquarters", "head office", "main office", "based", "based in", "location", "located", ...["hq", "headquarters"].flatMap((w) => [`${w} city`, `${w} location`]), "office location", "fund hq", "company hq", "firm hq", "global hq", "global headquarters", "headquartered in"] },
+  { meaning: "a city", names: ["city", "town", "town/city", "city/town"] },
+  { meaning: "a country", names: ["country", "nation", "country/region"] },
+  { meaning: "a region", names: ["state", "region", "province", "county", "state/region", "state/province"] },
+  {
+    meaning: "the places it covers",
+    names: [
+      ...["geography", "country", "region", "location"].flatMap((p) => [`${p} focus`, `investment ${p}`, `${p} of investment`, `${p} invested in`]),
+      ...["geography", "geographic focus", "geographical focus", "regional focus", "geo focus", "where it invests", "where they invest", "invests where"],
+    ],
+  },
+  { meaning: "a sector", names: ["sector", "industry", "focus", "vertical", "category", "sector focus", "industry focus", "investment focus", "focus area", "investment sector"] },
   { meaning: "a job title", names: ["title", "job title", "role", "position", "job", "designation"] },
-  { meaning: "the rounds it invests in", names: ["stages", "round", "rounds", "investment stage", "invests at", "stage focus", "funding stage", "investment round", "preferred stage"] },
+  {
+    meaning: "the rounds it invests in",
+    names: [
+      ...["stages", "round", "rounds", "investment stage", "invests at", "stage focus", "funding stage", "investment round", "preferred stage"],
+      ...["stage of investment", "stage invested in", "stages they invest in", "round focus", "round of investment"],
+    ],
+  },
   { meaning: "a web address", names: ["website", "site", "web", "homepage", "web address"] },
   { meaning: "a LinkedIn page", names: ["linkedin", "linkedin profile"] },
-  { meaning: "an X account", names: ["twitter", "x", "twitter handle", "x handle"] },
+  { meaning: "an X account", names: ["twitter", "x", "twitter handle", "x handle", "twitter account", "x account"] },
   { meaning: "how many people work there", names: ["company size", "team size", "employees", "employee count", "headcount", "staff", "number of employees"] },
-  { meaning: "a cheque size", names: ["cheque", "check", "check size", "cheque size", "ticket", "ticket size", "investment size", "typical check", "typical cheque"] },
+  { meaning: "a cheque size", names: ["check", "ticket", "investment size", "typical check", "average cheque", "average cheque size", ...CHEQUES, ...withWord(CHEQUES, "typical", "range")] },
+  { meaning: "its first cheque", names: FIRST_CHEQUES },
+  { meaning: "its smallest cheque", names: withWord(["check", "ticket", ...CHEQUES, ...FIRST_CHEQUES], "smallest", "minimum", "min", "lowest") },
+  { meaning: "its largest cheque", names: withWord(["check", "ticket", ...CHEQUES, ...FIRST_CHEQUES], "largest", "maximum", "max", "highest", "biggest") },
   { meaning: "the money it manages", names: ["aum", "assets under management", "fund size", "size of fund"] },
   { meaning: "how many investments it made", names: ["investments", "investments made", "portfolio size", "portfolio count", "deals", "deal count", "deals made", "number of investments", "total investments"] },
   { meaning: "its recent investments", names: ["recent investments", "latest investments", "recent deals", "portfolio companies", "recent portfolio companies"] },
+  { meaning: "its notable investments", names: withWord(["investments", "portfolio companies"], "notable", "selected", "key", "example") },
   { meaning: "a description", names: ["description", "about", "bio", "summary", "overview"] },
   { meaning: "when it started", names: ["founded", "year founded", "founding year", "established", "year established"] },
 ];
@@ -128,19 +157,63 @@ export const SYNONYMS: ReadonlyArray<{ meaning: string; names: readonly string[]
 /** Each synonym's words, plurals and filler off ("Invests at" is "invest"), so names compare as they are written. */
 const MEANING_OF = new Map<string, string>(SYNONYMS.flatMap((g) => g.names.map((n) => [lightWords(n).join(" "), g.meaning] as const).filter(([k]) => !!k)));
 
+/** "Invests in" names sectors or places, never the rounds of "Invests at": the one name a small word changes. */
+const WHAT_IT_INVESTS_IN = "what it invests in";
+const INVESTS_IN = /^(what )?(it |they )?invest(s|ing)? in$/;
+
+/**
+ * Two meanings that can be one fact given two ways, so names of theirs that share a word are asked
+ * about: a bare Country can be where a firm is based or where it invests. Any other two known
+ * meanings are two facts, whatever words or letters their names share: Stage focus and Sector focus,
+ * State and Stage.
+ */
+const MAY_BE_ONE = new Set(
+  (
+    [
+      ["where it is based", "a city"],
+      ["where it is based", "a country"],
+      ["where it is based", "a region"],
+      ["the places it covers", "a country"],
+      ["the places it covers", "a region"],
+      ["the places it covers", WHAT_IT_INVESTS_IN],
+      ["how many investments it made", "its recent investments"],
+      ["how many investments it made", "its notable investments"],
+      ["its recent investments", "its notable investments"],
+      ["how many investments it made", "a cheque size"],
+      ["its first cheque", "a cheque size"],
+      ["its first cheque", "its smallest cheque"],
+      ["its first cheque", "its largest cheque"],
+      ["a city", "a region"],
+      ["a country", "a region"],
+    ] as const
+  ).flatMap(([a, b]) => [`${a}|${b}`, `${b}|${a}`]),
+);
+
+/** Names of amounts, and of places: two of a kind can share every value and still be two facts. */
+const AMOUNTS: ReadonlySet<string> = new Set(["a cheque size", "its smallest cheque", "its largest cheque", "the money it manages"]);
+/** What it invested in, and in how many. */
+const INVESTMENTS: ReadonlySet<string> = new Set(["how many investments it made", "its recent investments", "its notable investments"]);
+const HOW_MANY = /\b(size|count|number|no|total|made)\b|#/i;
+const PLACES: ReadonlySet<string> = new Set(["where it is based", "a city", "a country", "a region", "the places it covers"]);
+
 /**
  * The meaning a name has in SYNONYMS, or null: by its words as written first ("Fund size" is the
  * money a fund manages, "Company size" how many people work there), and only then without the
  * record's own words ("Fund HQ" is where it is based). A word alone that could mean either, such
- * as "Size", means nothing here.
+ * as "Size", means nothing here. `type`: what it holds, as a Latest investment of dates is when, not in what.
  */
-export function meaningOf(label: string): string | null {
-  const light = lightWords(label);
+export function meaningOf(label: string, type?: FieldType | null): string | null {
+  // Someone checks in to a hotel or a gym: "in" is left out of a name's words, and Check alone is a cheque.
+  if (/\bcheck(ed)?[\s-]*(in|out)s?\b/i.test(label)) return null;
+  if (INVESTS_IN.test(label.toLowerCase().replace(/[^a-z]+/g, " ").trim())) return WHAT_IT_INVESTS_IN;
+  // Investments to date are how many it made, and Deals to date no Deal date. Only these two: Jobs to date is no job title.
+  const light = lightWords(label.replace(/\b(investments|deals) to date\b/i, "$1"));
   if (!light.length) return null;
-  const whole = MEANING_OF.get(light.join(" "));
-  if (whole) return whole;
   const bare = light.filter((w) => !OBJECT_FILLER.has(w));
-  return bare.length && bare.length < light.length ? (MEANING_OF.get(bare.join(" ")) ?? null) : null;
+  const meaning = MEANING_OF.get(light.join(" ")) ?? (bare.length ? MEANING_OF.get(bare.join(" ")) : null) ?? null;
+  if (type === "date" && (INVESTMENTS.has(meaning ?? "") || /^\W*(date of )?last investments?( date)?\W*$/i.test(label))) return "when it last invested";
+  // How many locations it has isn't where it is.
+  return meaning && PLACES.has(meaning) && /\b(number|no|total|count)\b/i.test(label) ? null : meaning;
 }
 
 // --- Options -------------------------------------------------------------------------------------
@@ -216,6 +289,12 @@ export function editDistance(a: string, b: string, max = 3): number {
 /** Distinct values at least this many before values count as evidence. */
 const MIN_VALUES = 3;
 
+/** The first word two names share that says what either holds, or undefined: not size, in Team size and Grant size. */
+export function sharedWord(a: string, b: string): string | undefined {
+  const words = contentWords(b);
+  return contentWords(a).find((w) => w.length >= 3 && !GENERIC_WORDS.has(w) && words.includes(w));
+}
+
 /** One field against one candidate. */
 function matchOne(c: MatchCandidate, f: RecordField): FieldMatch {
   const values = c.values?.filter((v) => v.trim()) ?? [];
@@ -237,11 +316,17 @@ function matchOne(c: MatchCandidate, f: RecordField): FieldMatch {
     return { kind: "same", field: f, reason: "same_name" };
   }
 
+  const meaning = meaningOf(c.label, c.type);
+  const other = meaningOf(f.label, f.type);
+  const known = !!meaning && !!other;
+  const two = known && meaning !== other && !MAY_BE_ONE.has(`${meaning}|${other}`);
+  // The same amounts can be options of the smallest and the largest cheque, and the same countries of where a firm is and where it invests.
+  if (two && [AMOUNTS, PLACES].some((kind) => kind.has(meaning) && kind.has(other))) return NONE;
+
   // Most values are its options: the same thing, whatever it is called.
   if (enough && overlap!.matched / overlap!.of >= 0.6) return { kind: "meaning", field: f, reason: "options", overlap: overlap! };
 
-  const meaning = meaningOf(c.label);
-  if (meaning && meaning === meaningOf(f.label)) {
+  if (meaning && meaning === other) {
     // A synonym whose values are mostly not the field's options is asked, not used.
     const otherValues = enough && overlap!.matched / overlap!.of < 0.3;
     return fits && !otherValues ? { kind: "meaning", field: f, reason: "synonym", word: meaning } : { kind: "close", field: f, reason: "synonym", word: meaning };
@@ -249,11 +334,22 @@ function matchOne(c: MatchCandidate, f: RecordField): FieldMatch {
 
   if (enough && overlap!.matched / overlap!.of >= 0.3) return { kind: "close", field: f, reason: "some_options", overlap: overlap! };
 
-  const a = contentWords(c.label);
-  const b = contentWords(f.label);
-  const shared = a.find((w) => w.length >= 3 && !GENERIC_WORDS.has(w) && b.includes(w));
+  const shared = sharedWord(c.label, f.label);
+  // One in dates and one in words can be the same thing: Latest investment, where a cell says None yet, and Recent investment. Recent investments are their names.
+  if (two && [c, f].every((x) => /\b(last|latest|recent) investment\b/i.test(x.label))) return { kind: "close", field: f, reason: "synonym", word: meaning };
+  // Two known facts are two, whatever word their names share.
+  if (two) return NONE;
+
+  // A Portfolio of names is most likely its Recent investments, and one of how many is how many it made.
+  const many = [c, f].map((x) => x.type === "number" || HOW_MANY.test(x.label));
+  if (known && [meaning, other].every((m) => INVESTMENTS.has(m)) && many[0] === many[1]) return { kind: "close", field: f, reason: "synonym", word: "its investments" };
+  // A first cheque is asked about a cheque, however either is spelt.
+  if (known && [meaning, other].every((m) => m === "a cheque size" || m === "its first cheque")) return { kind: "close", field: f, reason: "synonym", word: "a cheque size" };
+
   if (shared) return { kind: "close", field: f, reason: "shared_word", word: shared };
 
+  // Both spelt right, so neither is the other misspelt: State and Status.
+  if ([[c.label, meaning], [f.label, other]].every(([name, m]) => m || GENERIC_WORDS.has(plainName(name!)))) return NONE;
   const ka = nameKey(c.label);
   const kb = nameKey(f.label);
   if (ka.length >= 5 && kb.length >= 5 && editDistance(ka, kb, 2) <= 2) return { kind: "close", field: f, reason: "typo" };
@@ -286,7 +382,7 @@ export function matchField(c: MatchCandidate, fields: readonly RecordField[], op
   for (const f of comparableFields(fields)) {
     if (opts.exclude?.has(f.key)) continue;
     const m = matchOne(c, f);
-    if (RANK[m.kind] > RANK[best.kind]) best = m;
+    if (MATCH_RANK[m.kind] > MATCH_RANK[best.kind]) best = m;
     if (best.kind === "same") break;
   }
   return best;

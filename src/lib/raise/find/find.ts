@@ -194,7 +194,8 @@ export async function searchInvestors(ctx: TenantContext, actor: ConnectorActor,
 /** The columns a firm's own page reads back (foundFirms.ts), so both ask for the same fields. */
 export const FIRM_COLUMNS = {
   place: { header: "Headquarters", type: "text" },
-  investsAt: { header: "Invests at", type: "multi_select" },
+  // Some of what it holds, to tell it from a field of another kind of stage.
+  investsAt: { header: "Invests at", type: "multi_select", values: ["Pre-seed", "Seed", "Series A"] },
   profile: { header: "Profile page", type: "link" },
 } as const;
 

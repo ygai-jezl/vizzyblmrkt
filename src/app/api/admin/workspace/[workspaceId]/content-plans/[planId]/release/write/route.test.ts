@@ -103,6 +103,18 @@ describe("writing a press release over the API", () => {
     expect(stored().scope.spark).toBe(NEWS);
   });
 
+  it("writes nothing over an approval the page hasn't seen, and the AI isn't asked", async () => {
+    await write();
+    const words = releaseWordsOf(release());
+    session.getAdminContext.mockResolvedValue(admin);
+    await PUT(new Request(url, json("PUT", { base: 1, release: { ...words, place: "Hexley", date: "2027-02-03", blocks: words.blocks.map((b) => (b.kind === "quote" ? { ...b, agreed: true } : b)) } })), at());
+    await APPROVE(new Request(`${url}/approve`, json("POST", { version: 2, approved: true })), at());
+    model.mockClear();
+    expect(await said(await write({ base: 2, approved: null, news: "Other news." }))).toMatchObject([409, { error: "changed", release: { version: 2, approved: { by: "usr_admin" } } }]);
+    expect([model.mock.calls.length, stored().scope.spark]).toEqual([0, NEWS]);
+    expect(await said(await write({ base: 2, approved: release().approved!.at, news: "Other news." }))).toMatchObject([200, { release: { version: 3, approved: null } }]);
+  });
+
   it("counts one approved as the AI wrote it as kept, and one somebody changed as edited", async () => {
     const counted = () => (sumWeek(db, "ten_wrenfold", loopWeekOf(new Date())) as { c: Record<string, Record<string, { v0: { none: object } }>> }).c.press_release_write!.press_release_write!.v0.none;
     session.getAdminContext.mockResolvedValue(admin);

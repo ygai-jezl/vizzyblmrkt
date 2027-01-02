@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newRelease } from "./brand";
 import { wrenfold } from "./testing/wrenfold";
-import { around, dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown, releaseToFind } from "./text";
+import { around, dayInLead, dayWords, leadOf, releaseBody, releaseDraft, releaseMarkdown, releaseToFind } from "./text";
 import { RELEASE_GAPS } from "./words";
 
 const [quote] = wrenfold().blocks;
@@ -33,9 +33,11 @@ describe("how a release reads", () => {
     ]);
     expect(releaseMarkdown(wrenfold({ language: "de" }))).toContain("> „People told us");
     expect(releaseMarkdown(wrenfold({ language: "de" }))).toContain("## Über Wrenfold Cycles");
-    // A language with no fixed words of its own takes the English ones, and its own day.
-    expect(releaseMarkdown(wrenfold({ language: "pl" }))).toContain("## About Wrenfold Cycles");
+    // One the message catalog isn't in has them too (lines.test.ts).
+    expect(releaseMarkdown(wrenfold({ language: "pl" }))).toContain("## O firmie Wrenfold Cycles");
     expect(dayWords("2027-02-03", "pl")).toBe("3 lutego 2027");
+    // A day that ends with a full stop of its own shares the one that ends the line.
+    expect(["ru", "uk"].map(lead)).toEqual(["HEXLEY, 3 февраля 2027 г.", "HEXLEY, 3 лютого 2027 р."]);
   });
 
   it("shows what is missing where it is missing", () => {
@@ -69,12 +71,12 @@ describe("how a release reads", () => {
   });
 
   it("can be drawn part by part, with the same words round the brand's in every language", () => {
-    expect(around("en", "release.said")).toEqual(["", "person", ", ", "role", ""]);
-    expect(around("ja", "release.said")).toEqual(["", "role", " ", "person", ""]);
-    expect(around("de", "release.quote")).toEqual(["„", "words", "“"]);
-    for (const language of ["en", "fr", "ja", "ar", "pl"]) {
-      const parts: Record<string, string> = { place: "HEXLEY", date: dayWords("2027-02-03", language) };
-      expect(around(language, "release.lead").map((piece, i) => (i % 2 ? parts[piece] : piece)).join("")).toBe(leadOf({ place: "Hexley", date: "2027-02-03", language }));
+    expect(around("en", "said")).toEqual(["", "person", ", ", "role", ""]);
+    expect(around("ja", "said")).toEqual(["", "role", " ", "person", ""]);
+    expect(around("de", "quote")).toEqual(["„", "words", "“"]);
+    for (const language of ["en", "fr", "ja", "ar", "pl", "ru", "zh"]) {
+      const parts: Record<string, string> = { place: "HEXLEY", date: dayInLead("2027-02-03", language) };
+      expect(around(language, "lead").map((piece, i) => (i % 2 ? parts[piece] : piece)).join("")).toBe(leadOf({ place: "Hexley", date: "2027-02-03", language }));
     }
   });
 });

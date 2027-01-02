@@ -672,7 +672,7 @@ describe("a press that another release came before", () => {
 
   it("shows somebody else's first one, and what was typed here stays in its box", async () => {
     await open();
-    await keepReleaseNews(member, at, "Ida's news.", 0, db);
+    await keepReleaseNews(member, at, { news: "Ida's news.", base: 0 }, db);
     await byIda("Ida's", 0);
     await type(W.news, "My news.");
     nav.refresh.mockClear();
@@ -822,15 +822,52 @@ describe("two people at once", () => {
     expect(stored().release).toMatchObject({ version: 3, headline: "Mine" });
   });
 
+  it("never take an approval off that nobody here has seen", async () => {
+    const [approved, isApproved] = [() => approveRelease(admin, at, { version: 1, approved: true }, {}, db), () => Boolean(button(W.takeBack))];
+    for (const choose of [W.useTheirs, W.keepMine]) {
+      seed(wrenfold());
+      await reopen();
+      await approved();
+      await type(W.headline, "Mine");
+      await wait(5_000);
+      expect([text().includes(W.approvedWhile), text().includes(W.changed), stored().status, stored().release!.version]).toEqual([true, false, "approved", 1]);
+      await press(choose);
+      await wait();
+      expect([isApproved(), said(W.headline), stored().status]).toEqual(choose === W.useTheirs ? [true, wrenfold().headline, "approved"] : [false, "Mine", "generated"]);
+    }
+    // One they have seen goes with the next change, as the page says it does.
+    seed(wrenfold());
+    await reopen();
+    await press(W.approve);
+    await type(W.headline, "Mine");
+    await wait();
+    expect([isApproved(), stored().release!.version, text().includes(W.approvedWhile)]).toEqual([false, 2, false]);
+  });
+
+  it("nor with a press of Write, and never ask about one when no word changed", async () => {
+    seed(wrenfold());
+    await reopen();
+    await approveRelease(admin, at, { version: 1, approved: true }, {}, db);
+    model.mockClear();
+    await press(W.again);
+    expect([text().includes(W.approvedFirst), Boolean(button(W.takeBack)), model.mock.calls.length, stored().status]).toEqual([true, true, 0, "approved"]);
+    seed(wrenfold({ unsure: ["12"] }));
+    await reopen();
+    await approveRelease(admin, at, { version: 1, approved: true }, {}, db);
+    await press(W.right);
+    await wait();
+    expect([Boolean(button(W.takeBack)), text().includes(W.approvedWhile), stored().status, stored().release!.unsure]).toEqual([true, false, "approved", []]);
+  });
+
   it("has the news theirs is about along with it, unless somebody typed here", async () => {
-    await keepReleaseNews(member, at, "Ida's news.", 2, db);
+    await keepReleaseNews(member, at, { news: "Ida's news.", base: 2 }, db);
     nav.refresh.mockClear();
     await press(W.useTheirs);
     expect(nav.refresh).toHaveBeenCalledOnce();
     await open();
     expect([said(W.news), text().includes(W.tookTheirs)]).toEqual(["Ida's news.", true]);
     await type(W.news, "My news.");
-    await keepReleaseNews(member, at, "Ida's other news.", 2, db);
+    await keepReleaseNews(member, at, { news: "Ida's other news.", base: 2 }, db);
     await open();
     expect(said(W.news)).toBe("My news.");
   });

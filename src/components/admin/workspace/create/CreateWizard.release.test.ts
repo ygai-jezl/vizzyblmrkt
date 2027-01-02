@@ -111,6 +111,31 @@ describe("a press release in Create", () => {
     expect(push.mock.calls).toEqual([["/admin/workspace/ws_1/create/plan_1/release"]]);
   });
 
+  it("says so when its news is an angle that was suggested, until somebody has changed it", async () => {
+    answer = { status: 200, body: { spark: "A van for 12 villages.", basis: "brand", draftId: "ad_an_1", plan: { id: "plan_1" } } };
+    const made = async (hub: string, edit?: string) => {
+      sent = [];
+      act(() => root.unmount());
+      root = createRoot(container);
+      await act(async () => root.render(createElement(CreateWizard, { workspaceId: "ws_1", topics: [], initialSources: [], releases: true, suggestAngle: true, onCreated: () => undefined, onCancel: () => undefined })));
+      await typeName("Repair van for villages");
+      await press("Next");
+      await press("Suggest an angle");
+      if (edit)
+        await act(async () => {
+          const box = [...container.querySelectorAll("textarea")].find((b) => b.value === "A van for 12 villages.")!;
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, edit);
+          box.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      for (const step of ["Next", "Next", hub, "Build workflow"]) await press(step);
+      const { scope, newsSuggested } = sent.find((s) => s.url.endsWith("/content-plans"))!.body as { scope: { spark: string }; newsSuggested?: boolean };
+      return [scope.spark, newsSuggested];
+    };
+    expect(await made("Press release")).toEqual(["A van for 12 villages.", true]);
+    expect(await made("Press release", "A van for 14 villages.")).toEqual(["A van for 14 villages.", undefined]);
+    expect(await made("Newsletter")).toEqual(["A van for 12 villages.", undefined]);
+  });
+
   it("says why when the brand can't write one", async () => {
     await atTopology();
     await press("Press release");

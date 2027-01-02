@@ -118,7 +118,7 @@ describe("saving a press release", () => {
     db.seed(PATH, "plan_1", raw as never);
     expect([raw.graph.nodes[0].body, piece().release]).toEqual(["", undefined]);
     expect(await save(words, 0)).toEqual({ ok: false, error: "unreadable" });
-    expect(await keepReleaseNews(member, at, "Other news.", 0, db)).toEqual({ ok: false, error: "unreadable" });
+    expect(await keepReleaseNews(member, at, { news: "Other news.", base: 0 }, db)).toEqual({ ok: false, error: "unreadable" });
     expect(await updateContentPlanNode(admin, "ws_1", "plan_1", "hub_release", { brief: "Other news.", made: { unstamped: "person_wrote" } }, db)).toBeNull();
     expect(await setNotForPiece(admin, { ...at, nodeId: "hub_release" }, "bs_1", db)).toBe(false);
     expect(db.raw(PATH, "plan_1")).toEqual(raw);
@@ -153,7 +153,7 @@ describe("a release an AI wrote whole", () => {
 
   it("is kept with the news it was written from, when two people press Write at once", async () => {
     const news = () => { const { scope, graph } = ContentPlanSchema.parse(db.raw(PATH, "plan_1")); return [scope.spark, graph.nodes[0]!.brief]; };
-    for (const typed of ["Ida's news.", "Sam's news."]) expect(await keepReleaseNews(member, at, typed, 0, db)).toMatchObject({ ok: true });
+    for (const typed of ["Ida's news.", "Sam's news."]) expect(await keepReleaseNews(member, at, { news: typed, base: 0 }, db)).toMatchObject({ ok: true });
     expect(await byAi(words, 0, { news: "Ida's news." })).toMatchObject({ ok: true, plan: { scope: { spark: "Ida's news." } } });
     expect(await byAi({ ...words, headline: "Sam's" }, 0, { news: "Sam's news." })).toMatchObject({ ok: false, error: "changed" });
     expect(news()).toEqual(["Ida's news.", "Ida's news."]);
@@ -175,6 +175,39 @@ describe("a release an AI wrote whole", () => {
   });
 });
 
+describe("an approval an admin gives while somebody types", () => {
+  const typed = (approved: { at: string } | null | undefined, over: Partial<ReleaseWords> = { headline: "Mine" }) => saveRelease(member, at, { ...words, ...over }, 1, brand, { byPerson: true, approved }, db);
+  const news = (approved: { at: string } | null | undefined) => keepReleaseNews(member, at, { news: "Other news.", base: 1, approved }, db);
+  beforeEach(async () => {
+    await save(words, 0);
+    await approveRelease(admin, at, { version: 1, approved: true }, clock("2027-02-02"), db);
+  });
+
+  it("stands until they have seen it, and nothing they typed goes over it", async () => {
+    const before = structuredClone(db.raw(PATH, "plan_1"));
+    // They saw none, or an earlier one that was taken back since.
+    for (const saw of [null, { at: T }]) for (const save of [typed, news]) expect(await save(saw)).toMatchObject({ ok: false, error: "changed", release: { version: 1, approved: { by: "usr_owner" } } });
+    expect(db.raw(PATH, "plan_1")).toEqual(before);
+  });
+
+  it("goes with a change by somebody who has, and by a page that can't say", async () => {
+    const before = structuredClone(db.raw(PATH, "plan_1")) as never;
+    for (const saw of [{ at: piece().release!.approved!.at }, undefined]) {
+      db.seed(PATH, "plan_1", before);
+      expect(await news(saw)).toMatchObject({ ok: true, node: { release: { approved: { by: "usr_owner" } } } });
+      expect(await typed(saw)).toMatchObject({ ok: true, release: { version: 2, headline: "Mine", approved: null } });
+    }
+  });
+
+  it("stands while no word changes, whatever they saw", async () => {
+    expect(await typed(null, { unsure: [] })).toMatchObject({ ok: true, release: { version: 1, approved: { by: "usr_owner" } } });
+    // Saying that a number is right, too.
+    const plan = ContentPlanSchema.parse(db.raw(PATH, "plan_1"));
+    db.seed(PATH, "plan_1", planOf({ graph: { ...plan.graph, nodes: [{ ...piece(), release: { ...piece().release!, unsure: ["35"] } }] } }));
+    expect(await typed(null, { unsure: [] })).toMatchObject({ ok: true, release: { version: 2, unsure: [], approved: { by: "usr_owner" } } });
+  });
+});
+
 describe("an approval an admin gives while an AI writes", () => {
   const byAi = (headline: string, approved: Release["approved"]) => saveRelease(member, at, { ...words, headline }, 1, brand, { unsure: [], approved }, db);
   it("stands, and the AI's words aren't kept", async () => {
@@ -193,7 +226,7 @@ describe("an approval an admin gives while an AI writes", () => {
     expect(await byAi("The AI's", piece().release!.approved)).toMatchObject({ ok: true, release: { version: 2, headline: "The AI's", approved: null } });
     await approveRelease(admin, at, { version: 2, approved: true }, {}, db);
     await approveRelease(admin, at, { version: 2, approved: false }, {}, db);
-    expect(await saveRelease(member, at, words, 2, brand, { unsure: [], approved: { by: "usr_owner", at: T } }, db)).toMatchObject({ ok: true });
+    expect(await saveRelease(member, at, words, 2, brand, { unsure: [], approved: { at: T } }, db)).toMatchObject({ ok: true });
   });
 });
 
@@ -212,7 +245,7 @@ describe("its workflow", () => {
 
 describe("what a release is about", () => {
   const NEWS = "The van stops in Hexley. ".repeat(120).trim();
-  const keep = (news: string, base: number, who = member) => keepReleaseNews(who, at, news, base, db);
+  const keep = (news: string, base: number, who = member) => keepReleaseNews(who, at, { news, base }, db);
   const plan = () => ContentPlanSchema.parse(db.raw(PATH, "plan_1"));
 
   it("is kept whole, and changes no word of the release or its approval", async () => {
@@ -243,6 +276,9 @@ describe("what a release is about", () => {
     expect(piece().newsBy).toBe("agent");
     await keep("The van stops in Hexley and Ashby.", 0);
     expect(piece()).not.toHaveProperty("newsBy");
+    // So is an angle that was suggested to somebody in Create, which they left as it was (intake.ts).
+    const suggested = { graph: releaseGraph({ name: "Repair van", spark: "The van stops in Hexley.", byAgent: true }), scope: { spark: "The van stops in Hexley." } };
+    expect((await createContentPlan(admin, "ws_1", planOf(suggested), db)).graph.nodes[0]).toMatchObject({ newsBy: "agent", status: "empty" });
     // A person's own in Create, and in a canvas save, can't be made Vizzy's.
     expect((await createContentPlan(admin, "ws_1", planOf({ graph: undefined, scope: { spark: "The van stops in Hexley." } }), db)).graph.nodes[0]).not.toHaveProperty("newsBy");
   });

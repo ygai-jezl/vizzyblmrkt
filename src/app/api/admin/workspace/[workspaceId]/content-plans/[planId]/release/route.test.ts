@@ -101,6 +101,17 @@ describe("a press release over the API", () => {
     for (const nothing of [{ version: 2 }, { approved: true }, null]) expect((await approve(nothing)).status).toBe(400);
   });
 
+  it("gives back an approval the page hasn't seen, instead of taking it off", async () => {
+    await save({ base: 0, release: words });
+    await approve({ version: 1, approved: true });
+    const { at: when } = stored().release!.approved!;
+    const mine = { ...words, headline: "Mine" };
+    for (const approved of [null, "2027-01-31T09:00:00.000Z"]) expect(await said(await save({ base: 1, approved, release: mine }))).toMatchObject([409, { error: "changed", release: { version: 1, approved: { by: "usr_admin", at: when } } }]);
+    expect(stored().status).toBe("approved");
+    for (const nonsense of [7, "", {}]) expect((await save({ base: 1, approved: nonsense, release: mine })).status).toBe(400);
+    expect(await said(await save({ base: 1, approved: when, release: mine }))).toMatchObject([200, { release: { version: 2, headline: "Mine", approved: null } }]);
+  });
+
   it("starts with the About of the last one an admin approved", async () => {
     const PLAN = db.raw(PATH, "plan_1") as object;
     db.seed(PATH, "plan_3", { ...PLAN, id: "plan_3" });

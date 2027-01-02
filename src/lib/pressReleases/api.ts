@@ -79,7 +79,14 @@ export async function readFromRequest(req: Request, params: ReleaseParams): Prom
 /** A release, the news it is about, which of the brand's skills its last draft followed, and what couldn't be read for it. */
 const written = (plan: ContentPlan, node: ContentNode, release: Release) => ({ release, news: newsOf(plan, node), warnings: node.warnings, skills: node.skills ?? null });
 
-const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), release: ReleaseWordsSchema });
+/** When the approval on their page was given, null for none. An admin's newer one is never lost to a change made without seeing it. */
+const approved = z
+  .string()
+  .min(1)
+  .max(40)
+  .nullish()
+  .transform((at) => (at == null ? at : { at }));
+const SaveSchema = z.object({ /** The version that was changed, 0 for a first one. */ base: z.number().int().min(0), approved, release: ReleaseWordsSchema });
 
 /** Keeps a release over the version it was changed from. When somebody else saved in between, theirs comes back and nothing is written. */
 export async function saveFromRequest(req: Request, params: ReleaseParams): Promise<Response> {
@@ -87,7 +94,7 @@ export async function saveFromRequest(req: Request, params: ReleaseParams): Prom
   if (!g.ok) return g.response;
   const sent = SaveSchema.safeParse(await req.json().catch(() => null));
   if (!sent.success) return refuseInput(sent.error);
-  const saved = await saveRelease(g.ctx, g.at, sent.data.release, sent.data.base, releaseBrand(await getTenantById(g.ctx.tenantId)), { byPerson: true });
+  const saved = await saveRelease(g.ctx, g.at, sent.data.release, sent.data.base, releaseBrand(await getTenantById(g.ctx.tenantId)), { byPerson: true, approved: sent.data.approved });
   if (!saved.ok) return refuseSave(saved);
   indexPlanAfterSave(g.ctx, saved.plan);
   return answer({ release: saved.release });
@@ -96,21 +103,22 @@ export async function saveFromRequest(req: Request, params: ReleaseParams): Prom
 const WriteSchema = z.object({
   /** The version on the page, 0 for one nobody has saved yet. */
   base: z.number().int().min(0),
+  approved,
   /** What the release is about. */
   news: z.string().trim().min(1).max(RELEASE_LIMITS.news),
 });
 
 /**
  * Has the AI write the release from the news, over whatever is there. What somebody typed is kept
- * first. When somebody else saved in between, before it starts or while it writes, theirs comes back
- * and stays.
+ * first. When somebody else saved in between, or an admin approved it, before it starts or while it
+ * writes, theirs comes back and stays.
  */
 export async function writeFromRequest(req: Request, params: ReleaseParams): Promise<Response> {
   const g = await gate(req, params);
   if (!g.ok) return g.response;
   const sent = WriteSchema.safeParse(await req.json().catch(() => null));
   if (!sent.success) return refuseInput(sent.error);
-  const kept = await keepReleaseNews(g.ctx, g.at, sent.data.news, sent.data.base);
+  const kept = await keepReleaseNews(g.ctx, g.at, sent.data);
   if (!kept.ok) return refuseSave(kept);
   const done = await fillRelease(g.ctx, { workspace: g.workspace, plan: kept.plan, node: kept.node });
   if (!done.ok) return refuse(done.error, done.status, done.release ? { release: done.release } : {});

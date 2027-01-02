@@ -5,11 +5,11 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
 import { IconButton } from "@/components/admin/saving/parts";
 import { newId } from "@/lib/carousel/edit";
-import { getMessage } from "@/lib/i18n/messages";
 import { directionOf } from "@/lib/pressReleases/copy";
 import { addBlock, changeBlock, emptyBlock, moveBlock, removeBlock, type WordsBlock, type WordsQuote } from "@/lib/pressReleases/edit";
+import { releaseLine } from "@/lib/pressReleases/lines";
 import type { Missing } from "@/lib/pressReleases/missing";
-import { around, dayWords, gapFor, unmarked } from "@/lib/pressReleases/text";
+import { around, dayInLead, gapFor, unmarked } from "@/lib/pressReleases/text";
 import { RELEASE_LIMITS as L, type Release, type ReleaseWords } from "@/lib/pressReleases/types";
 import { RELEASE_PAGE_WORDS as W } from "@/lib/pressReleases/words";
 import { InPlace } from "./InPlace";
@@ -82,7 +82,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
       <div className={PLAIN} onClick={beside(fieldId({ part: "opening" }))}>
         <p dir={dir}>
           <strong className="font-semibold">
-            {drawn(lang, "release.lead", {
+            {drawn(lang, "lead", {
               // Its capitals are only how a first line shows it: what is kept is what was typed.
               place: <InPlace {...part("place")} label={W.place} gap={gapFor("place")} most={L.place} className={`${SMALL} ${release.place ? "uppercase" : ""}`} />,
               date: <Day {...part("date")} />,
@@ -152,7 +152,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
 
       <div>
         <p dir={dir} lang={lang} className={LABEL}>
-          {getMessage(lang, "release.about", { name: company })}
+          {releaseLine(lang, "about", { name: company })}
         </p>
         <div dir={dir} className={PLAIN} onClick={beside(fieldId({ part: "about" }))}>
           <InPlace {...part("about")} label={W.about(company)} gap={W.aboutHint} optional most={L.about} lines block />
@@ -166,7 +166,7 @@ export function ReleaseFields({ release, words, still, change }: { /** As it sta
 function Day({ id, value, lang, hint, onChange }: { id: string; value: string; lang: string; /** The id of what explains it. */ hint?: string; onChange: (value: string) => void }) {
   return (
     <span className={`relative inline-block whitespace-nowrap ${SMALL} ${value ? "" : "text-amber-800 dark:text-amber-300"}`}>
-      <span aria-hidden>{value ? dayWords(value, lang) : <bdi dir="ltr">{gapFor("date")}</bdi>}</span>
+      <span aria-hidden>{value ? dayInLead(value, lang) : <bdi dir="ltr">{gapFor("date")}</bdi>}</span>
       <input
         id={id}
         type="date"
@@ -210,10 +210,10 @@ function Quote({ quote, lang, still, tools, change }: { quote: WordsQuote; lang:
       </div>
       <p dir={dir} onClick={beside(inBlock(id))}>
         {/* Quote marks somebody typed themselves stand for the release's own. */}
-        {drawn(lang, "release.quote", { words: <InPlace {...part("words")} label={W.said} gap={gapFor("quote")} most={L.quote} /> }, unmarked(said) !== said)}
+        {drawn(lang, "quote", { words: <InPlace {...part("words")} label={W.said} gap={gapFor("quote")} most={L.quote} /> }, unmarked(said) !== said)}
       </p>
       <p dir={dir} className="text-neutral-700 dark:text-neutral-300" onClick={beside(inBlock(id, "person"))}>
-        {drawn(lang, "release.said", {
+        {drawn(lang, "said", {
           person: <InPlace {...part("person")} label={W.person} gap={gapFor("person")} most={L.person} className={SMALL} />,
           role: <InPlace {...part("role")} label={W.role} gap={W.roleHint} optional most={L.role} className={SMALL} />,
         })}

@@ -26,8 +26,8 @@ export const RELEASE_PIECE = "hub_release";
 /**
  * The whole workflow: the one piece, with nothing written yet. Its brief is the news as somebody put
  * it in Create, or the workflow's name when they gave no angle. Its page shows that and asks for the
- * rest before anything is written. `byAgent`: Vizzy put the news down. No model is asked, and no
- * template fits one.
+ * rest before anything is written. `byAgent`: an AI put the news down, Vizzy or Suggest an angle. No
+ * model is asked, and no template fits one.
  */
 export const releaseGraph = ({ name, spark, byAgent }: { name: string; spark: string; byAgent?: boolean }): ContentGraph => ({
   nodes: [
@@ -61,7 +61,7 @@ export function newsOf(plan: Pick<ContentPlan, "scope">, node: Pick<ContentNode,
   return all.startsWith(brief) ? all : brief;
 }
 
-/** The news where a person wrote it. Vizzy may have got a number or a quote wrong, or thought of one, so what it put down vouches for neither. */
+/** The news where a person wrote it. An AI may have got a number or a quote wrong, or thought of one, so what it put down vouches for neither. */
 export const ownNews = (plan: Pick<ContentPlan, "scope">, node: Pick<ContentNode, "brief" | "newsBy">): string => (node.newsBy === "agent" ? "" : newsOf(plan, node));
 
 /** Whether this is the release itself. */

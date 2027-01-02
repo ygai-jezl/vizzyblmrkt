@@ -89,6 +89,17 @@ describe("words somebody is known to have said", () => {
     expect(marked(["“It's a lifeline,” said Ruth Adeyemi."], { given: said })).toEqual(["“It's a lifeline,” said Ruth Adeyemi."]);
   });
 
+  it("are somebody's with a first name alone too, where they say it", () => {
+    const said = "Ruth calls the van a “lifeline”. Ruth says: “It's here to stay.” Ida drives it.";
+    expect(marked(["Ruth calls the van a “lifeline”.", "“It's here to stay,” says Ruth."], { said, given: said })).toEqual([]);
+    const wrong = ["Ida calls the van a “lifeline”.", "Our driver Ida calls the van a “lifeline”.", "Ida says: “It's here to stay.”", "“It's here to stay,” says Ida.", "“It's here to stay” Ida painted on its door."];
+    expect(marked(wrong, { said, given: said })).toEqual(wrong);
+    // In German every noun has a capital, so what both sentences name may be a bus.
+    const auf = "Anna Keller nennt den Bus „ein Geschenk“. Tom Berg fährt ihn.";
+    expect(marked(["Anna Keller nennt den Bus „ein Geschenk“."], { said: auf, given: auf })).toEqual([]);
+    expect(marked(["Tom Berg nennt den Bus „ein Geschenk“.", "Für Tom Berg ist der Bus „ein Geschenk“."], { said: auf, given: auf })).toHaveLength(2);
+  });
+
   it("are theirs in Japanese too, where no space and no capital helps", () => {
     const said = "アイダ・マーシュ「こちらから行きます。」";
     expect(marked(["「こちらから行きます」とアイダ・マーシュは話す。"], { said })).toEqual([]);
@@ -102,6 +113,34 @@ describe("a name or a title in quotation marks", () => {
     expect(marked(["新しい店「自転車屋」が開く。"], { given: "新しい店は自転車屋です。" })).toEqual([]);
     // A whole sentence of the news is no name, and nobody is known to have said it.
     expect(marked(["「修理のバンは月曜日から十二の村を回ります」とのこと。"], { given: "修理のバンは月曜日から十二の村を回ります。" })).toHaveLength(1);
+  });
+
+  it("is fine in small letters where a person put it in marks themselves, and nobody says it", () => {
+    const said = "We start our “bread for all” scheme on 12 February. Ruth Adeyemi is a customer.";
+    const fine = ["The “bread for all” scheme starts in Hexley.", "The scheme, “bread for all”, starts in Hexley.", "The scheme, “bread for all,” starts in Hexley.", "“Bread for All” is free in Hexley.", "Its scheme, called “bread for all”, is free in Hexley."];
+    expect(marked(fine, { said, given: said })).toEqual([]);
+    const lines = ["Ruth Adeyemi wants “bread for all”.", "Ruth wants “bread for all”.", "Ruth Adeyemi has one wish: “bread for all”.", "“Bread for everyone” is free."];
+    expect(marked(lines, { said, given: said })).toEqual(lines);
+    // What a customer said is the name of nothing.
+    const here = "In Hexley it is “bread for all” from Monday.";
+    expect(marked([here], { said, given: said })).toEqual([]);
+    for (const other of ["One customer put it well: “bread for all”.", "They ask for one thing, “bread for all”.", "“Bread for all,” as one customer has it.", "“Bread for all”, as one customer has it.", "On a card was “Bread for all.”", "“Bread for all” is what one customer said.", "“Bread for all”"]) expect(marked([here], { said: other, given: other }), other).toHaveLength(1);
+    // Given without the marks, or by Vizzy, it may as well be what somebody thinks.
+    const plain = said.replace(/[“”]/g, "");
+    expect(marked(fine.slice(0, 1), { said: plain, given: plain })).toHaveLength(1);
+    expect(marked(fine.slice(0, 1), { given: said })).toHaveLength(1);
+  });
+
+  it("is fine in a language that writes only its first word with a capital", () => {
+    const rows = [
+      ["Bäckerei Jansen", "Ab März gibt es „Brot für alle“.", "Die Aktion „Brot für alle“ beginnt in allen Filialen der Bäckerei."],
+      ["Bäckerei Jansen", "Am Montag starten wir die Aktion Brot für alle.", "Am Montag startet die Bäckerei Jansen die Aktion „Brot für alle“."],
+      ["Boulangerie Morel", "Nous lançons l'opération Du pain pour tous.", "La boulangerie lance l’opération « Du pain pour tous »."],
+      ["Panadería Ruiz", "El lunes empieza nuestra campaña Pan para todos.", "La campaña «Pan para todos» empieza el lunes."],
+    ] as const;
+    for (const [company, said, line] of rows) expect(marked([line], { company, said, given: said }), line).toEqual([]);
+    // The same words after another one may be anybody's.
+    expect(marked(["Anna Morel rêve : « Du pain pour tous ».", "Elle veut « Du pain pour tous »."], { company: "Boulangerie Morel", said: rows[2][1], given: rows[2][1] })).toHaveLength(2);
   });
 
   it("isn't when nobody gave it, when it isn't a name, or when somebody says it", () => {

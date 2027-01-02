@@ -295,7 +295,7 @@ describe("the numbers in news Vizzy wrote down", () => {
   it("count as given once a person has written the news themselves", async () => {
     byVizzy();
     expect(await unsure({ by: "vizzy" })).toEqual(["12"]);
-    await keepReleaseNews(admin, at, `${NEWS} Nell Quill drives it.`, 1, db);
+    await keepReleaseNews(admin, at, { news: `${NEWS} Nell Quill drives it.`, base: 1 }, db);
     expect(await unsure()).toEqual([]);
   });
 
@@ -312,7 +312,7 @@ describe("the numbers in news Vizzy wrote down", () => {
     model.mockResolvedValue(JSON.stringify({ ...ANSWER, blocks: [{ kind: "words", text: put }] }));
     const says = async () => { await write(); return piece().release!.blocks; };
     expect(await says()).toMatchObject([{ text: `${put} [Check they said this]` }]);
-    await keepReleaseNews(admin, at, `${put} She started the van.`, 1, db);
+    await keepReleaseNews(admin, at, { news: `${put} She started the van.`, base: 1 }, db);
     expect(await says()).toMatchObject([{ text: put }]);
   });
 });

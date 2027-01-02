@@ -54,6 +54,8 @@ export const IntakeSchema = z.object({
     /** A blog article's other languages, chosen in Create (PAGE_LANGUAGES_ENABLED); absent: decided on approval. */
     languages: z.array(z.string().max(10)).max(24).optional(),
   }),
+  /** Press release only: its news is an angle a model suggested and nobody has edited, so no number or quote in it counts as given (kind.ts, ownNews). */
+  newsSuggested: z.boolean().optional(),
   /** Newsletter hub only: the product whose approved What's new section goes in (NEWSLETTER_WHATS_NEW_ENABLED). */
   whatsNewFrom: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable().optional(),
   /** Blog hub only — what the operator already knows: the question the article answers,
@@ -145,7 +147,7 @@ export function planFromIntake(input: Intake): NewPlanFields {
       ...(input.topology.hubChannel === "blog" && input.topology.languages ? { languages: [...new Set(input.topology.languages)] } : {}),
     },
     // A press release is one piece that code lays out, so it has it from the start.
-    graph: hubChannel === PRESS_RELEASE_CHANNEL ? releaseGraph({ name: input.name, spark: input.scope.spark }) : { nodes: [], edges: [] },
+    graph: hubChannel === PRESS_RELEASE_CHANNEL ? releaseGraph({ name: input.name, spark: input.scope.spark, byAgent: input.newsSuggested }) : { nodes: [], edges: [] },
     // Only a blog hub has a brief; an empty one is left off (research starts it).
     ...(blogBrief ? { blog: blogBrief } : {}),
     ...(whatsNewFrom ? { whatsNewFrom } : {}),

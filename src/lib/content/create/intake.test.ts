@@ -58,6 +58,9 @@ describe("content plan intake", () => {
     expect(plan.topology).toEqual({ hubChannel: "press_release", spokeChannels: [] });
     expect(plan).not.toHaveProperty("blog");
     expect(plan).not.toHaveProperty("whatsNewFrom");
+    // Its news is the person's own, unless it is an angle a model suggested and nobody has edited.
+    const byWhom = (over: object) => planFromIntake(intake({ ...release, scope: { spark: "A van for 12 villages." }, ...over })).graph?.nodes.map((n) => n.newsBy);
+    expect([byWhom({}), byWhom({ newsSuggested: true }), byWhom({ newsSuggested: true, topology: { hubChannel: "newsletter" } })]).toEqual([[undefined], ["agent"], []]);
     // An email sequence has no hub, so it is never a press release.
     expect(planFromIntake(intake({ ...release, strategy: { objective: "email_sequence" } })).topology.hubChannel).toBe("newsletter");
     vi.unstubAllEnvs();

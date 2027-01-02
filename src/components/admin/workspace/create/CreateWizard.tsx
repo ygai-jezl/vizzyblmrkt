@@ -348,6 +348,8 @@ export function CreateWizard({
                   : { hubChannel, spokeChannels, ...(hubChannel === "blog" && shownLanguages ? { languages: shownLanguages } : {}) },
             // A newsletter hub's What's new product; the server keeps it only with the switch on.
             ...(!isSequence && !useEbook && hubChannel === "newsletter" && hubPlan.whatsNewPick && whatsNewFrom ? { whatsNewFrom } : {}),
+            // A press release whose news is a suggested angle, as it was: nobody has said that its numbers are right.
+            ...(hubChannel === PRESS_RELEASE_CHANNEL && sparkSuggested && spark.trim() ? { newsSuggested: true } : {}),
             // Blog hub only — what the operator already knows; research fills in the rest.
             ...(citableBlog
               ? {

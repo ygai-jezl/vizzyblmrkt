@@ -103,8 +103,10 @@ export function ReleaseEditor({
   const lastKept = useRef(start);
   const words = history.present;
   const router = useRouter();
+  /** The approval this page knows of. Nothing here goes over a newer one without asking. */
+  const seen = () => ({ approved: lastKept.current.approved?.at ?? null });
   // The drafts list was made before this release changed, and Back would show it as it was.
-  const { saving, saver } = useVersionSaver(RELEASE, api, start.version, () => router.refresh(), keep);
+  const { saving, saver } = useVersionSaver({ ...RELEASE, also: seen }, api, start.version, () => router.refresh(), keep);
 
   const [open, setOpen] = useState(hasWords(start));
   const [from, setFrom] = useState<From>({ news: told, skills: used, ideasUnread });
@@ -225,7 +227,7 @@ export function ReleaseEditor({
   const fromOf = ({ news: about = from.news, skills = null, warnings = [] }: Answer): From => ({ news: about, skills, ideasUnread: warnings.includes("ideas_unread") });
   async function write(): Promise<void> {
     goOn(...(open ? [] : [AT.words]), AT.write);
-    const out = await press("write", (base) => ({ base, news: news.trim() }), W.notWritten);
+    const out = await press("write", (base) => ({ base, ...seen(), news: news.trim() }), W.notWritten);
     if (!out) return;
     if (!out.release) return look();
     saver.took(out.release.version);
@@ -302,7 +304,7 @@ export function ReleaseEditor({
       </ReleaseHead>
 
       {saving.status === "conflict" ? (
-        <Notice tone="err" text={W.changed}>
+        <Notice tone="err" text={saving.theirs?.version === saving.version ? W.approvedWhile : W.changed}>
           <Button onClick={() => keepMine(false)}>{W.useTheirs}</Button>
           {/* Nothing written here never takes the place of something. */}
           {hasWords(release) ? <Button onClick={() => keepMine(true)}>{W.keepMine}</Button> : null}

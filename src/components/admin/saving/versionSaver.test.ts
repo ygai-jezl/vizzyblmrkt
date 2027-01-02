@@ -33,6 +33,17 @@ describe("saving something with a version", () => {
     expect([sent, kept, last.version]).toEqual([[{ base: 3, note: " Hello " }], [{ version: 4, text: "Hello" }], 4]);
   });
 
+  it("sends what else there is to say with each save, as it is at that moment", async () => {
+    let approved: string | null = null;
+    const s = versionSaver({ ...NOTE, also: () => ({ approved }) }, "/api/note", 3, (saving) => (last = saving));
+    s.edited("Hello");
+    await typed();
+    approved = "2027-02-02";
+    s.edited("Hello you");
+    await typed();
+    expect(sent).toEqual([{ base: 3, approved: null, note: "Hello" }, { base: 4, approved: "2027-02-02", note: "Hello you" }]);
+  });
+
   it("knows its own words in a save whose answer was lost, however the server tidied them", async () => {
     const s = saver();
     answers = [() => Promise.reject(new TypeError("offline")), async () => Response.json({ error: "changed", note: { version: 4, text: "Hello" } }, { status: 409 })];

@@ -1,4 +1,4 @@
-import { getMessage } from "@/lib/i18n/messages";
+import { releaseLine, type ReleaseLine } from "./lines";
 import { eachLink } from "./links";
 import { hasWords, type Release } from "./types";
 import { RELEASE_GAPS, RELEASE_MISSING_WORDS as MISSING, SUGGESTED_QUOTE } from "./words";
@@ -6,7 +6,7 @@ import { RELEASE_GAPS, RELEASE_MISSING_WORDS as MISSING, SUGGESTED_QUOTE } from 
 /**
  * How a release reads, from its parts: every copy of it, and the text search, Review and Vizzy read,
  * is made here. The few words that aren't the brand's own ("About Wrenfold Cycles") are in the
- * message catalog as `release.*`, in the language the release is written in. Pure and client-safe.
+ * language the release is written in (lines.ts). Pure and client-safe.
  */
 
 export type ReleasePart =
@@ -24,7 +24,7 @@ export const gapFor = (part: "headline" | "place" | "date" | "opening" | "quote"
  * A line of a release that has words of its own round the brand's, for a page that draws each part
  * by itself: “Ida Marsh, founder” is ["", "person", ", ", "role", ""]. Every second one names a part.
  */
-export const around = (language: string, line: "release.lead" | "release.quote" | "release.said"): string[] => getMessage(language, line).split(/\{(\w+)\}/);
+export const around = (language: string, line: ReleaseLine): string[] => releaseLine(language, line).split(/\{(\w+)\}/);
 
 /** A field's paragraphs. A new line always starts one. */
 const paragraphs = (text: string) => text.split("\n").map((p) => p.trim()).filter(Boolean);
@@ -36,9 +36,12 @@ const datesIn = (language: string) => (language === "en" ? "en-GB" : language);
 export const dayWords = (day: string, language: string): string =>
   new Intl.DateTimeFormat(datesIn(language), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC", numberingSystem: "latn" }).format(new Date(`${day}T12:00:00Z`));
 
+/** The same where a full stop follows: Russian ends a day with one of its own, "3 февраля 2027 г." */
+export const dayInLead = (day: string, language: string): string => dayWords(day, language).replace(/\.$/, "");
+
 /** What opens the first line: "HEXLEY, 3 February 2027." */
 export const leadOf = ({ place, date, language }: Pick<Release, "place" | "date" | "language">): string =>
-  getMessage(language, "release.lead", { place: place ? place.toLocaleUpperCase(language) : gapFor("place"), date: date ? dayWords(date, language) : gapFor("date") });
+  releaseLine(language, "lead", { place: place ? place.toLocaleUpperCase(language) : gapFor("place"), date: date ? dayInLead(date, language) : gapFor("date") });
 
 const MARKS = /["“”„«»「」]/g;
 /** Somebody's own quote marks around the whole quote come off: the release puts in its language's. */
@@ -56,9 +59,9 @@ export function partsOf(release: Release): ReleasePart[] {
       if (b.kind === "words") return paragraphs(b.text).map(paragraph);
       const person = b.person || gapFor("person");
       const words = unmarked(paragraphs(b.words).join(" ")) || gapFor("quote");
-      return [{ kind: "quote", words: getMessage(language, "release.quote", { words }), said: b.role ? getMessage(language, "release.said", { person, role: b.role }) : person, agreed: Boolean(b.agreed) }];
+      return [{ kind: "quote", words: releaseLine(language, "quote", { words }), said: b.role ? releaseLine(language, "said", { person, role: b.role }) : person, agreed: Boolean(b.agreed) }];
     }),
-    ...(release.about ? [{ kind: "heading" as const, text: getMessage(language, "release.about", { name: release.company }) }, ...paragraphs(release.about).map(paragraph)] : []),
+    ...(release.about ? [{ kind: "heading" as const, text: releaseLine(language, "about", { name: release.company }) }, ...paragraphs(release.about).map(paragraph)] : []),
   ];
 }
 

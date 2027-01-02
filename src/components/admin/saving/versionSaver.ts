@@ -14,6 +14,8 @@ export interface Saved<Words, Kept extends { version: number }> {
   name: string;
   /** Whether somebody's words are what the server keeps, which tidies them first. */
   isKept: (words: Words, kept: Kept) => boolean;
+  /** What else goes with each save, such as the approval this page knows of. */
+  also?: () => object;
   /** What is asked before they go to another page without their last changes. */
   leave: string;
 }
@@ -27,12 +29,12 @@ export interface Saving<Kept> {
   atRisk: boolean;
   /** Why the last save failed, as the server names it. */
   why?: string;
-  /** What somebody else saved meanwhile, until the person says which one to keep. Null when they took it away. */
+  /** What somebody else saved meanwhile, until the person says which one to keep. It can be the same version, with an approval on it. Null when they took it away. */
   theirs?: Kept | null;
 }
 
 /** `onKept` gets what the server keeps, each time it has kept something. */
-export function versionSaver<Words, Kept extends { version: number }>({ name, isKept }: Saved<Words, Kept>, url: string, version: number, onChange: (saving: Saving<Kept>) => void, onKept?: (kept: Kept) => void) {
+export function versionSaver<Words, Kept extends { version: number }>({ name, isKept, also }: Saved<Words, Kept>, url: string, version: number, onChange: (saving: Saving<Kept>) => void, onKept?: (kept: Kept) => void) {
   let state = startSave(String(version));
   let words: Words | null = null;
   let why: string | undefined;
@@ -62,7 +64,7 @@ export function versionSaver<Words, Kept extends { version: number }>({ name, is
   async function send(): Promise<void> {
     while (words && canSendNow(state)) {
       const sent = words;
-      const body = JSON.stringify({ base: Number(state.updatedAt), [name]: sent });
+      const body = JSON.stringify({ base: Number(state.updatedAt), ...also?.(), [name]: sent });
       step({ type: "send" });
       // Kept alive when the page goes, up to what a browser takes for that.
       const keepalive = leaving && new TextEncoder().encode(body).length < 60_000;

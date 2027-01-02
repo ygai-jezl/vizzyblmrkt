@@ -29,6 +29,7 @@ describe("a number in figures", () => {
   it("is a share where it says so, in any language", () => {
     expect(is("20%, 20 %, 20 per cent, 20 percent and 20 percentage points")).toEqual(["20%", "20%", "20%", "20%", "20"]);
     for (const [language, text] of [["de", "20 Prozent"], ["fr", "20 pour cent"], ["es", "20 por ciento"], ["it", "20 per cento"], ["tr", "%20"], ["ar", "٢٠٪"]] as const) expect(is(text, language), text).toEqual(["20%"]);
+    for (const [language, text] of [["tr", "yüzde 20"], ["th", "ร้อยละ 20"], ["zh", "百分之20"], ["ar", "20 في المئة"], ["ar", "٢٠ بالمئة"], ["ro", "20 la sută"], ["ta", "20 சதவிகிதம்"]] as const) expect(is(text, language), text).toEqual(["20%"]);
   });
 
   it("shares a million or a per cent that is written once for both ends of a range", () => {
@@ -49,6 +50,7 @@ describe("a number in figures", () => {
   it("is a time, a day or a phone number whole", () => {
     expect(is("From 9:30 to 09:45")).toEqual(["9:30", "9:45"]);
     expect([is("09:00, 17:00 and 17:30"), is("5pm, 5 p.m., 9 AM, 12pm, 5.30pm and 5:30 pm"), is("à 9h30 ou 9 h 30", "fr"), is("Haus 5 am Markt", "de")]).toEqual([["9", "17", "17:30"], ["5", "5", "9", "12", "5:30", "5:30"], ["9:30", "9:30"], ["5"]]);
+    expect([is("午前9時30分と9時半", "ja"), is("오전 9시 30분", "ko"), is("9点半，3点", "zh")]).toEqual([["9:30", "9:30"], ["9:30"], ["9:30", "3"]]);
     expect(is("03.02.2027 or 2027-02-03")).toEqual(["3", "2", "2027", "2027", "2", "3"]);
     expect(is("01632 960145, 01632 960 145, (01632) 960145 or +44 1632 960145")).toEqual(["01632960145", "01632960145", "01632960145", "441632960145"]);
   });
@@ -85,6 +87,8 @@ describe("a number in words", () => {
     expect(is("halved, half of them, half the price, half-price, half as much, by half, half an hour")).toEqual(["half", "half", "half", "half", "half", "half", "30"]);
     expect(is("a third of riders, by a third, two-thirds of them, a quarter of villages, a quarter more, three quarters of it")).toEqual(["a third", "a third", "two thirds", "a quarter", "a quarter", "three quarters"]);
     expect(is("the last quarter, a third van, a double garage, half a day, scores were level, this century")).toEqual([]);
+    expect(is("It doubles the space, doubles in size, halves waste, triples output, quadruples its staff, and will halve energy use. Turnover doubles, and Berlin doubles it.")).toEqual(["double", "double", "half", "triple", "quadruple", "half", "double", "double"]);
+    expect(is("Mixed doubles, the women's doubles, a doubles match, both halves, cut in halves. It doubles as a café.")).toEqual([]);
   });
 });
 
@@ -99,6 +103,19 @@ describe("what a text gives", () => {
   it("is a time by either clock", () => {
     for (const [text, number] of [["5pm", "17"], ["17:00", "5"], ["5.30pm", "17:30"], ["17:30", "5:30"], ["17.30", "5:30"], ["9.30", "9:30"], ["9:30", "9.3"], ["00:30", "12:30"], ["12.30am", "0:30"]] as const) expect(gives(text, number), text).toBe(true);
     for (const [text, number] of [["5am", "17"], ["5", "17"], ["£17.30 and 20%", "20:00"]] as const) expect(gives(text, number), text).toBe(false);
+    for (const [text, number, language] of [["午後5時30分", "17:30", "ja"], ["下午5点半", "17:30", "zh"], ["17:30", "5:30", "ko"]] as const) expect(gives(text, number, language), text).toBe(true);
+  });
+
+  it("is a day without its year, where a comma makes the decimals", () => {
+    for (const [text, language] of [["Am 12.02. geht es los", "de"], ["ab 12.2.", "de"], ["Otwieramy 12.02", "pl"]] as const) expect([gives(text, "12", language), gives(text, "2", language)], text).toEqual([true, true]);
+    // In English it may be £12.02 as well, and these are no days.
+    expect(gives("on 12.02", "12")).toBe(false);
+    for (const text of ["12.02 €", "40.02", "12.13"]) expect(gives(text, "12", "de"), text).toBe(false);
+  });
+
+  it("is a price in pence or in pounds", () => {
+    for (const [text, number] of [["50p a loaf", "0.5"], ["57p", "0.57"], ["£0.50", "50"], ["0.50 £", "50"], ["5c", "0.05"]] as const) expect(gives(text, number), text).toBe(true);
+    for (const [text, number] of [["50P", "0.5"], ["£1.50", "150"], ["0.5", "50"]] as const) expect(gives(text, number), text).toBe(false);
   });
 
   it("is a share in figures or in words, and never another number rounded", () => {

@@ -69,6 +69,8 @@ export const RELEASE_PAGE_WORDS = {
   tryAgain,
   leave,
   changed: "Someone else changed this release while you were working on it. Nothing more is saved until you choose which one to keep.",
+  /** The same, when what came in between is an admin's approval. */
+  approvedWhile: "An admin approved this release while you were changing it. Nothing more is saved until you choose. Press Use theirs to keep the approved one, or Keep mine to keep your changes, which then need approving again.",
   newest: "This release has just been changed, and this is the newest one. Undo brings back the one you had.",
   /** Why Write wrote nothing: another release came in first. */
   already: "This release is already written, so nothing was written over it. To write it from your own news, press Write it again.",

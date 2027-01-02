@@ -1111,8 +1111,8 @@ export const ContentNodeSchema = z.object({
    *  `body` is the same words as text. Server-owned, as its `body` and `status` are: written only by
    *  saveRelease and approveRelease. It may hold a quote nobody has agreed to yet, and says which. */
   release: ReleaseSchema.optional().catch(undefined),
-  /** "agent": Vizzy put down what that press release is about, and nobody has written it since (ownNews).
-   *  Server-owned, as `release` is. */
+  /** "agent": Vizzy or Suggest an angle put down what that press release is about, and nobody has
+   *  written it since (ownNews). Server-owned, as `release` is. */
   newsBy: z.literal("agent").optional().catch(undefined),
   // ── eBook hub (only on the `hub` node of an "ebook" plan; null elsewhere). The
   //    authored book is copied here from `ContentPlan.ebookDraft` at finalize so the

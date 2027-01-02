@@ -33,6 +33,8 @@ const NUMBER = `(?:\\p{Nd}{1,3}(?:${GAP}\\p{Nd}{3})+(?!\\p{Nd})(?:[${MARKS}]\\p{
 const DAY = "(?<!\\p{Nd})(?<d1>\\p{Nd}{1,4})(?<dot>[./-])(?<d2>\\p{Nd}{1,2})\\k<dot>(?<d3>\\p{Nd}{1,4})(?!\\p{Nd})";
 /** "9:30", and "9h30" as French writes it. */
 const TIME = `(?<!\\p{Nd})(?<h>\\p{Nd}{1,2})(?::|${GAP}?h${GAP}?)(?<min>\\p{Nd}{2})(?!\\p{Nd})`;
+/** "午後5時30分", "오전 9시 30분", "9点半". */
+const CLOCK = `(?:(?<late>午後|下午|晚上|오후|저녁)${GAP}?)?(?<!\\p{Nd})(?<hour>\\p{Nd}{1,2})${GAP}?[時时點点시]${GAP}?(?:(?<minutes>\\p{Nd}{1,2})${GAP}?[分분]|[半반])`;
 /** "5pm", "9.30 a.m.". In English only: "am" is a word in German. */
 const HALF_DAY = `${GAP}?[ap]\\.?m${END}`;
 /** What stands between the two ends of a range: "10-15%", "between 5 and 10 million", "5 bis 10 Prozent". */
@@ -71,6 +73,10 @@ const IN_WORDS = [
 const SELDOM = /^(?:one|first|second|third)$/i;
 
 const OUR = "(?:the|its|our|their|his|her|that|what)";
+/** "Double the riders", and not "a double garage". */
+const OF_IT = `(?= (?:${OUR}|last|capacity|output|production|sales|revenue|turnover|profits?|income|staff)${END})`;
+/** "It doubles output", and not a game, two parts or another use: "mixed doubles", "both halves", "doubles as a café". */
+const MAKES_IT = `(?<!(?<!\\p{L})(?:mixed|both|two|three|the|in|into|plays?|played|playing|\\p{L}+['’]s?) \\p{L}+)(?! (?:as|up|back|down|of|match(?:es)?|tournaments?|titles?|finals?|teams?|players?|partners?|courts?|events?)${END})`;
 const MORE = "(?:of|more|less|fewer)";
 const WILL = "(?<=(?:to|will|would|can|could|may|might) )";
 /** How many, said without a number, and the per cent it is where that is the same. */
@@ -79,13 +85,13 @@ const ABOUT: ReadonlyArray<readonly [is: string, said: string, percent?: readonl
   ["scores", "scores of"],
   ["0", "zero"],
   ["30", "half an hour"],
-  ["double", `doubled|doubling|twice|two-?fold|double(?= (?:${OUR}|last) )|${WILL}double`],
-  ["triple", `tripled|tripling|trebled|trebling|three-?fold|(?:triple|treble)(?= ${OUR} )|${WILL}(?:triple|treble)`],
-  ["quadruple", `quadrupled|quadrupling|four-?fold|quadruple(?= ${OUR} )|${WILL}quadruple`],
+  ["double", `doubled|doubling|twice|two-?fold|double${OF_IT}|doubles${MAKES_IT}|${WILL}double`],
+  ["triple", `tripled|tripling|trebled|trebling|three-?fold|(?:triple|treble)${OF_IT}|(?:triple|treble)s${MAKES_IT}|${WILL}(?:triple|treble)`],
+  ["quadruple", `quadrupled|quadrupling|four-?fold|quadruple${OF_IT}|quadruples${MAKES_IT}|${WILL}quadruple`],
   ["fivefold", "five-?fold"],
   ["tenfold", "ten-?fold"],
   ["a hundredfold", "(?:a )?hundred-?fold"],
-  ["half", "halved|halving|(?:by|in) half|half[ -](?:of|the|its|our|their|all|as|price)", [50]],
+  ["half", `halved|halving|halves${MAKES_IT}|${WILL}halve|(?:by|in) half|half[ -](?:of|the|its|our|their|all|as|price)`, [50]],
   ["two thirds", "two[ -]thirds", [66, 67]],
   ["a third", `by (?:a|one)[ -]third|(?:a|one)[ -]third ${MORE}`, [33]],
   ["three quarters", "three[ -]quarters", [75]],
@@ -112,7 +118,12 @@ interface Reader {
   find: RegExp;
   /** What each word after a number makes of it: 1,000 for "thousand" and "Tausend", 10,000 for "万". */
   times: ReadonlyMap<string, number>;
+  /** It writes a half as 0,5, so 12.02 may be 12 February. */
+  commas: boolean;
 }
+/** Words for a per cent that the runtime doesn't give: the ones that come first, and other ways to write it. */
+const SHARE_FIRST = `(?:yüzde|ร้อยละ|百分之)${GAP}?`;
+const SHARES = ["في المئة", "في المائة", "بالمئة", "بالمائة", "la sută", "சதவிகிதம்"];
 const readers = new Map<string, Reader>();
 
 /** What finds the numbers in a language, whose own words for a million and a per cent come from the runtime. */
@@ -121,7 +132,7 @@ function readerFor(language: string, english: boolean): Reader {
   const had = readers.get(key);
   if (had) return had;
   const times = new Map(TIMES);
-  const percents = new Set(["%", "٪", "％"]);
+  const percents = new Set(["%", "٪", "％", ...SHARES]);
   for (const locale of new Set(["en", "en-GB", language])) {
     for (const compactDisplay of ["short", "long"] as const) {
       const compact = new Intl.NumberFormat(locale, { notation: "compact", compactDisplay, numberingSystem: "latn", maximumFractionDigits: 0 });
@@ -147,12 +158,13 @@ function readerFor(language: string, english: boolean): Reader {
   const tenThousands = [...times].filter(([w, by]) => by >= 1e4 && STRAIGHT_ON.test(w));
   for (const [few, n] of [["百", 100], ["千", 1e3], ["백", 100], ["천", 1e3]] as const) for (const [w, by] of [["", 1] as const, ...tenThousands]) times.set(few + w, n * by);
   const figure = [
-    `(?:(?<![\\p{Script=Latin}\\p{Nd}])(?<front>\\p{Script=Latin}*\\p{Sc}${GAP}?|\\p{Script=Latin}+|[%٪]))?(?<n>${NUMBER})`,
+    `(?:(?<![\\p{Script=Latin}\\p{Nd}])(?<front>\\p{Script=Latin}*\\p{Sc}${GAP}?|${SHARE_FIRST}|\\p{Script=Latin}+|[%٪]))?(?<n>${NUMBER})`,
     `(?:(?:${GAP}|-)?(?<times>${anyOf(times.keys())})|(?<gap>${GAP}?)(?<letter>bn|mn|k|m|b)(?=(?<sign>${SIGN})?)(?![\\p{L}\\p{N}²³]))?`,
-    `(?:(?<percent>${GAP}?(?:${anyOf(percents)}))|${SIGN}|${english ? `(?<half>${HALF_DAY})|` : ""}(?<unit>\\p{Script=Latin}+))?`,
+    `(?:(?<percent>${GAP}?(?:${anyOf(percents)}))|(?<after>${SIGN})|${english ? `(?<half>${HALF_DAY})|` : ""}(?<unit>\\p{Script=Latin}+))?`,
   ].join("");
   const time = english ? `${TIME}(?<halfday>${HALF_DAY})?` : TIME;
-  const made = { find: new RegExp([DAY, time, PHONE, NAME, figure, ...(english ? [IN_ENGLISH] : [])].join("|"), "giu"), times };
+  const commas = new Intl.NumberFormat(language).format(0.5).includes(",");
+  const made = { find: new RegExp([DAY, time, CLOCK, PHONE, NAME, figure, ...(english ? [IN_ENGLISH] : [])].join("|"), "giu"), times, commas };
   readers.set(key, made);
   return made;
 }
@@ -217,10 +229,11 @@ interface Found extends Pick<NumberSaid, "is" | "gives"> {
 }
 type Groups = Record<string, string | undefined>;
 
+const IS_SHARE = new RegExp(`[%٪]|${SHARE_FIRST}`, "iu");
 const LETTERS: Readonly<Record<string, number>> = { k: 1e3, m: 1e6, mn: 1e6, b: 1e9, bn: 1e9 };
 /** What a figure comes to, and what else it can be taken for when it is what somebody gave. */
-function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, half, unit }: Groups, words: Reader["times"]): Found {
-  const isMoney = /\p{Sc}/u.test(front) || Boolean(sign);
+function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, after, half, unit }: Groups, { times: words, commas }: Omit<Reader, "find">): Found {
+  const isMoney = /\p{Sc}/u.test(front) || Boolean(sign ?? after);
   // "5m" is 5 million, "5 m" 5 metres unless it is money, and "5b" a door.
   const byLetter = letter && (isMoney || (!gap && !/^b$/i.test(letter))) ? LETTERS[letter.toLowerCase()]! : 0;
   const by = times ? (words.get(times.toLowerCase().replace(/\s/g, " ")) ?? 1) : byLetter;
@@ -229,16 +242,21 @@ function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, half,
   const pieces = n.split(new RegExp(GAP, "u")).map((piece) => oneWay(inDigits(piece)));
   // "6 330ml bottles" are two numbers.
   if (pieces.length === 2 && /^\p{Nd}\P{Nd}/u.test(n) && unit) return { is: pieces, gives: [], apart };
-  const share = percent || /[%٪]/.test(front) ? "%" : "";
+  const share = percent || IS_SHARE.test(front) ? "%" : "";
   const value = by ? multiplied(digits, by) : oneWay(digits);
   const time = by || share ? null : /^(1?\d|2[0-4])(?:\.([0-5]\d))?$/.exec(digits);
   const ways = time && (time[2] || half) ? timeWays(Number(time[1]), time[2] ?? "00", half) : [];
+  // "Am 12.02." gives the 12 of "12. Februar".
+  const day = commas && !by && !share && !isMoney && !unit ? /^(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])$/.exec(digits) : null;
   return {
     // "9.30" may be a price, and "9.30am" can't.
     is: [half && time ? ways[0]! : `${value}${share}`],
     gives: [
       ...ways,
       ...(share ? inParts(Number(value)) : []),
+      ...(day ? [oneWay(day[1]!), oneWay(day[2]!)] : []),
+      // 50p is £0.50.
+      ...(/^(?:p|c|ct)$/.test(unit ?? "") ? [multiplied(digits, 0.01)] : isMoney && Number(value) < 1 ? [multiplied(digits, 100)] : []),
       // A race of 5k, or a pole of 5m.
       ...(byLetter && !isMoney ? [oneWay(digits)] : []),
       // "12 250g" may be 12 of them.
@@ -253,16 +271,20 @@ function ofFigure({ front = "", n = "", times, gap, letter, sign, percent, half,
 }
 
 /** What one number comes to. Null for what only looks like one. */
-function ofGroups(g: Groups, times: Reader["times"], text: string, at: number): Found | null {
+function ofGroups(g: Groups, reader: Omit<Reader, "find">, text: string, at: number): Found | null {
   if (g.name) return null;
   if (g.d1) return { is: [g.d1, g.d2!, g.d3!].map((n) => oneWay(plainDigits(n))), gives: [] };
   if (g.h) {
     const ways = timeWays(Number(plainDigits(g.h)), plainDigits(g.min!), g.halfday);
     return { is: [ways[0]!], gives: ways };
   }
+  if (g.hour) {
+    const ways = timeWays(Number(plainDigits(g.hour)), g.minutes ? plainDigits(g.minutes).padStart(2, "0") : "30", g.late && "pm");
+    return { is: [ways[0]!], gives: ways };
+  }
   if (g.phone) return { is: [plainDigits(g.phone).replace(/\D/g, "")], gives: [] };
   if (g.about) return aboutAt(text, at) ?? null;
-  if (!g.words) return ofFigure(g, times);
+  if (!g.words) return ofFigure(g, reader);
   const [n, by, share] = [wordsAsNumber(g.words), timesAtItsEnd(g.words), g.share ? "%" : ""];
   return share || !SELDOM.test(g.words) ? { is: [`${n}${share}`], gives: share ? inParts(n) : [], n: n / by, by, share } : null;
 }
@@ -278,7 +300,7 @@ function shown(text: string, at: number, end: number, inEnglish: boolean): strin
 
 /** Every number in a text, in order. `inEnglish`: read the English words for one too. */
 export function numbersSaid(text: string, language: string, inEnglish = !isNotEnglish(language)): NumberSaid[] {
-  const { find, times } = readerFor(language, inEnglish);
+  const { find, ...reader } = readerFor(language, inEnglish);
   const read = withoutAddresses(text);
   const out: NumberSaid[] = [];
   let last: (Found & { at: number; end: number }) | null = null;
@@ -287,7 +309,7 @@ export function numbersSaid(text: string, language: string, inEnglish = !isNotEn
     let at = found.index;
     const before = last;
     last = null;
-    const one = ofGroups(g, times, read, at);
+    const one = ofGroups(g, reader, read, at);
     if (!one) continue;
     const end = at + (one.apart ? `${g.front ?? ""}${g.n}` : found[0]).length;
     const { n, by = 1, share = "" } = one;

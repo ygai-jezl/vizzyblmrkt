@@ -1,7 +1,7 @@
 import { escapeHtml } from "@/lib/content/blog/markdown";
 import { localeInfo } from "@/lib/i18n/locale";
-import { getMessage } from "@/lib/i18n/messages";
 import type { PressContact } from "@/lib/types/pressDetails";
+import { releaseLine } from "./lines";
 import { eachLink } from "./links";
 import { markdownOf, partsOf, type ReleasePart } from "./text";
 import type { Release } from "./types";
@@ -23,7 +23,7 @@ export const contactLine = ({ name, email, phone }: PressContact): string => [na
 const partsToCopy = (release: Release, contact: PressContact | null): ReleasePart[] => [
   ...(release.approved ? [] : [{ kind: "paragraph" as const, text: RELEASE_COPY_WORDS.draft }]),
   ...partsOf(release),
-  ...(contact ? [{ kind: "heading" as const, text: getMessage(release.language, "release.contact") }, { kind: "paragraph" as const, text: contactLine(contact) }] : []),
+  ...(contact ? [{ kind: "heading" as const, text: releaseLine(release.language, "contact") }, { kind: "paragraph" as const, text: contactLine(contact) }] : []),
 ];
 
 /** A link as plain text shows it: its words, then its address where the words aren't that already. */

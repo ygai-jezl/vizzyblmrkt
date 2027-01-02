@@ -94,7 +94,7 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
       <P>It looks for:</P>
       <UL>
         <li>
-          A number the AI wrote that you didn&apos;t give it. Check it, then press <strong>{W.right}</strong>.
+          A number the AI wrote that you didn&apos;t give it, or that only an angle it suggested had. Check it, then press <strong>{W.right}</strong>.
         </li>
         <li>Words that read like an advert, and exclamation marks.</li>
         <li>A first line whose day has passed.</li>
@@ -165,8 +165,8 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
 
       <H2 id="together">When two people change it</H2>
       <P>
-        If someone else saves the release while you have it open, nothing of yours goes over theirs. You&apos;re asked which one to keep:{" "}
-        <strong>{W.useTheirs}</strong> or <strong>{W.keepMine}</strong>. After {W.useTheirs}, {W.undo} brings yours back.
+        If someone else saves the release while you have it open, or an admin approves it, nothing of yours goes over theirs. You&apos;re asked which
+        one to keep: <strong>{W.useTheirs}</strong> or <strong>{W.keepMine}</strong>. After {W.useTheirs}, {W.undo} brings yours back.
       </P>
 
       <H2 id="check">Check it worked</H2>
@@ -185,6 +185,7 @@ export default function WriteAPressReleaseHelp({ ideaWords }: HelpBodyProps = {}
           [W.noAnswer, `The connection dropped before YouGrow could say how it went. Press ${W.lookAgain}. If it worked, the page shows it, and ${W.undo} still brings back the words you had.`],
           [W.leaveWriting, `Stay until it is done. Then ${W.undo} can bring back the words you had.`],
           [W.changed, "Pick one. Undo brings the other back if you picked theirs."],
+          [W.approvedWhile, `If your change can wait, press ${W.useTheirs}. If it can't, press ${W.keepMine} and ask for a new approval.`],
           [W.noRoom, "Make it shorter. Journalists read the first paragraph, and seldom more than a page."],
           [CHECK.contact, `Ask an admin to fill in ${W.contact}, under your words.`],
           [W.contactNeeds, "A name alone is no use to a journalist. Add one way to reach that person."],

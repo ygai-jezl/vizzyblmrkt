@@ -31,6 +31,21 @@ describe("a change to a release", () => {
     expect(edited([{ do: "change", part: "B3", person: "Ida Marsh", role: "founder" }]).words.blocks[2]).toEqual({ ...was.blocks[2], person: "Ida Marsh", role: "founder" });
   });
 
+  it("keeps what they do while it is the same person, and never gives it to another", () => {
+    const by = (over: object, asked: Partial<ChangeMaterial> = {}) => {
+      const { person, role } = edited([{ do: "change", part: "B3", text: "I love it.", ...over }], asked).words.blocks[2] as { person: string; role: string };
+      return [person, role];
+    };
+    expect(by({ person: "Nell Quill" })).toEqual(["Nell Quill", "driver"]);
+    expect(by({ person: "Nell" })).toEqual(["Nell", "driver"]);
+    expect(by({ person: "Nell Quill-Reyes" }, { change: "Nell is Nell Quill-Reyes now." })).toEqual(["Nell Quill-Reyes", "driver"]);
+    expect(by({ person: "Ida Marsh" })).toEqual(["Ida Marsh", ""]);
+    // Nobody named this one, so nobody says it, and nobody drives.
+    expect(by({ person: "Tom Reyes" })).toEqual(["", ""]);
+    // What somebody typed there before there is a name stays too.
+    expect(by({}, { stored: stored({ blocks: [...wrenfold().blocks, { ...SUGGESTED, person: "" }] }) })).toEqual(["", "driver"]);
+  });
+
   it("puts new ones where it says, in the order it says them", () => {
     expect(ids(edited([add("One.", "opening"), add("Two.", "opening"), add("Three.", "B2"), add("Four.", "B2"), add("Last.", "B9")]))).toEqual(["One.", "Two.", "q1", "w1", "Three.", "Four.", "q2", "Last."]);
   });

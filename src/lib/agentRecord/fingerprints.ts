@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { releaseDraft } from "@/lib/pressReleases/text";
+import type { Release } from "@/lib/pressReleases/types";
 
 /**
  * Fingerprints for the agent record (ADR-0026): 16 hex of a hash over what matters in a draft, so
@@ -82,12 +84,14 @@ interface PlanNodeLike {
   waitConfig?: { amount: number; unit: string } | null;
   blog?: { metaTitle?: string } | null;
   ebook?: { title: string; subtitle?: string; chapters?: ReadonlyArray<{ title: string; bodyHtml?: string }> } | null;
+  release?: Release;
 }
 
 /**
  * A content plan: each piece's role and body, an email's subject, preview and test subjects and a
- * wait's length, a blog article's title, and an eBook's title and chapters. Never what the server
- * fills in on its own (checks, live, dates, images).
+ * wait's length, a blog article's title, and an eBook's title and chapters. Of a press release, only
+ * the writing: somebody agreeing to a quote, or adding the day, is no change to it. Never what the
+ * server fills in on its own (checks, live, dates, images).
  */
 export function planPrint(plan: { graph?: { nodes?: ReadonlyArray<PlanNodeLike> } }): string {
   return fingerprintOf(
@@ -99,8 +103,9 @@ export function planPrint(plan: { graph?: { nodes?: ReadonlyArray<PlanNodeLike> 
       if (n.waitConfig) extra.wait = [n.waitConfig.amount, n.waitConfig.unit];
       if (text(n.blog?.metaTitle)) extra.title = text(n.blog?.metaTitle);
       if (n.ebook) extra.ebook = [text(n.ebook.title), text(n.ebook.subtitle), (n.ebook.chapters ?? []).map((c) => [text(c.title), text(c.bodyHtml)])];
+      const body = text(n.release ? releaseDraft(n.release) : n.body);
       // A piece with nothing more prints as it did before, so plans saved before match.
-      return Object.keys(extra).length ? [n.type, text(n.role), text(n.body), extra] : [n.type, text(n.role), text(n.body)];
+      return Object.keys(extra).length ? [n.type, text(n.role), body, extra] : [n.type, text(n.role), body];
     }),
   );
 }

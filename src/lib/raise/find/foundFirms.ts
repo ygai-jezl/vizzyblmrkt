@@ -25,13 +25,15 @@ import type { Company } from "@/lib/types/company";
 import type { Contact } from "@/lib/types/contact";
 import type { FieldValues, RecordField } from "@/lib/types/recordField";
 import { FIRM_COLUMNS } from "./find";
+import { isRaiseBriefEnabled } from "../brief/flags";
 import { firmKey } from "./onBoard";
-import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type FindMessage } from "./words";
+import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, YOUR_LIST, type AtFirmOutcome, type FindMessage } from "./words";
 
 /**
  * A person at each firm you found (RAISE_FOUND_FIRMS_ENABLED, ADR-0051). A tool gives firms and an
  * intro goes to a person, so the investor board names the firms an admin added from a search that
- * have nobody on it yet, and adds a person at each. The routes check the switch and the admin.
+ * have nobody on it yet, and adds a person at each. Find investors adds one the same way at a firm
+ * on the brand's own lists (RAISE_BRIEF_ENABLED). The routes check the switch and the admin.
  *
  * - A firm waits here for FOUND_DAYS after it was added, while nobody linked to it has a Stage. One
  *   an admin decides against leaves by itself and stays in Companies.
@@ -39,7 +41,8 @@ import { elsewhereLine, FIND_MESSAGES, FOUND_DAYS, type AtFirmOutcome, type Find
  *   first stage. Nothing is looked up and nothing is sent.
  * - Someone already in People keeps everything they have: only an empty name, firm link, Stage or Firm
  *   is filled, so a stage never moves back. Someone at another firm, by their company in Companies or
- *   by the Firm on their card, is left as they are, and the answer names it.
+ *   by the Firm on their card, is left as they are, and the answer names it. When someone moves only
+ *   their Firm changes, so it counts over their company where the two name different firms.
  */
 
 export interface FoundFirm {
@@ -77,13 +80,13 @@ const PEOPLE_NAMED = 3;
 /** Times someone is read again before their add is left for another press. */
 const TRIES = 3;
 
-const firmName = (c: Pick<Company, "name" | "domain">): string => c.name?.trim() || c.domain;
-const personName = (p: Pick<Contact, "firstName" | "lastName" | "email" | "phone" | "linkedin">): string =>
+export const firmName = (c: Pick<Company, "name" | "domain">): string => c.name?.trim() || c.domain;
+export const personName = (p: Pick<Contact, "firstName" | "lastName" | "email" | "phone" | "linkedin">): string =>
   [p.firstName, p.lastName].filter(Boolean).join(" ").trim() || p.email || p.phone || p.linkedin?.replace(/^https:\/\/www\./, "") || "Unnamed person";
 /** As the Intro panel decides whether to show: it writes to an address or a LinkedIn page. */
-const canWrite = (p: Pick<Contact, "email" | "linkedin">): boolean => !!p.email?.includes("@") || !!linkedInProfileUrl(p.linkedin);
+export const canWrite = (p: Pick<Contact, "email" | "linkedin">): boolean => !!p.email?.includes("@") || !!linkedInProfileUrl(p.linkedin);
 /** Only someone in Everyone has the tags the board reads. */
-const inEveryone = (p: Pick<Contact, "memberOf">): boolean => (p.memberOf ?? []).includes("all");
+export const inEveryone = (p: Pick<Contact, "memberOf">): boolean => (p.memberOf ?? []).includes("all");
 
 /** Where people start: Research, or the board's first stage in play once that is out of use. Never a loan's or a grant's own. */
 function firstStage(options: readonly StageOption[]): StageOption | undefined {
@@ -91,15 +94,23 @@ function firstStage(options: readonly StageOption[]): StageOption | undefined {
   return live.find((o) => o.preset === "research") ?? live.find((o) => o.role === "open" || o.role === "active");
 }
 
-/** The investor board as it is now: its Stage, and what someone who joins it gets. Null when there is none to join. */
-async function boardOf(ctx: TenantContext, db?: FirestoreLike): Promise<{ stage: RecordField; fill: BoardFill } | null> {
-  const { items } = await readFieldList(ctx, "person", db);
+export interface InvestorBoard {
+  stage: RecordField;
+  options: readonly StageOption[];
+  /** What someone who joins it gets. */
+  fill: BoardFill;
+}
+
+/** The investor board in the People fields: its Stage, and what someone who joins it gets. Null when there is none to join. */
+export function investorBoardOf(items: readonly RecordField[]): InvestorBoard | null {
   const rf = raiseFieldsOf(items);
   if (!rf.stage || boardKind(rf.kinds) !== "raising") return null;
   const first = firstStage(rf.stage.options);
   const fill = first ? boardFillOf(items, first.optionId) : null;
-  return fill && { stage: rf.stage.field, fill };
+  return fill && { stage: rf.stage.field, options: rf.stage.options, fill };
 }
+
+const boardOf = async (ctx: TenantContext, db?: FirestoreLike): Promise<InvestorBoard | null> => investorBoardOf((await readFieldList(ctx, "person", db)).items);
 
 /**
  * The firm's own values as the card saved them, found by the names its columns had (a field a brand
@@ -243,10 +254,17 @@ export function readReach(raw: string): { email: string | null; profile: LinkedI
 }
 
 interface At {
-  board: NonNullable<Awaited<ReturnType<typeof boardOf>>>;
+  board: InvestorBoard;
   firm: { id: string; name: string; domain: string };
   nowIso: string;
 }
+
+/**
+ * Whether someone can be added at a firm here: one a tool found or, with Find investors on, one an
+ * admin pasted, as an investor or on a list from before that was kept. Any other company has its own
+ * ways to add people.
+ */
+const takesPeople = (c: Company | null): c is Company => c?.addedBy?.via === "tool" || (isRaiseBriefEnabled() && !!c && (!!c.investor || c.addedBy?.via === "paste"));
 
 /** Add someone new at a firm, or put someone already in People there on the board. */
 export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundFirmsDeps = {}): Promise<AtFirmResult> {
@@ -254,8 +272,7 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
   if (!board) return refused(409, "not_set_up");
   const repo = forTenant(ctx, deps.db);
   const company = await repo.companies.getById(ask.companyId);
-  // Only a firm a tool found: any other company has its own ways to add people.
-  if (company?.addedBy?.via !== "tool") return refused(404, "firm_gone");
+  if (!takesPeople(company)) return refused(404, "firm_gone");
   const at: At = { board, firm: { id: company.id, name: firmName(company), domain: company.domain }, nowIso: (deps.now ?? new Date()).toISOString() };
 
   if ("personId" in ask) return place(ctx, ask.personId, null, at, deps);
@@ -283,7 +300,8 @@ export async function addAtFirm(ctx: TenantContext, ask: AtFirmAsk, deps: FoundF
       phone: null,
       linkedin: reach.profile?.url ?? null,
       companyId: at.firm.id,
-      source: company.addedBy.source ?? null,
+      // Always said, as their first intro tells them where their details came from.
+      source: company.addedBy?.source ?? YOUR_LIST,
       fields: { [fill.stageKey]: fill.stage, ...(fill.firmKey && firm ? { [fill.firmKey]: firm } : {}) },
       via: "form",
       agreed: null,
@@ -366,10 +384,13 @@ async function place(ctx: TenantContext, personId: string, typed: Typed, at: At,
     const company = linked ? await repo.companies.getById(linked) : null;
     // A company that isn't in Companies was only worked out from their address, so it gives way to this firm.
     const guess = company ? null : linked;
-    const elsewhere = company ? firmName(company) : otherFirm(held, at);
+    const named = fill.firmKey ? held.fields?.[fill.firmKey] : null;
+    // By its whole name, as Find investors finds them there: that page is off until its switch is on.
+    const moved = isRaiseBriefEnabled() && !!company && typeof named === "string" && firmKey(named) === firmKey(at.firm.name) && !canBeTheirFirm(named, company);
+    const elsewhere = company && !moved ? firmName(company) : otherFirm(held, at);
     if (elsewhere) return { ok: false, status: 409, error: "elsewhere", message: elsewhereLine(name, elsewhere, was === null ? stage.label : null), personId };
     if (Object.keys(emptyOf(held, typed, at.firm.id, guess)).length) {
-      const free = (now: Contact) => inEveryone(now) && (!now.companyId || now.companyId === at.firm.id || now.companyId === guess) && !otherFirm(now, at);
+      const free = (now: Contact) => inEveryone(now) && (!now.companyId || now.companyId === at.firm.id || now.companyId === (moved ? linked : guess)) && !otherFirm(now, at);
       if (!(await repo.contacts.claim(personId, (now) => (free(now) ? { ...emptyOf(now, typed, at.firm.id, guess), updatedAt: at.nowIso } : null)))) continue;
     }
 

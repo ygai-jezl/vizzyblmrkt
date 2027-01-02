@@ -12,7 +12,9 @@ import { EngagedView } from "./EngagedView";
 import { ProductUsersView } from "./ProductUsersView";
 import { PeopleList } from "../people/PeopleList";
 import { AudienceList } from "../audience/AudienceList";
+import { BOARD_IDS } from "../investors/findApi";
 import { InvestorBoard, type BoardOpens } from "../investors/InvestorBoard";
+import { InvestorsPanel } from "../investors/InvestorsPanel";
 import { ListsIndex } from "../lists/ListsIndex";
 import { LIST_WORDS } from "@/lib/lists/words";
 import { PASTE_WORDS } from "@/lib/crm/paste/words";
@@ -30,6 +32,14 @@ const pill = (active: boolean) =>
       ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
       : "border-neutral-300 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
   }`;
+
+/** Put Find investors' own page in the address, or take what asked for a search off it. `null`: as setTab does. */
+function setFind(on: boolean) {
+  const url = new URL(window.location.href);
+  if (on) url.searchParams.set("find", "1");
+  else url.searchParams.delete("find");
+  window.history.replaceState(null, "", url);
+}
 
 export function CrmClient({
   isAdmin,
@@ -94,8 +104,10 @@ export function CrmClient({
    * The investor or funding board (RAISE_PIPELINE_ENABLED, with the one People list), for a brand
    * set up for it: its tab's name, Investors or Funding. Null: no tab, and ?tab=investors lands on People.
    * `atFirms`: a person at each firm found is on (isFoundFirmsEnabled), for an admin who can paste.
+   * `own`: finding investors has a page of its own, in place of the board (RAISE_BRIEF_ENABLED), for the
+   * same admin on an investor board, with what the brand's plan has: intros, and applications to programmes.
    */
-  investors?: { tab: string; board?: BoardChoice | null; atFirms?: boolean } | null;
+  investors?: { tab: string; board?: BoardChoice | null; atFirms?: boolean; own?: { kit: boolean; programmes: boolean } | null } | null;
   /**
    * An admin with Paste a list on (RAISE_PASTE_ENABLED): Paste a list beside the tabs, and Remove
    * company on a company with no people.
@@ -135,6 +147,7 @@ export function CrmClient({
     const url = new URL(window.location.href);
     if (next === first) url.searchParams.delete("tab");
     else url.searchParams.set("tab", next);
+    url.searchParams.delete("find");
     // `null`, not the router's own state object: that is how the router learns the new address.
     window.history.replaceState(null, "", url);
   };
@@ -162,25 +175,28 @@ export function CrmClient({
       router.replace(withoutPaste(window.location.pathname, window.location.search));
     }
     setPasting(null);
+    // Find investors' own page is still there, behind it.
+    document.getElementById(BOARD_IDS.page)?.focus();
   };
   const atFirms = canPaste && !!investors?.atFirms;
+  const own = canPaste ? (investors?.own ?? null) : null;
+  const ownPage = !!own;
   /** What the board opens next, until it has. */
   const [opens, setOpens] = useState<BoardOpens | null>(null);
   const opened = useCallback(() => setOpens(null), []);
-  // From a tool's page (?find=1): the search, once. Dropped from the address, so coming back doesn't open it again.
-  const asksToFind = atFirms && canFind && tab === "investors" && params.get("find") === "1";
+  /** ?find=1 is Find investors' own page, ?find=tool the same with a connected tool's search open, and ?find=people with the firms that have nobody on the board. */
+  const find = tab === "investors" ? params.get("find") : null;
+  // From a tool's page (?find=1 with no page of its own): the search, once. Dropped from the address, so coming back doesn't open it again.
+  const asksToFind = canFind && (ownPage ? find === "tool" : atFirms && find === "1");
+  const asks: BoardOpens | null = asksToFind ? "find" : ownPage && find === "people" ? "people" : null;
   useEffect(() => {
-    if (!asksToFind) return;
-    setOpens("find");
+    if (!asks) return;
+    setOpens(asks);
     // A moment later: on a page just loaded the router isn't listening yet, and it has to learn the new address too.
-    const drop = setTimeout(() => {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("find");
-      window.history.replaceState(null, "", url);
-    });
+    const drop = setTimeout(() => setFind(ownPage));
     return () => clearTimeout(drop);
-  }, [asksToFind]);
-  /** After adding firms a tool found: Companies, a person at each on the board, or an empty box for the people there, who go on the board. */
+  }, [asks, ownPage]);
+  /** After adding firms a tool found: Companies, a person at each, or an empty box for the people there, who go on the board. */
   const afterTool = (next: ToolNext) => {
     if (next === "paste") {
       closePaste();
@@ -192,9 +208,10 @@ export function CrmClient({
     if (!personView) return setPicked(to);
     // One change of address for both the tab and ?paste=, so neither puts the other back.
     const { pathname, search } = window.location;
-    const address = withoutPaste(pathname, search, to);
+    const address = withoutPaste(pathname, search, to, ownPage && next === "people");
     if (address !== `${pathname}${search}`) router.replace(address);
   };
+  const pasteInvestors = (openPublicList: boolean) => setPasting({ batchId: null, openPublicList, fromBoard: true });
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -219,7 +236,7 @@ export function CrmClient({
           Engaged
         </button>
         {investors ? (
-          <button className={pill(tab === "investors")} onClick={() => setTab("investors")}>
+          <button id={BOARD_IDS.tab} className={pill(tab === "investors")} onClick={() => setTab("investors")}>
             {investors.tab}
           </button>
         ) : null}
@@ -250,7 +267,9 @@ export function CrmClient({
           keepAll={pasteKeepAll}
           notice={pasting.notice ?? null}
           onNext={afterTool}
-          atFirms={atFirms}
+          atFirms={atFirms || ownPage}
+          ownPage={ownPage}
+          investors={ownPage && !!pasting.fromBoard}
           onClose={closePaste}
           onAdded={(firms) => setAdded((a) => ({ times: a.times + 1, firms }))}
           listsOn={!!lists}
@@ -282,14 +301,30 @@ export function CrmClient({
         personView ? <PeopleList /> : <ProductUsersView />
       ) : tab === "lists" && lists ? (
         <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
+      ) : own && (find === "1" || find === "tool" || find === "people") ? (
+        <InvestorsPanel
+          {...own}
+          canFind={canFind}
+          linked={personFirm}
+          onPaste={pasteInvestors}
+          onFound={(batchId, notice) => setPasting({ batchId, notice })}
+          addedFirms={addedFirms}
+          opens={opens}
+          onOpened={opened}
+          onBack={() => {
+            setFind(false);
+            document.getElementById(BOARD_IDS.tab)?.focus();
+          }}
+        />
       ) : tab === "investors" && investors ? (
         <InvestorBoard
           addedFirms={addedFirms}
-          onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined}
-          onFound={canPaste && canFind ? (batchId, notice) => setPasting({ batchId, notice }) : undefined}
-          atFirms={atFirms}
-          opens={opens}
+          onPaste={canPaste ? pasteInvestors : undefined}
+          onFound={canPaste && canFind && !own ? (batchId, notice) => setPasting({ batchId, notice }) : undefined}
+          atFirms={atFirms && !own}
+          opens={own ? null : opens}
           onOpened={opened}
+          onFind={own ? () => setFind(true) : undefined}
         />
       ) : tab === "companies" ? (
         <CompaniesView

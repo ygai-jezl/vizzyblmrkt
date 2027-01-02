@@ -11,7 +11,7 @@ import { BOARD_WORDS } from "@/lib/raise/pipeline/words";
 import { HowToLink } from "@/components/help/HowToLink";
 import { Banner } from "../connect/ui";
 import { BOARD_IDS } from "./findApi";
-import { useFindInvestors } from "./FindInvestors";
+import { FindButton, useFindInvestors } from "./FindInvestors";
 import { useFoundFirms } from "./FoundFirms";
 import { OldNumbersLine } from "./OldNumbersLine";
 import { PassReasonDialog } from "./PassReasonDialog";
@@ -300,6 +300,8 @@ interface CardMoves {
  * firm found is on for this admin (isFoundFirmsEnabled). `opens`: open one of the two now, told back
  * with `onOpened` (the same function each time), so it opens once. A board on screen stays when it
  * can't load again, and says so: what is open over it, and typed there, stays with it.
+ * `onFind`: finding investors has a page of its own for this admin (RAISE_BRIEF_ENABLED), so the board
+ * keeps only the button that opens it, and `onFound` and `atFirms` are left out.
  */
 export function InvestorBoard({
   onPaste,
@@ -308,6 +310,7 @@ export function InvestorBoard({
   atFirms = false,
   opens = null,
   onOpened = nothing,
+  onFind,
 }: {
   onPaste?: (openPublicList: boolean) => void;
   onFound?: (batchId: string, notice: string | null) => void;
@@ -315,6 +318,7 @@ export function InvestorBoard({
   atFirms?: boolean;
   opens?: BoardOpens | null;
   onOpened?: () => void;
+  onFind?: () => void;
 }) {
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   const [error, setError] = useState<string | null>(null);
@@ -351,12 +355,14 @@ export function InvestorBoard({
     onPlaced: reload,
   });
 
+  const ownPage = onFind ? <FindButton onPress={onFind} /> : null;
   // Paste a list stays on the tab while the board loads, can't load or isn't set up: the tab row's
-  // own button steps aside on this tab.
+  // own button steps aside on this tab. So does Find investors, where it has its own page.
   const pasteAside = (line: ReactNode) =>
     onPaste ? (
       <div className="space-y-3">
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-3">
+          {ownPage}
           <PasteButton openPublicList={false} onPaste={onPaste} />
         </div>
         {line}
@@ -415,7 +421,7 @@ export function InvestorBoard({
     <>
       <BoardView
         board={board}
-        actions={board.kind === "raising" ? find.button : null}
+        actions={board.kind === "raising" ? (ownPage ?? find.button) : null}
         quiet={<QuietAfter board={board} onChanged={reload} />}
         below={
           board.kind === "raising" ? (

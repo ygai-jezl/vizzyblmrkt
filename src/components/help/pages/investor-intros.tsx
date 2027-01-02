@@ -2,6 +2,7 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isFollowUpDraftsEnabled, isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled, isStaleIntrosEnabled } from "@/lib/raise/said/flags";
@@ -28,6 +29,7 @@ export default function InvestorIntrosHelp({
   messageHistory = isRaiseMessageHistoryEnabled(),
   introLearning = isIntroLearningOn(),
   foundFirms = isFoundFirmsEnabled(),
+  raiseBrief = isRaiseBriefEnabled(),
   staleIntros = isStaleIntrosEnabled(),
   followUpDrafts = isFollowUpDraftsEnabled(),
 }: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean; introLearning?: boolean } = {}) {
@@ -113,7 +115,10 @@ export default function InvestorIntrosHelp({
         </li>
         <li>
           <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list
-          {foundFirms ? ", and for anyone you added at a firm a tool found. It says you found them in a list of investors, or while looking for investors" : ""}.
+          {foundFirms || raiseBrief
+            ? `, and for anyone you added at a firm ${raiseBrief ? "in Find investors" : "a tool found"}. It says you found them in a list of investors, or while looking for investors`
+            : ""}
+          .
           Ask your lawyer about its wording.
         </li>
         <li>LinkedIn allows 300 characters in a note with a connection request; the count shows how many you have used.</li>

@@ -10,6 +10,7 @@ import { NotesRestSchema } from "./brandNote";
 import { PlanIdSchema } from "./organisation";
 import { RuleNumbersSchema } from "./ruleNumbers";
 import { BusinessProfileSchema, OnboardingVoiceDaySchema, SidebarRevealSchema } from "./businessProfile";
+import { RaiseBriefSchema } from "./raiseBrief";
 
 /**
  * Core tenant (brand / workspace). Lives in the root-level `tenants` collection.
@@ -954,6 +955,8 @@ export const TenantSchema = z.object({
    * Damaged reads as not hidden.
    */
   raiseFindHidden: z.object({ by: z.string().min(1).max(128).refine((v) => !v.includes("@")), at: z.string() }).optional().catch(undefined),
+  /** What the brand is raising (RAISE_BRIEF_ENABLED, src/lib/types/raiseBrief.ts): what Find investors filters its lists by. Damaged reads as none. */
+  raiseBrief: RaiseBriefSchema.optional().catch(undefined),
   /**
    * The brand's look (Brand › Look, SITES_LOOKS_ENABLED, src/lib/looks): the key of one of the six
    * looks, and who picked it and when. Pages and the public look links draw with it. A key this

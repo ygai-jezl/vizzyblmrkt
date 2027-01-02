@@ -5,8 +5,9 @@ import { isConnectorsScreenEnabled, isSignalCutoffLearningEnabled } from "@/lib/
 import { loadConnectionsScreen } from "@/lib/connectors/screenLoader";
 import { changedCutoffs } from "@/lib/connectors/signals/cutoffs";
 import { requireAdminContext } from "@/lib/auth/session";
-import { FIND_PATH, hasInvestorBoard } from "@/lib/raise/find/find";
-import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { findPath, hasInvestorBoard } from "@/lib/raise/find/find";
+import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { isBrandResultEnabled } from "@/lib/results/flags";
 import { countedFromConnection } from "@/lib/results/goal";
 import { getTenantById } from "@/lib/tenant";
@@ -25,8 +26,9 @@ async function numberFrom(): Promise<string | null> {
  * their health and, for admins, who may read each one, Check now, Pause, Resume, Disconnect and
  * the recent activity. A connection whose connector is switched off stays listed, reading nothing.
  * `?c=<id>` opens on that connection (a Review row for a data source links here with it).
- * With a person at each firm found on (RAISE_FOUND_FIRMS_ENABLED), a tool that finds investors leads to
- * its search on the brand's board: a key pasted a moment ago lands here, with nothing else to do next.
+ * With a person at each firm found on (RAISE_FOUND_FIRMS_ENABLED), or Find investors' own page
+ * (RAISE_BRIEF_ENABLED), a tool that finds investors leads to its search on the brand's board: a key
+ * pasted a moment ago lands here, with nothing else to do next.
  * With suggestion cut offs learning (SIGNAL_CUTOFF_LEARNING_ENABLED), a Search Console connection shows
  * the numbers an admin changed, each with Put back.
  */
@@ -36,9 +38,10 @@ export default async function ConnectedPage({ searchParams }: { searchParams: Pr
   if (!screen.core || screen.failed) return <ScreenUnavailable screen={screen} />;
   const c = (await searchParams).c;
   const wanted = typeof c === "string" && DATA_CONNECTION_ID_RE.test(c) ? c : null;
-  const finds = isFoundFirmsEnabled() && screen.isAdmin && screen.connections.some((x) => x.gives === "firms");
+  const searchable = isFoundFirmsEnabled() || (isFindInvestorsEnabled() && isRaiseBriefEnabled());
+  const finds = searchable && screen.isAdmin && screen.connections.some((x) => x.gives === "firms");
   // A board that can't be read only leaves the link out.
-  const findPath = finds && (await hasInvestorBoard(await requireAdminContext()).catch(() => false)) ? FIND_PATH : null;
+  const searchPath = finds && (await hasInvestorBoard(await requireAdminContext()).catch(() => false)) ? findPath() : null;
   // Numbers that can't be read are left out: they go on being used, and the next visit shows them.
   const cutoffs = screen.isAdmin && isSignalCutoffLearningEnabled() ? await changedCutoffs(await requireAdminContext()).catch(() => []) : [];
   return (
@@ -53,7 +56,7 @@ export default async function ConnectedPage({ searchParams }: { searchParams: Pr
       planning={screen.planning}
       selected={wanted}
       owner={screen.owner}
-      findPath={findPath}
+      findPath={searchPath}
       cutoffs={cutoffs}
       numberFrom={screen.isAdmin ? await numberFrom() : null}
       now={new Date().toISOString()}

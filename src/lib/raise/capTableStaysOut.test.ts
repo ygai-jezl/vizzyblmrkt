@@ -91,6 +91,8 @@ const READS_ALLOWED: Record<string, string[]> = {
   // Find investors: firms a connected tool finds (use investors.find, stream shape firms), and the
   // country names its search takes. A cap table is numbers, so its connector gives no firms stream.
   "src/lib/raise/find/find.ts": ["src/lib/connectors/investors", "src/lib/connectors/mcp/find"],
+  // What a brand is raising, matched with its own pasted lists (RAISE_BRIEF_ENABLED): the same country names, never a read.
+  "src/lib/raise/brief/countries.ts": ["src/lib/connectors/mcp/find"],
   // Vizzy's side of it: whether an admin let Vizzy see the connection, and the words when not.
   "src/lib/raise/find/agentApi.ts": ["src/lib/connectors/agentApi", "src/lib/connectors/service"],
   // The connector list (reached through manifests and catalog): only whether this copy has Google

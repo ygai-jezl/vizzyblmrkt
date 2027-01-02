@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { addedTooMany, foundFirmsAdmin } from "@/lib/raise/find/admin";
+import { addedTooMany, atFirmAdmin, foundFirmsAdmin } from "@/lib/raise/find/admin";
 import { addAtFirm, AtFirmBody, readFoundFirms } from "@/lib/raise/find/foundFirms";
 import { FIND_MESSAGES } from "@/lib/raise/find/words";
 
@@ -27,13 +27,14 @@ export async function GET(req: Request) {
 }
 
 /**
- * A person at one of those firms: `{ companyId, firstName, lastName?, reach }` for someone new (201),
+ * A person at one of those firms, or at an investor on the brand's own lists (RAISE_BRIEF_ENABLED):
+ * `{ companyId, firstName, lastName?, reach }` for someone new (201),
  * or `{ companyId, personId }` for someone already in People (200). Added by hand, never with
  * consent, and nothing is sent. A refusal answers `{ error, message }`, with `personId` when it is about
  * someone already here.
  */
 export async function POST(req: Request) {
-  const gate = await foundFirmsAdmin(req);
+  const gate = await atFirmAdmin(req);
   if (!gate.ok) return gate.response;
   const ctx = gate.ctx;
   const body = AtFirmBody.safeParse(await req.json().catch(() => null));

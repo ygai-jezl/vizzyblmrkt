@@ -12,6 +12,7 @@ import { BOARD_CAP } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
 import { searchedTooMuch } from "./admin";
 import { BOARD_PATH, PICK_MAX, readFindState, reviewInvestors, searchInvestors, type FindAnswer, type FindAsk, type FindChoice, type FindDeps, type FindTool, type NotPickable } from "./find";
+import { isRaiseBriefEnabled } from "../brief/flags";
 import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "./flags";
 import { readFoundFirms } from "./foundFirms";
 import { withNobody } from "./onBoard";
@@ -159,8 +160,8 @@ async function needsPerson(ctx: TenantContext, deps: FindDeps): Promise<ApiResul
       status: "needs_person",
       firms: named.map((f) => ({ name: f.name, inPeople: f.people.length + f.more })),
       ...(total > named.length ? { showing: showingFirms(named.length, total) } : {}),
-      how: FIND_AGENT.needsHow,
-      url: BOARD_PATH,
+      // Where Find investors has its own page, that is where they are.
+      ...(isRaiseBriefEnabled() ? { how: FIND_AGENT.needsHowHere, url: `${BOARD_PATH}&find=people` } : { how: FIND_AGENT.needsHow, url: BOARD_PATH }),
     },
   };
 }
@@ -172,7 +173,7 @@ export async function findAgentRun(ctx: TenantContext, raw: unknown, deps: FindD
   const said = parsed.data;
   if (said.needsPerson) return needsPerson(ctx, deps);
   const state = await readFindState(ctx, deps);
-  if (state.show !== "button") return { status: 409, body: { ok: false, error: "none_connected", message: FIND_AGENT.noneConnected } };
+  if (state.show !== "button") return { status: 409, body: { ok: false, error: "none_connected", message: isRaiseBriefEnabled() ? FIND_AGENT.noneConnectedHere : FIND_AGENT.noneConnected } };
   const tools = said.tool ? state.tools.filter((t) => plain(t.name) === plain(said.tool!)) : state.tools;
   if (!tools.length) return { status: 400, body: { ok: false, error: "unknown_tool", message: noToolLine(said.tool!), choices: [...new Set(state.tools.map((t) => t.name))] } };
   const actor: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: ctx.role };

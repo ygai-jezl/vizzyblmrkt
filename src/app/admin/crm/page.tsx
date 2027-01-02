@@ -24,6 +24,7 @@ import { readFieldList } from "@/lib/audience/fieldList";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { isFindInvestorsEnabled, isFoundFirmsEnabled } from "@/lib/raise/find/flags";
+import { investorsPage } from "@/lib/raise/brief/page";
 import { NOUNS } from "@/lib/raise/pipeline/words";
 import type { TenantContext } from "@/lib/tenant";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
@@ -50,15 +51,17 @@ async function tab<T>(label: string, p: Promise<ListResult<T>>): Promise<ListRes
  * Stage, and when the field list can't be read (logged: People still loads). With What investors said
  * and keep-all paste on (RAISE_REASONS_ENABLED), also the stages Paste a list can put people at.
  * `atFirms`: a person at each firm found is on (RAISE_FOUND_FIRMS_ENABLED), which an investor board
- * has and a funding one never does.
+ * has and a funding one never does. `own`: Find investors' own page, for an admin (RAISE_BRIEF_ENABLED).
  */
-async function investorsTab(ctx: TenantContext): Promise<{ tab: string; board?: BoardChoice | null; atFirms: boolean } | null> {
+async function investorsTab(ctx: TenantContext): Promise<{ tab: string; board?: BoardChoice | null; atFirms: boolean; own?: Awaited<ReturnType<typeof investorsPage>> } | null> {
   try {
     const items = (await readFieldList(ctx, "person")).items;
     const rf = raiseFieldsOf(items);
     const board = isRaiseReasonsEnabled() && isPasteKeepAllActive() ? boardChoiceOf(items) : null;
     const kind = boardKind(rf.kinds);
-    return rf.setUp ? { tab: NOUNS[kind].tab, ...(board ? { board } : {}), atFirms: kind === "raising" && isFoundFirmsEnabled() } : null;
+    if (!rf.setUp) return null;
+    const own = await investorsPage(ctx, kind);
+    return { tab: NOUNS[kind].tab, ...(board ? { board } : {}), atFirms: kind === "raising" && isFoundFirmsEnabled(), ...(own ? { own } : {}) };
   } catch (err) {
     console.error("[crm] investor board fields failed to load", err);
     return null;

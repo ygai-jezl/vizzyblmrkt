@@ -67,9 +67,10 @@ export type PastedPerson = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
 };
 
 /**
- * Someone an admin adds at a firm a connected tool found (RAISE_FOUND_FIRMS_ENABLED): typed in by
- * hand, so added as New person adds someone, never with consent. A LinkedIn profile is enough, as it
- * is on a pasted list, and they are linked to that firm whatever their address says.
+ * Someone an admin adds at a firm a connected tool found (RAISE_FOUND_FIRMS_ENABLED), or an investor
+ * on a pasted list (RAISE_BRIEF_ENABLED): typed in by hand, so added as New person adds someone,
+ * never with consent. A LinkedIn profile is enough, as it is on a pasted list, and they are linked
+ * to that firm whatever their address says.
  */
 export type PersonAtFirm = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
   via: "form";
@@ -77,7 +78,7 @@ export type PersonAtFirm = Omit<NewPerson, "via" | "agreed" | "draftId"> & {
   draftId: null;
   linkedin: string | null;
   companyId: string;
-  /** Where the firm was found, as the firm keeps it ("Fund Finder on 24 Dec 2026"); null when it doesn't say. */
+  /** Where the firm came from, as the firm keeps it ("Fund Finder on 24 Dec 2026", "an event list"); null when it doesn't say. */
   source: string | null;
 };
 

@@ -10,6 +10,8 @@ import { getConnector, listConnectors } from "@/lib/connectors/registry";
 import type { ServiceDeps, ServiceResult } from "@/lib/connectors/service";
 import { deterministicCompanyId } from "@/lib/crm/identifiers";
 import { readToolFirms, type PasteBatchView, type PasteDeps, type ToolColumn, type ToolFirmRow } from "@/lib/crm/paste/batch";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { toolStart, type ToolStart } from "@/lib/raise/brief/toolStart";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { todayFor } from "@/lib/raise/pipeline/due";
 import { boardKind, raiseFieldsOf } from "@/lib/raise/pipeline/fields";
@@ -51,6 +53,8 @@ export interface FindTool {
   closed: boolean;
   /** The stage to start at, from the round of the brand's investor deck, or null. */
   deckStage: FindChoice | null;
+  /** Where a search on screen starts instead, once the brand has said what it is raising (RAISE_BRIEF_ENABLED). */
+  start?: ToolStart;
 }
 
 /** What the board shows: the suggestion before a tool is connected, the button after, or nothing. Never both. */
@@ -81,9 +85,9 @@ export function allCountries(): FindChoice[] {
 
 const filtersOf = (find: McpFind): FindFilter[] => FIND_FILTERS.filter((f) => !!find.filters[f]);
 
-/** The investor board, and the same with its search open. */
+/** The investor board, and a connected tool's search on it: on Find investors' own page while that is on (RAISE_BRIEF_ENABLED). */
 export const BOARD_PATH = "/admin/crm?tab=investors";
-export const FIND_PATH = `${BOARD_PATH}&find=1`;
+export const findPath = (): string => `${BOARD_PATH}&find=${isRaiseBriefEnabled() ? "tool" : "1"}`;
 
 /** Whether the brand has an investor board: set up for raising, not only for loans and grants. */
 export async function hasInvestorBoard(ctx: TenantContext, deps: Pick<FindDeps, "db"> = {}): Promise<boolean> {
@@ -92,7 +96,7 @@ export async function hasInvestorBoard(ctx: TenantContext, deps: Pick<FindDeps, 
 }
 
 /** The brand's connected tools that find investors, the newest connection first. */
-export async function investorTools(ctx: TenantContext, deps: Pick<FindDeps, "db"> = {}): Promise<Array<Omit<FindTool, "deckStage">>> {
+export async function investorTools(ctx: TenantContext, deps: Pick<FindDeps, "db"> = {}): Promise<Array<Omit<FindTool, "deckStage" | "start">>> {
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 200 });
   return rows
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -122,16 +126,17 @@ export async function investorTools(ctx: TenantContext, deps: Pick<FindDeps, "db
 export async function readFindState(ctx: TenantContext, deps: FindDeps = {}): Promise<FindState> {
   if (ctx.role !== "admin" || !(await hasInvestorBoard(ctx, deps))) return { show: "nothing" };
   const tools = await investorTools(ctx, deps);
+  const tenantOf = () => (deps.tenant ?? getTenantById)(ctx.tenantId, deps.controlDb);
   if (tools.length) {
-    // The round the brand's own investor deck is for, where a tool has that stage. A read that fails only leaves it out.
+    // The round the brand's own investor deck is for, where a tool has that stage, and what it said it is raising. A read that fails only leaves it out.
     const decks = await listRaiseDocs(ctx, { db: deps.db }).catch(() => []);
     const round = roundOf(decks.filter((d) => d.audience === "investor" && !d.fund));
-    return { show: "button", tools: tools.map((t) => ({ ...t, deckStage: t.stages.find((s) => s.label === round) ?? null })) };
+    const brief = isRaiseBriefEnabled() ? (await tenantOf().catch(() => null))?.raiseBrief : null;
+    return { show: "button", tools: tools.map((t) => ({ ...t, deckStage: t.stages.find((s) => s.label === round) ?? null, ...(brief ? { start: toolStart(t, brief) } : {}) })) };
   }
   const offered = listConnectors().find((m) => givesFirms(m) && firmsStreamOf(m)?.find);
   if (!offered) return { show: "nothing" };
-  const tenant = await (deps.tenant ?? getTenantById)(ctx.tenantId, deps.controlDb);
-  if (tenant?.raiseFindHidden) return { show: "nothing" };
+  if ((await tenantOf())?.raiseFindHidden) return { show: "nothing" };
   const find = firmsStreamOf(offered)!.find;
   return { show: "suggest", tool: { connectorId: offered.id, name: offered.name, icon: offered.icon ?? null, initials: offered.initials ?? null, filters: filtersOf(find), note: find.suggest ?? null } };
 }

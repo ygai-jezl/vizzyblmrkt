@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { COMPANY_REMOVE, PASTE_MESSAGES, PASTE_NOTES } from "@/lib/crm/paste/words";
+import { describe, expect, it, vi } from "vitest";
+import { COMPANY_REMOVE, investorsShownWords, PASTE_MESSAGES, PASTE_NOTES } from "@/lib/crm/paste/words";
 import {
   addedLines,
   checkBox,
@@ -8,6 +8,7 @@ import {
   kindWord,
   noteLines,
   pasteError,
+  readList,
   removeError,
   skippedLines,
   viewSummary,
@@ -72,6 +73,22 @@ describe("the Paste a list sheet's words", () => {
     ]);
   });
 
+  it("say firms here already show in Find investors, on their own when that is all there was", () => {
+    const keep = { fieldsMade: 0, optionsAdded: 0, filled: { people: 0, companies: 0, values: 0 }, joined: 0, keptApart: 0, notKept: 0, investors: 2 };
+    const nobody = { people: 0, companies: 0 };
+    expect(addedLines({ added: nobody, already: nobody, fieldsNotSaved: 0, keep })).toEqual([investorsShownWords(2)]);
+    expect(addedLines({ added: { people: 0, companies: 1 }, already: nobody, fieldsNotSaved: 0, keep })).toEqual(["Added 1 company. Each timeline says where the list is from.", investorsShownWords(2)]);
+  });
+
+  it("send that a list is one of investors only when it was opened as one", async () => {
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_: string, init: RequestInit) => (sent.push(JSON.parse(String(init.body))), new Response("{}", { status: 200 })));
+    await readList("Firm,Website", "An event list", null, null, true);
+    await readList("Firm,Website", "An event list");
+    vi.unstubAllGlobals();
+    expect(sent).toEqual([{ text: "Firm,Website", source: "An event list", investors: true }, { text: "Firm,Website", source: "An event list" }]);
+  });
+
   it("name the firms on a list by web address, never a person's email", () => {
     const rows: PasteBatchView["rows"] = [
       { row: 2, kind: "person", name: "Jo Example", contact: "jo@meadow-seed.test", fields: 0, firm: "meadow-seed.test" },
@@ -91,5 +108,9 @@ describe("the Paste a list sheet's words", () => {
     expect(withoutPaste("/admin/crm", "?tab=companies&paste=aa_123")).toBe("/admin/crm?tab=companies");
     expect(withoutPaste("/admin/crm", "")).toBe("/admin/crm");
     expect(withoutPaste("/admin/crm", "?tab=investors&paste=aa_123", "companies")).toBe("/admin/crm?tab=companies");
+    // Find investors' own page stays under the sheet, and goes with its tab.
+    expect(withoutPaste("/admin/crm", "?tab=investors&find=1&paste=aa_123")).toBe("/admin/crm?tab=investors&find=1");
+    expect(withoutPaste("/admin/crm", "?tab=investors&find=1", "companies")).toBe("/admin/crm?tab=companies");
+    expect(withoutPaste("/admin/crm", "?tab=engaged&paste=aa_123", "investors", true)).toBe("/admin/crm?tab=investors&find=1");
   });
 });

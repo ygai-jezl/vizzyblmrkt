@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
-import { act, createElement, useEffect, type ReactNode } from "react";
+import { act, createElement, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
-import { FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
+import { FIND_WORDS, NEXT_LINE, NEXT_LINE_HERE } from "@/lib/raise/find/words";
+import { BOARD_IDS } from "../investors/findApi";
 
 // From Find investors to Companies, through the card a pasted list makes. Every firm is made up.
 const replace = vi.fn();
+/** Whoever reads the address, told of a new one as Next's router tells them. */
+const readers = new Set<() => void>();
+const onAddress = (f: () => void) => (readers.add(f), () => void readers.delete(f));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
+  useSearchParams: () => new URLSearchParams(useSyncExternalStore(onAddress, () => window.location.search)),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace }),
   usePathname: () => "/admin/crm",
 }));
@@ -21,12 +26,30 @@ let atFirms: boolean | undefined;
 /** What the board was told to open, once each time it was. */
 let opened: string[] = [];
 let boards = 0;
+/** The board's way to Find investors' own page, and that page's props while it is open. */
+let onFind: (() => void) | undefined;
+type Panel = { kit: boolean; programmes: boolean; canFind: boolean; linked: boolean; onPaste: (openPublicList: boolean) => void; onFound: NonNullable<typeof found>; addedFirms: readonly string[]; opens: string | null; onOpened: () => void; onBack: () => void };
+let panel: Panel | null = null;
+vi.mock("../investors/InvestorsPanel", () => ({
+  InvestorsPanel: (props: Panel) => {
+    const { opens, onOpened } = props;
+    panel = props;
+    useEffect(() => () => void (panel = null), []);
+    useEffect(() => {
+      if (!opens) return;
+      opened.push(`page ${opens}`);
+      onOpened();
+    }, [opens, onOpened]);
+    return createElement("section", { id: BOARD_IDS.page, tabIndex: -1 }, "The page");
+  },
+}));
 vi.mock("../investors/InvestorBoard", () => ({
-  InvestorBoard: (props: { onFound?: typeof found; addedFirms?: readonly string[]; atFirms?: boolean; opens?: string | null; onOpened?: () => void }) => {
+  InvestorBoard: (props: { onFound?: typeof found; addedFirms?: readonly string[]; atFirms?: boolean; opens?: string | null; onOpened?: () => void; onFind?: () => void }) => {
     const { opens, onOpened } = props;
     found = props.onFound;
     addedFirms = props.addedFirms;
     atFirms = props.atFirms;
+    onFind = props.onFind;
     useEffect(() => void boards++, []);
     useEffect(() => {
       if (!opens) return;
@@ -54,14 +77,18 @@ const BATCH = {
 };
 
 let root: Root | null = null;
+let sent: unknown[] = [];
 beforeEach(() => {
   replace.mockClear();
   found = undefined;
   addedFirms = undefined;
   atFirms = undefined;
+  onFind = undefined;
   opened = [];
   boards = 0;
+  sent = [];
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (init.body) sent.push(JSON.parse(String(init.body)));
     const body = path.endsWith(ID)
       ? init.method === "POST"
         ? { added: { people: 0, companies: 1 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 }
@@ -204,11 +231,137 @@ describe("firms found, to Companies", () => {
     }
   });
 
+  it("leaves the board as it is without a page of its own", async () => {
+    await page("?tab=investors&find=1", { investors: { tab: "Investors", atFirms: true } });
+    expect([text(), onFind, typeof found]).toEqual([expect.stringContaining("The board"), undefined, "function"]);
+  });
+
   it("isn't offered without the switches, or without Paste a list", async () => {
     await page("?tab=investors", { canFind: false });
     expect(found).toBeUndefined();
     act(() => root?.unmount());
     await page("?tab=investors", { canPaste: false, investors: { tab: "Investors", atFirms: true } });
     expect([found, atFirms]).toEqual([undefined, false]);
+  });
+});
+
+describe("Find investors' own page", () => {
+  const plain = window.history.replaceState;
+  beforeEach(() => {
+    window.history.replaceState = (...a) => {
+      plain.apply(window.history, a);
+      act(() => readers.forEach((f) => f()));
+    };
+  });
+  afterEach(() => {
+    window.history.replaceState = plain;
+  });
+  const own = { tab: "Investors", atFirms: true, own: { kit: true, programmes: false } };
+  const at = () => window.location.search;
+
+  it("opens from the board in its place, and goes back with focus on the tab", async () => {
+    await page("?tab=investors", { investors: own, personFirm: true });
+    // What it brings together is no longer on the board.
+    expect([found, atFirms, text().includes("The board")]).toEqual([undefined, false, true]);
+    await act(async () => onFind!());
+    expect(at()).toBe("?tab=investors&find=1");
+    expect([text().includes("The board"), text().includes("The page")]).toEqual([false, true]);
+    expect(panel).toMatchObject({ kit: true, programmes: false, canFind: true, linked: true, addedFirms: [] });
+    await act(async () => panel!.onBack());
+    expect(at()).toBe("?tab=investors");
+    expect(text()).toContain("The board");
+    expect(document.activeElement?.textContent).toBe("Investors");
+  });
+
+  it("is where its address says, for someone it is on for, and goes with its tab", async () => {
+    await page("?tab=investors&find=1", { investors: own });
+    expect(text()).toContain("The page");
+    await press("Companies");
+    expect(at()).toBe("?tab=companies");
+    await press("Investors");
+    expect(text()).toContain("The board");
+    await act(async () => onFind!());
+    // Its own tab is a way back too.
+    await press("Investors");
+    expect([at(), text().includes("The board")]).toEqual(["?tab=investors", true]);
+    act(() => root?.unmount());
+    // A member, someone who can't paste, and another tab.
+    for (const [search, over] of [
+      ["?tab=investors&find=1", { investors: { tab: "Investors", atFirms: true } }],
+      ["?tab=investors&find=1", { investors: own, canPaste: false }],
+      ["?tab=companies&find=1", { investors: own }],
+    ] as const) {
+      await page(search, over);
+      expect(text()).not.toContain("The page");
+      act(() => root?.unmount());
+    }
+  });
+
+  it("opens the firms with nobody on the board once, for Vizzy's link, with or without a tool", async () => {
+    for (const canFind of [true, false]) {
+      await page("?tab=investors&find=people", { investors: own, canFind });
+      expect(text()).toContain("The page");
+      await vi.waitFor(() => expect(at()).toBe("?tab=investors&find=1"));
+      expect(opened).toEqual(["page people"]);
+      act(() => root?.unmount());
+      opened = [];
+    }
+    // Who the page isn't on for gets the board.
+    await page("?tab=investors&find=people", { investors: { tab: "Investors", atFirms: true } });
+    expect([opened, text().includes("The board")]).toEqual([[], true]);
+  });
+
+  it("opens a tool's search once for a link from the tool's page, and stays open", async () => {
+    await page("?tab=investors&find=tool", { investors: own });
+    await vi.waitFor(() => expect(at()).toBe("?tab=investors&find=1"));
+    expect([opened, text().includes("The page")]).toEqual([["page find"], true]);
+    act(() => root?.unmount());
+    opened = [];
+    // The page alone, with no tool to search with.
+    await page("?tab=investors&find=tool", { investors: own, canFind: false });
+    expect([opened, text().includes("The page")]).toEqual([[], true]);
+  });
+
+  it("reads a list pasted there as one of investors, and one pasted anywhere else as any list", async () => {
+    const read = async () => {
+      const box = document.querySelector<HTMLTextAreaElement>("#paste-rows")!;
+      const from = document.querySelector<HTMLInputElement>("#paste-source")!;
+      await act(async () => {
+        for (const [el, value] of [[box, "Firm,Website\nLarch,larch.example"], [from, "An event list"]] as const) {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await press(PASTE_WORDS.read);
+      await act(async () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click());
+    };
+    await page("?tab=investors&find=1", { investors: own });
+    await act(async () => panel!.onPaste(true));
+    expect(text()).toContain(PUBLIC_LIST.body);
+    await read();
+    // Closing it goes back to the page behind it, for someone on a keyboard too.
+    expect([at(), document.activeElement?.id]).toEqual(["?tab=investors&find=1", BOARD_IDS.page]);
+    await press("Companies");
+    await press(PASTE_WORDS.button);
+    await read();
+    expect(sent).toEqual([expect.objectContaining({ investors: true }), expect.not.objectContaining({ investors: true })]);
+  });
+
+  it("opens the card for firms a tool found, and then the ones with nobody on the board", async () => {
+    await page("?tab=investors&find=1", { investors: own });
+    await act(async () => panel!.onFound(ID, null));
+    expect(text()).toContain(toolCardTitle(1, SOURCE));
+    await press("Add 1 company");
+    // This page links to no firm's profile, so it says where to look instead.
+    expect(text()).toContain(NEXT_LINE_HERE);
+    await press(FIND_WORDS.addPeople);
+    expect(panel!.addedFirms).toEqual(["larch-capital.example"]);
+    expect([opened, at(), replace.mock.calls]).toEqual([["page people"], "?tab=investors&find=1", []]);
+    act(() => root?.unmount());
+    // From Review, with another tab open.
+    await page(`?tab=engaged&paste=${ID}`, { pasteBatchId: ID, investors: own });
+    await press("Add 1 company");
+    await press(FIND_WORDS.addPeople);
+    expect(replace.mock.calls).toEqual([["/admin/crm?tab=investors&find=1"]]);
   });
 });

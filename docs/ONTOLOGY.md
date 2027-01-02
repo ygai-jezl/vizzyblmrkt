@@ -796,7 +796,7 @@ One human, once per brand: every sign-up, product user and address they came thr
 
 ### Company (`company`)
 
-A business people work at, or a firm an admin added from a pasted list or picked from a connected tool's search for investors, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from, and one from a tool's search who added it, the tool and the day (`addedBy`): for 30 days after that the investor board names it while nobody there is on the board, worked out each time and kept nowhere (RAISE_FOUND_FIRMS_ENABLED).
+A business people work at, or a firm an admin added from a pasted list or picked from a connected tool's search for investors, by its web address, with how many of the brand's people are there, and the brand's own company fields (`fields.<fieldId>`), which can hold what the team knows about the people there. One added from a pasted list keeps who added it and where the list is from, and one from a tool's search who added it, the tool and the day (`addedBy`): for 30 days after that the investor board names it while nobody there is on the board, worked out each time and kept nowhere (RAISE_FOUND_FIRMS_ENABLED). One on a list pasted from the investor board or Find investors is marked as an investor (`investor`), and Find investors works out which of them fit what the brand is raising each time it opens (RAISE_BRIEF_ENABLED).
 
 - Status: built
 - Home: the brand's region
@@ -2336,6 +2336,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
 - Stores:
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `billingTier` is still written for new brands, so a rollback to a build from before plans can list them, but nothing reads it. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseFindHidden` is an admin's Not for us on the line that suggests a tool that finds investors: when, and their user id. Goes with its brand.
+  - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `raiseBrief` is what the brand is raising, as an admin last saved it on Find investors: the round, the amount, what it does, its country and whether it is still an idea, with when and their user id (RAISE_BRIEF_ENABLED); a setting, so it stays until it is saved again. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `ruleNumbers` is the numbers an admin accepted in place of YouGrow's own, each worked out from what the team did with its suggestions; they are settings, so they stay when those answers are erased. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. `linkTags` is an admin's tick to tag the links in what the brand sends (LINK_TAGS_ENABLED): on or off, when, and their user id. Goes with its brand.
   - `tenants`, control plane Firestore, in `src/lib/tenant/signupBrand.ts`. Makes a founder's brand in one transaction with its organisation, its admin and its place on the sign-up link; `signupLink` says which link, when its owner agreed to which text of the Terms and Privacy Policy, and the sentence they typed about what they are making until their first idea's page has it. Goes with its brand.
@@ -2918,11 +2919,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-176 kinds: 21 learn, 0 fleet only, 27 own, 43 gap and 85 none.
+178 kinds: 21 learn, 0 fleet only, 27 own, 44 gap and 86 none.
 
-228 call sites: 24 learn, 0 fleet only, 37 own, 56 gap and 111 none.
+230 call sites: 24 learn, 0 fleet only, 37 own, 57 gap and 112 none.
 
-Not learning: 167 of 228 call sites, under gap and none lines.
+Not learning: 169 of 230 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3091,6 +3092,8 @@ No line says this yet.
   - `src/lib/raise/said/threeAlike.ts`
 - `find_order` (rule, Order found investors are shown in), look again by 2027-05-01. Firms a connected tool finds are shown in the tool's own order, ten or so a search, and which ones a founder ticks, or later moves along the board, never changes the order they come in.
   - `src/lib/raise/find/find.ts`
+- `brief_start` (rule, What the answers about your raise start at), look again by 2027-05-01. The answers start from the brand's investor deck, brand map, time zone and About your business, and a connected tool's filters start from the answers, the same way for every brand; what an admin changes before saving never changes how the next brand's answers start.
+  - `src/lib/raise/brief/prefill.ts`
 - `look_results` (rule, Which deck look does better), look again by 2027-05-01. Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.
   - `src/lib/raise/said/lookResults.ts`
 - `room_asked_three` (rule, The same question from three investors), look again by 2027-05-01. A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; whether the team asked Vizzy for a new version or chose Not now is kept on each card, and whether a new deck version stops the question being asked is not counted yet.
@@ -3319,6 +3322,8 @@ No line says this yet.
   - `src/lib/work/delivery/line.ts`
 - `find_suggest` (rule, When the board suggests a tool that finds investors). The line shows on an investor board only while no tool that finds investors is connected, and Not for us hides it for the whole brand for good, so the brand's own answer is what is kept.
   - `src/lib/raise/find/find.ts`
+- `firm_fit` (rule, Which investors on your lists fit what you're raising). A firm fits by what its own list says beside the founder's five answers, and the page shows those words and lets them leave any answer out; putting the firms a founder tends to pick first would make it a ranking of investors, which it must never be.
+  - `src/lib/raise/brief/match.ts`
 - `room_decline` (rule, Investor questions Ask the room turns down). Which questions are turned down follows fixed rules about terms, returns, advice and other investors, so it must never bend to what investors keep asking.
   - `src/lib/raise/room/chat/declines.ts`
 - `paste_columns` (rule, Pasted columns read as fields). Each column is read by its header the same way for every brand, and the list shows how every column was read before an admin adds a row.

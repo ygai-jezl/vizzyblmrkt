@@ -84,6 +84,11 @@ export const CompanySchema = z.object({
    * day (`via: "tool"`).
    */
   addedBy: ContactAddedBySchema.optional(),
+  /**
+   * An admin pasted it as an investor, from the investor board or Find investors (RAISE_BRIEF_ENABLED):
+   * what tells a list of investors from a list of customers. Damaged reads as not marked.
+   */
+  investor: z.literal(true).optional().catch(undefined),
   updatedAt: z.string(),
   createdAt: z.string(),
 });

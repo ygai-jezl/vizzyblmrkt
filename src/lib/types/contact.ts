@@ -130,8 +130,9 @@ export type AddedVia = (typeof ADDED_VIA)[number];
  * them deleted, and a later sign-up never replaces the name that was typed. `source` with
  * `via: "paste"` is the admin's answer to "Where is this list from?", so the team can tell
  * someone where their details were found. A company added from a pasted list carries one too, and
- * one from a tool's search (`via: "tool"`) names the tool and the day. With `via: "form"` it is that
- * same tool and day, of the firm someone was added at (RAISE_FOUND_FIRMS_ENABLED).
+ * one from a tool's search (`via: "tool"`) names the tool and the day. With `via: "form"` it is where
+ * the firm someone was added at came from: that same tool and day (RAISE_FOUND_FIRMS_ENABLED), or
+ * the list the firm was pasted from (RAISE_BRIEF_ENABLED).
  */
 export const ContactAddedBySchema = z.object({
   kind: z.enum(["member", "agent"]),

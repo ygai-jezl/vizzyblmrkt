@@ -11,13 +11,14 @@ const noStore = { "cache-control": "no-store" };
 /** A team reading a few lists in a sitting, never a script. */
 const READ_LIMIT = { prefix: "paste_read", burstLimit: 10, hourlyLimit: 60 };
 
-/** `list` (LISTS_ENABLED): add them to a list at a stage, too. `board` (RAISE_REASONS_ENABLED): put them on the board at a stage. */
+/** `list` (LISTS_ENABLED): add them to a list at a stage, too. `board` (RAISE_REASONS_ENABLED): put them on the board at a stage. `investors` (RAISE_BRIEF_ENABLED): a list of investors, so its firms show in Find investors. */
 const Body = z
   .object({
     text: z.string(),
     source: z.string().max(200),
     list: z.object({ listId: z.string().max(40), stage: z.string().max(40).nullable() }).strict().nullable().optional(),
     board: z.object({ stage: z.string().regex(/^opt_[a-z0-9]{8}$/) }).strict().nullable().optional(),
+    investors: z.boolean().optional(),
   })
   .strict();
 
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(read.body);
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: noStore });
   try {
-    const r = await readPaste(ctx, { text: parsed.data.text, source: parsed.data.source, from: "box", list: parsed.data.list ?? null, board: parsed.data.board ?? null });
+    const r = await readPaste(ctx, { text: parsed.data.text, source: parsed.data.source, from: "box", list: parsed.data.list ?? null, board: parsed.data.board ?? null, investors: parsed.data.investors });
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.error === "too_long" ? 413 : r.error === "list_not_found" || r.error === "board_stage_gone" ? 404 : 400, headers: noStore });
     if (r.outcome === "nothing_to_add") return NextResponse.json({ batch: null, skipped: r.skipped, warning: null, error: "nothing_to_add" }, { headers: noStore });
     return NextResponse.json({ batch: r.batch, skipped: r.skipped, warning: r.warning }, { status: 201, headers: noStore });

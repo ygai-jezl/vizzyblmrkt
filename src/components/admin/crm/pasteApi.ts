@@ -46,6 +46,8 @@ export interface AddAnswer {
     noOneAtFirm?: number;
     /** Put them on the board: how many now start at that stage. */
     board?: { added: number; stage: string };
+    /** A list of investors: how many firms already in Companies show in Find investors now. */
+    investors?: number;
   };
   error?: string;
   /** name_taken: the card's columns whose new field names are in use. */
@@ -63,14 +65,15 @@ export type KeepChoices = Record<string, KeepChoice>;
 
 const listPath = (id: string) => `/api/admin/audience/paste/${encodeURIComponent(id)}`;
 
-/** Read the pasted rows into one card waiting in Review, joining a list or the board when picked. */
+/** Read the pasted rows into one card waiting in Review, joining a list or the board when picked. `investors`: a list of investors, whose firms show in Find investors. */
 export function readList(
   text: string,
   source: string,
   list: { listId: string; stage: string | null } | null = null,
   board: { stage: string } | null = null,
+  investors = false,
 ): Promise<ApiResponse<ReadAnswer>> {
-  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}), ...(board ? { board } : {}) }) });
+  return api<ReadAnswer>("/api/admin/audience/paste", { method: "POST", body: JSON.stringify({ text, source, ...(list ? { list } : {}), ...(board ? { board } : {}), ...(investors ? { investors } : {}) }) });
 }
 
 /** A waiting list, as Review's link and Vizzy's card open it. */
@@ -180,7 +183,8 @@ export function addedLines(r: Pick<AddAnswer, "added" | "already" | "fieldsNotSa
   const already = r.already.people + r.already.companies;
   if (r.keep) {
     return [
-      addedWords(r.added),
+      // Firms here already that show in Find investors now can be all there was.
+      ...(r.keep.investors && !r.added.people && !r.added.companies ? [] : [addedWords(r.added)]),
       ...keepAddedLines(r.keep),
       ...(r.fieldsNotSaved ? [PASTE_NOTES.values_left_out] : []),
     ];
@@ -193,11 +197,18 @@ export function removeError(r: Pick<ApiResponse<{ error?: string }>, "data">): s
   return r.data?.error === "has_people" ? COMPANY_REMOVE.has_people : COMPANY_REMOVE.failed;
 }
 
-/** The address without `?paste=`, keeping the tab and anything else, once the sheet closes; `tab`: on that tab instead. */
-export function withoutPaste(pathname: string, search: string, tab?: string): string {
+/**
+ * The address without `?paste=`, keeping the tab and anything else, once the sheet closes. `tab`: on that
+ * tab instead, and with `find` on Find investors' own page there (RAISE_BRIEF_ENABLED).
+ */
+export function withoutPaste(pathname: string, search: string, tab?: string, find = false): string {
   const params = new URLSearchParams(search);
   params.delete("paste");
-  if (tab) params.set("tab", tab);
+  if (tab) {
+    params.set("tab", tab);
+    params.delete("find");
+    if (find) params.set("find", "1");
+  }
   const rest = params.toString();
   return rest ? `${pathname}?${rest}` : pathname;
 }

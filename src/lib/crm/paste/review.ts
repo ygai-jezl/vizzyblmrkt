@@ -25,19 +25,26 @@ export function pasteHref(id: string): string {
 
 /** Waiting lists read for an erase's scrub: a brand never has many, each waits 7 days. */
 const SCRUB_READ = 200;
+/** What names the rows already here, by record id only: who joins the list a card names, and the firms it marks as investors. */
+const NAMED = ["existing", "investors"] as const;
 
 /**
  * A person's or company's erase (or a company's removal) takes their record id off every pasted
- * list still waiting that names it among the rows already here (version 2's `existing`, piece E),
- * whatever any switch says. The rest of each list waits as it was. A count only.
+ * list still waiting that names it among the rows already here (version 2's `existing`, piece E, and
+ * a list of investors' firms), whatever any switch says. The rest of each list waits as it was. A
+ * count only.
  */
 export async function forgetInPastedLists(ctx: TenantContext, recordId: string, opts: { db?: FirestoreLike } = {}): Promise<number> {
   let scrubbed = 0;
-  for (const a of await waitingNaming(ctx, recordId, opts.db)) if (await dropIdFromOpenProposal(ctx, a.id, "existing", recordId, opts)) scrubbed += 1;
+  for (const a of await waitingNaming(ctx, recordId, opts.db)) {
+    let mine = false;
+    for (const key of NAMED) if (await dropIdFromOpenProposal(ctx, a.id, key, recordId, opts)) mine = true;
+    if (mine) scrubbed += 1;
+  }
   return scrubbed;
 }
 
-/** The pasted lists still waiting that name a record among the rows already here (`existing`). */
+/** The pasted lists still waiting that name a record among the rows already here. */
 async function waitingNaming(ctx: TenantContext, recordId: string, db?: FirestoreLike): Promise<AgentAction[]> {
   const open = await forTenant(ctx, db).agentActions.find({
     where: [
@@ -48,8 +55,11 @@ async function waitingNaming(ctx: TenantContext, recordId: string, db?: Firestor
     limit: SCRUB_READ,
   });
   return open.filter((a) => {
-    const existing = (a.proposal as { existing?: unknown } | null)?.existing;
-    return Array.isArray(existing) && existing.includes(recordId);
+    const p = a.proposal as Partial<Record<(typeof NAMED)[number], unknown>> | null;
+    return NAMED.some((key) => {
+      const ids = p?.[key];
+      return Array.isArray(ids) && ids.includes(recordId);
+    });
   });
 }
 
@@ -78,12 +88,17 @@ export function fromTool(a: Pick<AgentAction, "basis">): boolean {
 /** How what a card adds came in, as its records and their history say it. */
 export const cardVia = (a: Pick<AgentAction, "basis">): "paste" | "tool" => (fromTool(a) ? "tool" : "paste");
 
-/** How many people and companies a stored list adds, and where it is from, or null once its rows are gone. */
-export function pasteCounts(a: AgentAction): { people: number; companies: number; source: string } | null {
-  const p = a.proposal as { rows?: unknown; source?: unknown } | null;
+/** How many people and companies a stored list adds, how many firms here already it shows in Find investors, and where it is from, or null once its rows are gone. */
+export function pasteCounts(a: AgentAction): { people: number; companies: number; investors?: number; source: string } | null {
+  const p = a.proposal as { rows?: unknown; source?: unknown; investors?: unknown } | null;
   if (!p || !Array.isArray(p.rows) || typeof p.source !== "string") return null;
   const rows = p.rows as Array<{ kind?: unknown }>;
-  return { people: rows.filter((r) => r?.kind === "person").length, companies: rows.filter((r) => r?.kind === "company").length, source: p.source };
+  return {
+    people: rows.filter((r) => r?.kind === "person").length,
+    companies: rows.filter((r) => r?.kind === "company").length,
+    ...(Array.isArray(p.investors) && p.investors.length ? { investors: p.investors.length } : {}),
+    source: p.source,
+  };
 }
 
 /** A waiting list as a Review item, or null once it is decided or its rows are gone. */

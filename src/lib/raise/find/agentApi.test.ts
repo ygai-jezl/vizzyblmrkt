@@ -181,6 +181,13 @@ describe("which firms still need a person", () => {
     expect(r.body.firms).toHaveLength(2);
     // Vizzy wasn't let read the connection: this never touches it.
     expect(searches()).toEqual([]);
+
+    // Where Find investors has its own page, a person is added there and a tool is connected there.
+    vi.stubEnv("RAISE_BRIEF_ENABLED", "true");
+    expect((await run({ needsPerson: true })).body).toMatchObject({ how: FIND_AGENT.needsHowHere, url: "/admin/crm?tab=investors&find=people" });
+    db = new FakeFirestore();
+    await findWorld(db, deps(), { connected: false });
+    expect(await run({})).toMatchObject({ status: 409, body: { message: FIND_AGENT.noneConnectedHere } });
   });
 
   it("says when none waits, how many more there are, and that a funding board has none", async () => {

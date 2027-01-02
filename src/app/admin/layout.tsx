@@ -34,6 +34,7 @@ import { isBrandResultEnabled } from "@/lib/results/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled, isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
@@ -306,6 +307,7 @@ export default async function AdminLayout({
               applicationsCapTable={isApplicationsCapTableEnabled()}
               findInvestors={isConnectorInvestorsEnabled()}
               foundFirms={isFoundFirmsEnabled()}
+              raiseBrief={isRaiseBriefEnabled()}
               staleIntros={isStaleIntrosEnabled()}
               followUpDrafts={isFollowUpDraftsEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}

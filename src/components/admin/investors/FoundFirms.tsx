@@ -1,13 +1,12 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { NAME_MAX } from "@/lib/audience/newPerson";
-import { personHref } from "@/lib/audience/paths";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { withNobody } from "@/lib/raise/find/onBoard";
-import { FIND_MESSAGES, FIND_WORDS, findErrorText, moreThere, nobodyLine, placedLine, showingFirms, startLine, worksThere } from "@/lib/raise/find/words";
-import { Badge, Banner, Button, inputClass } from "../connect/ui";
-import { addAtFirm, BOARD_IDS, linkedinSearch, loadFoundFirms, type AtFirmAnswer, type FoundFirm, type FoundFirms } from "./findApi";
+import { FIND_MESSAGES, FIND_WORDS, nobodyLine, showingFirms, startLine } from "@/lib/raise/find/words";
+import { Banner, Button } from "../connect/ui";
+import { asksForNew, AtFirm, BUSY, button, firstId, introId, link, Out, rowId, useSendAtFirm, type AtFirmActions, type FirmRowState, type Rows } from "./AtFirm";
+import { BOARD_IDS, linkedinSearch, loadFoundFirms, type FoundFirm, type FoundFirms } from "./findApi";
+import { useLandOn } from "./useLandOn";
 
 /**
  * A person at each firm you found, on the investor board (RAISE_FOUND_FIRMS_ENABLED, ADR-0051), for
@@ -21,34 +20,8 @@ import { addAtFirm, BOARD_IDS, linkedinSearch, loadFoundFirms, type AtFirmAnswer
  * what is typed there until the list is closed, whatever a newer answer says.
  */
 
-type Words = { firstName: string; lastName: string; reach: string };
-/** Someone new at a firm, or someone in People there, by their id. */
-type Who = Words | { personId: string };
-
-/** One firm's row, from when someone first goes to it until the list is closed. */
-interface FirmRowState {
-  /** An add is on its way: of someone new, or of someone there already. */
-  busy?: "new" | "there";
-  /** What was sent, for a list closed and opened again before the answer came. */
-  sent?: Words;
-  /** The form for someone new is wanted, or in use, where someone in People works there already. */
-  other?: boolean;
-  /** In People after an add that didn't reach the board, so offered first. */
-  offer?: { id: string; name: string };
-  /** Someone is on the board there now. */
-  done?: AtFirmAnswer;
-  /** `personId`: someone already in People whose own page says more. */
-  error?: { text: string; personId?: string };
-}
-type Rows = Readonly<Record<string, FirmRowState>>;
-
 /** Firms shown at first, and added by each Show more. */
 const PAGE = 10;
-const label = "text-xs font-medium text-neutral-600 dark:text-neutral-400";
-const link = "underline underline-offset-2";
-const button = "rounded-md border border-neutral-300 bg-white px-3 py-1 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:hover:bg-neutral-900";
-/** While a firm's add is on its way its buttons do nothing, but keep focus, for a try that didn't work. */
-const BUSY = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 /** Ids to land focus on, once the button that was pressed has gone. */
 const PANEL = "firms-list";
 const LINE = "firms-line";
@@ -60,10 +33,6 @@ function nextTo(): readonly string[] | null {
   const row = at?.closest('li[id^="firm-"]');
   return at?.id === LINE ? PAST : row ? [row.id] : null;
 }
-const rowId = (companyId: string) => `firm-${companyId}`;
-const introId = (companyId: string) => `firm-${companyId}-next`;
-const firstId = (companyId: string) => `firm-${companyId}-first`;
-const thereId = (companyId: string, personId: string) => `firm-${companyId}-${personId}`;
 
 /** The line on the board while firms wait, or while whether any do isn't known. */
 function FirmsLine({ said, action, busy = false, onPress }: { said: string; action: string; busy?: boolean; onPress: () => void }) {
@@ -80,116 +49,17 @@ function FirmsLine({ said, action, busy = false, onPress }: { said: string; acti
   );
 }
 
-function Out({ href, children }: { href: string; children: string }) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={`text-xs text-neutral-600 dark:text-neutral-400 ${link}`}>
-      {children}
-    </a>
-  );
-}
-
-function Typed({ id, name, children, max, busy, value, wide = false }: { id: string; name: keyof Words; children: string; max: number; busy: boolean; value?: string; wide?: boolean }) {
-  return (
-    <div className={`min-w-0 space-y-1 ${wide ? "flex-[2] basis-56" : "flex-1 basis-32"}`}>
-      <label htmlFor={id} className={label}>
-        {children}
-      </label>
-      <input id={id} name={name} maxLength={max} autoComplete="off" readOnly={busy} defaultValue={value} className={inputClass} />
-    </div>
-  );
-}
-
-interface RowActions {
-  /** `name`: theirs, as it is typed or in People. */
-  onSend: (firm: FoundFirm, who: Who, name: string) => void;
-  /** Someone went to this firm, or into its form. */
-  onUse: (firm: FoundFirm, form?: boolean) => void;
-  onOther: (firm: FoundFirm) => void;
-}
-
-function FirmRow({ firm, row, onSend, onUse, onOther }: { firm: FoundFirm; row: FirmRowState } & RowActions) {
-  const { offer, done, error } = row;
-  const busy = !!row.busy;
+function FirmRow({ firm, row, ...actions }: { firm: FoundFirm; row: FirmRowState } & AtFirmActions<FoundFirm>) {
   const lines = [firm.place, firm.investsAt].filter(Boolean).join(" · ");
-  const people = offer ? [offer, ...firm.people.filter((p) => p.id !== offer.id)] : firm.people;
-  const asks = !done && (!people.length || !!row.other);
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const typed = new FormData(e.currentTarget);
-    const text = (name: keyof Words) => String(typed.get(name) ?? "");
-    const who = { firstName: text("firstName"), lastName: text("lastName"), reach: text("reach") };
-    onSend(firm, who, `${who.firstName} ${who.lastName}`.trim());
-  };
   return (
-    <li id={rowId(firm.companyId)} tabIndex={-1} onFocus={() => onUse(firm)} className="space-y-2 border-t border-neutral-200 py-3 outline-none dark:border-neutral-800">
+    <li id={rowId(firm.companyId)} tabIndex={-1} onFocus={() => actions.onUse(firm)} className="space-y-2 border-t border-neutral-200 py-3 outline-none dark:border-neutral-800">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="min-w-0 font-medium">{firm.name}</span>
         {lines ? <span className="min-w-0 text-xs text-neutral-500">{lines}</span> : null}
-        {firm.profile && !done ? <Out href={firm.profile}>{FIND_WORDS.profile}</Out> : null}
-        {asks ? <Out href={linkedinSearch(firm.name)}>{FIND_WORDS.lookOnLinkedIn}</Out> : null}
+        {firm.profile && !row.done ? <Out href={firm.profile}>{FIND_WORDS.profile}</Out> : null}
+        {asksForNew(firm, row) ? <Out href={linkedinSearch(firm.name)}>{FIND_WORDS.lookOnLinkedIn}</Out> : null}
       </p>
-      {!done && people.length ? (
-        <ul className="space-y-2">
-          {people.map((p, i) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="min-w-0">{worksThere(p.name)}</span>
-              <Button id={thereId(firm.companyId, p.id)} aria-disabled={busy} className={BUSY} onClick={() => onSend(firm, { personId: p.id }, p.name)}>
-                {FIND_WORDS.putOnBoard}
-              </Button>
-              {!asks && i === people.length - 1 ? (
-                <button type="button" aria-disabled={busy} onClick={() => onOther(firm)} className={`${link} ${BUSY}`}>
-                  {FIND_WORDS.someoneElse}
-                </button>
-              ) : null}
-            </li>
-          ))}
-          {firm.more ? <li className="text-xs text-neutral-500">{moreThere(firm.more)}</li> : null}
-        </ul>
-      ) : null}
-      {asks ? (
-        <form onSubmit={submit} onFocus={() => onUse(firm, true)} onChange={() => onUse(firm, true)} aria-label={firm.name} className="flex flex-wrap items-end gap-x-3 gap-y-2">
-          <Typed id={firstId(firm.companyId)} name="firstName" max={NAME_MAX} busy={busy} value={row.sent?.firstName}>
-            {FIND_WORDS.firstName}
-          </Typed>
-          <Typed id={`firm-${firm.companyId}-last`} name="lastName" max={NAME_MAX} busy={busy} value={row.sent?.lastName}>
-            {FIND_WORDS.lastName}
-          </Typed>
-          <Typed id={`firm-${firm.companyId}-reach`} name="reach" max={500} busy={busy} value={row.sent?.reach} wide>
-            {FIND_WORDS.reach}
-          </Typed>
-          <Button type="submit" aria-disabled={busy} className={BUSY}>
-            {row.busy === "new" ? FIND_WORDS.adding : FIND_WORDS.addToBoard}
-          </Button>
-        </form>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {/* Read out as it changes: that they are on the board, or why not. */}
-        <div aria-live="polite" className={done ? "min-w-0" : "w-full"}>
-          {done ? (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <Badge tone="green">{FIND_WORDS.onBoard}</Badge>
-              <span className="min-w-0">{placedLine(done.outcome, done.person.name, done.stage)}</span>
-            </p>
-          ) : error ? (
-            <Banner tone="err">
-              {error.text}
-              {error.personId ? (
-                <>
-                  {" "}
-                  <Link href={personHref(error.personId)} className={link}>
-                    {FIND_WORDS.openPage}
-                  </Link>
-                </>
-              ) : null}
-            </Banner>
-          ) : null}
-        </div>
-        {done ? (
-          <Link id={introId(firm.companyId)} href={`${personHref(done.person.id)}${done.intro ? "#intro" : ""}`} className={button}>
-            {done.intro ? FIND_WORDS.draftIntro : FIND_WORDS.openPage}
-          </Link>
-        ) : null}
-      </div>
+      <AtFirm firm={firm} row={row} {...actions} />
     </li>
   );
 }
@@ -219,7 +89,7 @@ function FirmsPanel({
   onMore?: () => void;
   onAgain: () => void;
   onClose: () => void;
-} & RowActions) {
+} & AtFirmActions<FoundFirm>) {
   return (
     <section
       id={PANEL}
@@ -315,10 +185,8 @@ export function useFoundFirms({
   const [{ found, listed, shown, rows }, setFirms] = useState<FirmsState>({ found: null, listed: null, shown: PAGE, rows: {} });
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [landOn, setLandOn] = useState<readonly string[] | null>(null);
+  const setLandOn = useLandOn(drawn);
   const loads = useRef(0);
-  /** Firms whose add is on its way. A second press can come before the row is drawn busy. */
-  const sending = useRef(new Set<string>());
   /** The newest load there was when each firm was done: one asked for by then can still list it. */
   const doneAt = useRef(new Map<string, number>());
 
@@ -337,7 +205,7 @@ export function useFoundFirms({
     const firms = answer?.firms.filter((f) => (doneAt.current.get(f.companyId) ?? 0) < mine) ?? [];
     const next = answer && { ...answer, firms, total: answer.total - answer.firms.length + firms.length };
     setFirms((s) => ({ ...s, found: next, listed: s.listed && inPlace(s.listed, firms) }));
-  }, []);
+  }, [setLandOn]);
 
   useEffect(() => {
     if (on) void load();
@@ -347,7 +215,7 @@ export function useFoundFirms({
   const open = useCallback(() => {
     setFirms((s) => (s.listed ? s : { ...s, listed: s.found?.firms ?? [], shown: PAGE, rows: rowsWhere(s.rows, (row) => !row.done) }));
     setLandOn([PANEL]);
-  }, []);
+  }, [setLandOn]);
 
   useEffect(() => {
     if (!on || !opens) return;
@@ -355,13 +223,19 @@ export function useFoundFirms({
     onOpened();
   }, [on, opens, open, onOpened]);
 
-  useEffect(() => {
-    if (!landOn || !drawn) return;
-    const el = landOn.map((id) => document.getElementById(id)).find((x) => x);
-    // Someone already in a field somewhere else stays there.
-    if (el && (!document.activeElement || document.activeElement.contains(el))) el.focus();
-    setLandOn(null);
-  }, [landOn, drawn]);
+  /** `next`: what changes in a firm's row. A firm with a row stays listed. */
+  const change = (companyId: string, next: FirmRowState) => setFirms((s) => ({ ...s, rows: { ...s.rows, [companyId]: { ...s.rows[companyId], ...next } } }));
+  const send = useSendAtFirm({
+    change,
+    landOn: setLandOn,
+    onDone: (id, done) => {
+      doneAt.current.set(id, loads.current);
+      setFirms((s) => ({ ...s, found: without(s.found, id), rows: { ...s.rows, [id]: { done } } }));
+      setLandOn(document.activeElement?.id === LINE ? PAST : [introId(id)]);
+      onPlaced();
+    },
+    onGone: () => void load(),
+  });
 
   if (!on) return null;
 
@@ -381,38 +255,6 @@ export function useFoundFirms({
     return <FirmsLine said={loading ? FIND_WORDS.loading : problem} action={FIND_WORDS.tryAgain} busy={loading} onPress={() => void (loading || load())} />;
   }
 
-  /** `next`: what changes in a firm's row. A firm with a row stays listed. */
-  const change = (companyId: string, next: FirmRowState) => setFirms((s) => ({ ...s, rows: { ...s.rows, [companyId]: { ...s.rows[companyId], ...next } } }));
-
-  const send = async (firm: FoundFirm, who: Who, name: string) => {
-    const id = firm.companyId;
-    if (sending.current.has(id)) return;
-    sending.current.add(id);
-    const typed = "personId" in who ? null : who;
-    change(id, { busy: typed ? "new" : "there", error: undefined, ...(typed ? { sent: typed } : {}) });
-    const r = await addAtFirm({ companyId: id, ...who });
-    sending.current.delete(id);
-    if (r.ok) {
-      doneAt.current.set(id, loads.current);
-      setFirms((s) => ({ ...s, found: without(s.found, id), rows: { ...s.rows, [id]: { done: r.data } } }));
-      setLandOn(document.activeElement?.id === LINE ? PAST : [introId(id)]);
-      return onPlaced();
-    }
-    const { error, personId } = r.data;
-    const theirs = error === "elsewhere" || error === "not_in_everyone";
-    // In People now, though not on the board: offered by one press, in place of the form they were typed in.
-    const offer = error === "not_placed" && personId ? { id: personId, name } : null;
-    change(id, {
-      busy: undefined,
-      error: { text: findErrorText(r.data), ...(theirs && personId ? { personId } : {}) },
-      ...(offer ? { offer, ...(typed ? { other: false, sent: undefined } : {}) } : {}),
-      ...(error === "person_gone" ? { offer: undefined } : {}),
-    });
-    if (offer) setLandOn([thereId(id, offer.id)]);
-    // What the list says of the firm isn't so any more.
-    if (error === "person_gone" || error === "firm_gone") void load();
-  };
-
   const waits = new Set(waiting.map((f) => f.companyId));
   const all = listed.filter((f) => rows[f.companyId] || waits.has(f.companyId));
   const firms = all.filter((f, i) => i < shown || rows[f.companyId]);
@@ -426,8 +268,8 @@ export function useFoundFirms({
       loading={loading}
       problem={loading ? null : problem}
       onSend={(firm, who, name) => void send(firm, who, name)}
-      onUse={({ companyId: id }, form = false) => {
-        if (!rows[id] || (form && !rows[id].other)) change(id, form ? { other: true } : {});
+      onUse={({ companyId: id }, typed) => {
+        if (!rows[id] || (typed && !rows[id].other)) change(id, typed ? { other: true } : {});
       }}
       onOther={({ companyId: id }) => {
         if (rows[id]?.busy) return;

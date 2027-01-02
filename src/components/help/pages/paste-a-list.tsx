@@ -17,6 +17,7 @@ import {
   fillsWords,
   firmFieldWords,
   INVESTOR_LIST_HEADERS,
+  investorsHereWords,
   KEEP_NO_CONTACT,
   KEEP_REPEATED,
   keepRowNoteLine,
@@ -36,6 +37,7 @@ import {
 import { PASTE_LIMITS } from "@/lib/crm/paste/parse";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { peopleArea } from "@/lib/nav/terms";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
 
@@ -46,6 +48,7 @@ import { LIST_WORDS, pasteJoinsLine } from "@/lib/lists/words";
  * answers. With People on (`people`) the area is People, as the sidebar says. With chat expiry on
  * (`vizzyChatDays`, VIZZY_CHAT_EXPIRY_ENABLED) it says when the chat holding a paste is deleted.
  * With lists on (`lists`, LISTS_ENABLED, piece E) the rows can join a list too.
+ * With Find investors' own page (`raiseBrief`, RAISE_BRIEF_ENABLED) a list pasted there or from the board is one of investors.
  * With Paste keeps everything (`pasteKeepAll`, PASTE_KEEP_ALL_ENABLED) every column is kept, a
  * LinkedIn profile is enough for a person, and the look-alike check guards each new field.
  *
@@ -70,6 +73,7 @@ export default function PasteAListHelp({
   pasteColumnCheck = isPasteColumnCheckEnabled(),
   vizzyCompanies = isVizzyCompanyFieldsEnabled(),
   consentRecord = isConsentRecordEnabled(),
+  raiseBrief = isRaiseBriefEnabled(),
 }: HelpBodyProps = {}) {
   const area = peopleArea(people);
   return (
@@ -168,6 +172,14 @@ export default function PasteAListHelp({
         For example, Fernhill Plants, a plant shop raising a loan, pastes six local lenders. Four rows have an email, so they
         become four people. Two have only the lender&apos;s web address, so they become two companies.
       </P>
+
+      {raiseBrief ? (
+        <P>
+          Pasted from the investor board, or from <Open href="/help/investors-and-funding#find-investors">Find investors</Open>, the firms
+          are kept as investors, so Find investors shows them. Ones you have already count too: &quot;{investorsHereWords(3)}&quot; Pasted
+          anywhere else, they aren&apos;t.
+        </P>
+      ) : null}
 
       {consentRecord ? (
         <P>

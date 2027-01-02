@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FIELD_LIMITS, OPTION_ID, type RecordField } from "@/lib/types/recordField";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
+import { FUNDING_ONLY } from "@/lib/raise/pipeline/presets";
 import { fillable } from "./columns";
 
 /**
@@ -34,6 +35,12 @@ export function boardFillOf(personItems: readonly RecordField[], stage: string):
   if (!option) return null;
   const firm = rf.byPreset["raise.firm"];
   return { stageKey: rf.stage.field.key, stage: option.optionId, stageLabel: option.label, firmKey: firm && firm.type === "text" && fillable(firm) ? firm.key : null };
+}
+
+/** Whether a stage is a loan's or a grant's own, so a list that starts there is of no investors. */
+export function isFundingStage(personItems: readonly RecordField[], stage: string): boolean {
+  const preset = raiseFieldsOf(personItems).stage?.options.find((o) => o.optionId === stage)?.preset;
+  return !!preset && FUNDING_ONLY.has(preset);
 }
 
 /** A firm's name as a Firm value: one line, trimmed, at most a text field's length; null when empty. */

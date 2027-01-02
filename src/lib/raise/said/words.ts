@@ -6,7 +6,7 @@ import { LINKEDIN_NOTE_MAX } from "./links";
  * as punctuation, none of the AI tells. The help page quotes some of them (/help/investor-intros).
  */
 
-/** Someone typed in by hand at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED): only they have where the firm came from. */
+/** Someone typed in by hand at a firm a tool found (RAISE_FOUND_FIRMS_ENABLED) or a list named (RAISE_BRIEF_ENABLED): only they have where the firm came from. */
 export const typedAtFirm = (addedBy: { via?: unknown; source?: unknown } | null | undefined): boolean => addedBy?.via === "form" && !!addedBy.source;
 
 /** The privacy line on by default for people from a pasted list (decision 4), and for someone typed in at a firm, who was on no list. Wording for the brand's lawyer. */

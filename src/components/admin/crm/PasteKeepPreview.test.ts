@@ -9,12 +9,14 @@ import {
   createNewWords,
   existingFieldWords,
   fillsWords,
+  investorsHereWords,
   keepAddWords,
   keepRowNoteLine,
   linkedinOnlyWords,
   namesLeftWords,
   optionBudgetWords,
   overflowWords,
+  showInvestorsWords,
   firmFieldWords,
   PASTE_COLUMN_WORDS,
   PASTE_WORDS,
@@ -228,6 +230,24 @@ describe("PasteKeepPreview into a list", () => {
 
     const onlyHere: typeof VIEW = { ...VIEW, list, rows: [], counts: { ...VIEW.counts, people: 0, companies: 0 }, keep: { ...VIEW.keep, items: [], fills: { people: 0, companies: 0, values: 0 }, linkedinOnly: 0 } };
     expect(html(createElement(PasteKeepPreview, { view: onlyHere, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }))).toContain(LIST_WORDS.addToNamed("Conference contacts"));
+  });
+});
+
+describe("PasteKeepPreview, a list of investors", () => {
+  const nothingNew = { rows: [], counts: { ...VIEW.counts, people: 0, companies: 0 }, keep: { ...VIEW.keep, items: [], fills: { people: 0, companies: 0, values: 0 }, linkedinOnly: 0 } };
+  const show = (over: Partial<typeof VIEW>) => html(createElement(PasteKeepPreview, { view: { ...VIEW, ...over }, skipped: [], warning: null, busy: false, onAdd: noop, onDismiss: noop }));
+
+  it("says which firms here already will show, beside what else it adds", () => {
+    const out = show({ investors: 12 });
+    expect(out).toContain(investorsHereWords(12));
+    expect(out).toContain(keepAddWords(1, 1, 1, 5));
+    for (const none of [show({}), show({ investors: 0 })]) expect(none).not.toContain("Find investors");
+  });
+
+  it("names its button for them when that is all there is, and for the list when it joins one", () => {
+    expect(show({ ...nothingNew, investors: 2 })).toContain(`>${showInvestorsWords(2)}</button>`);
+    const list = { listId: "lst_000000000001", stage: null, existing: 2, name: "Conference contacts", stageName: "Met" };
+    expect(show({ ...nothingNew, investors: 2, list })).toContain(LIST_WORDS.addToNamed("Conference contacts"));
   });
 });
 

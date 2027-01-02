@@ -11,13 +11,17 @@ import { LOOP_RULES } from "@/lib/loops/registry";
 import { QUIET_AFTER_CHOICES } from "@/lib/types/ruleNumbers";
 import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { isInvestorQuietLearningEnabled, isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
-import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES } from "@/lib/raise/pipeline/presets";
+import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES, ROOM_SHARED_PRESET } from "@/lib/raise/pipeline/presets";
 import { BOARD_WORDS, NOUNS, PASS_WORDS, QUIET_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { isFoundFirmsEnabled } from "@/lib/raise/find/flags";
-import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
+import { isRaiseBriefEnabled } from "@/lib/raise/brief/flags";
+import { ROUND_LABEL, SECTOR_LABEL } from "@/lib/raise/brief/labels";
+import { allWritten, atStage, BRIEF_FROM, BRIEF_MESSAGES, BRIEF_WORDS, GROUP_WORDS, inPeople, noneFit, searchWith, seeAll, silentLine, STAGE_LABEL } from "@/lib/raise/brief/words";
+import { atFirmFound, elsewhereLine, FIND_MESSAGES, FIND_WORDS, FOUND_DAYS, foundSource, NEXT_LINE, NEXT_LINE_HERE, nobodyLine, placedLine, showingLine, startLine, suggestLine, worksThere } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
 import { isStaleIntrosEnabled, isFollowUpDraftsEnabled } from "@/lib/raise/said/flags";
 import { INTRO_WORDS } from "@/lib/raise/said/words";
+import type { RaiseBriefAnswers } from "@/lib/types/raiseBrief";
 
 /**
  * /help/investors-and-funding (RAISE_PIPELINE_ENABLED): Set up for raising or funding in Settings ›
@@ -25,7 +29,8 @@ import { INTRO_WORDS } from "@/lib/raise/said/words";
  * show while RAISE_FOLLOWUPS_ENABLED is on too (`raiseFollowUps`; the How to drawer passes the
  * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), Find
  * investors while finding them through a connected tool is on too (`findInvestors`), and A person at
- * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). Whose intro says an old number shows
+ * each firm while RAISE_FOUND_FIRMS_ENABLED is as well (`foundFirms`). While RAISE_BRIEF_ENABLED is on
+ * (`raiseBrief`) Find investors is a page of its own, with or without a tool. Whose intro says an old number shows
  * while RAISE_STALE_INTROS_ENABLED is on (`staleIntros`), and that a quiet one opens where a follow-up is
  * drafted while RAISE_FOLLOWUP_DRAFTS_ENABLED is (`followUpDrafts`). A brand's own Quiet after, and the
  * offer of a longer one, show while INVESTOR_QUIET_LEARNING_ENABLED is on (`quietAfter`). Every word it quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
@@ -39,17 +44,23 @@ const BOARD_HREF = "/admin/crm?tab=investors";
 /** A follow-up nobody decides goes after this many days (FOLLOWUP_EXPIRY_DAYS in followups.ts). */
 const EXPIRY_DAYS = 14;
 
+/** A home refill business, for Find investors' own page. */
+const EXAMPLE: RaiseBriefAnswers = { round: "pre_seed", amount: 250_000, currency: "GBP", sectors: ["home"], country: "GB", stage: "idea" };
+
 /** "Research, Contacted and Passed". */
 const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : (words[0] ?? ""));
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled(), quietAfter = isInvestorQuietLearningEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled(), foundFirms = isFoundFirmsEnabled(), raiseBrief = isRaiseBriefEnabled(), staleIntros = isStaleIntrosEnabled(), followUpDrafts = isFollowUpDraftsEnabled(), quietAfter = isInvestorQuietLearningEnabled() }: HelpBodyProps = {}) {
   // YouGrow's own number, and that an admin may have changed it while they can.
   const daysAgo = quietAfter ? `${QUIET_AFTER_DAYS} or more days ago, or as many as your ${QUIET_WORDS.label} says,` : `${QUIET_AFTER_DAYS} or more days ago`;
   // The firms picked become a Paste a list card, so finding them needs that on too.
   const find = findInvestors && paste;
-  const atFirms = find && foundFirms;
+  const found = find && foundFirms;
+  // Find investors' own page, which adds a person at any firm on the brand's lists.
+  const own = raiseBrief && paste;
+  const atFirms = own || found;
   return (
     <article>
       <H1>Investors and funding</H1>
@@ -71,6 +82,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           <>
             <li>A board of everyone you are raising from or applying to</li>
             <li>Why each one said no, counted</li>
+            {own ? <li>Which investors on your own lists fit what you&apos;re raising</li> : null}
             {raiseFollowUps ? <li>Follow-ups in Review</li> : null}
           </>
         }
@@ -173,7 +185,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           row, such as{" "}
           {RAISING_STAGES[0]!.label} ({FUNDING_STAGES[0]!.label} on a {NOUNS.funding.tab} board). It can go anywhere in the list, even
           beside the kit&apos;s own Stages column. An empty board says so: &quot;{boardStageHint("Stage")}&quot; Someone already in People is left as they are, so
-          give them a Stage on their page. A firm with no one to reach goes to Companies, not onto the board. On an{" "}
+          give them a Stage on their page. A firm with no one to reach goes to Companies, not onto the board
+          {own ? (
+            <>
+              , and <Open href="/help/investors-and-funding#find-investors">Find investors</Open> shows it
+            </>
+          ) : null}
+          . On an{" "}
           {NOUNS.raising.tab} board with no one on it yet, {PASTE_WORDS.button} opens {PUBLIC_LIST.title} too.
         </P>
       ) : null}
@@ -218,23 +236,105 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         </>
       ) : null}
 
-      {find ? (
+      {own ? (
         <>
           <H2 id="find-investors">Find investors</H2>
           <P>
+            See which investors on your own lists fit what you&apos;re raising, and who to write to at each. On an {NOUNS.raising.tab}{" "}
+            board, an admin presses <strong>{FIND_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks}. It goes by the words
+            on your lists, not AI, and nothing is sent.
+          </P>
+          <Steps>
+            <li>
+              Fill in <strong>{BRIEF_WORDS.raising}</strong> and press <strong>{BRIEF_WORDS.save}</strong>. What YouGrow knows already is
+              there, with where it came from, such as &quot;{BRIEF_FROM.round}&quot;. You always type the amount yourself.{" "}
+              <strong>{BRIEF_WORDS.change}</strong> opens it again.
+            </li>
+            <li>
+              With no investors yet, add some: <strong>{PASTE_WORDS.button}</strong> takes a sheet of your own, and{" "}
+              <strong>{PUBLIC_LIST.title}</strong> names free directories to copy from. {BRIEF_WORDS.needsSite}
+            </li>
+            <li>
+              Read the firms that fit under <strong>{BRIEF_WORDS.lists}</strong>. Beside each is what its list says: a tick for what
+              fits, a cross for what doesn&apos;t, and a question mark for what YouGrow can&apos;t tell.
+            </li>
+            <li>Press a filter over the list to leave it out, and again to bring it back.</li>
+            <li>
+              Press <strong>{FIND_WORDS.draftIntro}</strong> where someone there is on your board, or{" "}
+              <strong>{BRIEF_WORDS.addPerson}</strong> where nobody is.
+            </li>
+          </Steps>
+          <P>
+            A firm fits when its rounds or its sectors do and nothing on its list rules it out. For a home refill business raising
+            £250,000 in the United Kingdom, that is:
+          </P>
+          <Pairs
+            head={["What you say", "What a firm's list has to say"]}
+            rows={[
+              [ROUND_LABEL.pre_seed, `${ROUND_LABEL.pre_seed}, the same in other words such as Prototype, or any round. Only other rounds rule it out.`],
+              [SECTOR_LABEL.home, `${SECTOR_LABEL.home}, a wider word such as Consumer, or any sector. Only other sectors rule it out.`],
+              ["United Kingdom", "It invests there, in Europe or anywhere, or is based there. Investing only somewhere else rules it out, and being based abroad doesn't."],
+              ["£250,000", "Its smallest cheque is that or less. Any more rules it out. A cheque in another currency is shown, never compared."],
+              [STAGE_LABEL.idea, "It backs ideas or first versions. Wanting sales first rules it out."],
+            ]}
+          />
+          <UL>
+            <li>There is no score. Firms whose lists answer more of your filters come first, then the newest.</li>
+            <li>
+              YouGrow knows the usual words for rounds, sectors and places. One it doesn&apos;t know counts as not known, never as a no.
+              What a list says a firm leaves out is a no: &quot;No consumer&quot; rules out {SECTOR_LABEL.home}.
+            </li>
+            <li>
+              A filter shows only when at least one list answers it. When none says which rounds or sectors, it tells you which columns
+              to add: &quot;{silentLine(24, false)}&quot; When yours say it another way, it tells you that: &quot;{silentLine(24, true)}
+              &quot;
+            </li>
+            <li>
+              When nothing fits, it names the filter to leave out: &quot;
+              {noneFit(24, { filter: "sector", fit: 6 }, EXAMPLE, "United Kingdom")}&quot;
+            </li>
+            <li>
+              <strong>{seeAll(24)}</strong> shows the rest too, under {GROUP_WORDS.matches}, {GROUP_WORDS.written}, {GROUP_WORDS.unsaid} and{" "}
+              {GROUP_WORDS.out}.
+            </li>
+            <li>
+              A firm counts as written to once someone there is past your board&apos;s first stage, or has a day in Last touch or{" "}
+              {ROOM_SHARED_PRESET.label}. When that is all of them it says so: &quot;{allWritten(4)}&quot; A stage you added yourself
+              doesn&apos;t say either way, so the firm stays and names it: &quot;{atStage("Jo Example", "Shortlist")}&quot;
+            </li>
+            <li>
+              Only investors are here: firms you add from this board, firms a connected tool found, and firms with someone on the board.
+              A list you pasted before that counts when at least half its firms give a cheque, a fund size or several rounds. A
+              customer&apos;s company is here only when it is one of those too.
+            </li>
+            <li>It lists firms, so an angel you added as a person with no firm is on the board and not here. One with an address at a company you have shows at that company.</li>
+          </UL>
+        </>
+      ) : null}
+
+      {find ? (
+        <>
+          {own ? <H2 id="search-with-a-tool">Search with a connected tool</H2> : <H2 id="find-investors">Find investors</H2>}
+          <P>
             On an {NOUNS.raising.tab} board, admins can search for firms that fit through a tool that finds investors. Until one is
-            connected the board suggests it in one line, such as &quot;{suggestLine("Fund Finder", ["stage", "sector", "country"])}&quot;{" "}
+            connected {own ? `${FIND_WORDS.button} suggests` : "the board suggests"} it in one line, such as &quot;{suggestLine("Fund Finder", ["stage", "sector", "country"])}&quot;{" "}
             <strong>{FIND_WORDS.connect}</strong> opens that tool under Connections, and <strong>{FIND_WORDS.notForUs}</strong> hides the
             line for your whole brand. The tool stays in <Open href="/admin/account/connections/browse">Settings › Connections</Open>, and
             its steps are on <Open href="/help/connected-data">Connected data</Open>. A {NOUNS.funding.tab} board never shows it.
           </P>
           <Steps>
-            <li>
-              Press <strong>{FIND_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks}.
-            </li>
+            {own ? (
+              <li>
+                In {FIND_WORDS.button}, press the button with the tool&apos;s name, such as <strong>{searchWith(["Fund Finder"])}</strong>.
+              </li>
+            ) : (
+              <li>
+                Press <strong>{FIND_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks}.
+              </li>
+            )}
             <li>
               Pick what fits: {FIND_WORDS.stage}, {FIND_WORDS.sector}, {FIND_WORDS.where} and {FIND_WORDS.closed}, as far as the tool can
-              search by them. {FIND_WORDS.stage} starts at the round your investor deck is for.
+              search by them. {own ? `They start from ${BRIEF_WORDS.raising}, and it says which.` : `${FIND_WORDS.stage} starts at the round your investor deck is for.`}
             </li>
             <li>
               Press <strong>{FIND_WORDS.search}</strong>. Each search uses one of your plan&apos;s reads with that tool, and the panel says how
@@ -256,6 +356,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             <li>
               A firm marked &quot;{FIND_WORDS.here}&quot; can&apos;t be ticked. One with no website of its own can&apos;t either, as Companies
               keeps each firm by its web address.
+              {own ? ` If one you have already isn't under ${BRIEF_WORDS.lists}, paste its name and web address here to show it.` : ""}
             </li>
             <li>Searching keeps nothing. Each firm you add says which tool it came from and when.</li>
             <li>
@@ -263,7 +364,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               from it.
             </li>
             <li>
-              The firms go to Companies, not onto the board. The last screen says so: &quot;{NEXT_LINE}&quot;
+              The firms go to Companies, not onto the board. The last screen says so: &quot;{own ? NEXT_LINE_HERE : NEXT_LINE}&quot;
               {atFirms ? (
                 <>
                   {" "}
@@ -289,16 +390,37 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         <>
           <H2 id="a-person-at-each-firm">{FIND_WORDS.atEach}</H2>
           <P>
-            The board shows people, so a firm you added from a search appears there once someone at it does. Until then the board tells
-            admins how many are waiting, such as &quot;{nobodyLine(3)}&quot;
+            {own ? (
+              <>
+                The board shows people, so a firm appears there once someone at it does. Until then {FIND_WORDS.button} says &quot;
+                {BRIEF_WORDS.nobodyThere}&quot; beside it, or who you know there: &quot;{inPeople(["Jo Example"], 0)}&quot;
+              </>
+            ) : (
+              <>
+                The board shows people, so a firm you added from a search appears there once someone at it does. Until then the board tells
+                admins how many are waiting, such as &quot;{nobodyLine(3)}&quot;
+              </>
+            )}
           </P>
           <Steps>
+            {own ? (
+              <li>
+                Press <strong>{BRIEF_WORDS.addPerson}</strong> beside the firm. For every firm like it, press {seeAll(24)} and tick{" "}
+                <strong>{BRIEF_WORDS.nobodyOnly}</strong>.
+              </li>
+            ) : (
+              <li>
+                Press <strong>{FIND_WORDS.addPeople}</strong> on that line, or on the last screen after you add firms.
+              </li>
+            )}
             <li>
-              Press <strong>{FIND_WORDS.addPeople}</strong> on that line, or on the last screen after you add firms.
-            </li>
-            <li>
-              Find who to write to. <strong>{FIND_WORDS.profile}</strong> opens the firm&apos;s page in the tool that found it, where it has
-              one. <strong>{FIND_WORDS.lookOnLinkedIn}</strong> opens a LinkedIn search for the firm&apos;s people in a new tab. YouGrow
+              Find who to write to.{" "}
+              {own ? null : (
+                <>
+                  <strong>{FIND_WORDS.profile}</strong> opens the firm&apos;s page in the tool that found it, where it has one.{" "}
+                </>
+              )}
+              <strong>{FIND_WORDS.lookOnLinkedIn}</strong> opens a LinkedIn search for the firm&apos;s people in a new tab. YouGrow
               doesn&apos;t look anyone up.
             </li>
             <li>
@@ -308,11 +430,13 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             <li>
               Press <strong>{FIND_WORDS.draftIntro}</strong> to go to the {INTRO_WORDS.title} panel on their page, as{" "}
               <Open href="/help/investor-intros">Investor intros</Open> explains.
+              {own ? ` On a plan without the Raise kit it is ${FIND_WORDS.openPage}.` : ""}
             </li>
           </Steps>
           <UL>
             <li>
-              They join your board&apos;s first stage with their firm filled in: &quot;{startLine(RAISING_STAGES[0]!.label)}&quot;
+              They join your board&apos;s first stage with their firm filled in
+              {own ? <>. Adding them sends nothing: you write to them yourself.</> : <>: &quot;{startLine(RAISING_STAGES[0]!.label)}&quot;</>}
             </li>
             <li>
               When someone in People works there already, they come first: &quot;{worksThere("Jo Example")}&quot; Press{" "}
@@ -325,12 +449,14 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
             </li>
             <li>
               Their page says who added them, and where you found the firm, such as &quot;Added by hand by Sam Example on Fri 25
-              Dec{atFirmFound(foundSource("Fund Finder", "2026-12-24"))}.&quot;
+              Dec{atFirmFound(own ? "An event list" : foundSource("Fund Finder", "2026-12-24"))}.&quot;
             </li>
-            <li>
-              A firm stops waiting once someone there has a Stage, or someone on the board has its name as their Firm. It also stops{" "}
-              {FOUND_DAYS} days after you added it, so one you decide against goes by itself. It stays in Companies.
-            </li>
+            {own ? null : (
+              <li>
+                A firm stops waiting once someone there has a Stage, or someone on the board has its name as their Firm. It also stops{" "}
+                {FOUND_DAYS} days after you added it, so one you decide against goes by itself. It stays in Companies.
+              </li>
+            )}
           </UL>
         </>
       ) : null}
@@ -412,11 +538,11 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           Denmark&quot;. Vizzy searches with it, lists what it found, and puts the firms you name on one card for you to add. It never adds
           one itself. An admin first allows Vizzy to read that connection in{" "}
           <Open href="/admin/account/connections/connected">Settings › Connections › Connected</Open>.
-          {atFirms ? (
+          {found ? (
             <>
               {" "}
               Ask &quot;Which firms still need a person?&quot; and Vizzy names those with nobody on the board. That needs no tool, so it
-              uses none of your plan&apos;s reads. An admin adds each person on the board.
+              uses none of your plan&apos;s reads. An admin adds each person {own ? `in ${FIND_WORDS.button}` : "on the board"}.
             </>
           ) : null}
         </P>
@@ -454,7 +580,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
                 [elsewhereLine("Jo Example", "Teal Ventures", "Stage"), "Someone in People keeps the company or Firm they have. If Jo has moved, set their Stage and Firm on their page."],
                 [FIND_MESSAGES.not_in_everyone, "They're still in People, and search finds them. The board shows them again if they come back."],
                 [FIND_MESSAGES.not_placed, "Only their stage wasn't saved. One more press finishes it."],
-                [FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, next to the message.`],
+                [own ? BRIEF_MESSAGES.firms_not_loaded : FIND_MESSAGES.firms_not_loaded, `Nothing is lost: the firms are in Companies. Press ${FIND_WORDS.tryAgain}, next to the message.`],
               ] as Array<[string, string]>)
             : []),
           ...(raiseFollowUps ? ([[REVIEW_WORDS.errors.stale, "Someone decided it, or changed them, meanwhile. Open their page to check."]] as Array<[string, string]>) : []),

@@ -49,6 +49,7 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { NotesRestSchema, type NotesRest } from "@/lib/types/brandNote";
+import { RaiseBriefSchema, type RaiseBrief, type RaiseBriefAnswers } from "@/lib/types/raiseBrief";
 import { RuleNumbersSchema, type RuleNumbers } from "@/lib/types/ruleNumbers";
 import { RESULT_NAME_MAX, ResultPickSchema, sameNumber, type ResultNumber, type ResultPick } from "@/lib/types/brandResult";
 import { isDeckLookKey, isPageLookKey, type PageLookKey } from "@/lib/looks/keys";
@@ -958,6 +959,23 @@ export async function hideRaiseFindSuggestion(
   if (!by || by.length > 128 || by.includes("@")) throw new Error("invalid_user");
   const at = now.toISOString();
   await db.collection("tenants").doc(id).update({ raiseFindHidden: { by, at }, updatedAt: at });
+}
+
+/**
+ * What the brand is raising (RAISE_BRIEF_ENABLED): the answers an admin saved on Find investors, with
+ * who saved them (a user id, never an address) and when. A later save replaces the whole record.
+ */
+export async function setTenantRaiseBrief(
+  id: string,
+  answers: RaiseBriefAnswers,
+  by: string,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<RaiseBrief> {
+  const at = now.toISOString();
+  const brief = RaiseBriefSchema.parse({ ...answers, by, at });
+  await db.collection("tenants").doc(id).update({ raiseBrief: brief, updatedAt: at });
+  return brief;
 }
 
 /**

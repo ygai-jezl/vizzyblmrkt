@@ -12,7 +12,6 @@ vi.mock("@/lib/auth/session", () => session);
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), usePathname: () => "/admin/launches/fern-lane-suppers", useSelectedLayoutSegment: () => null, useRouter: () => ({ refresh: () => undefined }) }));
 // Reads on its own, as the page streams.
 vi.mock("@/components/admin/LaunchSenderWarning", () => ({ LaunchSenderWarning: () => null }));
-vi.mock("@/lib/analytics/analytics", () => ({ computeCampaignAnalytics: async () => ({ totalSignups: 0, verifiedSignups: 0, totalReferrals: 0, lastSignupAt: null }) }));
 const db = new FakeFirestore();
 vi.mock("@/lib/tenant/firestore", async (orig) => ({ ...(await orig<object>()), getDb: () => db }));
 
@@ -58,4 +57,52 @@ it("opens the brand's own page, from the link and from the address in the header
   };
   expect(await opens(path)).toBe("ten_fern_lane");
   expect(await opens("/waitlist/fern-lane-suppers")).toBe("ten_main");
+});
+
+it("adds up the answers to its questions once the switch is on, and never shows anyone's own words", async () => {
+  for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED"]) vi.stubEnv(key, "true");
+  const questions = [
+    { id: "q_aaaaaaaa", question_value: "What would you pay for a supper?", optional: true, answer_value: ["£20", "£25", "£30"], ask: "price", currency: "GBP", amounts: [2000, 2500, 3000] },
+    { id: "q_bbbbbbbb", question_value: "What do you never eat?", optional: true, answer_value: null },
+  ];
+  db.seed("campaigns", "fern-lane-suppers", { tenantId: "ten_fern_lane", waitlistName: "Fern Lane Suppers", createdAt: "2026-12-29T00:00:00.000Z", archivedAt: null, questions, idea: { status: "testing", offer: { price: "£25 a seat" } } });
+  const joins = (id: string, tenantId: string, answers: unknown[], status = "verified_active") => db.seed("signups", id, { tenantId, campaignId: "fern-lane-suppers", email: `${id}@example.com`, status, createdAt: "2026-12-30T00:00:00.000Z", amountReferred: 0, answers });
+  const pays = (label: string, amount: number) => ({ question_id: "q_aaaaaaaa", question_value: "What would you pay for a supper?", answer_value: label, optional: true, amount, currency: "GBP" });
+  joins("s1", "ten_fern_lane", [pays("£20", 2000), { question_id: "q_bbbbbbbb", question_value: "What do you never eat?", answer_value: "Anchovies, ever", optional: true }]);
+  joins("s2", "ten_fern_lane", [pays("£30", 3000)]);
+  joins("s3", "ten_fern_lane", [pays("£30", 3000)], "deleted");
+  joins("s4", "ten_main", [pays("£30", 3000)]);
+  joins("s5", "ten_fern_lane", []);
+  const overview = async () => renderToStaticMarkup((await OverviewPage({ params })) as ReactElement);
+  expect(await overview()).not.toContain("Answers to your questions");
+  vi.stubEnv("IDEA_SIGNALS_ENABLED", "true");
+  const html = await overview();
+  expect(html).toContain("2 of the 3 people who joined answered");
+  expect(html).toContain("1 of 2 picked your £25 or more.");
+  expect(html).toContain("1 person answered in their own words.");
+  expect(html).not.toContain("Anchovies");
+});
+
+it("puts an idea's own steps in place of the tiles, only with its switch on and steps to show (IDEA_SIGNALS_ENABLED)", async () => {
+  for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED", "IDEA_SIGNALS_ENABLED"]) vi.stubEnv(key, "true");
+  const ids = async (offer?: object, over: object = {}) => {
+    db.seed("campaigns", "fern-lane-suppers", { tenantId: "ten_fern_lane", waitlistName: "Fern Lane Suppers", createdAt: "2026-12-29T00:00:00.000Z", archivedAt: null, questions: [], idea: { status: "testing", ...(offer ? { offer } : {}), ...over } });
+    const kinds: string[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      const el = node as ReactElement<{ children?: unknown; fallback?: unknown; label?: string }> | null;
+      if (!el || typeof el !== "object" || !("props" in el)) return;
+      const type = el.type as { name?: string } | string;
+      kinds.push(typeof type === "string" ? type : (type.name ?? ""));
+      walk(el.props.children);
+    };
+    walk(await OverviewPage({ params }));
+    return { steps: kinds.includes("IdeaSteps"), tiles: kinds.includes("Tile") };
+  };
+  const offer = { run: "service", then: [{ id: "st_aaaaaaaa", label: "Booked a table" }] };
+  expect(await ids(offer)).toEqual({ steps: true, tiles: false });
+  expect(await ids({ run: "service" })).toEqual({ steps: false, tiles: true });
+  expect(await ids(offer, { justAList: true })).toEqual({ steps: false, tiles: true });
+  vi.stubEnv("IDEA_SIGNALS_ENABLED", "");
+  expect(await ids(offer)).toEqual({ steps: false, tiles: true });
 });

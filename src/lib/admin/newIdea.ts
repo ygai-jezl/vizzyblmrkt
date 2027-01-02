@@ -3,6 +3,8 @@ import { createWaitlistJourney } from "@/lib/lifecycle/service";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
+import { isIdeaSignalsEnabled } from "@/lib/ideas/flags";
+import { keepQuestions } from "@/lib/waitlist/questions";
 import { newLaunchId, type CampaignSettings } from "./campaignSettings";
 import { createLaunch, LaunchIdTakenError } from "./createLaunch";
 
@@ -45,6 +47,7 @@ export async function newIdea(ctx: TenantContext, asked: { id: string; settings:
       id.id,
       {
         ...asked.settings,
+        questions: keepQuestions([], asked.settings.questions, isIdeaSignalsEnabled()),
         createdAt: now,
         ...(opts.fromSignup ? { fromSignup: true as const } : {}),
         ...(onLifecycle

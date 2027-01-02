@@ -25,11 +25,18 @@ export const UtmSchema = z.object({
 });
 export type Utm = z.infer<typeof UtmSchema>;
 
-/** A user's answer to a configured campaign question. */
+/**
+ * A user's answer to a configured campaign question. A question that takes several answers has a row
+ * for each. Ours, never the visitor's: `question_id` once the question has one, and what a price
+ * answer came to, in whole minor units, so a label is never read back as money.
+ */
 export const AnswerSchema = z.object({
   question_value: z.string(),
   optional: z.boolean(),
   answer_value: z.string(),
+  question_id: z.string().optional(),
+  amount: z.number().int().optional(),
+  currency: z.string().optional(),
 });
 export type Answer = z.infer<typeof AnswerSchema>;
 

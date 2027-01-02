@@ -29,7 +29,7 @@ export interface KitSettings {
   count: number | null;
   contact: "EMAIL" | "PHONE" | "BOTH" | "EITHER";
   names: boolean;
-  questions: Array<{ question: string; options: string[] | null; optional: boolean }>;
+  questions: Array<{ question: string; options: string[] | null; optional: boolean; id?: string; several?: boolean }>;
   joinLabel: string | null;
   leaderboard: boolean;
   consent: { words: string; version: string; privacyUrl: string | null; privacyLabel: string; offers: { words: string; version: string } | null } | null;
@@ -58,7 +58,8 @@ export interface KitInput {
   lastName?: string;
   email?: string;
   phone?: string;
-  answers: Record<string, string>;
+  /** By the question's id, or its words where it has none: what they typed or picked, or everything they ticked. */
+  answers: Record<string, string | string[]>;
   offers: boolean;
 }
 
@@ -76,6 +77,7 @@ export const KIT_WORDS: Record<string, string> = {
   "widget.signup.phone": "Phone",
   "widget.signup.optional": "(optional)",
   "widget.signup.selectPlaceholder": "Select…",
+  "widget.signup.pickSeveral": "Pick all that apply.",
   "widget.signup.verify.title": "Almost there. Check your email.",
   "widget.signup.verify.body": "We sent a confirmation link to lock in your spot. Your place is not counted until you confirm.",
   "widget.success.onList": "You're on the list!",
@@ -164,6 +166,15 @@ export function visitBody(href: string, referrer: string, userAgent: string): Re
   return body;
 }
 
+/** What a question's answers are kept under: two can ask in the same words. */
+const keyOf = (q: Pick<KitSettings["questions"][number], "id" | "question">) => q.id ?? q.question;
+
+/** What they answered a question with: nothing blank, and more than one only where they could tick several. */
+function answersOf(input: KitInput, q: Pick<KitSettings["questions"][number], "id" | "question">): string[] {
+  const a = input.answers[keyOf(q)] ?? input.answers[q.question] ?? [];
+  return (Array.isArray(a) ? a : [a]).map((v) => v.trim()).filter(Boolean);
+}
+
 /** The fields the form needs that are still empty. */
 export function missingFields(settings: Pick<KitSettings, "contact" | "names" | "questions">, input: KitInput): string[] {
   const missing: string[] = [];
@@ -176,7 +187,7 @@ export function missingFields(settings: Pick<KitSettings, "contact" | "names" | 
     if (!input.firstName?.trim()) missing.push("firstName");
     if (!input.lastName?.trim()) missing.push("lastName");
   }
-  for (const q of settings.questions) if (!q.optional && !input.answers[q.question]?.trim()) missing.push(q.question);
+  for (const q of settings.questions) if (!q.optional && !answersOf(input, q).length) missing.push(q.question);
   return missing;
 }
 
@@ -191,9 +202,9 @@ export function signupBody(
     const v = input[k]?.trim();
     if (v) body[k] = v;
   }
-  const answers = settings.questions
-    .map((q) => ({ question_value: q.question, answer_value: (input.answers[q.question] ?? "").trim() }))
-    .filter((a) => a.answer_value !== "");
+  const answers = settings.questions.flatMap((q) =>
+    answersOf(input, q).map((answer_value) => ({ question_value: q.question, answer_value, ...(q.id ? { question_id: q.id } : {}) })),
+  );
   if (answers.length) body.answers = answers;
   if (opts.ref) body.referredBySignupToken = opts.ref;
   if (opts.recaptchaToken) body.recaptchaToken = opts.recaptchaToken;
@@ -287,6 +298,8 @@ label { display: grid; gap: 0.25rem; font-size: 0.9em; }
 input, select { font: inherit; color: inherit; width: 100%; padding: 0.6em 0.75em; border: 1px solid var(--yg-border, rgba(127,127,127,0.45)); border-radius: var(--yg-radius, var(--yg-look-radius, 8px)); background: var(--yg-field-bg, transparent); }
 input[type=checkbox] { width: auto; }
 .yg-check { display: flex; gap: 0.5rem; align-items: flex-start; }
+.yg-several { display: grid; gap: 0.35rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.yg-several legend { padding: 0; font-size: 0.9em; margin-bottom: 0.25rem; }
 button { font: inherit; cursor: pointer; padding: 0.65em 1em; border: 0; border-radius: var(--yg-button-radius, var(--yg-radius, var(--yg-look-button-radius, 8px))); background: var(--yg-accent, var(--yg-look-accent, #111827)); color: var(--yg-accent-text, var(--yg-look-accent-text, #fff)); font-weight: 600; }
 button[disabled] { opacity: 0.6; cursor: default; }
 .yg-muted { color: var(--yg-muted, inherit); opacity: 0.75; font-size: 0.85em; }
@@ -500,10 +513,16 @@ function defineParts(win: Win): void {
       if (wantsPhone) form.append(field("phone", say(m, "widget.signup.phone"), "tel", settings.contact !== "EITHER"));
       settings.questions.forEach((q, i) => {
         const name = `q${i}`;
+        const label = `${q.question}${q.optional ? ` ${say(m, "widget.signup.optional")}` : ""}`;
+        if (q.several && q.options) {
+          const ticks = q.options.map((o) => h("label", { class: "yg-check" }, h("input", { type: "checkbox", name, value: o }), h("span", { text: o })));
+          form.append(h("fieldset", { class: "yg-several", "aria-describedby": `${name}-hint` }, h("legend", { text: label }), h("p", { class: "yg-muted", id: `${name}-hint`, text: say(m, "widget.signup.pickSeveral") }), ...ticks));
+          return;
+        }
         const control = q.options
           ? h("select", { name, required: !q.optional }, h("option", { value: "", text: say(m, "widget.signup.selectPlaceholder") }), ...q.options.map((o) => h("option", { value: o, text: o })))
           : h("input", { name, type: "text", required: !q.optional });
-        form.append(h("label", {}, `${q.question}${q.optional ? ` ${say(m, "widget.signup.optional")}` : ""}`, control));
+        form.append(h("label", {}, label, control));
       });
       let offers: HTMLInputElement | null = null;
       if (settings.consent) {
@@ -531,7 +550,9 @@ function defineParts(win: Win): void {
       const m = settings.messages;
       const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "").trim();
       const input: KitInput = { firstName: value("firstName"), lastName: value("lastName"), email: value("email"), phone: value("phone"), answers: {}, offers: Boolean(offers?.checked) };
-      settings.questions.forEach((q, i) => (input.answers[q.question] = value(`q${i}`)));
+      settings.questions.forEach((q, i) => {
+        input.answers[keyOf(q)] = q.several ? Array.from(form.querySelectorAll<HTMLInputElement>(`input[name="q${i}"]:checked`), (tick) => tick.value) : value(`q${i}`);
+      });
       const missing = missingFields(settings, input);
       if (missing.length) {
         message.replaceChildren(this.error(say(m, missing.includes("contact") ? "kit.contactEither" : "kit.required")));

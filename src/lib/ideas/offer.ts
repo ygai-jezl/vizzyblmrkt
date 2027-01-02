@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { quoteKey } from "@/lib/agents/grounding";
 import { ProfileRun, type BrandRun } from "@/lib/types/businessProfile";
-import { OFFER_LIMITS, type Campaign, type IdeaOffer, type OfferClaim, type OfferStep } from "@/lib/types/campaign";
+import { OFFER_LIMITS, StepCountsSchema, type Campaign, type IdeaOffer, type OfferClaim, type OfferStep } from "@/lib/types/campaign";
 import { isIdeaOfferEnabled } from "./flags";
 import { oneLine } from "./offerWords";
 import { stillSaid, wordsKey } from "./wordsKey";
@@ -40,9 +40,13 @@ export const OfferChangeSchema = z
       .strict()
       .nullable()
       .optional(),
-    /** The whole list, in order. A step already there keeps its id; a new one leaves it out. */
+    /**
+     * The whole list, in order. A step already there keeps its id; a new one leaves it out. `counts` is
+     * what it counts (IDEA_SIGNALS_ENABLED): left out keeps it, null clears it. `isYes` picks the step
+     * that is the yes; with none picked it stays as it was.
+     */
     then: z
-      .array(z.object({ id: z.string().regex(STEP_ID).optional(), label: text(L.stepLabel).pipe(z.string().min(1)) }).strict())
+      .array(z.object({ id: z.string().regex(STEP_ID).optional(), label: text(L.stepLabel).pipe(z.string().min(1)), counts: StepCountsSchema.nullable().optional(), isYes: z.literal(true).optional() }).strict())
       .max(L.steps)
       .nullable()
       .optional(),
@@ -72,6 +76,7 @@ export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who:
   for (const key of ["what", "audience", "price"] as const) if (change[key] !== undefined) next[key] = change[key];
   if (change.yes !== undefined) next.yes = change.yes;
   if (change.then !== undefined) next.then = change.then?.length ? stepsOf(was?.then ?? [], change.then) : null;
+  if (next.yes && (change.yes !== undefined || change.then !== undefined)) next.yes = yesOf(next, change, was?.yes?.step);
   let full = false;
   if (change.claims?.length || change.claimsFound?.length || change.claimsOff?.length) {
     // On a page opened before a colleague's change a word can look gone when it isn't, or have an answer it never showed.
@@ -90,8 +95,21 @@ export function mergeOffer(was: IdeaOffer | undefined, change: OfferChange, who:
 
 /** An id is kept only for a step this idea has, and only once, so nobody can name another idea's. */
 function stepsOf(was: readonly OfferStep[], asked: NonNullable<OfferChange["then"]>): OfferStep[] {
-  const free = new Set(was.map((s) => s.id));
-  return asked.map((s) => ({ id: s.id && free.delete(s.id) ? s.id : newStepId(), label: s.label }));
+  const free = new Map(was.map((s) => [s.id, s]));
+  return asked.map((s) => {
+    const old = s.id ? free.get(s.id) : undefined;
+    if (old) free.delete(old.id);
+    const counts = s.counts === undefined ? old?.counts : s.counts;
+    return { id: old?.id ?? newStepId(), label: s.label, ...(counts ? { counts } : {}) };
+  });
+}
+
+/** The yes with the step that is it: the one just picked, else the one there was, while the idea still has it. */
+function yesOf(next: IdeaOffer, change: OfferChange, was: string | undefined): IdeaOffer["yes"] {
+  const picked = change.then?.findIndex((s) => s.isYes) ?? -1;
+  const step = picked >= 0 ? next.then?.[picked]?.id : was;
+  const { count, words } = next.yes!;
+  return { count, words, ...(step && next.then?.some((s) => s.id === step) ? { step } : {}) };
 }
 
 /** The answers there were, less the words taken off, with the ones asked for set. A word only found never replaces an answer. */

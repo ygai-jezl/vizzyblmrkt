@@ -32,7 +32,8 @@ export function launchWordsOf(c: Pick<Campaign, "waitlistName" | "configurationS
     statusDescription: c.configurationStyleJson?.statusDescription?.trim() || null,
     joinButtonLabel: c.configurationStyleJson?.joinButtonLabel?.trim() || null,
     introLine: c.aiConversation?.introLine?.trim() || null,
-    questions: (c.questions ?? []).map((q) => ({ question: q.question_value, answers: q.answer_value ?? null })),
+    // A price is the same price in every language, so its labels are never sent to be translated.
+    questions: (c.questions ?? []).map((q) => ({ question: q.question_value, answers: q.ask === "price" ? null : (q.answer_value ?? null) })),
   };
 }
 
@@ -96,7 +97,13 @@ export async function queueLaunchTranslations(
         createdAt: at,
         updatedAt: at,
       }),
-      (cur) => (isLaunchCopyTranslation(cur) ? { state: "queued", source: words, sourceHash: hash, from: base, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at } : null),
+      (cur) => {
+        if (!isLaunchCopyTranslation(cur)) return null;
+        // Words approved before we kept what they were made from: this is the last time anything can say.
+        const was = cur.approved;
+        const keep = was && !was.asked && was.sourceHash === cur.sourceHash ? { approved: { ...was, asked: cur.source.questions } } : {};
+        return { ...keep, state: "queued", source: words, sourceHash: hash, from: base, failReason: null, leaseUntil: null, rev: cur.rev + 1, updatedAt: at };
+      },
     );
     queued += 1;
   }
@@ -168,7 +175,29 @@ export async function approvedLaunchWords(ctx: TenantContext, campaign: Campaign
   if (!isPageLanguagesEnabled()) return null;
   const doc = await forTenant(ctx, db).translations.getById(launchTranslationIdOf(campaign.id, lang)).catch(() => null);
   if (!doc || !isLaunchCopyTranslation(doc) || !doc.approved || doc.approved.from !== launchBaseOf(campaign, tenant)) return null;
-  return doc.approved.fields;
+  const { fields, sourceHash } = doc.approved;
+  return { ...fields, questions: questionsIn(fields.questions, doc.approved.asked ?? (sourceHash === doc.sourceHash ? doc.source.questions : null), campaign.questions ?? []) };
+}
+
+/**
+ * The questions a page asks now, in approved words. A question or a choice changed since has no such words
+ * yet, so it reads as the founder wrote it: by its place alone, somebody would tick one thing and we would
+ * keep another. A price has no words of its own in any language. `asked` is what the words were made from, or
+ * null for words approved before we kept it and changed since: those go by their place, while there are as
+ * many of them as there are choices.
+ */
+function questionsIn(words: LaunchWords["questions"], asked: LaunchWords["questions"] | null, now: Campaign["questions"]): LaunchWords["questions"] {
+  if (!asked) {
+    return now.map((q, i) => {
+      const said = words.length === now.length ? words[i] : undefined;
+      return { question: said?.question ?? q.question_value, answers: q.ask !== "price" && said?.answers?.length === q.answer_value?.length ? (said?.answers ?? null) : null };
+    });
+  }
+  return now.map((q) => {
+    const at = asked.findIndex((a) => a.question === q.question_value);
+    const said = (label: string) => words[at]?.answers?.[asked[at]?.answers?.indexOf(label) ?? -1] ?? label;
+    return { question: words[at]?.question ?? q.question_value, answers: q.ask === "price" ? null : (q.answer_value?.map(said) ?? null) };
+  });
 }
 
 /** Each language with approved words for this launch (for its page's language tags). */
@@ -280,7 +309,8 @@ export async function launchTranslationsAction(ctx: TenantContext, campaignId: s
           return null;
         }
         approved += 1;
-        return { state: "approved", approved: { ...cur.draft, from: cur.from, approvedBy: ctx.userId ?? ctx.email ?? "admin", approvedAt: at }, draft: null, rev: cur.rev + 1, updatedAt: at };
+        const asked = cur.sourceHash === cur.draft.sourceHash ? { asked: cur.source.questions } : {};
+        return { state: "approved", approved: { ...cur.draft, ...asked, from: cur.from, approvedBy: ctx.userId ?? ctx.email ?? "admin", approvedAt: at }, draft: null, rev: cur.rev + 1, updatedAt: at };
       });
     }
     if (a.action === "approve") return approved ? ok({ approved }) : fail(409, outOfDate ? "out_of_date" : "changed");

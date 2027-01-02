@@ -42,6 +42,8 @@ export const IDEA_MESSAGES = {
   notLaunched: "Set the status to Launched first, then hand it off.",
   productGone: "That product isn't connected any more. Pick another one.",
   closeFailed: "The status is saved, but the waitlist didn't close. Try again, or use Archive launch on the Settings tab.",
+  actionGone: "Your shop or app doesn't send that action any more. Pick another one for the step.",
+  actionsUnread: "We couldn't check what your shop or app sends just now. Try again in a minute.",
 } as const;
 
 /**
@@ -55,6 +57,8 @@ export const IDEA_MESSAGES_AS_IDEAS: Record<keyof typeof IDEA_MESSAGES, string> 
   notSaved: IDEA_MESSAGES.notSaved,
   notLaunched: IDEA_MESSAGES.notLaunched,
   productGone: IDEA_MESSAGES.productGone,
+  actionGone: IDEA_MESSAGES.actionGone,
+  actionsUnread: IDEA_MESSAGES.actionsUnread,
   closeFailed: "The status is saved, but the waitlist didn't close. Try again, or use Archive idea on the Settings tab.",
 };
 
@@ -68,6 +72,8 @@ export function ideaErrorText(code: unknown, ideas = false): string {
   const m = ideaMessages(ideas);
   if (code === "not_launched") return m.notLaunched;
   if (code === "product_not_found") return m.productGone;
+  if (code === "action_not_found") return m.actionGone;
+  if (code === "actions_unread") return m.actionsUnread;
   return m.notSaved;
 }
 

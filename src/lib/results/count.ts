@@ -5,10 +5,10 @@ import { liveProductConnections } from "@/lib/insights/overview";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import type { OutcomeSource } from "@/lib/metrics/outcomes";
 import { forTenant } from "@/lib/tenant";
-import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { TenantContext } from "@/lib/tenant/types";
 import type { ResultPick } from "@/lib/types/brandResult";
-import type { ProductConnection } from "@/lib/types/productConnection";
 import type { Tenant } from "@/lib/types/tenant";
+import { actionSince } from "./app";
 import { ACTIONS_SOURCE, PAYMENTS_SOURCE, type OptionDeps } from "./options";
 import { countSignups } from "./signups";
 import { askTool, covers, notUsed, type ToolOf } from "./tool";
@@ -102,22 +102,6 @@ async function signupsIn(ctx: TenantContext, brandSince: string, week: ResultWee
   const since = countedSince(brandSince, week);
   if (!since) return { state: "before" };
   return { state: "counted", value: await countSignups(ctx, week, deps.db), ...since };
-}
-
-/**
- * From when an app's action can be counted: the earliest moment it is known to have sent one, which is
- * never before it was connected. Null while it never has. The oldest event here can't say it alone: they
- * are kept for 90 days, and a person's go when they are erased, such as whoever built the app and tried it.
- */
-export async function actionSince(ctx: TenantContext, product: Pick<ProductConnection, "id" | "createdAt">, event: string, db?: FirestoreLike): Promise<string | null> {
-  const { productEvents, connectionDiagnostics } = forTenant(ctx, db);
-  const [[oldest], diagnostics] = await Promise.all([
-    productEvents.findFields(["receivedAt"], { where: [["connectionId", "==", product.id], ["event", "==", event]], orderBy: [["receivedAt", "asc"]], limit: 1 }),
-    connectionDiagnostics.getById(product.id),
-  ]);
-  const seen = diagnostics?.observedEvents?.[event];
-  const [first = null] = [oldest?.receivedAt, seen?.firstAt, seen?.lastAt].filter((at) => at !== undefined).sort();
-  return first && first <= product.createdAt ? product.createdAt : first;
 }
 
 async function eventsIn(ctx: TenantContext, pick: ResultPick, number: { connectionId: string; event: string }, week: ResultWeek, deps: CountDeps): Promise<WeekCount> {

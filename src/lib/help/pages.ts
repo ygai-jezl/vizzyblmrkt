@@ -273,6 +273,8 @@ export interface HelpBodyProps extends LearningHelpProps {
   ideaStart?: boolean;
   /** An idea says what it is, who it's for, its price and what a yes is (isIdeaOfferEnabled(), Work task 87, a server switch, from the shell too). */
   ideaOffer?: boolean;
+  /** Its steps, its yes and the answers to its questions are counted (isIdeaSignalsEnabled(), Work task 87, a server switch, from the shell too). */
+  ideaSignals?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

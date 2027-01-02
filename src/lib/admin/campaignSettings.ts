@@ -3,12 +3,15 @@ import {
   BrandToneType,
   CampaignGoalType,
   ConfigurationStyleSchema,
+  QUESTION_LIMITS,
+  QuestionAsk,
   RequiredContactDetail,
   STARTING_TARGET,
   StrategySchema,
   TargetAudienceType,
   strategyPicks,
   type Campaign,
+  type Question,
 } from "@/lib/types/campaign";
 import {
   SHARE_PLATFORM_IDS,
@@ -20,6 +23,10 @@ import {
   isSupportedLocale,
   normalizeLocale,
 } from "@/lib/i18n/locale";
+import { isIdeaSignalsEnabled } from "@/lib/ideas/flags";
+import { isPriceCurrency, priceLabel } from "@/lib/waitlist/price";
+import { QUESTION_ERRORS } from "@/lib/waitlist/questionWords";
+import { QUESTION_ID, questionId, type SentQuestion } from "@/lib/waitlist/questions";
 
 /**
  * The admin-editable subset of a Campaign — everything that drives the hosted
@@ -36,17 +43,37 @@ import {
  * A survey question in the form builder. Stricter than the stored
  * `QuestionSchema`: question text must be non-empty, and an `answer_value` of
  * an EMPTY array (a "multiple choice" with no options) collapses to `null`
- * (free-text) so the hosted form never renders an empty dropdown.
+ * (free-text) so the hosted form never renders an empty dropdown. A question people can pick several
+ * answers to, and one that asks a price, say what is missing instead.
  */
-export const SettingsQuestionSchema = z.object({
-  question_value: z.string().trim().min(1, "question text is required").max(500),
-  optional: z.boolean(),
-  answer_value: z
-    .array(z.string().trim().min(1).max(200))
-    .max(50)
-    .nullable()
-    .transform((v) => (v && v.length > 0 ? v : null)),
-});
+export const SettingsQuestionSchema = z
+  .object({
+    question_value: z.string().trim().min(1, "question text is required").max(500),
+    optional: z.boolean(),
+    answer_value: z
+      .array(z.string().trim().min(1).max(200))
+      .max(50)
+      .nullable()
+      .transform((v) => (v && v.length > 0 ? v : null)),
+    // What came with IDEA_SIGNALS_ENABLED. Which question an id names, and whether a new way to answer
+    // may be saved, is for keepQuestions (src/lib/waitlist/questions.ts) to say, with what is stored.
+    id: z.string().regex(QUESTION_ID).optional(),
+    ask: QuestionAsk.optional(),
+    currency: z.string().refine(isPriceCurrency, "pick a currency from the list").optional(),
+    amounts: z.array(z.number().int().min(0).max(QUESTION_LIMITS.amount)).max(QUESTION_LIMITS.prices, QUESTION_ERRORS.prices).optional(),
+  })
+  .superRefine((q, ctx) => {
+    const no = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (q.ask === "several" && (q.answer_value?.length ?? 0) < 2) no("answer_value", QUESTION_ERRORS.fewChoices);
+    if (q.ask === "several" && (q.answer_value?.length ?? 0) > QUESTION_LIMITS.several) no("answer_value", QUESTION_ERRORS.choices);
+    if (q.ask === "price" && (!q.currency || new Set(q.amounts).size < 2)) no("amounts", QUESTION_ERRORS.fewPrices);
+  })
+  .transform(({ ask, currency, amounts, ...q }): SentQuestion => {
+    if (ask !== "price") return { ...q, ...(ask ? { ask } : {}) };
+    // The labels are ours, from the amounts, so a price reads the same wherever it is shown.
+    const prices = [...new Set(amounts)].sort((a, b) => a - b);
+    return { ...q, ask, currency: currency!, amounts: prices, answer_value: prices.map((p) => priceLabel(p, currency!)) };
+  });
 
 /** True for a syntactically valid http(s) URL — used to validate the Waitlist URL. */
 function isHttpUrl(s: string): boolean {
@@ -370,7 +397,12 @@ export function newLaunchId(
   return { ok: false, message: id.error.issues[0]?.message ?? "invalid id" };
 }
 
-/** Project a stored Campaign down to its editable settings (form defaults). */
+/** A stored question as the editor takes it and sends it back: its id, so a save can reword it, and never what it used to say. */
+export function toSettingsQuestion({ was: _was, ...q }: Question): CampaignSettings["questions"][number] {
+  return isIdeaSignalsEnabled() ? { ...q, id: questionId(q) } : q;
+}
+
+/** Project a stored Campaign down to its editable settings (form defaults). Server only: it reads a switch. */
 export function toCampaignSettings(campaign: Campaign): CampaignSettings {
   return {
     waitlistName: campaign.waitlistName,
@@ -383,11 +415,7 @@ export function toCampaignSettings(campaign: Campaign): CampaignSettings {
     hideCounts: campaign.hideCounts,
     removeWidgetHeaders: campaign.removeWidgetHeaders,
     requiredContactDetail: campaign.requiredContactDetail,
-    questions: campaign.questions.map((q) => ({
-      question_value: q.question_value,
-      optional: q.optional,
-      answer_value: q.answer_value,
-    })),
+    questions: campaign.questions.map(toSettingsQuestion),
     twitterMessage: campaign.twitterMessage,
     sendEmailCongratulationsOnReferral: campaign.sendEmailCongratulationsOnReferral,
     leaderboardLength: campaign.leaderboardLength,

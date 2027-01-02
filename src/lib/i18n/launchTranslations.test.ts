@@ -3,7 +3,7 @@ import { NO_USAGE } from "@/lib/agents/gemini";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
-import type { LaunchWords } from "@/lib/types/translation";
+import { launchTranslationIdOf, type LaunchWords } from "@/lib/types/translation";
 import {
   approvedLaunchLanguages,
   approvedLaunchWords,
@@ -74,6 +74,78 @@ describe("which languages a launch page gets", () => {
     const tenant = (db.raw("tenants", "ten_A") ?? null) as never;
     expect(launchLanguages(CAMPAIGN, tenant)).toEqual(["fr"]);
     expect(launchWordsOf(CAMPAIGN)).toMatchObject({ waitlistName: "Fernlight", joinButtonLabel: "Join the waitlist", questions: [{ question: "What is your role?", answers: ["Founder", "Marketer"] }] });
+  });
+});
+
+describe("a question about price", () => {
+  const priced = { ...CAMPAIGN, questions: [{ question_value: "What is your role?", optional: false, answer_value: ["£8", "£12"], ask: "price", currency: "GBP", amounts: [800, 1200] }] } as Campaign;
+
+  it("has its words translated and its prices left alone", () => {
+    expect(launchWordsOf(priced).questions).toEqual([{ question: "What is your role?", answers: null }]);
+  });
+
+  it("drops the old choices' words when approved words are still shown for it", async () => {
+    on();
+    const db = world();
+    await queueLaunchTranslations(A, { campaign: CAMPAIGN, nowMs: NOW }, fdb(db));
+    await runTranslations({ deadlineMs: NOW + 95_000 }, { db: fdb(db), now: () => NOW, translateLaunch: french, log: () => {} });
+    const fr = ((await launchTranslationsView(A, "camp1", fdb(db))).body as LaunchTranslationsView).versions[0]!;
+    await launchTranslationsAction(A, "camp1", { action: "approve", id: fr.id, rev: fr.rev }, fdb(db));
+    expect((await approvedLaunchWords(A, CAMPAIGN, null, "fr", fdb(db)))?.questions).toEqual([{ question: "Quel est votre rôle ?", answers: ["Fondateur", "Marketeur"] }]);
+    const shown = await approvedLaunchWords(A, priced, null, "fr", fdb(db));
+    for (const q of shown?.questions ?? []) expect(q.answers).toBeNull();
+  });
+});
+
+describe("choices changed after their words were approved", () => {
+  const asks = (answer_value: string[] | null, question_value = "Which treats?") => ({ question_value, optional: false, answer_value });
+  const launch = (...questions: object[]) => ({ ...CAMPAIGN, questions }) as unknown as Campaign;
+  const FR = { "Which treats?": "Quels goûts ?", "Peanut butter": "Cacahuète", Carrot: "Carotte", Beetroot: "Betterave" } as Record<string, string>;
+  const toFrench = async (input: LaunchTranslateInput) => ({ ok: true as const, fields: { ...input.words, questions: input.words.questions.map((q) => ({ question: FR[q.question] ?? `${q.question} FR`, answers: q.answers?.map((a) => FR[a] ?? `${a} FR`) ?? null })) } });
+  const shown = async (db: FakeFirestore, c: Campaign) => (await approvedLaunchWords(A, c, null, "fr", fdb(db)))?.questions;
+
+  it("keep each choice as itself, and read a new one as the founder wrote it", async () => {
+    on();
+    const before = launch(asks(["Peanut butter", "Carrot", "Beetroot"]), asks(null, "Your dog's name?"));
+    const db = world();
+    db.seed("campaigns", "camp1", { ...(before as object), id: undefined });
+    await queueLaunchTranslations(A, { campaign: before, nowMs: NOW }, fdb(db));
+    await runTranslations({ deadlineMs: NOW + 95_000 }, { db: fdb(db), now: () => NOW, translateLaunch: toFrench as never, log: () => {} });
+    const fr = ((await launchTranslationsView(A, "camp1", fdb(db))).body as LaunchTranslationsView).versions[0]!;
+    await launchTranslationsAction(A, "camp1", { action: "approve", id: fr.id, rev: fr.rev }, fdb(db));
+    expect(await shown(db, before)).toEqual([{ question: "Quels goûts ?", answers: ["Cacahuète", "Carotte", "Betterave"] }, { question: "Your dog's name? FR", answers: null }]);
+    // Carrot is off and Liver is on. By its place, "Carotte" would have kept Beetroot.
+    const after = launch(asks(["Peanut butter", "Beetroot", "Liver"]));
+    await queueLaunchTranslations(A, { campaign: after, nowMs: NOW }, fdb(db));
+    expect(await shown(db, after)).toEqual([{ question: "Quels goûts ?", answers: ["Cacahuète", "Betterave", "Liver"] }]);
+    // The first question is off, so the second is no longer asked in its words.
+    expect(await shown(db, launch(asks(null, "Your dog's name?")))).toEqual([{ question: "Your dog's name? FR", answers: null }]);
+  });
+
+  it("are still kept as themselves when they were approved before we wrote down what they were made from", async () => {
+    on();
+    const before = launch(asks(["Peanut butter", "Carrot", "Beetroot"]), asks(null, "Your dog's name?"));
+    const words = { ...launchWordsOf(before), questions: [{ question: "Quels goûts ?", answers: ["Cacahuète", "Carotte", "Betterave"] }, { question: "Son nom ?", answers: null }] };
+    const approvedLongAgo = async () => {
+      const db = world();
+      await queueLaunchTranslations(A, { campaign: before, nowMs: NOW }, fdb(db));
+      const id = launchTranslationIdOf("camp1", "fr");
+      const doc = db.raw("translations", id)!;
+      db.seed("translations", id, { ...doc, state: "approved", approved: { fields: words, sourceHash: doc.sourceHash, by: "ai", at: "2026-11-01T09:00:00.000Z", from: doc.from, approvedBy: "usr_admin", approvedAt: "2026-11-01T09:00:00.000Z" } });
+      return { db, id };
+    };
+    const after = launch(asks(["Peanut butter", "Beetroot"]), asks(null, "Your dog's name?"));
+    const { db, id } = await approvedLongAgo();
+    expect(await shown(db, before)).toEqual(words.questions);
+    // The next change is the last time anything can say what they were made from.
+    await queueLaunchTranslations(A, { campaign: after, nowMs: NOW }, fdb(db));
+    expect(await shown(db, after)).toEqual([{ question: "Quels goûts ?", answers: ["Cacahuète", "Betterave"] }, { question: "Son nom ?", answers: null }]);
+
+    // Changed before we began to: by their place, and never where there are more or fewer now.
+    db.seed("translations", id, { ...db.raw("translations", id), approved: { ...(db.raw("translations", id)!.approved as object), asked: undefined } });
+    expect(await shown(db, after)).toEqual([{ question: "Quels goûts ?", answers: null }, { question: "Son nom ?", answers: null }]);
+    expect(await shown(db, launch(asks(["Peanut", "Carrot", "Beetroot"]), asks(null, "Your dog's name?")))).toEqual(words.questions);
+    expect(await shown(db, launch(asks(null, "Your dog's name?")))).toEqual([{ question: "Your dog's name?", answers: null }]);
   });
 });
 

@@ -50,6 +50,8 @@
   "widget.signup.phone": "الهاتف",
   "widget.signup.optional": "(اختياري)",
   "widget.signup.selectPlaceholder": "اختر…",
+  "widget.signup.pickSeveral": "اختر كل ما ينطبق.",
+  "widget.signup.pickOne": "اختر إجابة واحدة على الأقل: {question}",
   "widget.signup.verify.title": "لقد اقتربت — تحقق من بريدك الإلكتروني 📧",
   "widget.signup.verify.body": "لقد أرسلنا رابط تأكيد لضمان مكانك. لن يتم احتساب مكانك حتى تقوم بالتأكيد.",
   "widget.signup.joinCta": "انضم إلى قائمة الانتظار",

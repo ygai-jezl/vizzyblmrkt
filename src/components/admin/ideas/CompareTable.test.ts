@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { ComparedIdea } from "@/lib/ideas/compare";
+import { loadComparison } from "@/lib/ideas/compare";
+import { AFTER, buys, joins, seedIdea, seedShop, SHOP, THIMBLE } from "@/lib/ideas/testing/thimble";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { CompareTable, sinceLine } from "./CompareTable";
 
 const col = (over: Partial<ComparedIdea>): ComparedIdea => ({
@@ -12,6 +15,7 @@ const col = (over: Partial<ComparedIdea>): ComparedIdea => ({
   archived: false,
   handedOffTo: null,
   funnel: { waitlisted: 0, verified: 0, invited: 0, signedUp: 0, activated: 0 },
+  own: null,
   ...over,
 });
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
@@ -69,5 +73,98 @@ describe("the compare table", () => {
 
   it("says when a launch has no status yet", () => {
     expect(sinceLine(col({}))).toBe("No status yet.");
+  });
+});
+
+describe("each idea on its own terms (IDEA_SIGNALS_ENABLED)", () => {
+  const GROOM = {
+    run: "service",
+    price: "£38 a visit",
+    yes: { count: 10, words: "people book", step: "st_cccccccc" },
+    then: [
+      { id: "st_cccccccc", label: "Booked", counts: { kind: "event", connectionId: SHOP, event: "groom.booked", times: 1 } },
+      { id: "st_dddddddd", label: "Came back" },
+    ],
+  };
+  let db: FakeFirestore;
+  const table = async (...ids: string[]) => {
+    const columns = await loadComparison(THIMBLE, ids, db);
+    const page = text(renderToStaticMarkup(createElement(CompareTable, { columns, ideas: true })));
+    // The table's own words, a row at a time.
+    const row = (name: string) => {
+      const html = renderToStaticMarkup(createElement(CompareTable, { columns, ideas: true }));
+      return (html.match(/<tr>.*?<\/tr>/g) ?? []).map((r) => (r.match(/<t[hd].*?<\/t[hd]>/g) ?? []).map(text)).find((r) => r[0] === name)?.slice(1);
+    };
+    return { page, row };
+  };
+
+  beforeEach(() => {
+    for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED", "IDEA_SIGNALS_ENABLED"]) vi.stubEnv(key, "true");
+    db = new FakeFirestore();
+    seedShop(db);
+    seedIdea(db);
+    for (const n of ["ash", "bea", "cal", "dev"]) joins(db, n);
+    buys(db, "ash", 2);
+    buys(db, "fay", 1);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("puts biscuits beside a groomer, with no noughts for an app neither has", async () => {
+    seedIdea(db, "dog-grooming", { waitlistName: "Mobile dog grooming", idea: { status: "testing", offer: GROOM } });
+    joins(db, "ivy", {}, "dog-grooming");
+    joins(db, "joe", { verified: false, status: "unverified" }, "dog-grooming");
+    buys(db, "ivy", 1, {}, "groom.booked");
+    const { page, row } = await table("dog-biscuits", "dog-grooming");
+    expect(page).toContain("Side by side, each on its own steps, its own yes and what it costs.");
+    expect(row("Waitlisted")).toEqual(["4", "2"]);
+    expect(row("Verified")).toEqual(["4 100% of waitlisted", "1 50% of waitlisted"]);
+    expect(row("Then")).toEqual(["1 Ordered 25% of waitlisted. 1 more found you another way. 1 Ordered again 100% of ordered", "1 Booked 50% of waitlisted Not counted Came back Nobody has picked what this counts yet."]);
+    expect(row("A yes is")).toEqual(["2 of 30 30 people order a box", "1 of 10 10 people book"]);
+    expect(row("What it costs")).toEqual(["£12 a box", "£38 a visit"]);
+    for (const gone of ["Invited", "Signed up", "Activated"]) expect(row(gone), gone).toBeUndefined();
+    expect(page).not.toContain("Activated");
+    expect([dashesIn(page), aiTellsIn(page)]).toEqual([[], []]);
+  });
+
+  it("says what each Overview says of its count", async () => {
+    seedIdea(db, "treats", { waitlistName: "Organic dog treats" });
+    db.seed("connection_diagnostics", SHOP, { tenantId: THIMBLE.tenantId, connectionId: SHOP, observedEvents: { "biscuits.ordered": { firstAt: AFTER, lastAt: AFTER, count: 1 } } });
+    const { row } = await table("dog-biscuits", "treats");
+    const [biscuits, treats] = row("Then")!;
+    expect(biscuits).toContain("Organic dog treats counts Biscuits ordered too.");
+    expect(treats).toContain("Vegan dog biscuits counts Biscuits ordered too.");
+    for (const column of [biscuits, treats]) expect(column).toContain("Thimble shop first told us about “Biscuits ordered” on");
+  });
+
+  it("puts an app beside a shop, and one that hasn't said what it counts", async () => {
+    seedIdea(db, "walk-planner", { idea: { offer: { run: "app", yes: { count: 50, words: "people plan a walk" }, then: [{ id: "st_eeeeeeee", label: "Signed up" }, { id: "st_ffffffff", label: "Activated" }] } } });
+    seedIdea(db, "older-app", { idea: { status: "testing" } });
+    seedIdea(db, "dog-shirts", { idea: { offer: { run: "shop" } } });
+    for (const [campaignId, n] of [["walk-planner", 4], ["older-app", 2]] as const)
+      for (let i = 0; i < n; i++) {
+        const signedUp = i < n / 2;
+        if (signedUp) buys(db, `walker-${i}`, 0);
+        db.seed("invites", `inv_${campaignId}_${i}`, { tenantId: THIMBLE.tenantId, campaignId, invited: true, signedUp, activated: false, productUserId: signedUp ? `pu_walker-${i}` : null });
+      }
+    joins(db, "kit", {}, "walk-planner");
+    const { row } = await table("walk-planner", "dog-biscuits", "older-app", "dog-shirts");
+    expect(row("Then")).toEqual([
+      "4 Invited 100% of waitlisted 2 Signed up 50% of invited 0 Activated 0% of signed up",
+      "1 Ordered 25% of waitlisted. 1 more found you another way. 1 Ordered again 100% of ordered",
+      "2 Invited 1 Signed up 50% of invited 0 Activated 0% of signed up",
+      "No steps yet.",
+    ]);
+    expect(row("A yes is")).toEqual(["2 of 50 50 people plan a walk Counts the people you invited. Nobody has picked which step is your yes, so this goes by the first.", "2 of 30 30 people order a box", "Not said yet.", "Not said yet."]);
+    expect(row("What it costs")).toEqual(["Not said yet.", "£12 a box", "Not said yet.", "Not said yet."]);
+  });
+
+  it("is as it was with the switch off", async () => {
+    vi.stubEnv("IDEA_SIGNALS_ENABLED", "");
+    seedIdea(db, "dog-shirts");
+    const { page, row } = await table("dog-biscuits", "dog-shirts");
+    expect(row("Activated")).toEqual(["0 Nobody yet", "0 Nobody yet"]);
+    expect(row("Then")).toBeUndefined();
+    expect(page).not.toContain("£12 a box");
+    expect(page).toContain("Side by side, from the waitlist to people using what you built.");
   });
 });

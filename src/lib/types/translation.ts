@@ -137,7 +137,8 @@ export const LaunchWordsSchema = z.object({
 });
 export type LaunchWords = z.infer<typeof LaunchWordsSchema>;
 export const LaunchDraftSchema = draftOf(LaunchWordsSchema);
-export const ApprovedLaunchSchema = approvedOf(LaunchWordsSchema);
+/** `asked`: the launch's own questions these words were made from, as a translated choice is that choice and no other. */
+export const ApprovedLaunchSchema = approvedOf(LaunchWordsSchema).extend({ asked: LaunchWordsSchema.shape.questions.optional() });
 
 /** A launch page's words in another language, from its words as saved when this was queued. */
 export const LaunchCopyTranslationSchema = z.object({

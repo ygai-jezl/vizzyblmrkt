@@ -367,6 +367,18 @@ describe("get_waitlist", () => {
     expect(await tool(fern, "get_waitlist", { idea: "fern" })).toMatchObject({ pageKey: null, noPageKey: SITES_READ_WORDS.noPageKey, sites: [], noSites: SITES_READ_WORDS.noOrigins });
     expect(await tool(fern, "get_waitlist", { idea: "spring" })).toEqual({ refused: SITES_READ_WORDS.ideaMissing });
   });
+
+  it("says how a question is answered when it takes several answers or asks for a price", async () => {
+    const questions = [
+      { id: "q_aaaaaaaa", question_value: "Which treats?", optional: true, answer_value: ["Chews", "Bones"], ask: "several", was: ["Old words"] },
+      { id: "q_bbbbbbbb", question_value: "What would you pay?", optional: true, answer_value: ["£8", "£12"], ask: "price", currency: "GBP", amounts: [800, 1200] },
+    ];
+    w.us.seed("campaigns", "spring", { ...(w.us.raw("campaigns", "spring") as object), questions });
+    expect((await tool(lumen, "get_waitlist", { idea: "spring" })).questions).toEqual([
+      { question: "Which treats?", options: ["Chews", "Bones"], optional: true, answeredWith: SITES_READ_WORDS.askSeveral },
+      { question: "What would you pay?", options: ["£8", "£12"], optional: true, answeredWith: SITES_READ_WORDS.askPrice },
+    ]);
+  });
 });
 
 describe("get_page_results", () => {
@@ -491,8 +503,20 @@ describe("search_brand", () => {
   });
 });
 
+describe("what happened after people joined (IDEA_SIGNALS_ENABLED)", () => {
+  it("is in get_idea with what each number means, only with the switch on, and never in the list", async () => {
+    expect(await tool(lumen, "get_idea", { idea: "spring" })).not.toHaveProperty("signals");
+    for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED", "IDEA_SIGNALS_ENABLED"]) vi.stubEnv(key, "true");
+    const { signals } = await tool(lumen, "get_idea", { idea: "spring" });
+    expect(signals).toMatchObject({ waitlist: { ideaWaitlisted: expect.any(Number) }, steps: [], answers: { questions: [{ question: "What do you use for notes now?" }] }, use: expect.stringContaining("never put one of these numbers on a page") });
+    expect(Object.keys(signals.meanings)).toEqual(expect.arrayContaining(["ideaWaitlisted", "answeredPeople", "pickedPeople"]));
+    expect(JSON.stringify(await tool(lumen, "list_ideas"))).not.toContain("ideaWaitlisted");
+  });
+});
+
 describe("every answer", () => {
   it("holds no email address, from either brand", async () => {
+    for (const key of ["LAUNCH_IDEAS_ENABLED", "IDEA_OFFER_ENABLED", "IDEA_SIGNALS_ENABLED"]) vi.stubEnv(key, "true");
     vi.stubEnv("SITES_LOOKS_ENABLED", "true");
     vi.stubEnv("SITES_PAGES_ENABLED", "true");
     answers.length = 0;

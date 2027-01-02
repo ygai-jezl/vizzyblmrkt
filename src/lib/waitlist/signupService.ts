@@ -1,7 +1,7 @@
 import { forTenant, TenantIsolationError } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
-import type { Signup, Answer } from "@/lib/types/signup";
+import type { Signup } from "@/lib/types/signup";
 import { computeScore } from "./scoring";
 import {
   normalizeEmail,
@@ -10,6 +10,7 @@ import {
   deterministicSignupId,
 } from "./identifiers";
 import type { SignupInput } from "./signupInput";
+import { answersToKeep } from "./questions";
 import { appendTenantParam } from "@/lib/http/tenantParam";
 
 export interface CreateSignupOptions {
@@ -93,18 +94,6 @@ async function friendsCode(ctx: TenantContext, campaignId: string, sent: string 
   return found?.length === 0 ? null : sent;
 }
 
-function buildAnswers(campaign: Campaign, input: SignupInput): Answer[] | undefined {
-  if (!input.answers?.length) return undefined;
-  const optionalByQuestion = new Map(
-    campaign.questions.map((q) => [q.question_value, q.optional]),
-  );
-  return input.answers.map((a) => ({
-    question_value: a.question_value,
-    optional: optionalByQuestion.get(a.question_value) ?? true,
-    answer_value: a.answer_value,
-  }));
-}
-
 /**
  * Create a waitlist signup. Idempotent: the document id is derived from
  * (campaign, contact), so a duplicate submit returns the existing signup
@@ -156,7 +145,7 @@ export async function createSignup(
     removedDate: null,
     removedPriority: null,
     metadata: input.metadata,
-    answers: buildAnswers(campaign, input),
+    answers: answersToKeep(campaign.questions, input.answers),
     utm:
       input.utm && Object.values(input.utm).some(Boolean) ? input.utm : undefined,
     referrerUrl: input.referrerUrl || null,

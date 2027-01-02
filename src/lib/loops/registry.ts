@@ -93,6 +93,7 @@ export const RULE_DECISIONS = {
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
   idea_audience: { label: "Who an idea is for until a person picks", file: "src/lib/ideas/audience.ts" },
   idea_start_words: { label: "Words an idea's lines start with", file: "src/lib/ideas/offerWords.ts" },
+  idea_yes_step: { label: "Which step is an idea's yes", file: "src/lib/ideas/stepCounts.ts" },
   data_region: { label: "Where a founder's data is suggested to live", file: "src/lib/signupLinks/region.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
@@ -641,6 +642,7 @@ export const LOOPS = {
     "An app, a shop and a service each start with the same example words and two steps for every brand, and which of them founders keep or change is not counted yet.",
     PICKS_LATER,
   ),
+  idea_yes_step: none("The first step after the waitlist is the yes until somebody picks another, which is the founder's own call about their idea and one tap to change, so results must not move it."),
   data_region: none("Where a founder's data is suggested to live is the region nearest their time zone, which they can change before they make their brand, so there is no taste or result in it to learn from."),
   page_first_draft: none(
     "The first draft, and a block added from Add a block, put what the idea or its founder already said or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",

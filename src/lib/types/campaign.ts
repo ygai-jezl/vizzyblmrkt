@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ProfileRun } from "./businessProfile";
+import { EVENT_NAME_RE } from "./productConnection";
 
 /**
  * Campaign (a single waitlist). Lives in the root-level `campaigns` collection,
@@ -51,11 +52,33 @@ export const BrandToneType = z.enum([
 ]);
 export type BrandToneType = z.infer<typeof BrandToneType>;
 
-/** A configured survey question. `answer_value: null` => render a free-text input. */
+/** The most a question keeps of each, and the longest list of prices or choices people see at once. */
+export const QUESTION_LIMITS = { was: 10, prices: 10, several: 20, amount: 10_000_000_000 } as const;
+
+/**
+ * The ways to answer that came after a question could only take words or one choice
+ * (IDEA_SIGNALS_ENABLED, Work task 87). Absent: their own words with no `answer_value`, else pick one.
+ */
+export const QuestionAsk = z.enum(["several", "price"]);
+export type QuestionAsk = z.infer<typeof QuestionAsk>;
+
+/**
+ * A configured survey question. `answer_value: null` => render a free-text input. A price holds its
+ * labels there too ("£12"), so a page that knows nothing of prices still asks it as a choice. Find a
+ * question's answers through src/lib/waitlist/questions.ts, never by comparing its words.
+ */
 export const QuestionSchema = z.object({
   question_value: z.string(),
   optional: z.boolean(),
   answer_value: z.array(z.string()).nullable(),
+  /** Never changes, so its words can. Absent on a question nobody has saved since ids came in. */
+  id: z.string().optional(),
+  ask: QuestionAsk.optional(),
+  /** A price's currency (ISO 4217), and its amounts in whole minor units, in the order of `answer_value`. */
+  currency: z.string().optional(),
+  amounts: z.array(z.number().int()).optional(),
+  /** What it used to say, oldest first. For the team only: an answer given to those words still counts. */
+  was: z.array(z.string()).max(QUESTION_LIMITS.was).optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
@@ -217,6 +240,9 @@ export type IdeaStatus = z.infer<typeof IdeaStatusSchema>;
 /** The longest hypothesis and outcome, in characters. */
 export const IDEA_LIMITS = { hypothesis: 500, outcome: 2000 } as const;
 
+/** How long the words of a count typed by hand may be, how big it may be, and how many an idea keeps. */
+export const COUNT_LIMITS = { what: 60, of: 40, n: 1_000_000, max: 50 } as const;
+
 /** How long each line of an idea's offer may be, in characters, and how many of each list it keeps. */
 export const OFFER_LIMITS = {
   /** The same as the sentence a founder types as they join (MAKING_MAX, src/lib/signupLinks/types.ts). */
@@ -232,10 +258,25 @@ export const OFFER_LIMITS = {
   claimProof: 300,
 } as const;
 
+/**
+ * What a step counts (IDEA_SIGNALS_ENABLED, Work task 87), always something YouGrow can count itself:
+ * people invited into the app who signed up or became active, or people who did something the brand's
+ * own shop or app tells us about (`connectionId` is a `pcn_` id), once or more, or twice or more.
+ */
+export const StepCountsSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("app"), stage: z.enum(["signedUp", "activated"]) }).strict(),
+  z
+    .object({ kind: z.literal("event"), connectionId: z.string().min(1).max(64), event: z.string().max(80).regex(EVENT_NAME_RE), times: z.union([z.literal(1), z.literal(2)]) })
+    .strict(),
+]);
+export type StepCounts = z.infer<typeof StepCountsSchema>;
+
 /** One step after the waitlist, in the founder's own words: "Ordered". Its id never changes. */
 export const OfferStepSchema = z.object({
   id: z.string(),
   label: z.string().max(OFFER_LIMITS.stepLabel),
+  /** Absent until somebody picks. Read it through `countsOf` (src/lib/ideas/stepCounts.ts). */
+  counts: StepCountsSchema.optional(),
 });
 export type OfferStep = z.infer<typeof OfferStepSchema>;
 
@@ -263,7 +304,12 @@ export const IdeaOfferSchema = z.object({
   price: z.string().max(OFFER_LIMITS.price).nullable().optional(),
   /** What would make it a yes: 30 "people order a box". For the team only, never for the public. */
   yes: z
-    .object({ count: z.number().int().min(1).max(OFFER_LIMITS.yesCount), words: z.string().max(OFFER_LIMITS.yesWords) })
+    .object({
+      count: z.number().int().min(1).max(OFFER_LIMITS.yesCount),
+      words: z.string().max(OFFER_LIMITS.yesWords),
+      /** The step that is the yes, by its id. Absent, or gone since: the first one (`yesStepOf`). */
+      step: z.string().optional(),
+    })
     .nullable()
     .optional(),
   /** What we count after the waitlist, in order. For the team only, never for the public. */
@@ -276,6 +322,25 @@ export const IdeaOfferSchema = z.object({
   looked: z.string().max(2_000).nullable().optional(),
 });
 export type IdeaOffer = z.infer<typeof IdeaOfferSchema>;
+
+/**
+ * A count somebody typed in (IDEA_SIGNALS_ENABLED, Work task 87): "Saturday market: 14 boxes". It says
+ * who typed it and when, and is never added to a step, a percentage or the brand's one number.
+ */
+export const IdeaCountSchema = z.object({
+  id: z.string(),
+  /** Where or what: "Saturday market". */
+  what: z.string().max(COUNT_LIMITS.what),
+  n: z.number().int().min(0).max(COUNT_LIMITS.n),
+  /** Of what: "boxes". */
+  of: z.string().max(COUNT_LIMITS.of),
+  /** The day it happened, YYYY-MM-DD. */
+  on: z.string(),
+  /** When and by whom it was typed. */
+  at: z.string(),
+  by: z.string().nullable(),
+});
+export type IdeaCount = z.infer<typeof IdeaCountSchema>;
 
 /**
  * A launch as an idea being tested (LAUNCH_IDEAS_ENABLED). Every part is optional, so an old
@@ -304,6 +369,8 @@ export const IdeaSchema = z.object({
   offer: IdeaOfferSchema.optional(),
   /** When one of those lines last changed. */
   offerAt: z.string().nullable().optional(),
+  /** What somebody counted themselves, such as at a market (IDEA_SIGNALS_ENABLED). Written by src/lib/ideas/counts.ts. */
+  counts: z.array(IdeaCountSchema).max(COUNT_LIMITS.max).optional(),
 });
 export type Idea = z.infer<typeof IdeaSchema>;
 

@@ -1,6 +1,6 @@
 import { quoteKey } from "@/lib/agents/grounding";
 import type { ProfileRun } from "@/lib/types/businessProfile";
-import { OFFER_LIMITS, type IdeaOffer } from "@/lib/types/campaign";
+import { OFFER_LIMITS, type IdeaOffer, type StepCounts } from "@/lib/types/campaign";
 import { claimsSaid } from "./claimWords";
 import type { OfferDraft } from "./draftOffer";
 import type { OfferChange } from "./offer";
@@ -28,7 +28,8 @@ export interface OfferForm {
   price: string;
   yesCount: string;
   yesWords: string;
-  then: Array<{ id?: string; label: string }>;
+  /** `counts` is what a step counts, null once cleared, and `isYes` the one somebody picked as the yes (IDEA_SIGNALS_ENABLED). */
+  then: Array<{ id?: string; label: string; counts?: StepCounts | null; isYes?: true }>;
   claims: ClaimForm[];
   /** The words as they were when Vizzy last looked for claims in them (wordsKey). Null: nobody has. */
   looked: string | null;
@@ -45,7 +46,7 @@ export function formOf(offer: IdeaOffer | null | undefined): OfferForm {
     price: offer.price ?? "",
     yesCount: offer.yes ? String(offer.yes.count) : "",
     yesWords: offer.yes?.words ?? "",
-    then: (offer.then ?? []).map(({ id, label }) => ({ id, label })),
+    then: (offer.then ?? []).map(({ id, label, counts }) => ({ id, label, ...(counts ? { counts } : {}), ...(id === offer.yes?.step ? { isYes: true as const } : {}) })),
     claims: (offer.claims ?? []).map((c) => ({ word: c.word, has: c.proof !== null, proof: c.proof ?? "" })),
     looked: offer.looked ?? null,
   };
@@ -104,7 +105,7 @@ const line = (typed: string): string | null => oneLine(typed) || null;
 /** Every line as a save would keep it. */
 function linesOf(form: OfferForm) {
   const count = yesCountOf(form);
-  const then = form.then.flatMap((s) => (oneLine(s.label) ? [{ ...(s.id ? { id: s.id } : {}), label: oneLine(s.label) }] : []));
+  const then = form.then.flatMap((s) => (oneLine(s.label) ? [{ ...(s.id ? { id: s.id } : {}), label: oneLine(s.label), ...(s.counts ? { counts: s.counts } : {}), ...(s.isYes ? { isYes: true as const } : {}) }] : []));
   return {
     what: line(form.what),
     audience: line(form.audience),
@@ -112,6 +113,19 @@ function linesOf(form: OfferForm) {
     yes: count === null ? null : { count, words: line(form.yesWords) ?? "people" },
     then: then.length ? then : null,
   };
+}
+
+type FormSteps = ReturnType<typeof linesOf>["then"];
+
+/** The steps to save. What one counts, and which is the yes, go only when they moved, so a page that shows neither never clears them. */
+function stepsToSave(now: FormSteps, before: FormSteps): OfferChange["then"] {
+  const were = new Map((before ?? []).map((s) => [s.id, s]));
+  return (
+    now?.map(({ id, label, counts, isYes }) => {
+      const was = id ? were.get(id) : undefined;
+      return { ...(id ? { id } : {}), label, ...(same(counts, was?.counts) ? {} : { counts: counts ?? null }), ...(isYes && !was?.isYes ? { isYes } : {}) };
+    }) ?? null
+  );
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -128,7 +142,7 @@ export function changeOf(form: OfferForm, name: string, was?: IdeaOffer | null):
   const change: OfferChange = {};
   for (const key of ["what", "audience", "price", "yes", "then"] as const) {
     if (key === "yes" && yesNeedsNumber(form)) continue;
-    if (!same(now[key], before[key])) Object.assign(change, { [key]: now[key] });
+    if (!same(now[key], before[key])) Object.assign(change, { [key]: key === "then" ? stepsToSave(now.then, before.then) : now[key] });
   }
 
   const proofOf = (c: ClaimForm) => (c.has ? line(c.proof) : null);

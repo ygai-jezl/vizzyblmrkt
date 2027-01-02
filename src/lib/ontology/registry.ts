@@ -199,11 +199,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "idea",
     name: "Idea",
     description:
-      "A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.",
+      "A business idea being tested: a hypothesis with its waitlist, its questions and its emails. Called a launch in the app; the data stays in `campaigns`. With LAUNCH_IDEAS_ENABLED it carries `idea`: a hypothesis, a status with who set it and when, an outcome, the product it was handed off to, and Just a list for a newsletter or sign-up list that isn't an idea. The states are its status, set by an admin; closing the waitlist (`archivedAt`) is separate, and a parked or killed idea only offers it. Its `strategy` holds its goal, and who it's for and its tone only when a person picked them (`strategyPicks`); until then `ideaAudience` reads the people on the brand map, or its sentence about the brand, and never keeps them here. With IDEA_OFFER_ENABLED it also carries `idea.offer`: what it is, who it's for and what it costs in the founder's own words, what counts as a yes and the steps after the waitlist (both for the team only), and each word that needs proof with what proves it, who answered (a user id) and when. With IDEA_SIGNALS_ENABLED each step can name what it counts (the people it invited into the app, or an action one of the brand's products sends), and `idea.counts` keeps up to 50 counts somebody typed in, with who (a user id) and when. Nothing counted is kept: how far people got is worked out as it is read (`src/lib/ideas/steps.ts`), from the sign-ups, the invites and the product's people. A question on its form keeps an id and its earlier words, so its answers still add up when somebody rewords it. Status and hand-off changes are record.field_changed events (`sys.idea.status`, `sys.idea.product`) on `idea:<campaignId>`.",
     place: "idea",
     status: "built",
-    // confirm_by_region: a new idea's starting double opt-in in an EU brand (piece F3). idea_offer, idea_start_words: its five lines (Work task 87).
-    madeBy: ["translation", "confirm_by_region", "idea_offer", "idea_start_words"],
+    // confirm_by_region: a new idea's starting double opt-in in an EU brand (piece F3). idea_offer, idea_start_words: its five lines, and idea_yes_step: which step is the yes (Work task 87).
+    madeBy: ["translation", "confirm_by_region", "idea_offer", "idea_start_words", "idea_yes_step"],
     home: "brand",
     personal: "none",
     stores: [regional("campaigns"), regional("translations", "its launch page's words in other languages")],
@@ -217,7 +217,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "broadcast", via: "broadcasts.campaignId", many: true },
       { to: "invite", via: "invites.campaignId", many: true },
       { to: "knowledge", via: "campaigns/{campaignId}/knowledge_bases", many: true },
-      { to: "product", via: "idea.productConnectionId, once handed off", many: false },
+      { to: "product", via: "idea.productConnectionId once handed off, and idea.offer.then[].counts.connectionId for what its steps count", many: true },
       { to: "ontology_event", via: "subjectKey idea:<campaignId>", many: true },
     ],
     events: ["record.field_changed"],
@@ -227,7 +227,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
     search: {
       none: "found by name on the Launches screen; what it sends is searched as broadcasts and journey emails. Its hypothesis and outcome are not searched and have no agent path until piece C puts ideas on the brand index",
     },
-    numbers: { gap: `${COUNTS_GAP}; the funnel the compare screen shows for each idea has no agent tool` },
+    // What happened after people joined (IDEA_SIGNALS_ENABLED), for one idea at a time. A coding agent's get_idea gives the same.
+    numbers: { meanings: ["ideaWaitlisted", "ideaVerified", "ideaInvited", "stepPeople", "stepFromWaitlist", "yesWanted", "answeredPeople", "pickedPeople"], tool: "get_ideas" },
   },
   {
     id: "site_key",
@@ -477,7 +478,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "signup",
     name: "Sign-up",
     description:
-      "One person joining one launch's waitlist: their address or phone, answers, referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. With CONSENT_WORDING_ENABLED (piece F3) it keeps what they agreed to as version ids until they confirm, never the words: the words its form showed (`consentTextVersion`), the offers box's when ticked (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form named, as sent (`consentFormVersion`). An identity of a person.",
+      "One person joining one launch's waitlist: their address or phone, answers (each with its question's id, and a price as an amount in its currency), referral and consent, and their voice chat with AI's summary of it where the launch reads chats with AI. With CONSENT_WORDING_ENABLED (piece F3) it keeps what they agreed to as version ids until they confirm, never the words: the words its form showed (`consentTextVersion`), the offers box's when ticked (`consentOffersVersion`), and for a sign-up from the brand's own form the version that form named, as sent (`consentFormVersion`). An identity of a person.",
     place: "idea",
     status: "built",
     madeBy: ["waitlist_rank", "waitlist_voice", "voice_insights"],

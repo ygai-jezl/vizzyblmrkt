@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SignupForm } from "./SignupForm";
 
@@ -28,12 +28,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function joins(o: { at: string; referrer: string; embedded?: boolean; ref?: string }): Promise<Record<string, unknown>> {
+type Asked = ComponentProps<typeof SignupForm>["questions"];
+type O = { at: string; referrer: string; embedded?: boolean; ref?: string; questions?: Asked; labels?: Array<{ question: string; answers: string[] | null }> };
+async function opens(o: O): Promise<void> {
   window.history.replaceState({}, "", o.at);
   Object.defineProperty(document, "referrer", { value: o.referrer, configurable: true });
   const props = {
-    campaignId: "spring", requiredContactDetail: "EMAIL" as const, usesFirstnameLastname: false, questions: [], buttonColor: "#111827", successMessage: "", joinButtonLabel: "Join",
-    messages: getWidgetMessages("en"), locale: "en", variant: "mini" as const, embedded: o.embedded ?? false, ...(o.ref ? { referredBySignupToken: o.ref } : {}),
+    campaignId: "spring", requiredContactDetail: "EMAIL" as const, usesFirstnameLastname: false, questions: o.questions ?? [], ...(o.labels ? { questionLabels: o.labels } : {}), buttonColor: "#111827", successMessage: "", joinButtonLabel: "Join",
+    messages: getWidgetMessages("en"), locale: "en", variant: o.questions ? ("full" as const) : ("mini" as const), embedded: o.embedded ?? false, ...(o.ref ? { referredBySignupToken: o.ref } : {}),
   };
   act(() => root.render(createElement(SignupForm, props)));
   const email = box.querySelector<HTMLInputElement>("input[type=email]")!;
@@ -41,7 +43,11 @@ async function joins(o: { at: string; referrer: string; embedded?: boolean; ref?
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(email, "maya@example.com");
     email.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+}
+const press = () => act(async () => void box.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+async function joins(o: O): Promise<Record<string, unknown>> {
+  await opens(o);
+  await press();
   await vi.waitFor(() => expect(sent).toHaveLength(1));
   return sent[0]!;
 }
@@ -84,4 +90,50 @@ it.each([
   ["one longer than a sign-up takes", "a".repeat(65)],
 ])("takes nobody's code for a friend's: %s", async (_what, ref) => {
   expect(await joins({ at: "/waitlist/spring", referrer: "", ref })).not.toHaveProperty("referredBySignupToken");
+});
+
+// A question that takes several answers, and one about price (IDEA_SIGNALS_ENABLED, Work task 87).
+describe("a question people can pick several answers to", () => {
+  const treats = { id: "q_aaaaaaaa", question_value: "Which treats?", optional: false, answer_value: ["Chews", "Biscuits", "Bones"], several: true as const };
+  const price = { id: "q_bbbbbbbb", question_value: "What would you pay?", optional: true, answer_value: ["£8", "£12"] };
+  const at = { at: "/waitlist/spring", referrer: "" };
+  const ticks = () => [...box.querySelectorAll<HTMLInputElement>("fieldset input[type=checkbox]")];
+
+  it("sends an answer for each one ticked, in the order they are offered, with the question's id", async () => {
+    await opens({ ...at, questions: [treats, price] });
+    expect(box.querySelector("legend")?.textContent).toBe("Which treats?");
+    act(() => ticks()[2]!.click());
+    act(() => ticks()[0]!.click());
+    act(() => ticks()[1]!.click());
+    act(() => ticks()[1]!.click());
+    const select = box.querySelector("select")!;
+    act(() => {
+      select.value = "£12";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await press();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]!.answers).toEqual([
+      { question_value: "Which treats?", answer_value: "Chews", question_id: "q_aaaaaaaa" },
+      { question_value: "Which treats?", answer_value: "Bones", question_id: "q_aaaaaaaa" },
+      { question_value: "What would you pay?", answer_value: "£12", question_id: "q_bbbbbbbb" },
+    ]);
+  });
+
+  it("asks for one when it has to be answered, in the words shown, and sends nothing until then", async () => {
+    await opens({ ...at, questions: [treats], labels: [{ question: "Quelles friandises ?", answers: ["À mâcher", "Biscuits", "Os"] }] });
+    await press();
+    expect(sent).toHaveLength(0);
+    expect(box.querySelector('[role="alert"]')?.textContent).toContain("Quelles friandises ?");
+    expect(document.activeElement).toBe(ticks()[0]);
+    act(() => ticks()[0]!.click());
+    await press();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    // The language's words are shown; the question's own are sent.
+    expect(sent[0]!.answers).toEqual([{ question_value: "Which treats?", answer_value: "Chews", question_id: "q_aaaaaaaa" }]);
+  });
+
+  it("can be left alone when it is optional", async () => {
+    expect(await joins({ ...at, questions: [{ ...treats, optional: true }] })).not.toHaveProperty("answers");
+  });
 });

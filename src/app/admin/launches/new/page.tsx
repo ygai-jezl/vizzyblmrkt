@@ -1,6 +1,6 @@
 import { NewLaunchForm } from "@/components/admin/NewLaunchForm";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isIdeaOfferEnabled, isIdeasEnabled, isIdeaSignalsEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkEnabled } from "@/lib/work/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 
@@ -41,6 +41,7 @@ export default async function NewLaunchPage({ searchParams }: { searchParams?: P
       <NewLaunchForm
         hypothesis={isIdeasEnabled() && ctx.role === "admin"}
         offer={isIdeaOfferEnabled() && ctx.role === "admin"}
+        counts={isIdeaSignalsEnabled()}
         initialName={work.name}
         workTask={work.ref !== null ? { ref: work.ref, brandId: ctx.tenantId } : null}
         confirmWhy={confirmWhy(ctx)}

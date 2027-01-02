@@ -3,7 +3,9 @@ import { queueLaunchSoftly } from "@/lib/i18n/launchTranslations";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, deleteLaunch, TenantIsolationError } from "@/lib/tenant";
-import { CampaignSettingsSchema } from "@/lib/admin/campaignSettings";
+import { CampaignSettingsSchema, toSettingsQuestion } from "@/lib/admin/campaignSettings";
+import { isIdeaSignalsEnabled } from "@/lib/ideas/flags";
+import { keepQuestions } from "@/lib/waitlist/questions";
 import { lockedListFields } from "@/lib/raise/updates/list";
 import { UPDATE_ERRORS } from "@/lib/raise/updates/words";
 
@@ -54,8 +56,10 @@ export async function PUT(
     if (changed.length) return NextResponse.json({ error: "updates_list_locked", fields: changed, issues: [UPDATE_ERRORS.updates_list_locked] }, { status: 409 });
   }
 
+  // Each question keeps its id and the answers it has, however it is worded now.
+  const questions = keepQuestions(stored?.questions ?? [], parsed.data.questions, isIdeaSignalsEnabled());
   try {
-    await forTenant(ctx).campaigns.update(campaignId, parsed.data);
+    await forTenant(ctx).campaigns.update(campaignId, { ...parsed.data, questions });
   } catch (err) {
     // The repository refuses cross-tenant / missing ids — surface as 404 rather
     // than leaking whether the id exists in another tenant.
@@ -70,7 +74,7 @@ export async function PUT(
 
   // Echo the SERVER-NORMALISED settings (questions collapsed, fields trimmed) so
   // the editor can re-seed its state to exactly what was persisted.
-  return NextResponse.json({ ok: true, settings: parsed.data });
+  return NextResponse.json({ ok: true, settings: { ...parsed.data, questions: questions.map(toSettingsQuestion) } });
 }
 
 /**

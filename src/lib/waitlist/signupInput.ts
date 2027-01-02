@@ -1,12 +1,17 @@
 import { z } from "zod";
-import type { Campaign } from "@/lib/types/campaign";
+import type { Campaign, Question } from "@/lib/types/campaign";
+import { questionAsked } from "./questions";
 import { SentVersionSchema } from "@/lib/consent/wording";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** The most answers one sign-up may send: a question that takes several sends one for each. */
+const MAX_ANSWERS = 200;
+
 export const SignupAnswerInput = z.object({
   question_value: z.string().min(1),
   answer_value: z.string(),
+  question_id: z.string().max(40).optional(),
 });
 
 /**
@@ -20,7 +25,7 @@ export const SignupInputSchema = z
     lastName: z.string().trim().min(1).max(100).optional(),
     email: z.string().trim().max(320).regex(EMAIL_RE, "invalid email").optional(),
     phone: z.string().trim().min(3).max(40).optional(),
-    answers: z.array(SignupAnswerInput).max(50).optional(),
+    answers: z.array(SignupAnswerInput).max(MAX_ANSWERS).optional(),
     referredBySignupToken: z.string().trim().min(1).max(64).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     recaptchaToken: z.string().optional(),
@@ -61,7 +66,10 @@ export type SignupInputWithWords = z.infer<typeof SignupInputWithWordsSchema>;
  */
 export const PageSignupInputSchema = SignupInputWithWordsSchema.extend({
   // A page is reachable by anyone with its public key: its answers are capped, as no form needs more.
-  answers: z.array(z.object({ question_value: z.string().min(1).max(500), answer_value: z.string().max(2000) })).max(50).optional(),
+  answers: z
+    .array(SignupAnswerInput.extend({ question_value: z.string().min(1).max(500), answer_value: z.string().max(2000) }))
+    .max(MAX_ANSWERS)
+    .optional(),
   pageUrl: z.string().trim().max(2000).optional(),
   test: z.boolean().optional(),
 });
@@ -76,7 +84,8 @@ export interface ValidationResult {
  * Validate the parsed input against the CAMPAIGN's configuration: required
  * contact detail, name requirement, and that answers match the configured
  * questions (mandatory answered; dropdown answers within the option list; no
- * answers to unknown questions).
+ * answers to unknown questions). A question is found by its id or by any words it
+ * had, so a page opened before it was reworded still signs people up.
  */
 export function validateSignupAgainstCampaign(
   campaign: Campaign,
@@ -110,27 +119,26 @@ export function validateSignupAgainstCampaign(
   }
 
   // Answers vs configured questions
-  const byQuestion = new Map(
-    campaign.questions.map((q) => [q.question_value, q]),
-  );
-  const answered = new Set<string>();
+  const answered = new Set<Question>();
   for (const a of input.answers ?? []) {
-    const q = byQuestion.get(a.question_value);
+    const q = questionAsked(campaign.questions, a);
     if (!q) {
       errors.push(`unknown question: ${a.question_value}`);
       continue;
     }
-    answered.add(a.question_value);
+    // Two questions can say the same words. An answer with no id names both, so it is to whichever takes it.
+    const same = q.id && a.question_id === q.id ? [q] : campaign.questions.filter((x) => x.question_value === q.question_value);
+    for (const x of same) answered.add(x);
     // Dropdown question (answer_value is an option list) — answer must be in it.
-    if (q.answer_value && !q.answer_value.includes(a.answer_value)) {
+    if (same.every((x) => x.answer_value && !x.answer_value.includes(a.answer_value))) {
       errors.push(`invalid option for: ${a.question_value}`);
     }
-    if (!a.answer_value && !q.optional) {
+    if (!a.answer_value && same.every((x) => !x.optional)) {
       errors.push(`answer required for: ${a.question_value}`);
     }
   }
   for (const q of campaign.questions) {
-    if (!q.optional && !answered.has(q.question_value)) {
+    if (!q.optional && !answered.has(q)) {
       errors.push(`missing answer for: ${q.question_value}`);
     }
   }

@@ -15,6 +15,8 @@ import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 import { pagePath } from "@/lib/sites/pages/paths";
+import { isIdeaSignalsEnabled } from "@/lib/ideas/flags";
+import { offerOf } from "@/lib/ideas/offer";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +67,8 @@ export default async function CampaignSettingsPage({
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
         confirmWhy={confirmWhy(ctx)}
+        asksMore={isIdeaSignalsEnabled()}
+        price={offerOf(campaign)?.price}
       />
       {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
     </div>

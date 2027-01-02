@@ -25,6 +25,7 @@ import { isTakenDown } from "@/lib/sites/reporting/takedowns";
 import { FORM_LOOK_CLASS, formColourRules, usesOwnColours } from "@/lib/sites/formLook";
 import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
+import { formQuestions } from "@/lib/waitlist/questions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -174,7 +175,7 @@ export default async function EmbedPage({
               campaignId={campaign.id}
               requiredContactDetail={campaign.requiredContactDetail}
               usesFirstnameLastname={campaign.usesFirstnameLastname}
-              questions={campaign.questions}
+              questions={formQuestions(campaign.questions)}
               referredBySignupToken={referredBySignupToken}
               buttonColor={buttonColor}
               successMessage={style.statusDescription ?? t("widget.success.onList")}

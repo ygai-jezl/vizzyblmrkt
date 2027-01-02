@@ -76,6 +76,7 @@ export type ContactEnrichment = z.infer<typeof ContactEnrichmentSchema>;
 export const ContactAnswerSchema = z.object({
   question_value: z.string(),
   answer_value: z.string(),
+  question_id: z.string().optional(),
 });
 
 /**

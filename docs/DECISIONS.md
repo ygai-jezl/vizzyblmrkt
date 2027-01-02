@@ -4,6 +4,32 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0070 · An idea counts its own steps, one person at a time, and says when it can't (2027-01-01)
+
+**Context.** ADR-0066 let an idea say what a yes is and which steps come after its waitlist, and counted none of them. The Overview and Compare still asked every idea how many people were invited, signed up and became active, so a shop or a groomer showed three noughts however well it sold. Work task 87.
+
+**Decision.** With `IDEA_SIGNALS_ENABLED` (needs `IDEA_OFFER_ENABLED`):
+- A step counts one thing YouGrow can count itself: an action the brand's own shop or app sends us, once or more or twice or more, or for an app the people it invited who signed up or finished onboarding. It is picked from a list of what is sent, never typed, so a step can't name something that will never come. An app's own two words already say what they count, and need no pick.
+- It counts people, and one person is one email address, however many accounts they have. Somebody counts once they did it as often as the step asks, the latest time since the idea was made. All of somebody's accounts are read, also one that has been quiet since before then. Staff a brand leaves out, deleted people and orders at a test copy aren't counted, and an invite counts only while the person it brought into the app is there and isn't left out.
+- Beside a step is the number from the idea's waitlist, as that is what a waitlist is for. Where somebody on the list, or somebody who did the step, gave no email address, nobody can say who came from where: the step then counts everyone, and says so. The yes is everyone. Both say how many found the brand another way, as a shop that already sells would read its own orders as a nought.
+- A yes is the founder's own words, so only they can say which step proves it. With more than one step and none picked, the card goes by the first, says nobody has picked, and never says the yes is reached.
+- A percentage is always of the same people: Ordered again of Ordered, and anything else of the waitlist. It is never "of verified", as somebody can order who never pressed the link in our email.
+- A step that can't be counted says why, and is never a nought: nobody picked an action, the shop or app is gone or is a test copy, it has never sent that action, the app never said what finishing onboarding is, or we couldn't read our own records. Past 10,000 customers since the idea was made we look through no more, and say so. A count that may have missed something says that too: the shop first sent the action after the idea was made, the brand was stopped for some of the time, or a step that asks for twice or more counts a time from before it.
+- Nothing counted is stored. It is worked out when somebody opens the page, and the Overview keeps it for a minute, so a deleted person leaves every number within that minute, and there is no copy to put right.
+- Two ideas can count the same action, and both say so. We can't tell one shop's products apart unless it sends an action for each.
+- Somebody with nothing to connect types a count: where, how many, of what, and the day. It says who typed it and when, stands on its own line, and is never added to a step, a percentage, the yes or the brand's one number (ADR-0063).
+- A question on a sign-up form can take several answers or ask for a price, and the Overview adds the answers up: how many, never who. What somebody wrote in their own words is only counted, and stays on their page in People. A question has an id, so changing its words keeps its answers. How many digits of pence a currency has is written down in src/lib/waitlist/price.ts and never asked of the runtime, as browsers and servers disagree. A price is kept as an amount in a currency, never read back from its label, as two currencies can share a sign.
+- Compare judges each idea on its own steps, its own yes and what it costs. One that has no steps and has invited nobody says so.
+- Vizzy and a person's coding agent read the same figures, worked out by the same code, each with its meaning, for one idea at a time. They are told that the numbers are for the team, that a typed count is somebody's own, and that a step with no number isn't zero.
+
+**Why not store the counts each night.** A night's count is out of date by lunch, needs a job for every brand, and has to be worked out again each time somebody is deleted. An idea has hundreds of people in it, not millions.
+
+**Why not orders and money.** An order is the shop's own record, and its total says nothing about how many people want the thing. Orders straight from Shopify, WooCommerce or Stripe are a later step, with a switch of their own.
+
+**Consequences.** Off, nothing reads or looks different, and no answer, question or idea stores anything new, but for two mistakes put right whatever the switch says: two required questions with the same words no longer stop everybody joining, and a choice changed since its translation was approved reads in the founder's own words, where its place in the list once gave it another choice's. Ordered again means twice or more in all, with the latest since the idea was made, as we keep how often somebody did a thing and when they first and last did, not each time. Somebody who orders with another address counts as having found the brand another way. Somebody invited into an app who was deleted there and came back isn't counted in its steps again, as their invite no longer says who they were. Somebody who has the form open while its prices change currency is kept in the new one. A count of a step reads the brand's customers again, up to 10,000 of them, when nobody has looked for a minute.
+
+---
+
 ## ADR-0069 · Getting started emails are service emails, and need no yes to marketing (2027-01-01)
 
 **Context.** Every email in a product's journey is service or marketing, and a marketing email goes only to someone with a basis the product accepts. YouGrow answered two ways for the same kind of email. The starter journey marked its welcome service and its eight other emails marketing, and the guides said so. Vizzy, writing a journey from nothing, marked help getting started as service. So whether someone who never said yes got a reminder to finish setting up depended on who wrote the journey.

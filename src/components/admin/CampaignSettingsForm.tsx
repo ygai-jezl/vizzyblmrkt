@@ -4,7 +4,9 @@ import { useState } from "react";
 import { LaunchLanguages } from "./LaunchLanguages";
 import { useRouter } from "next/navigation";
 import { withStrategyPick, type CampaignSettings } from "@/lib/admin/campaignSettings";
-import { buildSettingsPayload, type UiQuestion } from "@/lib/admin/campaignSettingsPayload";
+import { buildSettingsPayload, questionErrors, toUiQuestion, type UiQuestion } from "@/lib/admin/campaignSettingsPayload";
+import { QUESTION_COPY } from "@/lib/waitlist/questionWords";
+import { QuestionAnswers } from "./ideas/QuestionAnswers";
 import type { EmailSenderConfig } from "@/lib/types/tenant";
 import { LOCALES, isLiveSupportedLocale, languageName } from "@/lib/i18n/locale";
 import { place } from "@/lib/nav/places";
@@ -70,15 +72,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 /** Stable per-row id so React keys survive add/remove (no focus loss). */
 const uid = () => crypto.randomUUID();
 
-function toUiQuestions(settings: CampaignSettings): UiQuestion[] {
-  return settings.questions.map((q) => ({
-    id: uid(),
-    question_value: q.question_value,
-    optional: q.optional,
-    isChoice: q.answer_value !== null,
-    optionsText: q.answer_value ? q.answer_value.join("\n") : "",
-  }));
-}
+const toUiQuestions = (settings: CampaignSettings, price: string | null | undefined): UiQuestion[] => settings.questions.map((q) => toUiQuestion(q, uid(), price));
 
 export function CampaignSettingsForm({
   campaignId,
@@ -92,6 +86,8 @@ export function CampaignSettingsForm({
   saysOnOverview = false,
   idea,
   newsletter = null,
+  asksMore = false,
+  price = null,
 }: {
   campaignId: string;
   initial: CampaignSettings;
@@ -127,12 +123,16 @@ export function CampaignSettingsForm({
    * chosen in its Settings, so a line pointing there takes the place of the launch's own picker.
    */
   newsletter?: LaunchNewsletterView | null;
+  /** A question can take several answers or ask for a price (IDEA_SIGNALS_ENABLED, Work task 87). */
+  asksMore?: boolean;
+  /** What the idea says it costs: a new price question starts in its currency. */
+  price?: string | null;
 }) {
   const router = useRouter();
   // A launch is called an idea while the words are on.
   const w = ideaWord(useWords().ideas);
   const [form, setForm] = useState<CampaignSettings>(initial);
-  const [questions, setQuestions] = useState<UiQuestion[]>(() => toUiQuestions(initial));
+  const [questions, setQuestions] = useState<UiQuestion[]>(() => toUiQuestions(initial, price));
   // Probe topics edited as a one-per-line textarea (mirrors question options).
   const [probeTopicsText, setProbeTopicsText] = useState(
     () => initial.aiConversation.probeTopics?.join("\n") ?? "",
@@ -263,7 +263,7 @@ export function CampaignSettingsForm({
     if (reply && !EMAIL_RE.test(reply)) {
       errs.push("Reply-to must be a valid email address.");
     }
-    return errs;
+    return [...errs, ...questionErrors(questions)];
   }
 
   /** Build the wire payload. The server schema re-validates and normalises. */
@@ -303,7 +303,7 @@ export function CampaignSettingsForm({
       if (data.settings) {
         const settings = data.settings as CampaignSettings;
         setForm(settings);
-        setQuestions(toUiQuestions(settings));
+        setQuestions(toUiQuestions(settings, price));
         setProbeTopicsText(settings.aiConversation.probeTopics?.join("\n") ?? "");
       }
       setDirty(false);
@@ -678,14 +678,19 @@ export function CampaignSettingsForm({
                   onChange={(v) => updateQuestion(i, { optional: v })}
                   inline
                 />
-                <Toggle
-                  label="Multiple choice"
-                  checked={q.isChoice}
-                  onChange={(v) => updateQuestion(i, { isChoice: v })}
-                  inline
-                />
+                {/* One asked another way keeps its own editor, whatever the switch says now. */}
+                {asksMore || q.how === "several" || q.how === "price" ? null : (
+                  <Toggle
+                    label="Multiple choice"
+                    checked={q.how === "one"}
+                    onChange={(v) => updateQuestion(i, { how: v ? "one" : "words" })}
+                    inline
+                  />
+                )}
               </div>
-              {q.isChoice ? (
+              {asksMore || q.how === "several" || q.how === "price" ? (
+                <QuestionAnswers question={q} more={asksMore} onChange={(patch) => updateQuestion(i, patch)} />
+              ) : q.how === "one" ? (
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-neutral-500">
                     Options (one per line)
@@ -706,13 +711,18 @@ export function CampaignSettingsForm({
             onClick={() =>
               setQuestionsAndDirty([
                 ...questions,
-                { id: uid(), question_value: "", optional: true, isChoice: false, optionsText: "" },
+                toUiQuestion(null, uid(), price),
               ])
             }
             className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
             + Add question
           </button>
+          {asksMore ? (
+            <p className="text-xs text-neutral-500">
+              {QUESTION_COPY.reworded} {QUESTION_COPY.health}
+            </p>
+          ) : null}
         </div>
       </Section>
 

@@ -123,6 +123,7 @@ function newContactFields(d: Derived & { contactKey: string }, signup: Signup, n
     answers: signup.answers?.map((a) => ({
       question_value: a.question_value,
       answer_value: a.answer_value,
+      ...(a.question_id ? { question_id: a.question_id } : {}),
     })),
     enrichment: {
       status: enrichmentStatus,
